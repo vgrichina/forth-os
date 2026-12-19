@@ -8,13 +8,13 @@ process.chdir(__dirname + '/..');
 const T = require('./phone.js');
 const DIR = 'build/quake/';
 const SYSTEM = 'core boot arm64 lang phone text font glass touch usb console trap keys stitch64 stitch load show'.split(' ').map(f => `forth/${f}.fth`);
-const QUAKE = ['math', 'pak', 'bsp', 'world', 'main'].map(f => `quake/${f}.fth`);
+const QUAKE = ['math', 'pak', 'bsp', 'world', 'model', 'vm', 'space', 'rules', 'physics', 'client', 'main', 'fly'].map(f => `quake/${f}.fth`);
 const DRIVERS = ['rpm', 'emmc', 'ext4', 'files', 'gpu'].map(f => `forth/${f}.fth`);
 
 // --- names ---
 const words = f => fs.readFileSync(f, 'latin1').replace(/(^|\s)\\\s.*$/gm, ' ').replace(/(^|\s)\(\s[^)]*\)/g, ' ')
   .replace(/S"\s[^"]*"|\."\s[^"]*"/g, ' ').split(/\s+/).filter(Boolean).map(w => w.toUpperCase());
-const defines = f => { const w = words(f); return w.filter((_, i) => [':', 'CODE', 'CONSTANT', 'VARIABLE', 'CREATE', 'BUFFER', 'FIELD', 'FIELDS', 'TABLE', 'VECTOR', 'LUMP', 'CELL:', 'CELLS:'].includes(w[i - 1]) && ![':', '['].includes(w[i - 2]) && !['HERE', ';', '"'].includes(w[i])); };
+const defines = f => { const w = words(f); return w.filter((_, i) => [':', 'CODE', 'CONSTANT', 'VARIABLE', 'CREATE', 'BUFFER', 'FIELD', 'FIELDS', 'TABLE', 'VECTOR', 'LUMP', 'CELL:', 'CELLS:', 'GLOBAL:', 'GLOBALS:', 'SECTION'].includes(w[i - 1]) && ![':', '['].includes(w[i - 2]) && !['HERE', ';', '"'].includes(w[i])); };
 // Meant: the same thing, only faster, or of use before that only
 const FINE = new Set('* W@ F* HOLES PLACE'.split(' '));
 function names(files) {

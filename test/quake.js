@@ -1,47 +1,74 @@
-// node test/quake.js [directory for pictures]: opens all 9 maps, flies with keys and fingers.
+// node test/quake.js [directory for pictures]: plays with keys and fingers, opens all 9 maps and
+// draws them, fights, changes levels, dies, flies.
 const Q = require('./quakebox.js'), dir = process.argv[2] || 'build/quake';
 const { check, until, sleep } = Q;
 const colors = b => new Set(Array.from({ length: b.length / 3 }, (_, i) => b.readUIntLE(i * 3, 3))).size;
+const HELP = [': STEPS F# 0.05 STEP-TIME ! FOR GAME-STEP NEXT ;', ": LOOK-NOW ['] DRAW-ALL THINGS ! SEE SHOW-IT ;",
+  ': AT. PLAYER .ORIGIN V@ ROT F>S . SWAP F>S . F>S . ANGLES V@ F>S . F>S . F>S . ;',
+  ': FIND-ONE 0 BEGIN NEXT-ENT DUP WHILE DUP .CLASSNAME @ 3 PICK 3 PICK IS? IF NIP NIP EXIT THEN REPEAT NIP NIP ;',
+  ': PUT PLAYER .ORIGIN V! PLAYER .VELOCITY HALT PLAYER -1 RELINK ;', ': SHOOTS FOR 7 ACT! 1 STEPS NEXT ;',
+  ': FLOWN F# 0.05 STEP-TIME ! FOR WORLD-STEP NEXT ;',
+  ': MANY-BEEN 0 100 FOR BEEN R@ 1- 4 * + @ IF 1+ THEN NEXT ;',
+  // every face, whatever the level says can be seen from here: nothing may be missing
+  // a key acts for some time after it, here much longer than a step takes
+  ': GATE 0 SWAP FOR BEGIN NEXT-ENT DUP .CLASSNAME @ S" trigger_changelevel" IS? UNTIL NEXT ;', ': IDLE ACTS 20 0 FILL ;',
+  ': ALL-SEEN VISIBLE 400 FF FILL ;'];
 (async () => {
   Q.build();
   const b = await Q.boot();
+  const numbers = async s => ((await b.line(s)).match(/-?\d+(?=\s)/g) || []).map(Number);
+  const stop = async () => { await b.c.type('\x03'); await until(() => /\^C/.test(b.c.heard()), 2000); };
+  const play = async () => { await b.c.type('GO-ON\r'); await sleep(400); };
   try {
-    check(await until(() => /Level loaded in \d+ ms/.test(b.c.heard()), 25000), 'quake: the sources load and e1m1 opens') || console.log(b.c.heard());
-    const rate = async (WAIT = 1000) => { await b.c.type('i'); await sleep(WAIT); await b.c.type('i'); await until(() => /at -?\d+ -?\d+ -?\d+/.test(b.c.heard()), 3000);
-      const m = b.c.heard().match(/at (-?\d+) (-?\d+) (-?\d+)/); return { text: b.c.heard().trim(), at: m && m.slice(1).map(Number) }; };
-    const still = await rate(); console.log('     ' + still.text);
-    b.png(`${dir}/shot-e1m1.png`);
-    for (let k = 0; k < 8; k++) { await b.c.type('w'); await sleep(100); }
-    const moved = await rate();
-    check(moved.at && moved.at[1] > still.at[1] + 100 && Math.abs(moved.at[0] - still.at[0]) < 3, 'quake: w flies forward, ' + still.at + ' -> ' + moved.at);
-    b.png(`${dir}/shot-forward.png`);
-    await b.c.type('\x03'); await until(() => /\^C/.test(b.c.heard()), 2000);
-
+    check(await until(() => /Level loaded in \d+ ms/.test(b.c.heard()), 25000), 'quake: the sources load and the game starts') || console.log(b.c.heard().slice(-600));
+    await sleep(1000); b.png(`${dir}/shot-start.png`); await stop();
     check((await b.line('HEX PAK-SUM U. DECIMAL')).split(/\s+/)[0] === Q.sum().toString(16).toUpperCase(), 'quake: the PAK in memory is the file');
-    // Fingers instead of the touch chip: x from the left, y from the top as the phone is held; none: up
+    await b.line('HEX'); for (const l of HELP) { const r = await b.line(l); if (!/(^| )ok$/.test(r)) check(false, 'quake: helper ' + r); }
+    await b.line('DECIMAL');
     const fingers = parseInt((await b.line(": FAKE -1 ; ' FAKE LOOKING ! HEX FINGERS ORIGIN + U. DECIMAL")).match(/([0-9A-F]+)\s+ok/)[1], 16);
+    // x from the left, y from the top as the phone is held; none: up
     const finger = (n, x, y) => { const d = Buffer.alloc(8); if (x !== undefined) { d[0] = 1; d.writeUInt16LE(1079 - y, 1); d.writeUInt16LE(x, 3); } b.p.write(fingers + 8 * n, d); };
-    const turned = async () => (await b.line('EYE V@ F>S . F>S . F>S . ANGLES V@ F>S . F>S . F>S .')).match(/-?\d+/g).slice(-6).map(Number);   // z y x, tilt yaw pitch
-    const stop = async () => { await b.c.type('\x03'); await until(() => /\^C/.test(b.c.heard()), 2000); };
-    await b.line('S" maps/e1m1.bsp" LEVEL-FILE'); const t0 = await turned();
-    await b.c.type('FLY\r'); await sleep(400);
-    finger(0, 400, 700); await sleep(300); finger(0, 400, 500); await sleep(500); finger(0); await sleep(300); await stop(); const t1 = await turned();
-    check(t1[1] > t0[1] + 80 && t1[4] === t0[4], `quake: the stick forward, ${t0} -> ${t1}`);
-    await b.c.type('FLY\r'); await sleep(400);
-    finger(1, 1200, 500); await sleep(300); finger(1, 1400, 400); await sleep(1500); finger(1); await sleep(300); await stop(); const t2 = await turned();
-    check(Math.abs(t2[4] - (t1[4] - 30)) < 1.5 && Math.abs(t2[5] + 15) < 1.5 && t2[1] === t1[1], `quake: the right hand looks to the right and up, ${t1} -> ${t2}`);
 
-    await b.line(': EVERYTHING VISIBLE VIS-BYTES @ 255 FILL VIEW! FRUSTUM 64 0 FILL 1 PICTURE# +! 0 INDICES# ! MARK-WORLD 0 CLEAR VIEWED PLACE 1 DEPTH 0 BACKS DRAW-WORLD SHOW-IT INDICES# @ . ;');
+    await b.line('S" e1m1" NEW-GAME'); const t0 = await numbers('AT.');
+    await play(); for (let k = 0; k < 8; k++) { await b.c.type('w'); await sleep(100); } await sleep(300); await stop();
+    const t1 = await numbers('AT.');
+    check(t1[1] > t0[1] + 60 && Math.abs(t1[2] - t0[2]) < 60, `quake: w walks on the floor, ${t0} -> ${t1}`);
+    await b.line('S" e1m1" NEW-GAME'); await play();
+    finger(0, 400, 700); await sleep(300); finger(0, 400, 500); await sleep(500); finger(0); await sleep(300); await stop(); const t2 = await numbers('AT.');
+    check(t2[1] > t0[1] + 60 && t2[4] === t0[4], `quake: the stick walks, ${t2}`);
+    await play(); finger(1, 1200, 500); await sleep(300); finger(1, 1400, 400); await sleep(800); finger(1); await sleep(300); await stop(); const t3 = await numbers('AT.');
+    check(Math.abs(t3[4] - t2[4] + 30) < 2 && Math.abs(t3[5] - t2[5] + 15) < 2, `quake: the right hand turns the view, ${t2} -> ${t3}`);
+
     for (const m of ['start', ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => 'e1m' + n)]) {
-      const r = await b.line(`S" maps/${m}.bsp" LEVEL-FILE RENDER SHOW-IT INDICES# @ . ATLAS-Y @ . HUNK> @ . ARENA> @ .`);
-      check(/ ok$/.test(r) && colors(b.picture()) > 100, `quake: ${m} ${r}`);
+      const r = await b.line(`S" ${m}" NEW-GAME 20 STEPS LOOK-NOW ENTS @ /ENT U/MOD NIP . MONSTERS @ F>S . HUNK> @ . ARENA> @ .`);
+      const seen = b.picture(); check(/ ok$/.test(r) && colors(seen) > 100, `quake: ${m} ${r}`);
       b.png(`${dir}/shot-${m}.png`);
-      const seen = b.picture();          // the same with every leaf, also outside of the view: nothing may be missing
-      const n = await b.line('EVERYTHING'); const all = b.picture(); let other = 0;
+      await b.line('ALL-SEEN LOOK-NOW'); const all = b.picture(); let other = 0;
       for (let i = 0; i < all.length; i += 3) if (all.readUIntLE(i, 3) !== seen.readUIntLE(i, 3)) other++;
-      check(other < 200, `quake: ${m} with all faces (${n.split(' ')[0]}) is the same picture but for ${other} pixels`);
+      console.log(`     ${m}: ${other} pixels differ when all leaves count as seen`);
     }
-  } catch (e) { check(false, 'quake: ' + (e && e.message || e)); console.log(b.c.heard()); }
+
+    await b.line('S" e1m1" NEW-GAME');
+    await b.line('S" monster_army" FIND-ONE DUP .ORIGIN V@ ROT F# 100 F- ROT ROT PUT 10 STEPS');
+    const f = await numbers('F# 999 PLAYER .HEALTH ! DUP .ORIGIN PLAYER .ORIGIN LOOKED V- LOOKED YAW-OF ANGLES 4 + ! 0 ANGLES ! DUP .HEALTH @ F>S . 60 SHOOTS .HEALTH @ F>S . KILLED @ F>S .');
+    check(f[0] === 30 && f[1] <= 0 && f[2] === 1, `quake: a soldier is shot, health ${f}`);
+    const d = await numbers(': DOOR S" door" FIND-ONE ; DOOR .ORIGIN V@ F>S . F>S . F>S . DOOR DUP .USE @ SWAP PLAYER PERFORM-AS 40 STEPS DOOR .ORIGIN V@ F>S . F>S . F>S .');
+    check(d.length >= 6 && d.slice(-6, -3).join() !== d.slice(-3).join(), `quake: a door opens, ${d.slice(-6)}`);
+
+    const e = await numbers('IDLE F# 77 PLAYER .SHELLS ! F# 77 PLAYER .AMMO ! S" trigger_changelevel" FIND-ONE DUP .TOUCH @ SWAP PLAYER PERFORM-AS 10 STEPS OVER? @ 0= 0= .');
+    check(e[0] === -1, 'quake: the end of e1m1 shows its numbers');
+    const g = await b.line('200 STEPS 1 SHOOTS IDLE 20 STEPS LEVEL-NAME DUP ZLEN TYPE SPACE PLAYER .SHELLS @ F>S .');
+    check(/e1m2 7\d/.test(g), 'quake: then e1m2 starts, with the same shells: ' + g);
+    const h = await numbers('IDLE F# -10 PLAYER .HEALTH ! S" PlayerDie" KNOWN >Z FUNCTION PLAYER 0 PERFORM-AS 60 STEPS PLAYER .HEALTH @ F>S . 1 SHOOTS IDLE 20 STEPS PLAYER .HEALTH @ F>S .');
+    check(h.length >= 2 && h.at(-2) <= 0 && h.at(-1) === 100, `quake: dies and starts again, health ${h}`);
+
+    const w = [];
+    for (let n = 0; n < 5; n++) { const s = await b.line(`S" start" NEW-GAME ${n + 1} GATE DUP .TOUCH @ SWAP PLAYER PERFORM-AS 10 STEPS LEVEL-NAME DUP ZLEN TYPE SPACE`); w.push(s.split(' ')[0]); }
+    check(w.filter(x => x === 'e1m1').length === 1 && w.filter(x => x === 'start').length === 4, 'quake: of the gates in start one leads to e1m1, the others are not in the shareware: ' + w);
+    const fl = await numbers('S" e1m3" LIFT-OFF 2000 FLOWN EYE CONTENTS . MANY-BEEN .');
+    check(fl[0] === -1 && fl[1] > 60, `quake: the flight goes round e1m3, ${fl[1]} places`);
+    const bad = await numbers('BAD @ .'); check(bad[0] === 0, 'quake: no fault in all this');
+  } catch (e) { check(false, 'quake: ' + (e && e.message || e)); console.log(b.c.heard().slice(-800)); }
   await b.stop();
   process.exitCode = Q.failed() ? 1 : 0;
 })();

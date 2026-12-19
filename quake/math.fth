@@ -136,6 +136,7 @@ CODE ABOVE
 : VLENGTH  ( a -- f ) DUP V. FSQRT ;
 : VUNIT    ( a -- length ) \ makes its length 1, or leaves it 0
   DUP VLENGTH DUP F0= IF NIP ELSE 2DUP 1.0 SWAP F/ OVER V* NIP THEN ;
+: ALL+     ( x y z f -- x y z ) >R R@ F+ ROT R@ F+ ROT R> F+ ROT ;
 \ ( a b to -- ) 4 x 4 matrices, 4 columns each: first b, then a: ldp w1,w0,[x23],#8;
 \ add x0,x20,x0; add x1,x20,x1; add x2,x20,x22; ldp q0,q1,[x0]; ldp q2,q3,[x0,#20]; mov w3,#4; 1:
 \ ldr q4,[x1],#10; fmul v5.4s,v0.4s,v4.s[0]; fmla v5.4s,v1.4s,v4.s[1]; fmla v5.4s,v2.4s,v4.s[2];
@@ -156,6 +157,8 @@ CODE >> B84046E0 1AD62816 ;
 CODE W@ 0B160280 79400016 ;
 \ ( a -- n ) with its sign: add w0,w20,w22; ldrsh w22,[x0]
 CODE SW@ 0B160280 79C00016 ;
+\ ( n a -- ) 2 bytes: ldr w0,[x23],#4; add x1,x20,x22; strh w0,[x1]; ldr w22,[x23],#4
+CODE W! B84046E0 8B160281 79000020 B84046F6 ;
 \ ( a n c -- ): ldp w1,w0,[x23],#8; add x0,x20,x0; b 2f; 1: strb w22,[x0],#1; 2: subs w1,w1,#1;
 \ b.ge 1b; ldr w22,[x23],#4
 CODE FILL 28C102E1 8B000280 14000002 38001416 71000421 54FFFFCA B84046F6 ;
