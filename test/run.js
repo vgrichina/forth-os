@@ -12,12 +12,12 @@ function run(name, [qemu, ...args], test) {
   const want = fs.readFileSync(`test/${test}.out`, 'utf8').replace(/^forth-os .*/, 'forth-os ' + name);
   const q = spawn(qemu, ['-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio', ...args],
     { timeout: 20000 });
-  let got = '', err = '';
-  q.stdout.on('data', d => got += d);
+  let got = '', err = '', typed;
+  // once it listens, as a Ctrl-C that comes before that drops what was typed
+  q.stdout.on('data', d => { got += d; if (!typed && got.includes('\n')) typed = q.stdin.end(fs.readFileSync(`test/${test}.in`)); });
   q.stderr.on('data', d => err += d);
   q.on('error', e => err += e);
   q.stdin.on('error', () => {});
-  q.stdin.end(fs.readFileSync(`test/${test}.in`));
   q.on('close', status => {
     got = got.replace(/\r/g, '');
     const ok = status === 0 && got === want;

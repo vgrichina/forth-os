@@ -29,21 +29,19 @@ NATIVE-ON
 : LOOKUP   ( a u -- entry | 0 )
   LATEST @ DUP HIDDEN? IF @ THEN         \ the word being defined
   DUP SEEN @ = IF DROP ELSE DUP FILL-IN SEEN ! THEN  NAME-SLOT @ ;
-: SWITCH   0 ['] FIND 4 + !  ['] LOOKUP ['] FIND ! ;  SWITCH
-FAST SAME?  FAST PARSE-NAME  FAST \  FAST (  FAST UNUMBER  FAST INTERPRET  FAST HEADER  FAST ERASE
+: CELLS-OF ( entry -- a ) NAME + 3 + -4 AND ;   \ which its old callers run
+: SWITCH   ( entry -- ) ['] LOOKUP OVER 4 + !  CELLS-OF  ['] LOOKUP OVER !  0 SWAP 4 + ! ;
+S" FIND" FIND SWITCH
+FAST \  FAST (  FAST UNUMBER  FAST INTERPRET  FAST HEADER  FAST ERASE
 NATIVE-OFF
 
 \ For doom/main.fth, as Doom has its own STRIDE and SHOWN
 : ROW-BYTES STRIDE @ ;
 : PANEL-ROW ( n -- a ) ROW-BYTES * FB @ + ;
-: ALL-CHANGED SHOWN 1F40 FOR FF OVER C! 1+ NEXT DROP ;
-\ The first file is native.fth again: the compiler, translated by itself, is faster
 : DOOM
   SOURCES ?DUP 0= IF ." No WAD" CR EXIT THEN
-  400000 DP !
+  400000 DP !  NATIVE-ON
   BEGIN DUP @ WHILE
-    HEX S" NATIVE-ON" EVALUATE          \ the newest one
-    DUP 4 + 10 TYPE  DUP >R 14 + R@ @ EVALUATE  R> DUP @ + 17 + -4 AND
+    HEX  DUP 4 + 10 TYPE  DUP >R 14 + R@ @ EVALUATE  R> DUP @ + 17 + -4 AND
     -1 SEEN !                            \ a file may hide words
-    NATIVE-OFF                           \ the old one, which the new ; also runs
-  REPEAT DROP CR  S" PLAY" FIND 4 + @ EXECUTE ;
+  REPEAT DROP CR  NATIVE-OFF  S" PLAY" FIND 4 + @ EXECUTE ;

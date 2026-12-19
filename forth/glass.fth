@@ -53,7 +53,7 @@ VARIABLE BUSY
       OVER SWAP ! SWAP DRAW DROP 1
     THEN
   NEXT IF SEND THEN  0 BUSY ! ;
-SHOWN 1F40 FOR FF OVER C! 1+ NEXT DROP
+: ALL-CHANGED SHOWN 1F40 FOR FF OVER C! 1+ NEXT DROP ;  ALL-CHANGED
 
 \ --- buttons: power resets; volume shows or hides the keyboard ---
 VARIABLE STAY                      \ else a minute resets too, in case all is stuck

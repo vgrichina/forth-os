@@ -7,8 +7,8 @@
 HEX
 VARIABLE SDEV  VARIABLE NAM  VARIABLE NABM   \ PCI device, port bases; NABM 0 = no card
 VARIABLE QHEAD  VARIABLE RUNNING
-1900000 CONSTANT BDL                \ 32 descriptors: address, samples
-1910000 CONSTANT PCM                \ their buffers, 4000 bytes each
+2400000 CONSTANT BDL                \ 32 descriptors: address, samples; behind Doom's WAD
+2410000 CONSTANT PCM                \ their buffers, 4000 bytes each
 
 : PCI@    ( dev reg -- n ) SWAP B LSHIFT + 80000000 OR CF8 P! CFC P@ ;
 : AC97?   ( -- f )
@@ -18,7 +18,7 @@ VARIABLE QHEAD  VARIABLE RUNNING
   NABM @ ?DUP IF 0 OVER 1B + PC!  2 SWAP 1B + PC!  1 MS THEN
   0 QHEAD ! 0 RUNNING ! ;
 : SOUND-INIT ( -- f )
-  0 NABM !  RAM-KB @ 7000 < IF 0 ELSE AC97? THEN 0= IF PCM-STOP 0 EXIT THEN
+  0 NABM !  RAM-KB @ 9C00 < IF 0 ELSE AC97? THEN 0= IF PCM-STOP 0 EXIT THEN
   SDEV @ 4 PCI@ FFFF AND 5 OR CFC P!          \ I/O and bus mastering on
   SDEV @ 10 PCI@ FFFC AND NAM !  SDEV @ 14 PCI@ FFFC AND NABM !
   2 NABM @ 2C + P! 14 MS                      \ leave cold reset

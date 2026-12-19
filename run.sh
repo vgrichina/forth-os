@@ -4,14 +4,18 @@
 # ./run.sh folder boots that folder instead, and forgets changes on exit.
 # A system saved with SAVE boots in place of forth/ and disk/sys; press Esc at
 # boot to skip it, RM sys/system.img to drop it.
+# Doom: after tools/getwad.sh a new disk.img has it in /doom. ./run.sh -doom puts it on the
+# disk.img you have, again after changes to doom/, and leaves the other files there alone.
 # Ctrl-O or F10 leaves to the REPL, BYE powers off.
 set -e
+[ "$1" != -doom ] || { add=1; shift; }
 [ -z "$1" ] || folder=$(cd "$1" && pwd)
 cd "$(dirname "$0")"
 if [ -n "$folder" ]; then
   drive="file=fat:$folder,format=raw,snapshot=on"
 else
-  [ -f disk.img ] || qemu-img convert -O raw fat:disk disk.img
+  [ -f disk.img ] || { qemu-img convert -O raw fat:disk disk.img; [ ! -f build/doom1.wad ] || add=1; }
+  [ -z "$add" ] || node tools/disk.js disk.img doom doom/*.fth doom/LICENSE build/doom1.wad
   drive="file=disk.img,format=raw"
 fi
 # Sound card and PC speaker: on a Mac through Core Audio, elsewhere set AUDIO=pa, alsa, ...

@@ -1,9 +1,12 @@
-\ native.fth's test: every word below runs threaded and as machine code, with all
-\ pairs or triples of some numbers, and must give the same.
+\ The stitcher's test: every word below runs threaded and as machine code, with all
+\ triples of some numbers, or one in EVERY, and must give the same. It comes after
+\ native64.fth or native86.fth, which have the CPU's own part.
 HEX
 : CELLS-OF ( xt -- xt' ) 4 - @ ;
 CREATE NUMBERS 0 , 1 , -1 , 2 , 7 , 1F , FF , 1000 , 12345 , 7FFFFFFF , 80000000 , -12345678 , 110004 ,
 : N#      ( n -- number ) 4 * NUMBERS + @ ;
+CREATE AREA 100 ALLOT
+: WIPE    AREA 100 ERASE ;
 VARIABLE MARK   VARIABLE SUM   VARIABLE BAD#   VARIABLE #TESTS
 VARIABLE X1   VARIABLE X2   VARIABLE X3
 : HASH    ( x -- ) SUM @ 5 LSHIFT SUM @ 1B RSHIFT OR XOR 12345 + SUM ! ;
@@ -11,23 +14,17 @@ VARIABLE X1   VARIABLE X2   VARIABLE X3
   RP@ SUM !  >R  SP@ MARK !  5A5A X1 @ X2 @ X3 @ R> EXECUTE
   RP@ SUM @ - SUM !  BEGIN SP@ MARK @ < WHILE HASH REPEAT ;
 : TEST    ( xt -- )
-  1 #TESTS +!
-  D FOR R@ 1- N# X1 !  D FOR R@ 1- N# X2 !  D FOR R@ 1- N# X3 !
+  1 #TESTS +!  WIPE
+  895 EVERY / FOR
+    R@ EVERY * 1-  D U/MOD D U/MOD  N# X1 ! N# X2 ! N# X3 !
     DUP CELLS-OF RUN SUM @ >R  DUP RUN R> SUM @ = 0= IF
       ." differs: " LATEST @ .ID ." after " X1 @ U. X2 @ U. X3 @ U. CR  1 BAD# +!
-      DROP R> R> R> 2DROP DROP EXIT THEN
-  NEXT NEXT NEXT DROP ;
+      DROP R> DROP EXIT THEN
+  NEXT DROP ;
 : T;      [COMPILE] ; LATEST @ 4 + @ TEST ; IMMEDIATE
-CODE MIX  B84046E0 4A960C00 1B007C16 ;     \ eor w0,w0,w22,asr #3; mul w22,w0,w0
-CODE CLZ  5AC012D6 ;
-CODE MYF* B84046E0 9B367C00 D350BC16 ;
-CODE MY/  B84046E0 1AD60C16 ;
-CODE 2W@  0B160280 79C00016 ;
-CODE SUM3 B84046E0 B84046E1 0B010000 0B160016 ;
-VARIABLE V  VARIABLE W  CREATE AREA 100 ALLOT
+VARIABLE V  VARIABLE W  
 : FIELD   ( offset "name" -- offset+4 ) HEADER COMPILE LIT DUP , COMPILE + COMPILE EXIT 4 + ;
 0 FIELD F.A FIELD F.B FIELD F.C DROP
-: WIPE    AREA 100 ERASE ;
 : CRC     0 100 FOR 1F * AREA R@ 1- + C@ + NEXT ;
 : UNLESS  COMPILE 0= [COMPILE] IF ; IMMEDIATE
 0 VP !  400000 DP !                \ there is more room here

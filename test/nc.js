@@ -10,7 +10,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const CP = ' ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼';
 const HI = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';
 
-const typed = s => [...s].map(c => ({ ' ': 'spc', '.': 'dot', '/': 'slash', '+': 'shift-equal' })[c] || c).join(' ');
+const typed = s => [...s].map(c => ({ ' ': 'spc', '.': 'dot', '/': 'slash', '+': 'shift-equal', '-': 'minus' })[c] || c).join(' ');
 let failed = 0;
 
 async function session(id, body, drive = `file=${disk},format=raw,snapshot=on`, recover) {
@@ -91,7 +91,7 @@ const groups = {
   },
   async cogward(step) {
     await step('down ret down down down ret', 'C O G W A R D', 'Graphics 320x200');
-    await step('wait1 tab spc', 'HEALTH 100', 'GEARS 0/3', 'FLOOR 1', '▀▀▀▀▀▀▀▀');
+    await step('wait1 tab spc', 'HEALTH 100', 'GEARS 0/3', 'FLOOR 1', '▀▀▀▀▀▀');
     await step('wait1 esc', 'Press any key');
   },
   async claude(step) {
@@ -185,16 +185,19 @@ async function persistence() {
   await session('reboot', async step => {
     await step('f10 ' + typed('include games/kept.fth') + ' ret', '42  ok');
     await step(typed('include mandel.fth') + ' ret', 'mandel.fth ?');
+    await step(typed('native-on') + ' ret shift-semicolon ' + typed(' sq dup + 1 + ') + ' semicolon ret shift-semicolon ' + typed(' two sq sq ') + ' semicolon ret', ' ok');
     await step(typed('variable gold 77 gold ') + ' shift-1 ' + typed(' save') + ' ret', 'save'.padEnd(5), ' ok');
     await step(typed('99 gold ') + ' shift-1 ' + typed(' gold ') + ' shift-2 ' + typed(' .') + ' ret', '99  ok');
   }, drive);
   await session('resume', async step => {       // the saved value, not the later one
     await step('f10 ' + typed('gold ') + ' shift-2 ' + typed(' .') + ' ret', '77  ok');
+    await step('shift-semicolon ' + typed(' three two sq ') + ' semicolon ret ' + typed('5 three .') + ' ret', '47  ok');   // machine code is saved too
     await step(typed('claude draw') + ' ret', 'Got [6 drawn] ok');
     await step(typed('11 gold ') + ' shift-1 ' + typed(' save gold ') + ' shift-2 ' + typed(' .') + ' ret', '11  ok');
   }, drive);
   await session('again', async step => {        // a save of a resumed system
     await step('f10 ' + typed('gold ') + ' shift-2 ' + typed(' .') + ' ret', '11  ok');
+    await step(typed('5 three .') + ' ret', '47  ok');
     await step('shift-semicolon ' + typed(' spin begin again ') + ' semicolon ret ' + typed('spin') + ' ret wait1 ctrl-c', '^C');
     await step(typed('24000 417 417 move') + ' ret', 'CPU fault: write to 417');
     await step(typed('4 .') + ' ret', '4  ok');

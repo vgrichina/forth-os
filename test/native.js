@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Compare threaded and machine code, on QEMU's ARM board: the words of native.fth
-// here, then random ones. native.js seed repeats a run. Run ./build.sh first.
+// Compare threaded and machine code, on QEMU's ARM board or PC: the words of native.fth
+// here, then random ones, then native2.fth. native.js arm|x86 seed repeats a run.
+// Run ./build.sh first.
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 process.chdir(__dirname + '/../forth');
-let seed = Number(process.argv[2] || Date.now() % 1e6);
+const cpu = process.argv[2] || 'arm', x86 = cpu === 'x86';
+let seed = Number(process.argv[3] || Date.now() % 1e6);
 const random = n => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return Math.floor(seed / 65536) % n; };
 const pick = a => a[random(a.length)];
 console.log('seed', seed);
@@ -55,27 +57,34 @@ text += 'DECIMAL #TESTS @ . ." words, " BAD# @ . ." bad" CR HEX\nNATIVE-OFF\n'
 : BENCH 0 200000 FOR R@ 7 AND IF R@ + ELSE R@ 3 * XOR THEN AREA ! AREA @ 1 RSHIFT NEXT ;
 : TIMED TICKS SWAP EXECUTE DROP TICKS SWAP - ;
 SLOW TIMED ' BENCH TIMED / DECIMAL . ." times as fast" CR
-\\ Ctrl-C in a loop of machine code, and a fault
-HEX : LOOPING BEGIN AGAIN ;  : STRAY -10 V ! 1 V @ ! ;
-' STRAY CATCH . ' LOOPING CATCH . ." still here" CR BYE\n`;
-fs.mkdirSync('../build/platform', { recursive: true });
-fs.writeFileSync('../build/platform/random.fth', text);
-execFileSync('node', ['../tools/cross.js', '../build/platform/n64.img', 'core.fth', 'boot.fth', 'arm64.fth', 'lang.fth', 'virt.fth',
-  'console.fth', 'trap.fth', 'native.fth', '../test/native.fth', '../build/platform/random.fth', 'start.fth'].map(f => f));
-const vm = Buffer.alloc(4096); fs.readFileSync('../build/bootvm64').copy(vm);
-fs.writeFileSync('../build/platform/native.img', Buffer.concat([vm, fs.readFileSync('../build/platform/n64.img')]));
-// Apple's processors run it themselves, which also tests that SYNC is right
-const cpu = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53'];
-const q = spawn('qemu-system-aarch64', ['-M', 'virt', ...cpu, '-display', 'none', '-no-reboot', '-monitor', 'none',
-  '-serial', 'stdio', '-kernel', '../build/platform/native.img'], { timeout: 50000 });
-let got = '';
-q.stdout.on('data', d => { got += d; if (/fault[^]*-1 $/.test(got)) setTimeout(() => q.stdin.write('\x03'), 200); });
+`;
+const dir = '../build/native-' + cpu, files = (list, d) => list.split(' ').map(f => `${d}${f}.fth`);
+fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(dir + '/random.fth', text);
+execFileSync('node', ['../tools/cross.js', dir + '/forth.img', ...files(x86 ? 'core boot x86 lang text pc console guard stitch86 stitch' : 'core boot arm64 lang virt console trap stitch64 stitch', ''),
+  ...files((x86 ? 'native86' : 'native64') + ' native', '../test/'), dir + '/random.fth', '../test/native2.fth', 'start.fth']);
+if (!x86) {
+  const vm = Buffer.alloc(4096); fs.readFileSync('../build/bootvm64').copy(vm);
+  fs.writeFileSync(dir + '/forth.img', Buffer.concat([vm, fs.readFileSync(dir + '/forth.img')]));
+}
+// Apple's processors run ARM code themselves, which also tests that SYNC is right
+const own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
+const machine = x86 ? ['qemu-system-i386', '-kernel', '../build/bootvm', '-initrd', dir + '/forth.img']
+  : ['qemu-system-aarch64', '-M', 'virt', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53'], '-kernel', dir + '/forth.img'];
+const q = spawn(machine[0], [...machine.slice(1), '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { timeout: 50000 });
+let got = '', loops = 0, over;
+q.stdout.on('data', d => {
+  got += d;
+  const n = (got.match(/LOOP\?/g) || []).length;       // each waits for a Ctrl-C
+  if (n > loops) { loops = n; setTimeout(() => q.stdin.write('\x03'), 200); }
+  if (/the end|\S \?\r/.test(got.slice(-400))) over ??= q.stdin.write('BYE\r');
+});
 q.stderr.on('data', d => got += d);
 q.on('close', () => {
   got = got.replace(/\r/g, '');
-  fs.writeFileSync('../build/platform/native.out', got);
-  const ok = /^\d+ words, 0 bad$/m.test(got) && got.includes('still here') && got.includes('^C');
-  console.log(got.slice(-1500));
-  console.log(ok ? 'PASS' : 'FAIL', 'native code');
-  process.exitCode = ok ? 0 : 1;
+  fs.writeFileSync(dir + '/out', got);
+  const missing = ['170 words, 0 bad\n', 'CPU fault: write to', ...x86 ? ['Stack overflow\n-1 Stack overflow\n-1'] : [], ...fs.readFileSync('../test/native.out', 'utf8').trim().split('\n')].filter(s => !got.includes(s));
+  if (missing.length) console.log(got.slice(-1500));
+  console.log(missing.length ? 'FAIL' : 'PASS', cpu, 'native code', (got.match(/.* times as fast/) || [])[0], missing.join(' | '));
+  process.exitCode = missing.length ? 1 : 0;
 });
