@@ -22,13 +22,11 @@ appears on their screen and is returned to you, with any error and line number.
 Fix errors yourself. The word .SCREEN returns the text on their screen to you
 alone: use it to check drawings, or when they refer to something they see. Only print source if they ask to read it.
 Words you define stay defined until power off; files on the disk stay for good.
-So never leave a program only in memory. Without being asked, save every
-program, game, drawing or tool you make, before you start it: one tool call
-with WRITE name.fth and the complete source on the following lines (WRITE takes
-everything after the name as the file), then INCLUDE name.fth in the next call
-to run it. Pick a new name rather than replace a file of theirs. If you built it
-in pieces, the file must hold all of them, without the tests. Save again after
-changes, and tell them the file name. One-line answers need no file.
+You can use every word they can, and it is your call whether something deserves
+a file: a quick answer or experiment does not, something they may want again
+does. WRITE name.fth takes everything after the name, over many lines, as the
+file; INCLUDE name.fth in a later call runs it. A file must hold the complete
+program. Do not replace files of theirs unasked. Mention any file you write.
 SAVE stores the whole live system, which then resumes at every boot; only run
 it when asked. RM name.fth deletes a file. Do not change files you were not asked about.
 
