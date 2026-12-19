@@ -70,10 +70,10 @@ const groups = {
     await step('down f3', 'VFAT long name entries');
     await step('esc up ret down down ret', ' C:\\rom ', 'boot.fth', 'console.fth', 'fat.fth', 'core.fth');
     await step('down f3', 'the rest of the language');
-    await step('esc tab end ret', 'forth-os commander');
+    await step('esc tab end up ret', 'forth-os commander');
   },
   async run(step) {
-    await step('down down down down ret', 'C:\\>hello.fth', 'Hello from a file!', 'Press any key');
+    await step('down down down down down ret', 'C:\\>hello.fth', 'Hello from a file!', 'Press any key');
     await step('spc ' + typed('2 3 + .') + ' ret', 'Hello from a file!', '5 ', 'Press any key');
     await step('spc ' + typed('foo') + ' ret', 'foo ?', 'Press any key');
     await step('spc ctrl-o ' + typed('see spaces') + ' ret', '0 MAX >R R@ 0BRANCH >7 SPACE R> 1- >R BRANCH >-8 R> DROP EXIT');
@@ -117,7 +117,7 @@ const groups = {
     await step('f10 ' + typed('cp hello.fth docs') + ' ret ' + typed('include docs/hello.fth') + ' ret', 'Hello from a file!');
     await step(typed('mv docs/hello.fth hi.fth') + ' ret ' + typed('include docs/hello.fth') + ' ret', 'hello.fth ?');
     await step(typed('cp hello.fth hi.fth') + ' ret', 'hi.fth EXISTS ?');
-    await step('ctrl-o tab down down ret tab end f5', 'Copy readme.txt to');
+    await step('ctrl-o tab down down ret tab end up f5', 'Copy readme.txt to');
     await step('ret', 'READ ONLY ?', 'Press any key');
     await step('spc f6', 'Move ');
     await step('esc f10 ' + typed('include hi.fth') + ' ret', 'Hello from a file!');
@@ -134,6 +134,13 @@ const groups = {
     await step('ctrl-c ' + typed('6 .') + ' ret', '6  ok');
     await step(typed('include games/cogward.fth') + ' ret wait1 spc', 'HEALTH 100');
     await step('wait1 ctrl-c wait1 ' + typed('5 .') + ' ret', '5  ok');
+  },
+  async tracker(step) {
+    await step('f10 ' + typed('include tracker.fth') + ' ret', 'forth-os demo', 'EDIT');
+    await step('spc', 'SONG');
+    await step('wait1 ctrl-c wait1 ' + typed('5 .') + ' ret', '5  ok');
+    await step(typed('tracker') + ' ret', 'forth-os demo', 'EDIT');
+    await step('esc ' + typed('6 .') + ' ret', '6  ok');
   },
   async stopping(step) {
     await step('f10 ' + typed('claude think') + ' ret', 'Thinking 1s');

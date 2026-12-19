@@ -14,6 +14,8 @@ else is Forth.
     disk/sys/see.fth   decompiler
     disk/sys/write.fth   WRITE and RM files
     disk/sys/cp.fth      CP and MV, also F5 and F6 in the commander
+    disk/sys/sound.fth   AC97 sound card and PC speaker
+    disk/sys/mod.fth     MOD player and pattern editor, run by tracker.fth
     disk/sys/save.fth    SAVE the running system
     disk/sys/claude.fth  talk to Claude Code on the host
     tools/hex.sh       strips comments from the hex

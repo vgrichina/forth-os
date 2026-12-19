@@ -21,6 +21,7 @@ Type any Forth at the prompt below the panels, or in the REPL:
                            every boot then resumes from it
   RM sys/system.img        forget that, and boot from sys/init.fth again
   CP a.txt docs            copy into a directory or to a new name; MV moves
+  INCLUDE tracker.fth      music tracker with a demo song; TRACK x.mod after that
   CLAUDE draw a tree       ask Claude, who can run Forth here; Esc stops
 
   rom       read-only sources built into the boot image
