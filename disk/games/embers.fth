@@ -1,0 +1,396 @@
+\ embers.fth: EMBER SHIFT, a lane-crossing game in 256 colours.
+\ Wick, a robot with a lantern for a head, keeps the foundry boiler burning.
+\ Fetch coal at the top and bring it down to the boiler before it goes cold.
+\ Dodge the ore carts, cross the slag on the drifting plates, and keep off the
+\ steam vents. Three coals end a shift; each shift has new lanes. The game is
+\ over when the fire goes out or the spare robots run out.
+\ Arrows or WASD hop, Esc quits. Needs QEMU's standard VGA.
+\ Written by Claude in the box.
+HEX
+: NEW-PAGE 1000 HERE FFF AND - ALLOT ; \ QEMU is slow if data is next to code
+NEW-PAGE
+CODE D@P   89DA ED 89C3 ;
+CODE D!P   89DA 58 EF 5B ;
+\ Pictures in memory have 512 bytes a row: 96 spare, 320 shown, 96 spare
+\ CPY ( from to cells -- )   BOXF ( a w h c -- )
+CODE CPY   5A 58 56 57 51 8D3407 8D3C17 89D9 F3A5 59 5F 5E 5B ;
+CODE BOXF  5A 58 57 037C2404 51 93
+  85D2 7E0F 89D9 F3AA 81C700020000 29DF 4A EBED 59 5F 58 5B ;
+\ STAMP ( sprite to -- ) 16x16, colour 0 is a hole
+CODE STAMP 58 56 57 51 8D3407 01DF BA10000000
+  B910000000 AC 84C0 7402 8807 47 49 75F5 81C7F0010000 4A 75E7 59 5F 5E 5B ;
+\ LIGHTEN ( pb -- ) look up each pixel by its light: map, tables, to, -, rows
+CODE LIGHTEN 01FB 56 57 51 55 8B33 01FE 8B6B04 01FD 8B5310 037B08
+  B940010000 31C0 8A26 8A07 8A440500 AA 46 49 75F3
+  81C640010000 81C7C0000000 4A 75DD 5D 59 5F 5E 5B ;
+\ DOUBLE ( from to -- ) 320x240 to the 640x480 screen
+CODE DOUBLE 58 56 57 51 8D3407 01DF BAF0000000
+  B940010000 AC 88C4 66898780020000 66AB 49 75F1
+  81C780020000 81C6C0000000 4A 75DD 59 5F 5E 5B ;
+NEW-PAGE
+C00000 CONSTANT BACK             \ what stands still
+C20000 CONSTANT BUFR             \ the frame being made
+C40000 CONSTANT GLOW             \ 640x480 light levels around the lantern
+CA0000 CONSTANT LUTS             \ 16 levels of 256 colours
+CA2000 CONSTANT FNT
+CA5000 CONSTANT PB
+CA6000 CONSTANT SPRITES
+A0000 PHYS CONSTANT GRAPH
+DECIMAL
+
+\ --- display: the mode switch is from ray.fth ---
+CREATE REGS 64 ALLOT   CREATE TCOLS 768 ALLOT   ALIGN
+VARIABLE LFB   VARIABLE PORT   VARIABLE KEPT
+: VBE!    ( n reg -- ) 462 PW! 463 PW! ;
+: FIND-VGA 0 LFB !
+  32 FOR
+    R@ 1- 11 LSHIFT -2147483648 OR DUP 3320 D!P 3324 D@P 286331444 = IF
+      16 + 3320 D!P 3324 D@P -16 AND PHYS 327680 + LFB !
+    ELSE DROP THEN
+  NEXT
+  LFB @ 0= IF S" NEEDS THE QEMU STANDARD VGA" ERROR THEN ;
+: KEEP-REGS ( n port a -- ) KEPT ! PORT !
+  FOR R@ 1- PORT @ PC!  PORT @ 1+ PC@ KEPT @ R@ + 1- C! NEXT ;
+: PUT-REGS ( n port a -- ) KEPT ! PORT !
+  DUP FOR DUP R@ - DUP PORT @ PC!  KEPT @ + C@ PORT @ 1+ PC! NEXT DROP ;
+: SEQ!    ( v i -- ) 964 PC! 965 PC! ;
+: GC!     ( v i -- ) 974 PC! 975 PC! ;
+: KEEP-TEXT
+  5 964 REGS KEEP-REGS  9 974 REGS 8 + KEEP-REGS  25 980 REGS 20 + KEEP-REGS
+  4 2 SEQ! 7 4 SEQ! 2 4 GC! 0 5 GC! 4 6 GC!   \ the font is in plane 2
+  GRAPH FNT 8192 MOVE
+  5 964 REGS PUT-REGS  9 974 REGS 8 + PUT-REGS
+  0 967 PC! TCOLS 768 FOR 969 PC@ OVER C! 1+ NEXT DROP ;
+: TEXT
+  0 4 VBE!  17 980 PC! REGS 37 + C@ 127 AND 981 PC!
+  5 964 REGS PUT-REGS  9 974 REGS 8 + PUT-REGS  25 980 REGS 20 + PUT-REGS
+  0 968 PC! TCOLS 768 FOR COUNT 969 PC! NEXT DROP ;
+
+\ --- colours: hue + 16 * shade. Shade 15 glows: the dark does not dim it ---
+CREATE RGBS
+20 C, 19 C, 24 C,  16 C, 20 C, 34 C,  16 C, 36 C, 20 C,  12 C, 38 C, 40 C,
+46 C, 14 C,  8 C,  34 C, 21 C, 12 C,  54 C, 31 C, 14 C,  46 C, 48 C, 54 C,
+28 C, 29 C, 34 C,  24 C, 34 C, 54 C,  34 C, 58 C, 30 C,  44 C, 58 C, 63 C,
+63 C, 27 C,  6 C,  52 C, 42 C, 28 C,  63 C, 54 C, 20 C,  63 C, 63 C, 60 C,
+: GRAPHICS
+  0 4 VBE!  640 1 VBE!  480 2 VBE!  8 3 VBE!
+  193 4 VBE!  0 8 VBE!  512 9 VBE!
+  0 968 PC! 256 FOR 256 R@ - DUP 15 AND 3 * RGBS + SWAP 4 RSHIFT ( rgb shade )
+    3 FOR OVER C@ OVER * 14 / 63 MIN 969 PC! SWAP 1+ SWAP NEXT 2DROP NEXT ;
+VARIABLE LV
+: MAKE-LUTS 16 FOR R@ 1- LV ! 256 FOR
+    R@ 1- DUP 4 RSHIFT DUP 15 = 0= IF LV @ * 15 / THEN 16 * SWAP 15 AND +
+    LV @ 256 * R@ 1- + LUTS + C! NEXT NEXT ;
+: ISQRT   ( n -- r ) 0 BEGIN 2DUP DUP * > WHILE 1+ REPEAT NIP ;
+CREATE FADE 640 ALLOT            \ light by distance squared / 256
+: MAKE-GLOW
+  640 FOR R@ 1- 256 * ISQRT 56 - 0 MAX 10 / 15 SWAP - 8 MAX FADE R@ 1- + C! NEXT
+  480 FOR R@ 241 - DUP * LV !  R@ 1- 640 * GLOW + 640 FOR
+      R@ 320 - DUP * LV @ + 8 RSHIFT FADE + C@ OVER C! 1+ NEXT DROP NEXT ;
+
+\ --- drawing ---
+VARIABLE DST   VARIABLE BW
+VARIABLE SEED  PIT 1+ SEED !
+: RANDOM  ( n -- 0..n-1 )
+  SEED @ 1103515245 * 12345 + DUP SEED ! 16 RSHIFT SWAP U/MOD DROP ;
+: XY      ( x y -- a ) 512 * + 96 + DST @ + ;
+: BOX     ( x y w h colour -- ) >R >R >R XY R> R> R> BOXF ;
+: SH      ( hue shade -- colour ) 16 * + ;
+: PICK2   ( ... n -- x ) 4 * SP@ + @ ;      \ 0 is the top
+VARIABLE GX VARIABLE GY VARIABLE GC VARIABLE GS VARIABLE GA VARIABLE GR
+: GLYPH   ( c -- ) 32 * FNT + GA !
+  16 FOR 16 R@ - GR !  GA @ GR @ + C@ 8 FOR DUP 128 AND IF
+      GX @ 8 R@ - GS @ * +  GY @ GR @ GS @ * +  GS @ GS @ GC @ BOX THEN
+    2* NEXT DROP NEXT  GS @ 8 * GX +! ;
+: LETTERS ( a u -- ) FOR COUNT GLYPH NEXT DROP ;
+: WRITING ( a u x y colour scale -- ) GS ! GC ! GY ! GX ! LETTERS ;
+: CENTRED ( a u y colour scale -- ) GS ! GC ! GY ! DUP 4 * GS @ * 160 SWAP - GX ! LETTERS ;
+CREATE DIGITS 8 ALLOT
+: 5DIGITS ( n -- a u ) 5 FOR 10 U/MOD SWAP 48 + DIGITS R@ 1- + C! NEXT DROP DIGITS 5 ;
+
+\ --- Wick, seen from the front, the back and the side; E is lantern light ---
+CREATE ART
+ROW, ......7777......
+ROW, .....7EEEE7.....
+ROW, ....7EFEEFE7....
+ROW, ....7E1EE1E7....
+ROW, ....7EEEEEE7....
+ROW, .....777777.....
+ROW, ....66666666....
+ROW, ...6666DD6666...
+ROW, ...7.66DD66.7...
+ROW, ...7.666666.7...
+ROW, .....666666.....
+ROW, .....66..66.....
+ROW, .....88..88.....
+ROW, .....88..88.....
+ROW, ....888..888....
+ROW, ................
+ROW, ......7777......
+ROW, .....7EEEE7.....
+ROW, ....7EEEEEE7....
+ROW, ....7EE77EE7....
+ROW, ....7EE77EE7....
+ROW, .....777777.....
+ROW, ....66666666....
+ROW, ...6665555666...
+ROW, ...7.655556.7...
+ROW, ...7.655556.7...
+ROW, .....666666.....
+ROW, .....66..66.....
+ROW, .....88..88.....
+ROW, .....88..88.....
+ROW, ....888..888....
+ROW, ................
+ROW, ......7777......
+ROW, .....7EEEE7.....
+ROW, ....7EEEEFE7....
+ROW, ....7EEEE1E7....
+ROW, ....7EEEEEE7....
+ROW, .....777777.....
+ROW, .....666666.....
+ROW, ....56666666....
+ROW, ....5666D666....
+ROW, ....566677......
+ROW, .....666666.....
+ROW, ......6666......
+ROW, ......8888......
+ROW, .....88..88.....
+ROW, .....88..888....
+ROW, ................
+: MAKE-SPRITES \ 0 front, 1 back, 2 right, 3 left
+  768 FOR ART R@ 1- + C@ DUP 46 = IF DROP 0 ELSE
+      DIGIT DUP 14 = IF 15 ELSE 12 THEN SH THEN SPRITES R@ 1- + C! NEXT
+  256 FOR SPRITES 512 + R@ 1- + C@  SPRITES 768 + R@ 1- 15 XOR + C! NEXT ;
+
+\ --- lanes: 0 is the coal face, 13 the boiler deck ---
+0 CONSTANT WALKWAY   1 CONSTANT RAILS   2 CONSTANT SLAG
+106496 CONSTANT LOOP1            \ a lane repeats after 416 pixels, 256 each
+VARIABLE L
+: LANES   CREATE 56 ALLOT ;
+LANES KINDS   LANES SPEEDS   LANES MOVED   LANES WIDTHS   LANES COUNTS   LANES LOOSE
+: HERE1   ( lanes -- a ) L @ 4 * + ;
+VARIABLE SHIFT1   VARIABLE CLOCK1   VARIABLE SIDE
+: SET-LANE ( kind -- )
+  KINDS HERE1 !  LOOP1 2 / RANDOM 2* MOVED HERE1 !  18 RANDOM 1+ LOOSE HERE1 !
+  SIDE @ NEGATE SIDE !
+  80 SHIFT1 @ 14 * + 90 RANDOM + 330 MIN SIDE @ * SPEEDS HERE1 !
+  KINDS HERE1 @ RAILS = IF
+    2 RANDOM 2 + WIDTHS HERE1 !  SHIFT1 @ 4 < IF 2 ELSE 3 THEN COUNTS HERE1 !
+  ELSE 4 SHIFT1 @ 5 > + 2 RANDOM + WIDTHS HERE1 !  3 COUNTS HERE1 ! THEN ;
+: MAKE-LANES \ three groups of 3 or 4 lanes with walkways between
+  14 FOR R@ 1- L ! WALKWAY SET-LANE NEXT
+  3 RANDOM  SIDE @ 0= IF 1 SIDE ! THEN  1 L !
+  3 FOR DUP R@ 1- = IF 4 ELSE 3 THEN
+    R@ SHIFT1 @ + 1 AND IF RAILS ELSE SLAG THEN SWAP
+    FOR DUP SET-LANE 1 L +! NEXT DROP  1 L +! NEXT DROP ;
+: THING-X ( i -- x ) \ left edge of cart or plate i in lane L
+  DUP LOOP1 * COUNTS HERE1 @ /  SWAP 37 * LOOSE HERE1 @ MOD 256 * +
+  MOVED HERE1 @ + LOOP1 MOD 8 RSHIFT 96 - ;
+: MOVE-LANES 14 FOR R@ 1- L !
+    MOVED HERE1 @ SPEEDS HERE1 @ + LOOP1 + LOOP1 MOD MOVED HERE1 ! NEXT ;
+: VENT-X  ( i -- x ) 150 * LOOSE HERE1 @ 6 * + 24 + ;
+: STEAM   ( -- 0 quiet | 1 hissing | 2 blowing )
+  SHIFT1 @ 2 < IF 0 EXIT THEN
+  CLOCK1 @ L @ 47 * + 210 MOD DUP 35 < IF DROP 1 ELSE 80 < IF 2 ELSE 0 THEN THEN ;
+
+\ --- sound: PC speaker ---
+VARIABLE SDIV VARIABLE SLIDE VARIABLE SLEFT VARIABLE NOISY
+: HUSH   97 PC@ 252 AND 97 PC! ;
+: SOUND  ( div slide frames noisy -- ) NOISY ! SLEFT ! SLIDE ! SDIV ! ;
+: SPEAK  SLEFT @ 0= IF HUSH EXIT THEN  -1 SLEFT +!
+  SDIV @ NOISY @ IF DUP RANDOM + THEN  SLIDE @ SDIV +!
+  182 67 PC! DUP 66 PC! 8 RSHIFT 66 PC!  97 PC@ 3 OR 97 PC! ;
+
+\ --- sparks: x y vx vy life colour ---
+CREATE SPARKS 1152 ALLOT   VARIABLE S
+: BURST  ( x y n colour -- ) SWAP FOR ( x y colour )
+    48 RANDOM 24 * SPARKS + S !
+    2 PICK2 256 * S @ !  OVER 256 * S @ 4 + !
+    900 RANDOM 450 - S @ 8 + !  900 RANDOM 700 - S @ 12 + !
+    20 RANDOM 12 + S @ 16 + !  DUP S @ 20 + ! NEXT 2DROP DROP ;
+: SHOW-SPARKS 48 FOR R@ 1- 24 * SPARKS + S !  S @ 16 + @ IF
+    -1 S @ 16 + +!  S @ 8 + @ S @ +!  S @ 12 + @ S @ 4 + +!  30 S @ 12 + +!
+    S @ @ 256 / DUP -60 380 WITHIN  S @ 4 + @ 256 / DUP 16 238 WITHIN ROT AND
+    IF 2 2 S @ 20 + @ BOX ELSE 2DROP THEN THEN NEXT ;
+
+\ --- state ---
+VARIABLE PX VARIABLE PL VARIABLE FROMX VARIABLE FROMY VARIABLE HOP VARIABLE FACE
+VARIABLE SPARES VARIABLE SCORE VARIABLE BEST VARIABLE FIRE VARIABLE HEAT
+VARIABLE CARRY VARIABLE FED VARIABLE DEAD VARIABLE KEYED VARIABLE PLAYING VARIABLE STALE-HUD
+CREATE HEAPS 12 ALLOT   CREATE TAKEN 12 ALLOT
+30000 CONSTANT FULL
+: FULL-HEAT ( -- n ) 760 SHIFT1 @ 30 * - 420 MAX ;
+: LANE-Y ( lane -- y ) 16 * 16 + ;
+: PIX    ( -- x ) PX @ 256 / ;
+
+\ --- what stands still ---
+: SPECKLE ( y n colour -- ) SWAP FOR 310 RANDOM 2 PICK2 14 RANDOM +
+    3 RANDOM 2 + 2 4 PICK2 BOX NEXT 2DROP ;
+: PAVE    ( y -- ) \ iron walkway
+  DUP -96 SWAP 512 16 0 7 SH BOX
+  27 FOR R@ 1- 16 * 48 - OVER 1+ 15 14 8 7 SH BOX
+    R@ 1- 16 * 46 - OVER 3 + 11 10 8 5 SH BOX NEXT
+  DUP -96 SWAP 512 1 7 9 SH BOX  15 + -96 SWAP 512 1 0 3 SH BOX ;
+: TRACK   ( y -- )
+  DUP -96 SWAP 512 16 0 4 SH BOX  DUP 20 0 7 SH SPECKLE
+  40 FOR R@ 1- 12 * 48 - OVER 2 + 5 13 5 7 SH BOX NEXT
+  DUP 4 + -96 SWAP 512 2 7 10 SH BOX  12 + -96 SWAP 512 2 7 10 SH BOX ;
+: MELT    ( y -- )
+  DUP -96 SWAP 512 16 4 15 SH BOX  DUP 16 12 15 SH SPECKLE
+  DUP 12 4 8 SH SPECKLE  5 4 5 SH SPECKLE ;
+: PAINT-LANES
+  BACK DST !  -96 0 512 240 0 2 SH BOX
+  14 FOR R@ 1- DUP L ! LANE-Y
+    KINDS HERE1 @ DUP RAILS = IF DROP TRACK ELSE SLAG = IF MELT ELSE
+      DUP PAVE
+      L @ 0 13 WITHIN L @ AND IF SHIFT1 @ 1 > IF 2 FOR
+        R@ 1- VENT-X OVER 4 + 14 8 0 2 SH BOX  R@ 1- VENT-X 2 + OVER 6 + 10 1 7 8 SH BOX
+        R@ 1- VENT-X 2 + OVER 9 + 10 1 7 8 SH BOX NEXT THEN THEN DROP THEN THEN NEXT
+  \ the boiler, at the bottom
+  140 222 40 18 6 8 SH BOX  142 224 36 14 6 11 SH BOX  148 226 24 12 0 2 SH BOX ;
+: PAINT-HUD
+  BACK DST !  -96 0 512 16 1 4 SH BOX  0 15 320 1 6 10 SH BOX
+  SCORE @ 5DIGITS 4 0 15 14 SH 1 WRITING
+  S" SHIFT" 56 0 7 12 SH 1 WRITING  SHIFT1 @ 5DIGITS DROP 3 + 2 104 0 15 14 SH 1 WRITING
+  S" FIRE" 136 0 7 12 SH 1 WRITING  170 3 74 10 0 1 SH BOX
+  SPARES @ 1- 0 MAX 5 MIN FOR R@ 12 * 244 + 3 9 8 7 12 SH BOX
+    R@ 12 * 246 + 4 5 6 14 15 SH BOX  R@ 12 * 246 + 12 5 2 6 12 SH BOX NEXT
+  0 STALE-HUD ! ;
+
+
+\ --- what moves ---
+VARIABLE X VARIABLE Y VARIABLE W
+: PART    ( dx dy w h colour -- ) >R >R >R  Y @ + SWAP X @ + SWAP R> R> R> BOX ;
+: CART    ( x y -- ) Y ! X !  WIDTHS HERE1 @ 16 * W !
+  0 3 W @ 10 5 6 SH PART          1 4 W @ 2 - 7 6 11 SH PART
+  3 1 W @ 6 - 4 8 10 SH PART      6 0 W @ 13 - 2 8 13 SH PART
+  4 11 5 5 7 8 SH PART            W @ 9 - 11 5 5 7 8 SH PART
+  SPEEDS HERE1 @ 0< IF -1 ELSE W @ 2 - THEN 5 3 4 14 15 SH PART ;
+: PLATE   ( x y -- ) Y ! X !  WIDTHS HERE1 @ 16 * W !
+  0 1 W @ 14 7 5 SH PART  1 1 W @ 2 - 12 9 11 SH PART  3 3 W @ 6 - 8 9 8 SH PART
+  WIDTHS HERE1 @ FOR R@ 16 * 9 - 6 2 2 7 14 SH PART NEXT ;
+: PUFFS   ( y -- ) Y !  STEAM DUP 0= IF DROP EXIT THEN
+  2 FOR R@ 1- VENT-X X !
+    DUP 2 = IF 12 ELSE 3 THEN FOR
+      14 RANDOM OVER 2 = IF 14 RANDOM 4 - ELSE 5 RANDOM 6 + THEN
+      2 RANDOM 2 + DUP 11 10 RANDOM 5 + SH PART NEXT NEXT DROP ;
+: SHOW-LANES 14 FOR R@ 1- L !
+    KINDS HERE1 @ WALKWAY = IF L @ 0 13 WITHIN L @ AND IF L @ LANE-Y PUFFS THEN ELSE
+      COUNTS HERE1 @ FOR R@ 1- THING-X L @ LANE-Y
+        KINDS HERE1 @ RAILS = IF CART ELSE PLATE THEN NEXT THEN NEXT ;
+: HEAP-X  ( i -- x ) 4 * HEAPS + @ ;
+: SHOW-HEAPS 3 FOR R@ 1- 4 * TAKEN + @ 0= IF
+    R@ 1- HEAP-X X ! 16 Y !
+    1 10 14 5 4 9 SH PART  3 6 10 5 12 9 SH PART  6 3 5 4 12 15 SH PART
+    4 8 2 2 14 15 SH PART  10 10 2 2 12 15 SH PART THEN NEXT ;
+: SHOW-BOILER \ the fire behind the door
+  FIRE @ 10 * FULL / 1+ 10 MIN DUP 150 SWAP 238 SWAP - ROT 20 SWAP 12 15 SH BOX
+  FIRE @ 6 * FULL / 1+ 6 MIN DUP 154 SWAP 238 SWAP - ROT 12 SWAP 14 15 SH BOX ;
+: WICK-AT ( -- x y ) \ between two places while hopping
+  PIX FROMX @ PIX - HOP @ * 6 / +
+  PL @ LANE-Y DUP FROMY @ SWAP - HOP @ * 6 / +  HOP @ 6 HOP @ - * - ;
+: SHOW-WICK
+  DEAD @ IF EXIT THEN  WICK-AT Y ! X !
+  HOP @ IF 3 14 HOP @ 6 HOP @ - * + 10 2 0 1 SH PART THEN
+  SPRITES FACE @ 256 * + X @ Y @ XY STAMP
+  CARRY @ IF  5 -5 6 5 12 15 SH PART  6 -4 2 2 14 15 SH PART
+    1 -9 14 3 0 1 SH PART  1 -9 HEAT @ 14 * FULL-HEAT / 1 MAX 14 MIN 3
+    HEAT @ 4 * FULL-HEAT < IF CLOCK1 @ 4 AND IF 15 ELSE 4 THEN ELSE 12 THEN 15 SH PART THEN ;
+: SHOW-FIRE 171 4 72 FIRE @ * FULL / 0 MAX 72 MIN 8
+  FIRE @ 4 * FULL < CLOCK1 @ 8 AND AND IF 15 ELSE 12 THEN 15 SH BOX ;
+: LANTERN \ the light spreads from Wick
+  WICK-AT  16 - 240 SWAP 8 + - 640 *  SWAP 8 + 320 SWAP - + GLOW + PB !
+  LUTS PB 4 + !  BUFR 8288 + PB 8 + !  224 PB 16 + !  PB LIGHTEN ;
+: SHOW    BUFR 96 + LFB @ DOUBLE ;
+: FRAME
+  STALE-HUD @ IF PAINT-HUD THEN
+  BACK BUFR 30720 CPY  BUFR DST !
+  SHOW-LANES SHOW-HEAPS SHOW-BOILER SHOW-WICK SHOW-SPARKS LANTERN SHOW-FIRE ;
+
+\ --- rules ---
+: NEW-HEAPS TAKEN 12 ERASE 3 FOR R@ 1- 104 * 5 RANDOM 16 * + 8 +
+    HEAPS R@ 1- 4 * + ! NEXT ;
+: READY   200 256 * PX ! 13 PL ! 0 HOP ! 1 FACE ! 0 CARRY ! 0 KEYED ! 0 DEAD !
+  PIX FROMX ! 13 LANE-Y FROMY ! ;
+: NEW-SHIFT 1 SHIFT1 +! 0 FED ! MAKE-LANES NEW-HEAPS READY PAINT-LANES
+  FULL FIRE ! 1 STALE-HUD ! ;
+: NEW-GAME 4 SPARES ! 0 SCORE ! 0 SHIFT1 ! 1 SIDE ! 1 PLAYING !
+  SPARKS 1152 ERASE NEW-SHIFT ;
+: POINTS  ( n -- ) SCORE @ + 99999 MIN SCORE ! SCORE @ BEST @ MAX BEST ! 1 STALE-HUD ! ;
+: PUT-BACK CARRY @ IF 0 CARRY @ 1- 4 * TAKEN + ! 0 CARRY ! THEN ;
+: LOSE    ( colour -- ) DEAD @ IF DROP EXIT THEN
+  PIX 8 + PL @ LANE-Y 8 + 24 3 PICK2 BURST  PIX 8 + PL @ LANE-Y 8 + 8 14 15 SH BURST DROP
+  PUT-BACK 70 DEAD ! -1 SPARES +! 1 STALE-HUD ! 5000 260 26 1 SOUND ;
+: UNDER?  ( left right -- f ) \ is something over this part of Wick?
+  W ! X !  0 COUNTS HERE1 @ FOR
+    R@ 1- THING-X DUP PIX W @ + <  SWAP WIDTHS HERE1 @ 16 * + PIX X @ + > AND OR NEXT ;
+: SCALDED? ( -- f ) STEAM 2 = IF
+    0 2 FOR R@ 1- VENT-X PIX - ABS 11 < OR NEXT ELSE 0 THEN ;
+: TAKE-COAL CARRY @ IF EXIT THEN  3 FOR
+    R@ 1- 4 * TAKEN + @ 0= R@ 1- HEAP-X PIX - ABS 13 < AND CARRY @ 0= AND IF
+      R@ CARRY ! 1 R@ 1- 4 * TAKEN + ! FULL-HEAT HEAT !  900 -50 8 0 SOUND THEN NEXT ;
+: FEED    PIX 152 - ABS 17 < CARRY @ AND IF
+    0 CARRY ! 1 FED +!  100 HEAT @ 4 / + POINTS  FIRE @ 11000 + FULL MIN FIRE !
+    160 224 26 12 15 SH BURST 1400 -60 16 0 SOUND
+    FED @ 3 = IF FIRE @ 100 / SHIFT1 @ 100 * + POINTS 1200 -50 20 0 SOUND NEW-SHIFT THEN THEN ;
+: LANDED  \ what happens where Wick stands
+  KINDS HERE1 @ RAILS = IF 4 12 UNDER? IF 7 13 SH LOSE THEN EXIT THEN
+  KINDS HERE1 @ SLAG = IF
+    SPEEDS HERE1 @ PX +!
+    8 8 UNDER? 0= PIX -8 312 WITHIN 0= OR IF 4 15 SH LOSE THEN EXIT THEN
+  PL @ 0= IF TAKE-COAL EXIT THEN  PL @ 13 = IF FEED EXIT THEN
+  SCALDED? IF 11 14 SH LOSE THEN ;
+: JUMP    ( dx dy face -- )
+  FACE !  PIX FROMX !  PL @ LANE-Y FROMY !
+  PL @ + 0 MAX 13 MIN PL !  256 * PX @ + 0 MAX 77824 MIN PX !
+  6 HOP !  SLEFT @ 0= IF 2400 -200 3 0 SOUND THEN ;
+: STEER   ( key -- )
+  DUP 96 > OVER 123 < AND IF 32 - THEN
+  DUP 200 = OVER 87 = OR IF DROP   0 -1 1 JUMP EXIT THEN
+  DUP 208 = OVER 83 = OR IF DROP   0  1 0 JUMP EXIT THEN
+  DUP 203 = OVER 65 = OR IF DROP -16  0 3 JUMP EXIT THEN
+  DUP 205 = SWAP    68 = OR IF    16  0 2 JUMP THEN ;
+: STEP1   1 CLOCK1 +!  MOVE-LANES
+  DEAD @ IF -1 DEAD +! DEAD @ 0= IF SPARES @ 1 < IF 0 PLAYING ! ELSE READY THEN THEN EXIT THEN
+  HOP @ IF -1 HOP +! ELSE KEYED @ ?DUP IF 0 KEYED ! STEER THEN THEN
+  PL @ L !  HOP @ 0= IF LANDED THEN
+  CARRY @ IF -1 HEAT +! HEAT @ 1 < IF PUT-BACK
+    PIX 8 + PL @ LANE-Y 10 8 9 SH BURST 7000 300 10 0 SOUND THEN THEN
+  -6 SHIFT1 @ - FIRE +!  FIRE @ 1 < IF 0 FIRE ! 0 PLAYING ! 9000 300 30 1 SOUND THEN ;
+
+\ --- title and main loop ---
+VARIABLE LAST
+: PACE    BEGIN LAST @ PIT - 65535 AND 23800 > STALE @ OR UNTIL PIT LAST ! ;
+: KEYS    ( -- esc? ) 16 FOR INKEY ?DUP IF DUP 27 = IF R> 2DROP -1 EXIT THEN KEYED ! THEN NEXT 0 ;
+: TITLE   ( over? -- )
+  BACK DST !  -96 0 512 240 1 3 SH BOX
+  -96 196 512 44 4 15 SH BOX  190 60 12 15 SH SPECKLE  206 50 14 15 SH SPECKLE
+  IF S" THE FIRE IS OUT" FIRE @ IF 2DROP S" NO ROBOTS LEFT" THEN 18 12 15 SH 2 CENTRED
+    S" Score" 58 7 13 SH 1 CENTRED  SCORE @ 5DIGITS 74 15 15 SH 2 CENTRED
+  ELSE S" EMBER SHIFT" 14 12 15 SH 3 CENTRED
+    S" Wick keeps the boiler burning" 70 13 13 SH 1 CENTRED THEN
+  S" Fetch coal from the top. Bring it" 112 7 13 SH 1 CENTRED
+  S" to the boiler before it goes cold." 128 7 13 SH 1 CENTRED
+  S" Three coals end the shift." 144 7 13 SH 1 CENTRED
+  S" Arrows hop      Esc quit" 168 11 14 SH 1 CENTRED
+  SPRITES 152 94 XY STAMP ;
+: SHOW-TITLE
+  BACK BUFR 30720 CPY BUFR DST !
+  CLOCK1 @ 40 MOD 0= IF 320 RANDOM 200 2 14 15 SH BURST THEN  SHOW-SPARKS
+  CLOCK1 @ 32 AND IF S" Press a key" 214 0 1 SH 1 CENTRED THEN SHOW ;
+: SESSION GRAPHICS 0 TITLE 0 KEYED !
+  BEGIN KEYS 0= WHILE
+    PLAYING @ IF STEP1 FRAME SHOW
+      PLAYING @ 0= IF -1 TITLE 0 KEYED ! -60 CLOCK1 ! THEN
+    ELSE 1 CLOCK1 +! SHOW-TITLE
+      KEYED @ IF 0 KEYED ! CLOCK1 @ 0 > IF NEW-GAME THEN THEN THEN
+    SPEAK PACE
+  REPEAT ;
+VARIABLE OLDE
+: PREPARE FIND-VGA MAKE-LUTS MAKE-GLOW MAKE-SPRITES SPARKS 1152 ERASE
+  0 PLAYING ! 0 BEST ! 0 SLEFT ! 0 CLOCK1 ! ;
+: EMBERS  PREPARE KEEP-TEXT ECHO @ OLDE ! 0 ECHO !
+  ['] SESSION CATCH HUSH TEXT 0 SHIFT ! 0 CTRL ! 7 ATTR ! PAGE OLDE @ ECHO ! THROW ;
+EMBERS
+
