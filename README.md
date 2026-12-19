@@ -40,9 +40,13 @@ screen, touch keyboard, buttons, and a REPL over USB:
     ./build.sh
     fastboot boot build/phone.img
 
-This starts it from RAM. Nothing is flashed, and the code has no storage driver.
+This starts it from RAM. Nothing is flashed, and the storage driver can only read.
 It is an experiment that talks to the hardware directly, so use it at your own
 risk, and only on a Nexus 5X.
+
+There are also drivers for its storage, motion sensors and GPU (a cube at 60 pictures a
+second, and Doom), written from the kernel's and Mesa's source. DESIGN.md says how to load
+them. Wi-Fi and sound are being worked on.
 
 ## Doom
 
@@ -55,10 +59,13 @@ saving yet.
     fastboot boot build/doom.img
 
 On the phone, held sideways with its top to the left: drag on the left half to
-move, tap on the right half to fire, buttons are on the right edge. A small
-compiler, `forth/native.fth`, turns the Forth into ARM machine code, for 35
-pictures a second, or about 30 when everything on the screen moves. The PC
-version, `doom/doom.fth`, has no such compiler and is slower.
+move, tap on the right half to fire, buttons are on the right edge. It makes 35
+pictures a second, or about 30 when everything on the screen moves. On the PC,
+`./run.sh -doom` puts it on the disk; then run `doom/doom.fth`, also at 35.
+
+What makes that possible is a small compiler, `forth/stitch.fth`, which turns
+Forth words into machine code by stitching ready-made pieces together. It is the
+same for both CPUs; only the pieces differ (`stitch64.fth`, `stitch86.fth`).
 
 The game data is not in this repository; `tools/getwad.sh` downloads it.
 
@@ -70,7 +77,7 @@ Most of the code was written by Claude, some of it from inside the box.
 
 ## License
 
-MIT, see [LICENSE](LICENSE), for everything except `doom/`. That folder is derived
-from id Software's Doom source and is under the GNU General Public License,
-version 2, see [doom/LICENSE](doom/LICENSE). The letters in `forth/font.fth` are
+MIT, see [LICENSE](LICENSE), for everything except `doom/` and `quake/`. Those are derived
+from id Software's Doom and Quake source and are under the GNU General Public License,
+version 2, see [doom/LICENSE](doom/LICENSE) and [quake/LICENSE](quake/LICENSE). The letters in `forth/font.fth` are
 from QEMU's VGA BIOS and are in the public domain.

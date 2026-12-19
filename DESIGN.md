@@ -23,7 +23,10 @@ else is Forth.
     forth/usb.fth      Nexus 5X: serial line over USB
     forth/touch.fth    Nexus 5X: touch screen
     forth/keys.fth     Nexus 5X: keyboard on it
-    forth/native.fth   ARM: compiles : words to machine code
+    forth/stitch.fth   compiles : words to machine code    portable
+    forth/stitch64.fth ARM: its pieces, loaded before it
+    forth/stitch86.fth PC: the same
+    forth/native.fth   ARM: an older, larger compiler; the system does not use it
     forth/load.fth     Nexus 5X: loads Doom from the boot image
     forth/show.fth     Nexus 5X: start, and a demo
     forth/font.fth     PC letters, for screens that have none
@@ -43,11 +46,13 @@ else is Forth.
     tools/cross.js     core.fth + boot text -> forth.img
     tools/claude.js    host end of claude.fth
     tools/getwad.sh    fetches the shareware WAD
+    tools/disk.js      copies files into disk.img while the box is off
     tools/ramdisk.js   the WAD and doom/ in one file
     tools/bootimg.js   wraps the Nexus 5X test as an Android boot image
 
     ./run.sh           boot from disk.img, made from disk/ the first time
     ./run.sh folder    boot from a host folder; changes are lost on exit
+    ./run.sh -doom     put Doom on disk.img first
     ./test.sh          REPL over serial, and key events checked on screen
 
 Needs: sh, xxd, node, qemu-system-i386, and qemu-system-aarch64 for ARM.
@@ -81,6 +86,10 @@ as they were. Stacks, the screen, panels and other buffers start afresh.
 The saved system holds its own copy of the ROM code and of everything from
 sys, so changes to those files show only after RM sys/system.img.
 Likewise, changes to disk/ on the host reach disk.img only when it is remade.
+
+An image saved under an older kernel still boots, as that older system: it takes from the
+new kernel only the VM (so vm/x86.hex must keep its addresses) and BECOME. Machine code
+is in the dictionary, so it is saved like the rest.
 
 To recover, press Esc at boot. Then INCLUDE sys/init.fth loads the normal
 system, where RM or a new SAVE deals with the bad image.
@@ -150,6 +159,7 @@ CODE word built on this in boot.fth.
     108000   system variables, then those made before SEAL
     10A000   GDT, task states
     110000   FAT sector, input events, file name, user screen and Claude code buffers
+    180000   tables of the native code compiler while it works
     1FE000   page tables
     200000   left panel, 300000 right panel
     400000   files and directories being read
@@ -191,22 +201,35 @@ missing pages below the stacks, so a runaway stack overwrites other memory.
 
 ## Native code
 
-After NATIVE-ON, `: name ... ;` ends by translating the new word's cells to ARM
-machine code, about 20 times as fast. NATIVE-OFF goes back. Both kinds call each
-other freely. FAST name translates a word that exists.
+After NATIVE-ON, `: name ... ;` ends by making machine code of the new word's cells, 10 to
+50 times as fast. NATIVE-OFF goes back; a program should do that at its end. Both kinds call
+each other freely. FAST name translates a word that exists.
 
     cells .. EXIT | FEEDF00D | address of cells | xt: NATIVE | machine code
 
-The cells stay, for inlining short words. Top of stack is W22, as in the VM; other
-items live in W0 to W15 between calls. Return addresses are on the Forth return
-stack as cells. The differences:
+stitch.fth pastes the code of the cells one after another: the VM's opcodes and CODE words
+without their last jump, short words in place of a call, and pieces from the table of the
+CPU. After each piece the stacks are as the VM has them. Jumps and calls are relative, but
+a piece does not know how far its target is, so they are filled in at the end. Three tricks:
+
+- A constant goes into the instruction after it, if there is a #PIECE for that.
+- A push and a pop soon after become a move between registers.
+- A comparison before IF, WHILE or UNTIL makes no flag, only the jump.
+
+`PIECE name hex ;` and `#PIECE name hex ;` add pieces, as doom/doom.fth does for its own
+words. They go when the words of their program are forgotten. The differences:
 
 - A native word may not take its caller's return address off with R>.
-- A CONSTANT's value is built in; patching the constant later changes nothing.
-- Ctrl-C and TICK come at the head of loops, where W27 is looked at, not between
-  any two words.
+- A CONSTANT's value is built in, and so is the code of a CODE word.
+- Ctrl-C and TICK come at the head of loops, not between any two words: ARM looks at W27,
+  x86 at the first byte of next, both set by the timer.
 
-test/native.js runs the same words both ways and compares.
+QEMU's x86 translates a page of code again after each write to that page, so code next to
+variables is many times slower. On the PC code therefore has pages of its own, in rooms of
+8 KB or more inside the dictionary, below HERE: SAVE, SEAL and forgetting work as ever, and
+nothing else in memory has to make way. While it compiles it uses 180000 to 1FE000.
+
+test/native.js runs the same words both ways, on both CPUs, and compares.
 
 ## Nexus 5X
 
@@ -257,10 +280,9 @@ probably what fails.
     tools/getwad.sh && ./build.sh
     fastboot boot build/doom.img
 
-The kernel is the phone's plus native.fth and load.fth. The ramdisk has the WAD and
-behind it the sources, which are compiled at each start. The first is native.fth once
-more, so that the compiler runs as machine code too, and load.fth has a hash table for
-FIND; without these loading takes seconds. This bootloader puts
+The kernel is the phone's plus load.fth. The ramdisk has the WAD and behind it the
+sources, which are compiled to machine code at each start; load.fth has a hash table for
+FIND, without which loading takes seconds. This bootloader puts
 it at 2A00000, whatever the image's header says, so SOURCES looks for the WAD's first
 word. It has to end before the screen memory at 3400000.
 
@@ -283,6 +305,54 @@ each acts for 0.16 s. i prints the speed. Ctrl-C ends it, and PLAY goes on.
     800000   ALLOC, up to 1C00000         297F000  the ramdisk, as an offset
 
 test/doom.js plays it in QEMU.
+
+On the PC:
+
+    tools/getwad.sh && ./run.sh         a new disk.img gets /doom too
+    tools/getwad.sh && ./run.sh -doom   an existing one; its other files stay as they are
+
+Then run /doom/doom.fth. Loading takes about 3 seconds. A system saved before stitch.fth
+existed runs it threaded, which is slow: RM sys/system.img first.
+On the PC 400000 to 2380000 are in use, with the WAD at 1F7F000; sound.fth has its
+buffers behind that, at 2400000, so it needs 40 MB. test/doompc.js tests all this.
+
+## The phone's storage, sensors and GPU
+
+These drivers are not in the images yet. With build/phone.img running, send them over USB:
+
+    node tools/phone.js lock ME
+    node tools/phone.js run ME HEX forth/rpm.fth forth/sensors.fth BALL
+    node tools/phone.js unlock ME
+
+For storage the files are emmc, ext4, files; for the GPU rpm, emmc, ext4, files, gpu, then
+CUBE-DEMO. An image that has them built in must say `0 VP !` before the first one, so that
+their buffers go in the dictionary: the system area is small and the CPU's vectors are behind it.
+
+rpm.fth asks the RPM, a processor that owns the regulators and shared clocks, for power.
+
+**Storage, read only.** emmc.fth drives the flash chip's SDHCI controller, about 90 MB a second.
+All commands go through MMC, which knows none that writes or erases. ext4.fth and files.fth read
+ext4 and FAT partitions by name, so that drivers can use the firmware of the installed Android:
+
+    S" vendor/firmware/a420_pm4.fw" 1000000 100000 LOAD-FILE .     bytes read, or -1
+
+tools/pull.js copies partitions to the computer, with a checksum for each piece. FAT32, 64-bit
+ext4 and files in very many pieces are untested.
+
+**Sensors.** They hang on an STM32 with Google's nanohub firmware, which we only talk to, over
+four wires moved by hand. ACCEL gives thousandths of g, GYRO of a degree a second (after AT-REST),
+PRESSURE Pa, WARMTH thousandths of a degree C, NEARBY mm, also COMPASS LIGHT FACING. Axes as in
+Android: phone upright, x right, y up, z out of the screen. Not corrected: the offsets Android
+keeps for each phone. LIGHT has only ever said 0, and the axes were not yet checked by tilting.
+
+**GPU.** An Adreno 418, at 180 MHz. Its microcode comes from the phone's storage, and the secure
+firmware sets up its memory unit on request. After that 3C00000 to 4000000 belongs to the
+firmware until the next reset and must never be mapped. A picture is: CLEAR; MATRIX, COLORED or
+TEXTURE, TRIANGLES, as often as needed; NEXT-SHOWN; all in a word that OWN runs, after GPU-OPEN.
+The display reads one picture while the GPU draws the other. CUBE-DEMO makes 60 a second.
+gpudoom.fth, loaded after doom/main.fth, has the GPU look up Doom's colors and enlarge it.
+
+From the same kernel source, Mesa's freedreno (registers of the a4xx) and Google's contexthub.
 
 ## Limits
 
