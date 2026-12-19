@@ -142,6 +142,9 @@ const groups = {
     await step('spc', 'SONG');
     await step('wait1 ctrl-c wait1 ' + typed('5 .') + ' ret', '5  ok');
     await step(typed('tracker') + ' ret', 'forth-os demo', 'EDIT');
+    await step('f4 ' + typed('t.mod') + ' ret wait1 right', 't.mod', 'Order', 'EDIT');
+    await step('f3 ' + typed('nope.mod') + ' ret', 'Press any key');
+    await step('spc f3 ' + typed('/t.mod') + ' ret wait1 right', 'forth-os demo', '/t.mod', 'EDIT');
     await step('esc ' + typed('6 .') + ' ret', '6  ok');
   },
   async stopping(step) {
