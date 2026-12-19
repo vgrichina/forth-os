@@ -12,12 +12,15 @@ else is Forth.
     disk/sys/init.fth  runs at boot, loads the rest of sys
     disk/sys/nc.fth    the commander
     disk/sys/see.fth   decompiler
+    disk/sys/write.fth   WRITE and RM files
+    disk/sys/save.fth    SAVE the running system
     disk/sys/claude.fth  talk to Claude Code on the host
     tools/hex.sh       strips comments from the hex
     tools/cross.js     core.fth + boot text -> forth.img
     tools/claude.js    host end of claude.fth
 
-    ./run.sh [folder]  boot, with a host folder as the VFAT drive
+    ./run.sh           boot from disk.img, made from disk/ the first time
+    ./run.sh folder    boot from a host folder; changes are lost on exit
     ./test.sh          REPL over serial, and key events checked on screen
 
 Needs: sh, xxd, node, qemu-system-i386.
@@ -26,8 +29,9 @@ Needs: sh, xxd, node, qemu-system-i386.
 
     QEMU/GRUB -> VM copies forth.img to 2 MB -> core evaluates boot.fth
               and the files after it
-              -> sys/init.fth if there is a disk -> commander
-              -> REPL
+              -> Esc pressed, or no disk: REPL, with nothing but the ROM
+              -> sys/system.img if there is one: the saved system
+              -> sys/init.fth -> commander -> REPL
 
 Until console.fth installs its error handler, an error hangs silently. SRC and
 >IN (image offsets 16 and 32, physical 200010 and 200020) show where.
@@ -40,12 +44,28 @@ whose cluster number is an image offset with the top bit set. Everything else
 is a regular file loaded by sys/init.fth, with no rebuild. If one fails to
 load, the error names the line and you get the REPL.
 
+## Saved systems
+
+SAVE writes memory from 0 to HERE to sys/system.img: the same format as
+forth.img, with RESUME as the start word. At boot the ROM reads it, copies it
+over itself and jumps there. Words, variables and the sources in C:\rom are
+as they were. Stacks, the screen, panels and other buffers start afresh.
+
+The saved system holds its own copy of the ROM code and of everything from
+sys, so changes to those files show only after RM sys/system.img.
+Likewise, changes to disk/ on the host reach disk.img only when it is remade.
+
+To recover, press Esc at boot. Then INCLUDE sys/init.fth loads the normal
+system, where RM or a new SAVE deals with the bad image.
+
 ## Claude
 
-CLAUDE some question sends the line out of COM2. run.sh connects that to
-tools/claude.js, which runs the claude command on the host with no tools and
-streams the answer back. DOIT runs the code block of the last answer. It uses
-the host's Claude login, and any program in the box can write to COM2.
+CLAUDE draw a tree sends the line out of COM2. run.sh connects that to
+tools/claude.js, which runs the claude command on the host and prints its
+answer in the box. Claude has one tool, which runs code in the live
+REPL and returns its output; .SCREEN is a word it can use there to read the
+display. It has no tools for the host. It uses the host's Claude login, and
+any program in the box can write to COM2.
 
 ## Code format
 
@@ -84,5 +104,6 @@ are all of the drivers in console.fth and fat.fth.
 
 ## Limits
 
-The disk is read-only: primary master ATA, first partition, no FAT12. Files
-up to 4 MB. Names longer than 94 characters are cut.
+Primary master ATA, first partition, no FAT12. No making or deleting of
+directories. Replacing a file deletes the old one first, so power loss during
+a write can lose it. A saved system must fit in 512 KB. Files up to 4 MB. Names longer than 94 characters are cut.

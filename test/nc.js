@@ -2,7 +2,7 @@
 // Drive the commander with QEMU key events and check the text on screen.
 // Run ./build.sh first. Each group is its own QEMU, all run at once.
 // nc.js keys...  types those keys instead and prints the screen; wait5 waits 5 s.
-const { spawn } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 process.chdir(__dirname + '/..');
 const disk = process.env.DISK || 'fat:disk';
@@ -13,12 +13,12 @@ const HI = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒá�
 const typed = s => [...s].map(c => ({ ' ': 'spc', '.': 'dot', '/': 'slash', '+': 'shift-equal' })[c] || c).join(' ');
 let failed = 0;
 
-async function session(id, body) {
+async function session(id, body, drive = `file=${disk},format=raw,snapshot=on`, recover) {
   const sock = `build/test-${id}.sock`, shot = `build/test-${id}.bin`;
   const q = spawn('qemu-system-i386', ['-display', 'none', '-no-reboot',
     '-serial', 'null', '-serial', `unix:${sock},server=on,wait=off`, '-monitor', 'stdio',
     '-kernel', 'build/bootvm', '-initrd', 'build/forth.img',
-    '-drive', `file=${disk},format=raw,snapshot=on`], { stdio: ['pipe', 'ignore', 'inherit'] });
+    '-drive', drive], { stdio: ['pipe', 'ignore', 'inherit'] });
   const bridge = spawn('node', ['tools/claude.js', sock],
     { stdio: 'inherit', env: { FORTH_CLAUDE: __dirname + '/fake-claude.js', ...process.env } });
   const mon = async (cmd, ms) => { q.stdin.write(cmd + '\n'); await sleep(ms); };
@@ -55,7 +55,11 @@ async function session(id, body) {
     if (want.length) console.log(missing.length ? 'FAIL' : 'ok  ', id, keys || '(boot)', missing.length ? missing : '');
     failed |= missing.length > 0;
   }
-  try { await step('', '10Quit', 'SUB-DIR'); await body(step); }
+  try {
+    if (recover) for (let i = 0; i < 150 && !(await screen()).includes('loads the rest'); i++) await mon('sendkey esc 30', 70);
+    else await step('', '10Quit', 'SUB-DIR');
+    await body(step);
+  }
   finally { q.kill(); bridge.kill(); fs.rmSync(shot, { force: true }); }
 }
 
@@ -77,24 +81,82 @@ const groups = {
     await step('ctrl-o', '10Quit');
   },
   async games(step) {
-    await step('down ret down ret', '▓▓▓▓▓▓▓▓▓▓');
+    await step('down ret end ret', '▓▓▓▓▓▓▓▓▓▓');
     await step('esc', 'GAME OVER', 'Press any key');
     await step('spc ctrl-o ' + typed('7 .') + ' ret', 'GAME OVER', '7  ok');
     await step(typed('include ../hello.fth') + ' ret', 'Hello from a file!');
     await step(typed('3 stars') + ' ret', '***');
     await step('ctrl-o', ' C:\\games ');
   },
+  async cogward(step) {
+    await step('down ret down ret', 'C O G W A R D', 'Press a key');
+    await step('spc', 'HEALTH 100', 'GEARS 0/3', 'FLOOR 1', '▀▀▀▀▀▀▀▀');
+    await step('wait1 esc', 'Press any key');
+  },
   async claude(step) {
-    await step('f10 ' + typed('claude hi there') + ' ret', 'You said: hi there (first)', 'Try DOIT', ' ok');
-    await step(typed('doit') + ' ret', '6  ok');
+    await step('f10 ' + typed('claude hi there') + ' ret', 'You said: hi there (first)', '\n ok');
+    await step(typed('claude draw') + ' ret', '6 drawn', 'Got [6 drawn] ok');
+    await step(typed('six') + ' ret', '6  ok');
+    // One live VM: the person's variable, changed by Claude across questions
+    await step(typed('variable hits 40 hits ') + ' shift-1 ret', ' ok');
+    await step(typed('claude count') + ' ret', 'Got [41] ok');
+    await step(typed('claude count') + ' ret', 'Got [42] ok');
+    await step(typed('hits ') + ' shift-2 spc dot ret', '42  ok');
+    await step(typed('claude oops') + ' ret', 'Got [FROB ? line 2] ok');
+    await step(typed('claude look') + ' ret', 'I see it ok');
+  },
+  async files(step) {
+    await step('f10 ' + typed('write x.fth 42 . ') + ' ret ' + typed('include x.fth') + ' ret', '42  ok');
+    await step(typed('write x.fth 5 . ') + ' ret ' + typed('include x.fth') + ' ret', '5  ok');
+    await step(typed('write docs/a much longer name') + ' ret ' + typed('rm hello.fth') + ' ret ' + typed('include hello.fth') + ' ret', 'hello.fth ?');
+    await step(typed('write rom/boot.fth no') + ' ret', 'READ ONLY ?');
+    await step(typed('rm nothing') + ' ret', 'nothing ?');
+    await step('ctrl-o', '║x.fth', 'readme.txt');
+  },
+  async stopping(step) {
+    await step('f10 ' + typed('claude think') + ' ret', 'Thinking 1s');
+    await step('', 'You said: think (first)'.padEnd(80) + '\n ok');
     await step(typed('claude slow') + ' ret', 'You said: slow (again)');
     await step('esc', 'Stopped');
     await step(typed('claude bye') + ' ret', 'You said: bye (again)');
   },
 };
+// Write in one boot, power off, read in the next, then the same for a saved system
+async function persistence() {
+  const img = 'build/test-disk.img', drive = `file=${img},format=raw`;
+  fs.rmSync(img, { force: true });
+  execFileSync('qemu-img', ['convert', '-O', 'raw', disk, img]);
+  await session('write', async step => {
+    await step('f10 ' + typed('write games/kept.fth 42 . ') + ' ret', ' ok');
+    await step(typed('rm mandel.fth') + ' ret', 'mandel.fth', ' ok');
+  }, drive);
+  await session('reboot', async step => {
+    await step('f10 ' + typed('include games/kept.fth') + ' ret', '42  ok');
+    await step(typed('include mandel.fth') + ' ret', 'mandel.fth ?');
+    await step(typed('variable gold 77 gold ') + ' shift-1 ' + typed(' save') + ' ret', 'save'.padEnd(5), ' ok');
+    await step(typed('99 gold ') + ' shift-1 ' + typed(' gold ') + ' shift-2 ' + typed(' .') + ' ret', '99  ok');
+  }, drive);
+  await session('resume', async step => {       // the saved value, not the later one
+    await step('f10 ' + typed('gold ') + ' shift-2 ' + typed(' .') + ' ret', '77  ok');
+    await step(typed('claude draw') + ' ret', 'Got [6 drawn] ok');
+    await step(typed('11 gold ') + ' shift-1 ' + typed(' save gold ') + ' shift-2 ' + typed(' .') + ' ret', '11  ok');
+  }, drive);
+  await session('again', async step => {        // a save of a resumed system
+    await step('f10 ' + typed('gold ') + ' shift-2 ' + typed(' .') + ' ret', '11  ok');
+  }, drive);
+  await session('recover', async step => {
+    await step(typed('gold') + ' ret', 'gold ?');
+    await step(typed('include sys/init.fth') + ' ret', '10Quit');
+    await step('f10 ' + typed('rm sys/system.img') + ' ret', 'system.img');
+  }, drive, true);
+  await session('fresh', async step => {
+    await step('f10 ' + typed('gold') + ' ret', 'gold ?');
+  }, drive);
+  if (!process.env.KEEP) fs.rmSync(img);
+}
 (async () => {
   const keys = process.argv.slice(2).join(' ');
-  if (keys) await session('keys', step => step(keys));
-  else await Promise.all(Object.entries(groups).map(([id, body]) => session(id, body)));
+  if (keys) await session('keys' + process.pid, step => step(keys));
+  else await Promise.all([persistence(), ...Object.entries(groups).map(([id, body]) => session(id, body))]);
   process.exit(failed);
 })();

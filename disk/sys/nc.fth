@@ -32,6 +32,7 @@ VARIABLE P  200000 P !
 : GO      ( n -- ) \ move the selection, scroll to keep it visible
   CUR @ + N @ 1- MIN 0 MAX CUR !
   TOP @ CUR @ MIN CUR @ 35 - MAX TOP ! ;
+: REFRESH 2 FOR CUR @ READDIR GO OTHER NEXT ;   \ files may have changed
 : CHDIR   ( rec -- ) \ then select the directory we came from
   DIR @ SWAP
   DUP C@ 1 = IF PATH Z + BEGIN 1- DUP C@ 5C = UNTIL 0 SWAP C!
@@ -108,7 +109,7 @@ VARIABLE END                \ of the text at BUF
 \ --- user screen: what programs and the REPL print, kept under the panels ---
 112000 CONSTANT USER
 VARIABLE USERPOS
-: SAVE    VGA USER FA0 MOVE POS @ USERPOS ! ;
+: KEEP    VGA USER FA0 MOVE POS @ USERPOS ! ;
 : RESTORE USER VGA FA0 MOVE USERPOS @ POS ! 7 COLOR 1 ECHO ! DECIMAL ;
 : PAUSE   0 ECHO ! CR 70 COLOR ."  Press any key " 7 COLOR KEY DROP ;
 : SAY     ( a u -- ) \ the command about to run, as if typed there
@@ -116,7 +117,7 @@ VARIABLE USERPOS
 : GUARDED EVAL ?STACK ;
 : RUN     ( a u -- )
   DIR @ CWD !  ['] GUARDED CATCH IF S0 SP! THEN  0 STATE !
-  7 COLOR SAVE PAUSE ;
+  7 COLOR KEEP PAUSE REFRESH ;
 
 \ --- actions ---
 : DIR?    ( -- f ) THIS C@ 3 < ;
@@ -132,7 +133,7 @@ VARIABLE USERPOS
 : COMMAND K @ UNGET ! TIB 100 ACCEPT ?DUP IF TIB SWAP 2DUP SAY RUN THEN ;
 : BY      ( key n -- ) SWAP K? AND GO ;
 : NC
-  SAVE BEGIN
+  KEEP REFRESH BEGIN
     SHOW CURSOR BEGIN CLOCK INKEY ?DUP UNTIL K !
     C8 -1 BY  D0 1 BY  CB -12 BY  CD 12 BY
     C9 -36 BY  D1 36 BY  C7 -1000 BY  CF 1000 BY
@@ -144,6 +145,7 @@ VARIABLE USERPOS
   RESTORE ;
 
 : START   ( x -- ) X0 ! 0 DIR ! 3A43 PATH ! READDIR ;  \ 3A43 = "C:"
-OTHER 28 START OTHER 0 START
+: HOME    200000 P ! OTHER 28 START OTHER 0 START ;
+HOME
 ' NC PANELS !               \ Ctrl-O in the REPL comes back here
 DECIMAL
