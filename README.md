@@ -68,5 +68,9 @@ The game data is not in this repository; `tools/getwad.sh` downloads it.
 
 Most of the code was written by Claude, some of it from inside the box.
 
-`doom/` is derived from id Software's Doom source and is under the GNU General
-Public License, version 2: see [doom/LICENSE](doom/LICENSE).
+## License
+
+MIT, see [LICENSE](LICENSE), for everything except `doom/`. That folder is derived
+from id Software's Doom source and is under the GNU General Public License,
+version 2, see [doom/LICENSE](doom/LICENSE). The letters in `forth/font.fth` are
+from QEMU's VGA BIOS and are in the public domain.
