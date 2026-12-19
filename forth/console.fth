@@ -33,9 +33,10 @@ VARIABLE LATE               \ one is waiting
 110800 CONSTANT EVENTS      \ ring of 100 cells: input nobody has asked for yet
 VARIABLE IN>   VARIABLE OUT>
 VARIABLE STALE              \ ticks since the program last asked for input
+VARIABLE ASKING             \ somebody is moving input: another TICK must not
 VARIABLE CTL                \ Ctrl is down, as of the last event read
 : BREAK
-  IN> @ OUT> !  0 SHIFT ! 0 CTRL !
+  IN> @ OUT> !  0 SHIFT ! 0 CTRL !  0 ASKING !
   HANDLER @ IF HOLD @ IF 1 LATE ! ELSE 0 LATE ! ." ^C" FAIL THEN THEN ;
 : RELEASE HOLD @ 1- 0 MAX DUP HOLD ! 0= LATE @ AND IF BREAK THEN ;
 : SAFELY  ( xt -- ) 1 HOLD +! CATCH RELEASE THROW ;  \ run it unbroken
@@ -45,13 +46,14 @@ VARIABLE CTL                \ Ctrl is down, as of the last event read
   DUP 103 = OVER 2E = CTL @ AND OR IF DROP 0 BREAK THEN ;
 : SLOT    ( n -- a ) FF AND 2* 2* EVENTS + ;
 : EVENT   ( -- event | 0 )
-  0 STALE !
-  OUT> @ IN> @ = IF DEVICE WATCH ELSE OUT> @ SLOT @ 1 OUT> +! THEN ;
+  1 ASKING !  0 STALE !
+  OUT> @ IN> @ = IF DEVICE 0 ASKING ! WATCH
+  ELSE OUT> @ SLOT @ 1 OUT> +! 0 ASKING ! THEN ;
 : TICK    \ runs 18 times a second, between any two words of any program
-  1 STALE +!  STALE @ 3 > IF
-    BEGIN IN> @ OUT> @ - 100 < IF DEVICE ELSE 0 THEN ?DUP WHILE
+  1 STALE +!  STALE @ 3 > ASKING @ 0= AND IF
+    1 ASKING !  BEGIN IN> @ OUT> @ - 100 < IF DEVICE ELSE 0 THEN ?DUP WHILE
       WATCH ?DUP IF IN> @ SLOT ! 1 IN> +! THEN
-    REPEAT
+    REPEAT  0 ASKING !
   THEN ;
 
 : INKEY   ( -- c | 0 )
