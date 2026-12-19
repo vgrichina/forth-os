@@ -1,0 +1,139 @@
+\ play4.fth: the monsters, from p_enemy.c. Words A_... are the actions of states, see
+\ info.fth: they get the thing whose state it is. Sounds are left out, but not the
+\ random numbers that choose them.
+HEX
+
+\ --- they hear a shot: in all sectors it gets to, past one line that muffles it ---
+: HEAR      ( sector lines-past -- )
+  OVER S.VALID @ VALIDCOUNT @ = IF OVER S.SOUNDTRAVERSED @ OVER 1+ > 0= IF 2DROP EXIT THEN THEN
+  OVER >R  VALIDCOUNT @ R@ S.VALID !  DUP 1+ R@ S.SOUNDTRAVERSED !  PLAYER P.MO @ R> S.SOUNDTARGET !
+  OVER S.#LINES @ FOR
+    OVER S.LINES @ R@ 1- TH @  DUP OPENING                              ( sector past line )
+    DUP L.FLAGS @ 4 AND OPENRANGE @ 0> AND IF
+      2DUP L.FLAGS @ 40 AND 0= 1+ +  DUP 2 < IF                         ( sector past line past' )
+        >R >R OVER R> SWAP NEIGHBOR R> RECURSE ELSE 2DROP THEN
+    ELSE DROP THEN
+  NEXT 2DROP ;
+: NOISE     ( -- ) 1 VALIDCOUNT +!  PLAYER P.MO @ ITS-SECTOR 0 HEAR ;
+
+\ --- what they can do to their target ---
+: IN-REACH? ( mobj -- f )
+  DUP M.TARGET @ DUP 0= IF NIP EXIT THEN
+  2DUP FAR OVER M.INFO @ I.RADIUS @ 2C0000 + < IF SEES? ELSE 2DROP 0 THEN ;
+: SHOOTS?   ( mobj -- f ) \ the farther, the less likely
+  DUP DUP M.TARGET @ SEES? 0= IF DROP 0 EXIT THEN
+  DUP MF_JUSTHIT M? IF MF_JUSTHIT M- -1 EXIT THEN
+  DUP M.REACTION @ IF DROP 0 EXIT THEN
+  DUP DUP M.TARGET @ FAR 400000 -  SWAP M.INFO @ I.MELEE @ 0= IF 800000 - THEN
+  10 >> C8 MIN RANDOM > 0= ;
+
+\ --- walking. Directions 0..7 from east on, counterclockwise; 8 is none ---
+DECIMAL CREATE STRIDES 8 NUMS, 65536 47000 0 -47000 -65536 -47000 0 47000 HEX
+: STRIDE    ( mobj direction -- n ) 7 AND STRIDES SWAP TH @ SWAP M.INFO @ I.SPEED @ * ;
+: WALK      ( mobj -- f ) \ one step in its direction
+  DUP M.MOVEDIR @ 8 = IF DROP 0 EXIT THEN
+  DUP  DUP DUP M.MOVEDIR @ STRIDE  OVER DUP M.MOVEDIR @ 6 + STRIDE  STEP-BY
+  IF DUP M.FLOOR @ SWAP M.Z ! -1 EXIT THEN
+  #SPECHIT @ 0= IF DROP 0 EXIT THEN                                     \ perhaps there is a door
+  8 OVER M.MOVEDIR !  0 SWAP
+  BEGIN #SPECHIT @ DUP 1- #SPECHIT ! WHILE                              ( f mobj )
+    SPECHIT #SPECHIT @ TH @ OVER 0 SWAP USE IF NIP -1 SWAP THEN
+  REPEAT DROP ;
+: TRY-WALK  ( mobj direction -- f )
+  OVER M.MOVEDIR !  DUP WALK IF RANDOM F AND SWAP M.MOVECOUNT ! -1 ELSE DROP 0 THEN ;
+VARIABLE OLDDIR  VARIABLE BACKWARDS  VARIABLE TODX  VARIABLE TODY
+: TOWARDS   ( delta direction -- direction' ) \ that one, its opposite or none
+  SWAP DUP ABS A0000 > 0= IF 2DROP 8 ELSE 0< IF 4 XOR THEN THEN ;
+: DIAGONAL  ( -- direction )
+  TODX @ 0> IF TODY @ 0< IF 7 ELSE 1 THEN ELSE TODY @ 0< IF 5 ELSE 3 THEN THEN ;
+: TRY       ( mobj direction -- mobj f ) DUP 8 = IF DROP 0 ELSE OVER SWAP TRY-WALK THEN ;
+: TRY-ALL   ( mobj up? -- mobj f )
+  8 FOR R@ 1- OVER IF 7 SWAP - THEN                                     ( mobj up? direction )
+    DUP BACKWARDS @ = IF DROP ELSE >R OVER R> TRY-WALK IF DROP R> DROP -1 EXIT THEN THEN
+  NEXT DROP 0 ;
+: FORWARDS  ( direction -- direction' ) DUP BACKWARDS @ = IF DROP 8 THEN ;
+: NEW-DIR   ( mobj -- )
+  DUP M.MOVEDIR @ DUP OLDDIR !  DUP 8 = 0= IF 4 XOR THEN BACKWARDS !
+  DUP M.TARGET @ M.X @ OVER M.X @ - TODX !  DUP M.TARGET @ M.Y @ OVER M.Y @ - TODY !
+  TODX @ 0 TOWARDS TODY @ 2 TOWARDS                                     ( mobj d1 d2 )
+  2DUP 8 < SWAP 8 < AND IF ROT DIAGONAL FORWARDS TRY IF 2DROP DROP EXIT THEN ROT ROT THEN
+  RANDOM C8 > TODY @ ABS TODX @ ABS > OR IF SWAP THEN
+  >R FORWARDS TRY R> SWAP IF 2DROP EXIT THEN
+  FORWARDS TRY IF DROP EXIT THEN
+  OLDDIR @ TRY IF DROP EXIT THEN
+  RANDOM 1 AND TRY-ALL IF DROP EXIT THEN
+  BACKWARDS @ TRY IF DROP EXIT THEN
+  8 SWAP M.MOVEDIR ! ;
+
+\ --- looking for the player ---
+: SPIES?    ( mobj all-around? -- f )
+  OVER M.LASTLOOK DUP @ 1 = 0 ROT ! IF 2DROP 0 EXIT THEN                \ in turn for four players
+  PLAYER P.HEALTH @ 0> IF OVER PLAYER P.MO @ SEES? ELSE 0 THEN 0= IF 2DROP 0 EXIT THEN
+  0= IF DUP PLAYER P.MO @ ANGLE-TO OVER M.ANGLE @ - 40000001 - MAXINT U< IF   \ behind its back
+    DUP PLAYER P.MO @ FAR MELEE-RANGE > IF DROP 0 EXIT THEN THEN THEN
+  PLAYER P.MO @ SWAP M.TARGET ! -1 ;
+: NOISY?    ( mobj n -- f ) SWAP M.INFO @ I.NOISY @ AND ;
+: A_LOOK    ( mobj -- )
+  0 OVER M.THRESHOLD !
+  DUP ITS-SECTOR S.SOUNDTARGET @ DUP IF DUP MF_SHOOTABLE M? ELSE 0 THEN IF
+    OVER M.TARGET !  DUP MF_AMBUSH M? IF DUP DUP M.TARGET @ SEES? ELSE -1 THEN
+  ELSE DROP 0 THEN
+  0= IF DUP 0 SPIES? 0= IF DROP EXIT THEN THEN
+  DUP 1 NOISY? IF RANDOM DROP THEN
+  DUP M.INFO @ I.SEE @ STATE! ;
+: TURN      ( mobj -- ) \ by 45 degrees, to where it walks
+  DUP M.MOVEDIR @ 8 < 0= IF DROP EXIT THEN
+  DUP M.MOVEDIR @ 1D LSHIFT SWAP M.ANGLE DUP @ E0000000 AND ROT         ( address angle goal )
+  OVER SWAP - SIGN 20000000 * - SWAP ! ;
+: A_CHASE   ( mobj -- )
+  DUP M.REACTION @ IF -1 OVER M.REACTION +! THEN
+  DUP M.THRESHOLD @ IF
+    DUP M.TARGET @ DUP IF M.HEALTH @ 0> THEN IF -1 OVER M.THRESHOLD +! ELSE 0 OVER M.THRESHOLD ! THEN THEN
+  DUP TURN
+  DUP M.TARGET @ DUP IF MF_SHOOTABLE M? THEN 0= IF
+    DUP -1 SPIES? IF DROP ELSE DUP M.INFO @ I.SPAWN @ STATE! THEN EXIT THEN
+  DUP MF_JUSTATTACKED M? IF DUP MF_JUSTATTACKED M-  NIGHTMARE @ IF DROP ELSE NEW-DIR THEN EXIT THEN
+  DUP M.INFO @ I.MELEE @ ?DUP IF OVER IN-REACH? IF STATE! EXIT THEN DROP THEN
+  DUP M.INFO @ I.MISSILE @ ?DUP IF
+    OVER M.MOVECOUNT @ 0= NIGHTMARE @ OR IF OVER SHOOTS? ELSE 0 THEN
+    IF OVER SWAP STATE! MF_JUSTATTACKED M+ EXIT THEN DROP THEN
+  -1 OVER M.MOVECOUNT +!  DUP M.MOVECOUNT @ 0< IF -1 ELSE DUP WALK 0= THEN IF DUP NEW-DIR THEN
+  2 NOISY? IF RANDOM DROP THEN ;
+
+\ --- attacks ---
+: A_FACETARGET ( mobj -- )
+  DUP M.TARGET @ 0= IF DROP EXIT THEN
+  DUP MF_AMBUSH M-  DUP DUP M.TARGET @ ANGLE-TO
+  OVER M.TARGET @ MF_SHADOW M? IF SPREAD 15 LSHIFT + THEN SWAP M.ANGLE ! ;
+8000000 CONSTANT GUN-RANGE
+: AIM-GUN   ( mobj -- mobj angle slope ) DUP A_FACETARGET DUP M.ANGLE @ 2DUP GUN-RANGE AIM ;
+: GUNSHOT   ( mobj angle slope -- ) >R SPREAD 14 LSHIFT + GUN-RANGE R> 5 DICE 3 * LINE-ATTACK ;
+: A_POSATTACK ( mobj -- ) DUP M.TARGET @ IF AIM-GUN GUNSHOT ELSE DROP THEN ;
+: A_SPOSATTACK ( mobj -- )
+  DUP M.TARGET @ IF AIM-GUN 3 FOR >R 2DUP R@ GUNSHOT R> NEXT 2DROP THEN DROP ;
+: BITE      ( mobj damage -- ) >R DUP M.TARGET @ SWAP DUP R> DAMAGE ;
+: THROW-AT-TARGET ( mobj type -- ) OVER M.TARGET @ SWAP MISSILE ;
+: A_TROOPATTACK ( mobj -- )
+  DUP M.TARGET @ 0= IF DROP EXIT THEN  DUP A_FACETARGET
+  DUP IN-REACH? IF 8 DICE 3 * BITE ELSE MT_TROOPSHOT THROW-AT-TARGET THEN ;
+: A_SARGATTACK ( mobj -- )
+  DUP M.TARGET @ 0= IF DROP EXIT THEN  DUP A_FACETARGET
+  DUP IN-REACH? IF A DICE 4 * BITE ELSE DROP THEN ;
+: A_BRUISATTACK ( mobj -- )
+  DUP M.TARGET @ 0= IF DROP EXIT THEN
+  DUP IN-REACH? IF 8 DICE A * BITE ELSE MT_BRUISERSHOT THROW-AT-TARGET THEN ;
+: A_EXPLODE ( mobj -- ) DUP M.TARGET @ 80 RADIUS-ATTACK ;
+
+\ --- and how they end ---
+: A_SCREAM  ( mobj -- ) 1 NOISY? IF RANDOM DROP THEN ;
+: A_FALL    ( mobj -- ) MF_SOLID M- ;
+: A_PAIN    DROP ;   : A_XSCREAM DROP ;   : A_PLAYERSCREAM DROP ;
+CREATE BOSS-LINE /LINE ALLOT  BOSS-LINE /LINE 0 FILL  29A BOSS-LINE L.TAG !
+: ALONE?    ( mobj -- f ) \ is no other of its kind alive
+  THINKERS T.NEXT @ BEGIN DUP THINKERS = 0= WHILE                       ( mobj thinker )
+    DUP T.FN @ 'THINK @ = IF 2DUP = 0= IF
+      2DUP M.TYPE @ SWAP M.TYPE @ = OVER M.HEALTH @ 0> AND IF 2DROP 0 EXIT THEN THEN THEN
+  T.NEXT @ REPEAT 2DROP -1 ;
+: A_BOSSDEATH ( mobj -- ) \ the last baron of map 8 opens the way
+  GAMEMAP @ 8 =  OVER M.TYPE @ MT_BRUISER = AND  PLAYER P.HEALTH @ 0> AND 0= IF DROP EXIT THEN
+  ALONE? IF BOSS-LINE LOWER-FLOOR DROP THEN ;
