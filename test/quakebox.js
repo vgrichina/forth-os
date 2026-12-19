@@ -8,7 +8,7 @@ process.chdir(__dirname + '/..');
 const T = require('./phone.js');
 const DIR = 'build/quake/';
 const SYSTEM = 'core boot arm64 lang phone text font glass touch usb console trap keys stitch64 stitch load show'.split(' ').map(f => `forth/${f}.fth`);
-const QUAKE = ['math', 'pak', 'bsp', 'world', 'model', 'vm', 'space', 'rules', 'physics', 'client', 'main', 'fly'].map(f => `quake/${f}.fth`);
+const QUAKE = ['math', 'pak', 'bsp', 'world', 'model', 'vm', 'space', 'rules', 'physics', 'client', 'hud', 'main', 'fly', 'menu'].map(f => `quake/${f}.fth`);
 const DRIVERS = ['rpm', 'emmc', 'ext4', 'files', 'gpu'].map(f => `forth/${f}.fth`);
 
 // --- names ---

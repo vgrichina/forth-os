@@ -31,7 +31,7 @@ VARIABLE ARENA0>                         \ the arena before any level
   FIRST-GLOBALS G /GLOBALS COPIED  ENTS0 /ENT MANY-ENTS * 0 FILL  PLAYER /ENT + ENTS !
   MODELS /MODEL 100 * 0 FILL  2 #MODELS !  0 #STATICS !  0 #DOTS !  0 #MAIL !
   BEAMS /BEAM 8 * 0 FILL  LIGHT-LIST /LIGHT #LIGHTS * 0 FILL  STYLE-TEXTS 100 0 FILL
-  SAVED SAVED> !  0 RUNNING !  1.0 NOW !  0 OVER? !  0 NEXT-LEVEL !  0 ONCE-MORE !  0 HURT ! 0 GAIN ! ;
+  NOTES 100 0 FILL  0 MIDDLE-TILL !  SAVED SAVED> !  0 RUNNING !  1.0 NOW !  0 OVER? !  0 NEXT-LEVEL !  0 ONCE-MORE !  0 HURT ! 0 GAIN ! ;
 : FILE-OF  ( z -- ) MAP-FILE S" maps/" +Z SWAP DUP ZLEN +Z S" .bsp" +Z DROP ;      \ MAP-FILE for this level
 : START-LEVEL ( -- ) \ the one that LEVEL-NAME names
   LEVEL-NAME FILE-OF
@@ -41,6 +41,7 @@ VARIABLE ARENA0>                         \ the arena before any level
   LEVEL-NAME Z> MAP-NAME !  KEPT-FLAGS @ SERVER-FLAGS !
   0 PLAYING !  ALL-COME  F# 0.1 FRAME-TIME !  PHYSICS PHYSICS
   KEPT-PARMS PARMS 40 COPIED  PLAYER CLEAR-ENT
+  S" player" KNOWN PLAYER .NETNAME !
   F-CONNECT @ PLAYER 0 PERFORM-AS  F-PUT-IN @ PLAYER 0 PERFORM-AS  1 PLAYING !
   PLAYER .ANGLES ANGLES V>V  0 PLAYER .FIXANGLE !  PLAYER .ORIGIN 8 + @ LAST-Z !  0 #MAIL ! ;
 : NEW-GAME ( a u -- ) \ from this level on, with an axe and a gun
@@ -54,8 +55,11 @@ VARIABLE ARENA0>                         \ the arena before any level
 \ --- what is being done: 0 forward 1 back 2 left 3 right 4 5 sideways 6 jump 7 fire ---
 \ A terminal tells of keys that go down, not up, so each acts for a while
 20 TABLE ACTS                            \ until when, or 0
+VARIABLE MENU?                           \ is it open? Then CHOICE is 1 + the last act
+VARIABLE CHOICE   VARIABLE TAP-X   VARIABLE TAP-Y   \ a finger came down here, in places of hud.fth
 : MSECS    ( n -- ticks ) HZ 3E8 / * ;
-: ACT!     ( act -- ) A0 MSECS TICKS + 1 OR SWAP 4 * ACTS + ! ;
+: ACT!     ( act -- ) MENU? @ IF 1+ CHOICE ! EXIT THEN
+  A0 MSECS TICKS + 1 OR SWAP 4 * ACTS + ! ;
 : ACT?     ( act -- 0 | 1 )
   4 * ACTS + DUP @ DUP 0= IF NIP EXIT THEN  TICKS - 0< IF 0 SWAP ! 0 ELSE DROP 1 THEN ;
 : PUSHED   ( act act' -- f ) ACT? SWAP ACT? - S>F ;
@@ -79,6 +83,7 @@ CREATE LETTER-KEYS RAW 77 0 73 1 61 4 64 5 20 6 66 7 0D 7 0 ;    \ w s a d space
 VARIABLE PLAYER-WANTS                    \ a number for .IMPULSE
 : LETTER   ( c -- )
   DUP 69 = IF DROP .RATE EXIT THEN       \ i for information
+  DUP 6D = IF DROP MENU? @ 0= MENU? ! EXIT THEN                      \ m
   DUP 31 39 WITHIN IF 30 - PLAYER-WANTS ! EXIT THEN                  \ a weapon
   DUP 2F = IF DROP 0A PLAYER-WANTS ! EXIT THEN                       \ / the next one
   LETTER-KEYS BEGIN DUP C@ WHILE 2DUP C@ = IF 1+ C@ ACT! DROP EXIT THEN 2 + REPEAT 2DROP ;
@@ -98,10 +103,17 @@ VARIABLE STICK-X  VARIABLE STICK-Y       \ floats, -1.0 to 1.0 or more
 : LOOK-BY  ( dx dy -- ) \ pixels
   S>F F# 0.15 F* ANGLES +F!  NEGATE S>F F# 0.15 F* ANGLES 4 + +F! ;
 : BUTTON-AT ( x y -- 1+act | 0 ) SWAP 10640 < IF DROP 0 EXIT THEN 190 U/MOD NIP DUP 0= IF DROP 8 ELSE 1 = 7 AND THEN ;
+: GOES-DOWN ( x y -- 1+act | 0 ) \ the corner above on the right opens the menu; a gun in the bar is taken
+  2DUP 2* 9 / F0 SWAP - TAP-Y !  10000 - 2* 9 / 35 - TAP-X !
+  MENU? @ IF 2DROP 100 CHOICE ! 0 EXIT THEN
+  2DUP 320 > SWAP 10640 > AND IF 2DROP 1 MENU? ! 0 EXIT THEN
+  TAP-Y @ C0 D8 WITHIN TAP-X @ 0 C0 WITHIN AND IF 2DROP TAP-X @ 18 / 2 + 8 MIN PLAYER-WANTS ! 0 EXIT THEN
+  BUTTON-AT ;
 : FINGER   ( n -- )
   DUP 8 * FINGERS + SWAP 0C * WERE +     ( finger were )
   OVER C@ 3 AND 0= IF 0 SWAP ! DROP EXIT THEN
-  DUP @ 0= IF OVER FX OVER !  OVER FY OVER 4 + !  DUP @ OVER 4 + @ BUTTON-AT OVER 8 + !  1 STAY ! THEN
+  DUP @ 0= IF OVER FX OVER !  OVER FY OVER 4 + !  DUP @ OVER 4 + @ GOES-DOWN OVER 8 + !  1 STAY ! THEN
+  MENU? @ IF 2DROP EXIT THEN
   OVER FX OVER @ -  2 PICK FY 2 PICK 4 + @ -            ( finger were dx dy )
   2 PICK @ 103C0 < IF S>F F# 160 F/ STICK-Y !  S>F F# 160 F/ STICK-X !  2DROP EXIT THEN
   NEGATE LOOK-BY  DUP 8 + @ ?DUP IF 1- ACT! THEN
@@ -128,15 +140,5 @@ VECTOR LOOKED
 : SEE      ( -- ) \ ANGLES is where the player looks, but the eyes also shake
   EYES!  ANGLES LOOKED V>V VIEW-ANGLES ANGLES V>V  RENDER  LOOKED ANGLES V>V ;
 : SHOW-IT  NEXT-SHOWN 0= IF S" The GPU hangs" FATAL THEN ;
-: PLAYS    \ PET tells the watchdog, if it runs, that all is well
-  BEGIN CHARS TOUCH SECONDS!  ['] GAME-STEP THINKING TIMED
-    ['] SEE DRAWING TIMED  ['] SHOW-IT SHOWING TIMED  1 FRAMES +!  PET AGAIN ;
-: GO-ON    ( -- ) \ until Ctrl-C
-  TAPS @ >R 0 TAPS !  ['] DRAW-ALL THINGS !  TICKS DUP THEN-WAS ! SINCE-WHEN ! 0 FRAMES !
-  ['] PLAYS ['] OWN CATCH  R> TAPS !  THROW ;
 : LOOK-FROM ( x y z pitch yaw -- ) \ one picture from there, whole numbers
   S>F ANGLES 4 + ! S>F ANGLES !  S>F ROT S>F ROT S>F ROT EYE V!  RENDER SHOW-IT ;
-: PLAY
-  GPU-OPEN 0= IF ." The GPU does not start" CR EXIT THEN
-  TICKS  S" start" NEW-GAME  TICKS SWAP - HZ 3E8 / U/MOD NIP
-  DECIMAL ." Level loaded in " . ." ms" CR HEX  GO-ON ;

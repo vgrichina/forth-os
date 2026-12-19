@@ -1,4 +1,4 @@
-\ fly.fth: FLY shows a level without playing it. The eye flies by itself, from thing to thing
+\ fly.fth: shows a level without playing it, see FLY in menu.fth. The eye flies by itself, from thing to thing
 \ that it can see, rather to where it has not been; a finger on the right turns it.
 HEX
 100 4 * TABLE BEEN                       \ for each entity: how often
@@ -32,15 +32,9 @@ VARIABLE CHEAPEST
   AWAY STEP-TIME @ F# 160 F* ROT F/ EYE EYE V*+ ;
 : WORLD-STEP ( -- ) \ doors, flames and monsters go on; nobody is there to be seen
   STEP-TIME @ FRAME-TIME !  PHYSICS READ-MAIL  FLY-STEP ;
-: KEEPS-FLYING    \ until Ctrl-C
-  BEGIN CHARS TOUCH SECONDS!  ['] WORLD-STEP THINKING TIMED
-    ['] RENDER DRAWING TIMED  ['] SHOW-IT SHOWING TIMED  1 FRAMES +!  PET AGAIN ;
 : OPEN-ALL ( -- ) \ doors stay to be seen, but do not stop the eye
   0 BEGIN NEXT-ENT DUP WHILE DUP .CLASSNAME @ S" door" IS? IF 0 OVER .SOLID ! THEN REPEAT DROP ;
 : LIFT-OFF ( a u -- ) \ the level, and the eye where the player would be
   NEW-GAME  0 PLAYING !  PLAYER .ORIGIN EYE V>V  F# 22 EYE 8 + +F!
   0 PLAYER .HEALTH !  0 PLAYER .MODELINDEX !  0 PLAYER .SOLID !  PLAYER 0 RELINK  OPEN-ALL
-  BEEN 400 0 FILL  0 GOAL !  ['] DRAW-ALL THINGS ! ;
-: FLY      ( a u -- ) \ S" e1m1" FLY
-  LIFT-OFF  TAPS @ >R 0 TAPS !  TICKS DUP THEN-WAS ! SINCE-WHEN ! 0 FRAMES !
-  ['] KEEPS-FLYING ['] OWN CATCH  R> TAPS !  THROW ;
+  BEEN 400 0 FILL  0 GOAL ! ;
