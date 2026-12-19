@@ -11,13 +11,18 @@ else is Forth.
     forth/console.fth  input, Ctrl-C, REPL
     forth/fat.fth      FAT16/FAT32, long names
     forth/x86.fth      PC: machine code words
-    forth/pc.fth       PC: VGA, keyboard, serial
+    forth/text.fth     80 x 25 text screen
+    forth/pc.fth       PC: keyboard, serial
     forth/guard.fth    PC: CPU faults, read-only core
     forth/ide.fth      PC: ATA disk
     forth/arm64.fth    ARM: machine code words
     forth/virt.fth     ARM: devices of QEMU's virt board
     forth/trap.fth     ARM: MMU, timer, CPU faults
-    forth/phone.fth    Nexus 5X screen test
+    forth/phone.fth    Nexus 5X: reset, power chip, display
+    forth/glass.fth    Nexus 5X: text on the display, buttons
+    forth/usb.fth      Nexus 5X: serial line over USB
+    forth/show.fth     Nexus 5X: start, and a demo
+    forth/font.fth     PC letters, for screens that have none
     disk/              the demo VFAT drive
     disk/sys/init.fth  runs at boot, loads the rest of sys
     disk/sys/nc.fth    the commander
@@ -179,22 +184,43 @@ missing pages below the stacks, so a runaway stack overwrites other memory.
 
 ## Nexus 5X
 
-build/phone.img is a first test, never run on a phone. It is for
-`fastboot boot`, which loads it to RAM. It should show green for two seconds,
-then FORTH in white, then in red, green and blue by turns, and reset the phone
-after about half a minute. Any error resets at once. test/phone.js runs the
-same kernel in QEMU, with plain RAM in place of the phone's registers.
+    fastboot boot build/phone.img
 
-The panel has its own memory, so a change shows only after the display
-processor is told to send a frame. phone.fth asks it which buffer it reads.
+loads it to RAM and starts it; nothing is flashed. The text console is on the
+phone held sideways, top to the left. The computer sees a serial port:
+
+    screen /dev/cu.usbmodemFORTH1       (on a Mac; leave with Ctrl-A K)
+
+BYE or the power button restarts the phone. So does a minute in which no
+computer has set up the USB device; a volume button starts that minute again.
+SHOW is a demo. test/phone.js runs the same kernel in QEMU, with plain RAM in
+place of the phone's registers, and plays the USB controller and the computer.
+
+usb.fth drives the DWC3 controller by polling, as a CDC ACM device. It relies
+on the bootloader having set up the clocks and the analog part for fastboot,
+and only resets the logic. Its buffers are in uncached memory behind the
+picture. Output is kept, the last 4 KB of it, until a program opens the port.
+
+phone.fth first leaves the note in the power chip that `adb reboot bootloader`
+leaves, and has the power chip do a full reset, so any reset, even by a crash,
+should end in the bootloader, ready for the next try. To get Android back, choose Start there.
+
+Programs write to an 80 x 25 text screen in RAM, as on the PC. FRAME, called
+by the timer and while waiting for a key, draws the cells that changed. The
+panel has its own memory, so it then tells the display processor to send a
+picture. phone.fth asks that processor which buffer it reads.
+
+MAP lets the CPU see only the RAM below the screen buffer, the screen and the
+devices. The secure firmware owns parts of the rest.
 
 From Google's kernel source for the phone (kernel/msm, branch
 android-msm-bullhead-3.10-oreo-m4): screen buffer 3400000, 1080 x 1920, command
 mode panel, display registers FD900000, watchdog F9017000, PS_HOLD FC4AB000,
+interrupt controller F9000000, power chip bus FC4CF000, its restart note 88F,
 timer 19.2 MHz, board ids. From Google's prebuilt kernel (device/lge/bullhead-
 kernel): gzip, then six device trees. From Qualcomm's LK bootloader for the
-MSM8994: pipe setup, flush bits, device tree matching, entry in EL1. The
-phone's own bootloader is closed, so that it does as LK does is a guess.
+MSM8994: pipe setup, flush bits, power chip commands, device tree matching,
+entry in EL1.
 
 ## Limits
 

@@ -1,18 +1,18 @@
 \ trap.fth: the ARM machinery behind Ctrl-C and CPU faults, and the MMU.
 
 \ --- memory ---
-\ Address = memory, in 1 GB blocks. With the MMU off all memory counts as a
+\ Address = memory, as the board's MAP says. With the MMU off all memory counts as a
 \ device: slow, and a cell that is not aligned is a fault. The boot text up to
 \ here has none. No page is read-only or missing yet, unlike in guard.fth.
 \ add x0,x20,x22; mov x1,x20; add x2,x20,#200000; 1: dc ivac,x1 (drop what
 \ the loader left in the cache); add x1,x1,#16; cmp x1,x2; b.lo 1b; dsb sy;
-\ msr ttbr0_el1,x0; mov x1,#FF00 (memory kinds: 0 device, 1 cached);
-\ msr mair_el1,x1; mov w1,#803520 (4 GB, 4 KB pages, tables cached);
+\ msr ttbr0_el1,x0; mov x1,#44FF00 (memory kinds: 0 device, 1 cached,
+\ 2 not cached); msr mair_el1,x1; mov w1,#803520 (4 GB, 4 KB pages, tables cached);
 \ msr tcr_el1,x1; tlbi vmalle1; ic iallu; dsb sy; isb; mrs x1,sctlr_el1;
 \ mov w2,#1005; orr x1,x1,x2; msr sctlr_el1,x1; isb; ldr w22,[x23],#4   ( table -- )
 CODE MMU
   8B160280 AA1403E1 91480282 D5087621 91004021 EB02003F 54FFFFA3 D5033F9F
-  D5182000 D29FE001 D518A201 5286A401 72A01001 D5182041 D508871F D508751F
+  D5182000 D29FE001 F2A00881 D518A201 5286A401 72A01001 D5182041 D508871F D508751F
   D5033F9F D5033FDF D5381001 528200A2 AA020021 D5181001 D5033FDF B84046F6 ;
 1FE000 DUP MAP MMU
 
@@ -54,10 +54,8 @@ CODE OOPS B0FFF7B4 D5385200 D5386001 91442A82 29000440 91442E82 9100005F D13C029
   ['] DETOUR 4 + ORIGIN + ['] TIMER 34 + !
   ['] OOPS HANDLE-ALL  ['] TIMER 5 HANDLE     \ interrupt, on the stack in use
   ['] TIMER HERE SYNC  HANDLERS
-  1 GICD !  8000000 GICD 100 + !  FF GICC 4 + !  1 GICC !  \ 1B, the virtual timer
+  20 FOR -1 GICD 17C + R@ 4 * + ! NEXT      \ off with all the loader used
+  0 GICD 400 + VTIMER -4 AND + !  1 VTIMER LSHIFT GICD 100 + !
+  1 GICD !  FF GICC 4 + !  1 GICC !
   1 COUNTDOWN EI ;
 INTERRUPTS
-
-0 VP !                      \ variables go in the dictionary from here on
-: MAIN    PLATFORM TYPE CR DECIMAL QUIT ;
-MAIN

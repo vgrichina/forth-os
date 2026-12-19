@@ -18,6 +18,7 @@ CODE PSCI 2A1603E0 D4000002 ;
 \ --- for trap.fth ---
 8000000 PHYS CONSTANT GICD  \ interrupt controller, GICv2
 8010000 PHYS CONSTANT GICC
+1B CONSTANT VTIMER          \ interrupt of the virtual timer
 \ What each GB of memory is, see MMU: one of devices, the rest RAM
 : MAP     ( a -- )
   DUP 20 ERASE  401 OVER !  600000 OVER 4 + !

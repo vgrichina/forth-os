@@ -1,23 +1,45 @@
-\ phone.fth: first light on a Nexus 5X (bullhead, MSM8992). Draws on the screen
-\ the bootloader left on, for half a minute, then resets the phone. Runs from
-\ RAM, touches no storage. The MMU stays off, so data is not cached. No input.
-\ See DESIGN.md for where the addresses come from.
+\ phone.fth: Nexus 5X (bullhead, MSM8992) drivers: reset, power chip, display,
+\ buttons. Runs from RAM, touches no storage. DESIGN.md has the sources.
+
+: PLATFORM S" forth-os on a Nexus 5X" ;
 
 \ The instruction cache works without the MMU
 \ mrs x0,sctlr_el1; orr x0,x0,#1000; msr sctlr_el1,x0; isb
 CODE ICACHE D5381000 B2740000 D5181000 D5033FDF ;
 ICACHE
 
-\ --- reset: let go of PS_HOLD, FC4AB000. Any error does this too ---
+\ --- power chip registers, over SPMI ---
+FC4CF800 PHYS CONSTANT ARB  \ command, config, status, then data
+: PMIC    ( command register -- ok? )
+  0 ARB 4 + !  4 LSHIFT OR ARB !
+  100000 BEGIN 1- DUP 0= ARB 8 + @ OR UNTIL DROP  ARB 8 + @ 1 = ;
+: PMIC@   ( register -- n | -1 ) 8000000 SWAP PMIC IF ARB 18 + @ FF AND ELSE -1 THEN ;
+: PMIC!   ( n register -- ) SWAP ARB 10 + !  0 SWAP PMIC DROP ;
+
+\ --- reset ---
+\ Leave the note that "adb reboot bootloader" leaves, so that every reset from
+\ here on, even by a crash, ends in the bootloader. 804 = 1: it is that part.
+\ The power chip must also take a low PS_HOLD as a full reset (7).
+: NOTE    804 PMIC@ 1 = IF
+  88F PMIC@ 1 AND 40 OR 88F PMIC!  0 85B PMIC! 1 MS 7 85A PMIC! 80 85B PMIC! THEN ;
+NOTE
+\ let go of PS_HOLD, FC4AB000
 \ movz w0,#B000; movk w0,#FC4A,lsl #16; str wzr,[x0]; dsb sy; b .
 CODE DIE 52960000 72BF8940 B900001F D5033F9F 14000000 ;
-' DIE DUP 'ERR !  HANDLE-ALL HANDLERS
+: BYE     DIE ;
+' DIE DUP 'ERR !  HANDLE-ALL HANDLERS     \ until there is a console
 
 \ --- time: the counter runs at 19.2 MHz ---
 : PET     1 F9017004 PHYS ! ;      \ the watchdog, in case it is running
-: WAIT    ( ms -- ) PET 4B00 * TICKS BEGIN 2DUP TICKS SWAP - U< UNTIL 2DROP ;
+: SECONDS 124F800 * ;
+VARIABLE BORN    TICKS BORN !
 
-\ --- the screen: 438 x 780 pixels ---
+\ --- clocks of the USB controller, for usb.fth: on already, after fastboot ---
+FC400000 PHYS CONSTANT GCC
+: CLOCK   GCC + DUP @ 1 OR SWAP ! ;
+: CLOCKS  3C4 GCC + DUP @ -2 AND SWAP ! 1 MS  3C8 CLOCK 3CC CLOCK 3D0 CLOCK 3FC CLOCK ;
+
+\ --- display: 438 x 780 pixels ---
 \ Ask the display processor which of its pipes is in use and where it reads.
 \ If none looks right, these are the values that LK, the usual bootloader, sets.
 FD900000 PHYS CONSTANT MDP
@@ -32,32 +54,23 @@ VARIABLE FLUSH   40022048 FLUSH !  \ what to tell it has changed
     R@ 30 + @ 9 RSHIFT 3 AND 1+ BYTES !
   ELSE DROP THEN R> DROP ;
 : PIPES   7 40022041 5000 PIPE  E00 40022048 15000 PIPE  1C0000 40022840 25000 PIPE ;
+PIPES
+VARIABLE SENT                      \ when the last picture was
 \ The panel has its own memory, so a change shows only once it is sent
-: SHOW    FLUSH @ MDP 2018 + !  1 MDP 201C + !  3E8 WAIT ;
+: SEND    FLUSH @ MDP 2018 + !  1 MDP 201C + !  TICKS SENT ! ;
 
-\ ( color bytes a n -- ) n > 0 pixels, low byte first, so color is RRGGBB
-\ ldp w1,w2,[x23]; ldp w3,w4,[x23,#8]; add x23,x23,#16; add w1,w20,w1;
-\ 1: mov w5,w3; mov w6,w2; 2: strb w5,[x1],#1; lsr w5,w5,#8; subs w6,w6,#1;
-\ b.ne 2b; subs w22,w22,#1; b.ne 1b; dsb sy; mov w22,w4
-CODE SPAN 29400AE1 294112E3 910042F7 0B010281 2A0303E5 2A0203E6 38001425
-  53087CA5 710004C6 54FFFFA1 710006D6 54FFFF21 D5033F9F 2A0403F6 ;
-VARIABLE INK   VARIABLE WIDE
-: BOX     ( h w x y -- )
-  STRIDE @ * SWAP BYTES @ * + FB @ +  SWAP WIDE !
-  SWAP FOR >R  INK @ BYTES @ R@ WIDE @ SPAN  R> STRIDE @ + NEXT DROP ;
-: FILL    ( color -- ) INK ! 780 438 0 0 BOX ;
+\ --- for trap.fth ---
+F9000000 PHYS CONSTANT GICD
+F9002000 PHYS CONSTANT GICC
+14 CONSTANT VTIMER
+\ Only what we use, in 2 MB blocks: the CPU reads ahead in cached memory, and
+\ some of the rest belongs to the secure firmware. RAM below the screen at
+\ 3400000 is cached, the screen is not, the last GB is devices.
+: BLOCKS  ( kind physical n -- )
+  FOR 2DUP OR OVER 15 RSHIFT 1FF AND 8 * 1FF000 + !  200000 + NEXT 2DROP ;
+: MAP     ( a -- )
+  DUP 2000 ERASE  1FF000 ORIGIN + 3 OR OVER ORIGIN 1E RSHIFT 8 * + !
+  C0000401 OVER 18 + !  600000 SWAP 1C + !
+  705 ORIGIN -200000 AND 1A BLOCKS  709 FB @ ORIGIN + -200000 AND 4 BLOCKS ;
 
-\ FORTH in 5 x 7 letters, 1E columns of 24 x 24 pixels
-CREATE LETTERS 3E73CFA2 , 208A2222 , 208A2222 , 3C8BC23E , 208A8222 , 208A4222 , 20722222 ,
-: ROW     ( y bits -- )
-  1E FOR DUP R@ 1- RSHIFT 1 AND IF OVER >R 24 24 R> 1E R@ - 24 * SWAP BOX THEN NEXT
-  2DROP ;
-: WRITE   ( color -- ) INK !  7 FOR 7 R@ - DUP 24 * 342 + SWAP 2* 2* LETTERS + @ ROW NEXT ;
-
-: LIGHT
-  PET PIPES
-  00FF00 FILL SHOW SHOW              \ green whatever the order of the bytes
-  000000 FILL  FFFFFF WRITE SHOW
-  8 FOR FF0000 WRITE SHOW  00FF00 WRITE SHOW  0000FF WRITE SHOW NEXT
-  DIE ;
-LIGHT
+118000 CONSTANT VGA                \ text screen, for text.fth

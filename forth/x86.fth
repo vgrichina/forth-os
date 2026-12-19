@@ -41,3 +41,4 @@ CODE PW! 89DA 58 66EF 5B ;
 \ pop edi; mov eax,[edi+4]; mov [ebp],eax; jmp edx   ( a u -- )
 CODE BECOME 89CA 89D9 5E 01FE 57 F3A4 5F 8B4704 894500 FFE2 ;
 : PHYS    200000 - ;   \ physical address to offset; wraps below the base
+B8000 PHYS CONSTANT VGA     \ text screen, for text.fth
