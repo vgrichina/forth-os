@@ -38,7 +38,7 @@ Needs: sh, xxd, node, qemu-system-i386.
               -> sys/init.fth -> commander -> REPL
 
 Until console.fth installs its error handler, an error hangs silently. SRC and
->IN (image offsets 16 and 32, physical 200010 and 200020) show where.
+>IN (offsets 108010 and 108020, physical 308010 and 308020) show where.
 
 ## What lives where
 
@@ -50,8 +50,8 @@ load, the error names the line and you get the REPL.
 
 ## Saved systems
 
-SAVE writes memory from 0 to HERE to sys/system.img: the same format as
-forth.img, with RESUME as the start word. At boot the ROM reads it, copies it
+SAVE writes memory from 0 to HERE, then the page of variables, to
+sys/system.img: the same format as forth.img, with RESUME as the start word. At boot the ROM reads it, copies it
 over itself and jumps there. Words, variables and the sources in C:\rom are
 as they were. Stacks, the screen, panels and other buffers start afresh.
 
@@ -83,8 +83,29 @@ SAFELY runs a word that must not be cut short, such as a file write: BREAK
 waits for it. A machine code loop, or code that catches and ignores the
 throw, still needs a reset.
 
-CPU faults are caught the same way and become the error `CPU fault`. If a
-program has overwritten Forth itself, the box may still hang.
+CPU faults are caught the same way and become the error `CPU fault`.
+
+## The read-only core
+
+init.fth ends with SEAL, which makes everything up to HERE read-only: the
+ROM words, their sources and sys. A write there is an error that names the
+address, `CPU fault: write to 417`, and nothing is changed. The VM and the page
+tables are read-only too. Words defined later go on fresh pages that can be
+written, so programs work as before.
+
+That is why variables are not next to their words. Before SEAL, VARIABLE and
+BUFFER ( n -- name ) take room in the page at 108000; CREATE ... ALLOT is for
+data that stays as it is. After SEAL, all of them use the dictionary.
+
+Each stack ends in a missing page, so one that runs away is the error `Stack
+overflow`. With no stack left to report on, the CPU switches to a spare one
+through a task gate.
+
+To patch the core on purpose: DI UNGUARD, the writes, then GUARD EI. With Esc
+at boot, SEAL runs before sys is loaded, so only the ROM is protected.
+
+Not protected: variables, buffers, stacks, the GDT, a program's own words, and
+anything against machine code that turns protection off.
 
 ## Code format
 
@@ -97,11 +118,16 @@ CODE word built on this in boot.fth.
 
 ## Memory, as offsets from the base
 
-    0        header and system variables
-    40       core, boot text, then HERE growing up
+    0        header
+    40       core, boot text, then HERE growing up; read-only up to SEALED
+    E0000    missing page: the data stack is full
     F0000    data stack, growing down
+    F1000    missing page: the return stack is full
     100000   return stack, growing down
+    108000   system variables, then those made before SEAL
+    10A000   GDT, task states
     110000   FAT sector, input events, file name, user screen and Claude code buffers
+    1FE000   page tables
     200000   left panel, 300000 right panel
     400000   files and directories being read
 
@@ -119,7 +145,7 @@ using hex.
 
 Write vm/<cpu>.hex with the same 24 opcodes, that CPU's CODE words and
 drivers for its console and disk. The x86 ones are marked in boot.fth, and
-are all of the drivers in console.fth and fat.fth.
+are all of guard.fth and the drivers in console.fth and fat.fth.
 
 ## Limits
 

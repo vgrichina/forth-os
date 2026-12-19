@@ -39,7 +39,7 @@ VARIABLE HINT  2 HINT !     \ no free cluster below this
 : SAVE-DIR WD @ BUF CHAIN! ;
 
 \ --- new entries: a long name, plus a hash of it as the 8.3 name ---
-CREATE ENT 20 ALLOT
+20 BUFFER ENT
 VARIABLE LEN                \ of the name in NAME
 VARIABLE SUM
 VARIABLE AT>                \ where entries go

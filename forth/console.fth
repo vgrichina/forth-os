@@ -69,41 +69,6 @@ VARIABLE CTL                \ Ctrl is down, as of the last event read
     REPEAT
   THEN ;
 
-\ x86: the timer interrupt only makes the VM's next (1000C0 in vm/x86.hex)
-\ jump to spare room at 1000DF. DETOUR, copied there, undoes that and has
-\ the VM call TICK, so no word is ever cut in half.
-\ push eax; mov al,20; out 20,al; mov word [next],jmp 1000DF; pop eax; iret
-CODE TIMER 50 B020 E620 66C705C0001000EB1D 58 CF ;
-CODE SPURIOUS CF ;
-\ mov word [next],its first two bytes; mov eax,TICK; jmp call
-CODE DETOUR 66C705C00010008B04 B800000000 EBE6 ;
-\ A CPU fault, as from bad machine code, becomes an error like any other.
-\ mov edi,200000; lea esp,[edi+E8000]; lea ebp,[edi+F8000] (spare stacks, as
-\ THROW restores the real ones); mov ecx,next; cld; mov esi,FAULT; sti
-: FAULT   ." CPU fault" FAIL ;
-CODE OOPS BF00002000 8DA700800E00 8DAF00800F00 B9C0001000 FC BE00000000 FB ;
-CODE EI FB ;
-CODE DI FA ;
-CREATE GDT 0 , 0 , FFFF , CF9A00 , FFFF , CF9200 ,  \ flat code 8, data 10
-CREATE IDT 140 ALLOT
-: TABLE,  ( a limit -- ) DUP C, 8 RSHIFT C, 200000 + , ;
-CREATE GDTR GDT 17 TABLE,
-CREATE IDTR IDT 13F TABLE,
-\ ( gdtr idtr -- ) pop eax; lgdt [edi+eax]; lidt [edi+ebx]; push 8; call +0;
-\ add dword [esp],5; retf; mov ax,10; mov ds,ax; mov es,ax; mov ss,ax; pop ebx
-CODE TABLES 58 0F011407 0F011C1F 6A08 E800000000 83042405 CB
-  66B81000 8ED8 8EC0 8ED0 5B ;
-: GATE    ( xt vector -- )
-  8 * IDT + >R  4 + 200000 +
-  DUP FFFF AND 80000 OR R@ !  FFFF0000 AND 8E00 OR R> 4 + ! ;
-: INTERRUPTS
-  0 IN> ! 0 OUT> ! 0 CTL ! 0 HOLD ! 0 LATE !
-  ['] DETOUR 4 + 1000DF PHYS 10 MOVE  ['] TICK 1000E9 PHYS !
-  ['] FAULT ['] OOPS 1C + !  20 FOR ['] OOPS R@ 1- GATE NEXT
-  ['] TIMER 20 GATE  ['] SPURIOUS 27 GATE  GDTR IDTR TABLES
-  11 20 PC! 20 21 PC! 4 21 PC! 1 21 PC!   \ IRQ 0 is vector 20
-  FE 21 PC! FF A1 PC! EI ;                \ and the only one enabled
-
 : INKEY   ( -- c | 0 )
   EVENT DUP 100 AND IF FF AND ELSE DUP IF SCAN THEN THEN ;
 : CRTC    ( n reg -- ) 3D4 PC! 3D5 PC! ;
@@ -133,7 +98,7 @@ VARIABLE UNGET
       DUP EMIT >R 2DUP + R> SWAP C! 1+
     ELSE DROP THEN THEN
   REPEAT DROP NIP R> DROP ;
-CREATE TIB 100 ALLOT
+100 BUFFER TIB
 : .LINE   1 SRC @ >IN @ FOR COUNT A = IF SWAP 1+ SWAP THEN NEXT DROP
           ."  line " . ;
 : ERROR   ( a u -- ) TYPE ."  ?" SRC @ TIB = 0= IF .LINE THEN FAIL ;
@@ -149,8 +114,6 @@ VARIABLE PANELS             \ what Ctrl-O (F) runs, once the commander is loaded
     THEN
   AGAIN ;
 : BYE     2000 604 PW! BEGIN AGAIN ;   \ QEMU ACPI power off
-
-INTERRUPTS
 
 \ Interpret the rest of the boot text; on error drop into the REPL
 : BOOT    PAGE ['] INTERPRET CATCH DROP DECIMAL QUIT ;

@@ -37,7 +37,7 @@ async function session(id, body, drive = `file=${disk},format=raw,snapshot=on`, 
     }
     return s;
   }
-  // Type keys, then wait up to 8 s for every wanted text to be on screen
+  // Type keys, then wait up to 8 s (booting: 30) for every wanted text to be on screen
   async function step(keys, ...want) {
     for (const k of keys.split(' ').filter(Boolean)) {
       const wait = k.match(/^wait(\d+)$/);
@@ -45,7 +45,7 @@ async function session(id, body, drive = `file=${disk},format=raw,snapshot=on`, 
     }
     await sleep(250);
     let s, missing;
-    for (const end = Date.now() + 8000; ;) {
+    for (const end = Date.now() + (keys ? 8000 : 30000); ;) {
       s = await screen();
       missing = want.filter(w => !s.includes(w));
       if (!missing.length || Date.now() > end) break;
@@ -63,6 +63,7 @@ async function session(id, body, drive = `file=${disk},format=raw,snapshot=on`, 
   finally { q.kill(); bridge.kill(); fs.rmSync(shot, { force: true }); }
 }
 
+const only = process.env.ONLY;   // run just this group
 const groups = {
   async browse(step) {
     await step('', '╔', ' C:\\ ', 'docs', 'rom', 'sys', 'hello.fth', 'C:\\>');
@@ -137,6 +138,18 @@ const groups = {
     await step(typed('include games/cogward.fth') + ' ret wait1 spc', 'HEALTH 100');
     await step('wait1 ctrl-c wait1 ' + typed('5 .') + ' ret', '5  ok');
   },
+  async guarding(step) {             // stray writes and runaway stacks
+    await step('f10 ' + typed('decimal 24000 417 417 move') + ' ret', 'CPU fault: write to 417');
+    await step(typed('2 3 + .') + ' ret', '5  ok');
+    await step(typed('7 36 ') + ' shift-1 ret', 'write to 36');
+    await step(typed('hex 1 100100 phys ') + ' shift-1 ret', 'write to FFF00100');
+    await step(typed('decimal') + ' ret shift-semicolon ' + typed(' deep 1 drop recurse ') + ' semicolon ret ' + typed('deep') + ' ret', 'Stack overflow');
+    await step('shift-semicolon ' + typed(' pile begin 1 again ') + ' semicolon ret ' + typed('pile') + ' ret', 'Stack overflow'.padEnd(80) + '\n');
+    await step(typed('variable v 8 v ') + ' shift-1 ' + typed(' v ') + ' shift-2 ' + typed(' .') + ' ret', '8  ok');
+    await step('shift-semicolon ' + typed(' spin begin again ') + ' semicolon ret ' + typed('spin') + ' ret wait1 ctrl-c ' + typed('9 .') + ' ret', '^C', '9  ok');
+    await step(typed('include hello.fth') + ' ret', 'Hello from a file!');
+    await step('ctrl-o', '10Quit');
+  },
   async tracker(step) {
     await step('f10 ' + typed('include tracker.fth') + ' ret', 'forth-os demo', 'EDIT');
     await step('spc', 'SONG');
@@ -182,6 +195,7 @@ async function persistence() {
   await session('again', async step => {        // a save of a resumed system
     await step('f10 ' + typed('gold ') + ' shift-2 ' + typed(' .') + ' ret', '11  ok');
     await step('shift-semicolon ' + typed(' spin begin again ') + ' semicolon ret ' + typed('spin') + ' ret wait1 ctrl-c', '^C');
+    await step(typed('24000 417 417 move') + ' ret', 'CPU fault: write to 417');
     await step(typed('4 .') + ' ret', '4  ok');
   }, drive);
   await session('recover', async step => {
@@ -197,6 +211,7 @@ async function persistence() {
 (async () => {
   const keys = process.argv.slice(2).join(' ');
   if (keys) await session('keys' + process.pid, step => step(keys));
+  else if (only) await session(only, groups[only]);
   else await Promise.all([persistence(), ...Object.entries(groups).map(([id, body]) => session(id, body))]);
   process.exit(failed);
 })();

@@ -43,8 +43,12 @@ HEX
 \ --- defining words ---
 : ALLOT    ( n -- ) DP +! ;
 : CREATE   HEADER COMPILE LIT HERE 8 + , COMPILE EXIT ;
-: VARIABLE CREATE 0 , ;
 : CONSTANT ( n -- ) HEADER COMPILE LIT , COMPILE EXIT ;
+\ Until SEAL makes the words so far read-only, what they write to is set
+\ aside at VP. After it, BUFFER and VARIABLE are in the dictionary as usual.
+108040 VP !  108040 FC0 ERASE  0 SEALED !
+: BUFFER   ( n -- ) VP @ IF VP @ CONSTANT VP +! ELSE CREATE ALLOT THEN ;
+: VARIABLE VP @ IF 4 BUFFER ELSE CREATE 0 , THEN ;
 \ CODE name hex ; makes a machine code word. The hex is in pairs of digits,
 \ with no comments. The word stays hidden until it is complete.
 : CODE     HEADER COMPILE NATIVE  FLAGS C@ 40 OR FLAGS C!

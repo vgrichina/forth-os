@@ -11,21 +11,25 @@ OPCODES
   @ ! C@ C!
 END-OPCODES
 
-\ System variables: cells in the image header, see tools/cross.js
-8  CONSTANT DP        \ next free byte
-12 CONSTANT LATEST    \ newest dictionary entry
-16 CONSTANT SRC       \ text being interpreted
-20 CONSTANT SRC#
-24 CONSTANT ARCH      \ set by the VM: 1 = x86-32
-28 CONSTANT RAM-KB    \ set by the VM: RAM above 1 MB
-32 CONSTANT >IN       \ position in SRC
-36 CONSTANT STATE     \ nonzero = compiling
-40 CONSTANT BASE
-44 CONSTANT 'ERR      \ error handler ( a u -- )
-48 CONSTANT BOOT-SRC
-52 CONSTANT BOOT-SRC#
-56 CONSTANT TMP       \ name being searched for
-60 CONSTANT TMP#
+\ System variables. The image header starts them off, see tools/cross.js, but
+\ BOOT copies it to 108000 hex, as the image itself becomes read-only.
+1081344 CONSTANT SYS
+1081344 CONSTANT VP   \ where the next variable goes, 0 once sealed
+1081348 CONSTANT SEALED \ the image is read-only up to here
+1081352 CONSTANT DP        \ next free byte
+1081356 CONSTANT LATEST    \ newest dictionary entry
+1081360 CONSTANT SRC       \ text being interpreted
+1081364 CONSTANT SRC#
+1081368 CONSTANT ARCH      \ set by the VM: 1 = x86-32
+1081372 CONSTANT RAM-KB    \ set by the VM: RAM above 1 MB
+1081376 CONSTANT >IN       \ position in SRC
+1081380 CONSTANT STATE     \ nonzero = compiling
+1081384 CONSTANT BASE
+1081388 CONSTANT 'ERR      \ error handler ( a u -- )
+1081392 CONSTANT BOOT-SRC
+1081396 CONSTANT BOOT-SRC#
+1081400 CONSTANT TMP       \ name being searched for
+1081404 CONSTANT TMP#
 
 : +!      ( n a -- ) DUP >R @ + R> ! ;
 
@@ -117,4 +121,6 @@ END-OPCODES
   SRC @ >R SRC# @ >R >IN @ >R
   SRC# ! SRC ! 0 >IN !  INTERPRET
   R> >IN ! R> SRC# ! R> SRC ! ;
-: BOOT    BOOT-SRC @ BOOT-SRC# @ EVALUATE HANG ;
+: BOOT
+  60 BEGIN DUP @ OVER SYS + ! DUP WHILE 4 - REPEAT DROP
+  BOOT-SRC @ BOOT-SRC# @ EVALUATE HANG ;

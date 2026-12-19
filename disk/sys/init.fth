@@ -5,4 +5,5 @@ INCLUDE sys/see.fth
 INCLUDE sys/claude.fth
 INCLUDE sys/nc.fth
 INCLUDE sys/save.fth
+SEAL      \ everything above is read-only from here on
 NC

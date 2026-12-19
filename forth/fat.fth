@@ -112,8 +112,8 @@ CODE BECOME 89CA 89D9 5E 01FE 57 F3A4 5F 8B4704 894500 FFE2 ;
   S" sys/system.img" PARENT FOUND ?DUP IF
     FETCH  OVER @ 48545246 =  >R OVER 8 + @ OVER = R> AND   \ FRTH, size
     0= IF S" system.img" ERROR THEN
-    OVER ARCH + ARCH SWAP 8 MOVE        \ keep what the VM found
-    DI ['] BECOME SEC 40 MOVE  SEC EXECUTE \ from a copy, as we get overwritten
+    OVER 18 + 18 SWAP 8 MOVE            \ keep what the VM found
+    DI UNGUARD  ['] BECOME SEC 40 MOVE  SEC EXECUTE \ from a copy, as we get overwritten
   THEN ;
 
 \ Everything else is on the disk
@@ -121,7 +121,7 @@ CODE BECOME 89CA 89D9 5E 01FE 57 F3A4 5F 8B4704 894500 FFE2 ;
   0 3E8 FOR INKEY 1B = OR DUP 0= IF 1 MS THEN NEXT ;
 : START
   MOUNT ." Esc: ROM only" CR
-  ESC? IF ." INCLUDE sys/init.fth loads the rest" CR EXIT THEN
+  ESC? IF SEAL ." INCLUDE sys/init.fth loads the rest" CR EXIT THEN
   ?RESUME S" sys/init.fth" INCLUDED ;
-: MAIN    ." forth-os x86" CR DISK? IF START THEN DECIMAL QUIT ;
+: MAIN    ." forth-os x86" CR DISK? IF START ELSE SEAL THEN DECIMAL QUIT ;
 MAIN
