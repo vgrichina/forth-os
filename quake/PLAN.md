@@ -14,7 +14,7 @@ never committed. quake/ is GPL 2 like doom/ and says so (LICENSE).
 | driver: depth, two textures, batches, texture memory | GPU | forth/gpu.fth |
 | engine | QUAKE | quake/*.fth, tools/getpak.sh, test/quake* |
 
-## What GPU gives: forth/gpu.fth (the interface; all numbers hex; nothing here is proven on the phone yet)
+## What GPU gives: forth/gpu.fth (the interface; all numbers hex; shown on the phone unless it says otherwise)
 A picture:  `rrggbb CLEAR`  then state, meshes and batches in any order, then `NEXT-SHOWN ( -- ok? )`.
 All of it inside a word that `OWN ( xt -- )` runs, after `GPU-OPEN ( -- ok? )`. Nothing waits for the GPU
 but NEXT-SHOWN. Today's words (COLORED TEXTURE TRIANGLES MATRIX, CUBE-DEMO, gpudoom) stay and may be mixed in.
@@ -48,9 +48,14 @@ Images:
     USE     ( image -- )    the texture                 LIGHTS ( image -- )  the lightmap
 Memory that both see; the CPU writes it with ! C! MOVE, not cached: write in order, whole cells where you can, do not read back:
     ROOM-FOR ( bytes -- a | 0 )  in the arena, stays. `ARENA> @` ... `ARENA> !` forgets all that came between (level change)
-    FRESH    ( bytes -- a | 0 )  for this picture only: moving vertices, the indices of visible faces. 2 MB a picture
+    FRESH    ( bytes -- a | 0 )  for this picture only: moving vertices, the indices of visible faces. 7 MB a picture
 Images (the lightmap too: any rectangle, with C! or MOVE at LEVEL's address) and meshes may be changed after NEXT-SHOWN and
 before the first BATCH of the next picture that uses them. No flush is needed: CLEAR makes the GPU forget its caches.
+    POUR     ( from to bytes -- )  a fast MOVE. Reading this memory is slow (40 MB/s): keep what you copy from elsewhere
+Measured at 180 MHz, all of the panel, lightmapped, depth on: 200 batches with 32000 triangles of 200 textures: 1.8 ms of CPU,
+done after 6.5 ms; 512 batches, 82000 triangles: 4.4 and 11.4 ms. Load gpu.fth after NATIVE-ON: 4 times as fast for the CPU.
+Orientation as seen on the glass: y up is toward the upper edge (row 0), x to the right, front is clockwise.
+Not tried yet: the place for the PAK below.
 
 Memory, physical; the stock kernel has ordinary RAM from 10000000 to 1FF00000 (reserved: 3400000..4000000, 5000000..F400000,
 1FF00000 crash log, 75000000 up):

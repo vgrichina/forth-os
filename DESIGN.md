@@ -352,6 +352,14 @@ TEXTURE, TRIANGLES, as often as needed; NEXT-SHOWN; all in a word that OWN runs,
 The display reads one picture while the GPU draws the other. CUBE-DEMO makes 60 a second.
 gpudoom.fth, loaded after doom/main.fth, has the GPU look up Doom's colors and enlarge it.
 
+For big scenes gpu.fth also has corners of floats (MESH, BATCH with 32-bit indices), images
+with smaller levels (IMAGE, LEVEL, PIXELS!, INKED), the shaders LIGHTMAPPED, SHADED and PLAIN,
+and DEPTH, HOLES, BLEND, BACKS, DEPTHS, WINDOW, PLACE and TINT; quake/PLAN.md lists them. The GPU
+draws straight to RAM, without tiles, the depth buffer too: 32000 triangles over the whole panel
+take 6.5 ms. Physical memory: pictures 10000000, depth 11000000 (neither mapped for the CPU),
+commands and things for one picture 11800000, images and meshes 12000000 to 14000000. Load it
+after NATIVE-ON, which makes the CPU part 5 times as fast.
+
 **Wi-Fi.** A QCA6174 on PCIe. Load, in this order, native, then after NATIVE-ON rpm, emmc, ext4,
 files, pcie, wifi, wpa, wlan, net, and type WIFI on the phone: it lists the networks, asks for a
 number and a password, and gets an address. The password shows as stars and never goes over USB.
