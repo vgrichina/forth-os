@@ -31,10 +31,12 @@ ROW, asdfghjkl;'` 0 C, ROW, \zxcvbnm,./ 0 C, 2A C, 0 C, 20 C,
 0 C, 1B C, ROW, !@#$%^&*()_+ 8 C, 9 C, ROW, QWERTYUIOP{} D C, 0 C,
 ROW, ASDFGHJKL:"~ 0 C, ROW, |ZXCVBNM<>? 0 C, 2A C, 0 C, 20 C,
 VARIABLE SHIFT              \ 0 or 3A, the size of one map
+VARIABLE CTRL
 : SCAN    ( scancode -- c | 0 ) \ the E0 prefix counts as a key release
   DUP 7F AND DUP 2A = SWAP 36 = OR IF 80 AND 0= 3A AND SHIFT ! 0 EXIT THEN
+  DUP 7F AND 1D = IF 80 AND 0= CTRL ! 0 EXIT THEN
   DUP 7F > IF DROP 0 EXIT THEN
-  DUP 3A < IF SHIFT @ + KEYMAP + C@ ELSE 80 + THEN ;
+  DUP 3A < IF SHIFT @ + KEYMAP + C@ CTRL @ IF 1F AND THEN ELSE 80 + THEN ;
 : INKEY   ( -- c | 0 )
   3FD PC@ 1 AND IF 3F8 PC@ ELSE 64 PC@ 1 AND IF 60 PC@ SCAN ELSE 0 THEN THEN ;
 : CRTC    ( n reg -- ) 3D4 PC! 3D5 PC! ;
@@ -52,25 +54,34 @@ VARIABLE UNGET
 : U.      0 U.R SPACE ;
 : .       DUP 0< IF 2D EMIT NEGATE THEN U. ;
 : .S      SP@ S0 BEGIN 4 - 2DUP > 0= WHILE DUP 4 - @ . REPEAT 2DROP ;
-: WORDS   LATEST @
-  BEGIN DUP WHILE DUP 8 + COUNT 3F AND TYPE SPACE @ REPEAT DROP ;
+: .ID     ( entry -- ) 8 + COUNT 3F AND TYPE SPACE ;
+: WORDS   LATEST @ BEGIN DUP WHILE DUP .ID @ REPEAT DROP ;
 
 \ --- REPL ---
 : ACCEPT  ( a max -- n )
-  >R 0 BEGIN KEY DUP D = OVER A = OR 0= WHILE
+  >R 0 BEGIN KEY DUP F = IF THROW THEN DUP D = OVER A = OR 0= WHILE
     DUP 8 = OVER 7F = OR IF
       DROP DUP IF 1- 8 EMIT SPACE 8 EMIT THEN
     ELSE OVER R@ < OVER 20 7F WITHIN AND IF
       DUP EMIT >R 2DUP + R> SWAP C! 1+
     ELSE DROP THEN THEN
   REPEAT DROP NIP R> DROP ;
-: ERROR   ( a u -- ) TYPE ."  ?" CR 0 STATE ! -1 THROW ;
-' ERROR 'ERR !
 CREATE TIB 100 ALLOT
-: ?STACK  SP@ S0 SWAP U< IF S" STACK" ERROR THEN ;
+: .LINE   1 SRC @ >IN @ FOR COUNT A = IF SWAP 1+ SWAP THEN NEXT DROP
+          ."  line " . ;
+: FAIL    CR 0 STATE ! -1 THROW ;
+: ERROR   ( a u -- ) TYPE ."  ?" SRC @ TIB = 0= IF .LINE THEN FAIL ;
+' ERROR 'ERR !
+: ?STACK  SP@ S0 SWAP U< IF ." STACK ?" FAIL THEN ;
 : LINE    TIB 100 ACCEPT CR TIB SWAP EVALUATE ?STACK
           STATE @ IF ."  .." ELSE ."  ok" THEN CR ;
-: QUIT    R0 RP! 1 ECHO ! BEGIN ['] LINE CATCH IF S0 SP! THEN AGAIN ;
+VARIABLE PANELS             \ what Ctrl-O (F) runs, once the commander is loaded
+: QUIT
+  R0 RP! 1 ECHO ! BEGIN
+    ['] LINE CATCH ?DUP IF
+      F = IF PANELS @ ?DUP IF EXECUTE THEN ELSE S0 SP! THEN
+    THEN
+  AGAIN ;
 : BYE     2000 604 PW! BEGIN AGAIN ;   \ QEMU ACPI power off
 
 \ Interpret the rest of the boot text; on error drop into the REPL

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Boot in QEMU, type repl.in over serial, compare with repl.out.
-const { execFileSync, spawnSync } = require('child_process');
+// Run ./build.sh first.
+const { spawnSync } = require('child_process');
 const fs = require('fs');
 process.chdir(__dirname + '/..');
-execFileSync('./build.sh', { stdio: 'inherit' });
 const r = spawnSync('qemu-system-i386', ['-display', 'none', '-no-reboot',
   '-monitor', 'none', '-serial', 'stdio',
   '-kernel', 'build/bootvm', '-initrd', 'build/forth.img'],

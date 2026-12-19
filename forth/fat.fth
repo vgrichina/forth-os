@@ -29,23 +29,20 @@ VARIABLE CLUS# VARIABLE ROOTC  \ sectors per cluster, FAT32 root cluster
   DUP CACHED @ = IF DROP ELSE DUP CACHED ! SEC SECTOR THEN
   SEC + FAT32 @ IF @ FFFFFFF AND ELSE W@ THEN ;
 : LIVE?   ( cluster -- f ) 2 FAT32 @ IF FFFFFF0 ELSE FFF0 THEN WITHIN ;
+\ Clusters with the top bit set are 64 KB of the boot image: the ROM files
 : CHAIN   ( cluster a -- end ) \ read a whole file or directory; 0 = root
+  OVER 0< IF SWAP 7FFFFFFF AND OVER 10000 MOVE 10000 + EXIT THEN
   SWAP ?DUP 0= IF ROOTC @ THEN
   ?DUP 0= IF ROOT @ SWAP ROOT# @ SECTORS EXIT THEN
   BEGIN DUP LIVE? WHILE
     SWAP OVER 2 - CLUS# @ * DATA @ + SWAP CLUS# @ SECTORS SWAP LINK
   REPEAT DROP ;
 
-\ --- directory records, 80 bytes: class, name (0-terminated), raw entry ---
-\ class: 1 = "..", 2 = directory, 3 = file, so comparing bytes sorts them
-: CLUSTER ( rec -- n ) DUP 7A + W@ SWAP 74 + W@ FAT32 @ AND 10 LSHIFT OR ;
-: SIZE    ( rec -- n ) 7C + @ ;
+\ --- directory entries ---
+VARIABLE BUF>  400000 BUF> !
+: BUF     BUF> @ ;          \ where the next file or directory goes
+: CLUSTER ( entry -- n ) DUP 1A + W@ SWAP 14 + W@ 10 LSHIFT OR ;
 : Z       ( z -- a u ) DUP BEGIN COUNT 0= UNTIL 1- OVER - ;
-: BEFORE? ( rec rec -- f )
-  BEGIN 2DUP C@ UPC SWAP C@ UPC OVER = AND WHILE 1+ SWAP 1+ SWAP REPEAT
-  C@ UPC SWAP C@ UPC > ;
-
-400000 CONSTANT BUF         \ the last file or directory read
 111000 CONSTANT NAME        \ name being assembled
 VARIABLE NAME>
 : LOWER   DUP 41 5B WITHIN 20 AND + ;
@@ -60,3 +57,44 @@ VARIABLE NAME>
     OVER D R@ - DUP 2* 1+ OVER 4 > 3 AND + SWAP A > 2 AND + + W@
     DUP FF > IF FFFF = 0= 3F AND THEN  OVER C! 1+
   NEXT 2DROP ;
+VARIABLE VISIT
+: NAMED   ( entry -- )
+  NAME C@ 0= IF DUP SHORT THEN  VISIT @ EXECUTE  NAME 400 ERASE ;
+: EACH    ( cluster xt -- ) \ call xt ( entry -- ) with NAME set
+  VISIT ! NAME 400 ERASE
+  DUP 0= IF ROM NAMED THEN  BUF CHAIN 0 SWAP !
+  BUF BEGIN DUP C@ WHILE
+    DUP C@ E5 = 0= IF
+      DUP B + C@ DUP F = IF DROP DUP LONG ELSE
+        8 AND IF NAME 400 ERASE ELSE DUP NAMED THEN
+      THEN
+    THEN 20 +
+  REPEAT DROP ;
+
+\ --- files by path: sys/nc.fth, ../x.fth, /rom/boot.fth ---
+VARIABLE CWD                \ cluster that relative paths start from
+VARIABLE WD   VARIABLE WANT   VARIABLE WANT#   VARIABLE HIT
+: MATCH   ( entry -- )
+  NAME Z WANT# @ = IF WANT @ WANT# @ SAME? IF DUP HIT ! THEN ELSE DROP THEN DROP ;
+: LOOKUP  ( a u -- entry ) \ in directory WD
+  WANT# ! WANT ! 0 HIT !  WD @ ['] MATCH EACH
+  HIT @ DUP 0= IF WANT @ WANT# @ ERROR THEN ;
+: RESOLVE ( a u -- entry )
+  CWD @ WD !
+  BEGIN 2DUP BEGIN DUP IF OVER C@ 2F = 0= ELSE 0 THEN WHILE STEP REPEAT
+  DUP WHILE                 \ ( path rest ) rest starts at the slash
+    ROT OVER - >R ROT R>  DUP IF LOOKUP CLUSTER ELSE 2DROP 0 THEN WD !  STEP
+  REPEAT 2DROP LOOKUP ;
+: FETCH   ( entry -- a u ) \ read a file into BUF
+  DUP 1C + @ DUP 400000 > OVER 0< OR IF S" TOO BIG" ERROR THEN
+  DUP IF SWAP CLUSTER BUF CHAIN DROP ELSE NIP THEN BUF SWAP ;
+: EVAL    ( a u -- ) \ evaluate text that may itself be in BUF
+  BUF >R DUP BUF> +!  ['] EVALUATE CATCH  R> BUF> ! THROW ;
+: INCLUDED ( a u -- ) RESOLVE FETCH EVAL ;
+: INCLUDE  PARSE-NAME INCLUDED ;
+
+\ Everything else is on the disk
+: MAIN
+  ." forth-os x86" CR DECIMAL
+  DISK? IF MOUNT S" sys/init.fth" INCLUDED THEN DECIMAL QUIT ;
+MAIN

@@ -4,6 +4,7 @@
 // Supports only what core.fth uses. Everything compiled here is either an
 // opcode number, the offset of a word, or inline data.
 const fs = require('fs');
+const path = require('path');
 const [outFile, coreFile, ...bootFiles] = process.argv.slice(2);
 
 const img = Buffer.alloc(0x80000);
@@ -91,10 +92,38 @@ while (pos < tokens.length) {
   } else throw Error('unexpected at top level: ' + t);
 }
 
-const boot = Buffer.concat(bootFiles.map(f => fs.readFileSync(f)));
-const bootAt = here;
-here += boot.copy(img, here);
+// Boot text, then core.fth just for reading. Both appear as files in a
+// read-only directory made of real FAT entries, whose "cluster" is the
+// image offset with the top bit set. ROM is the entry of that directory.
+const files = [...bootFiles, coreFile].map(f => {
+  const at = here, text = fs.readFileSync(f);
+  if (text.length > 0x10000) throw Error(f + ' is over 64 KB');
+  here += text.copy(img, here);
+  return { f, at, size: text.length, time: fs.statSync(f).mtime };
+});
+const coreText = files[files.length - 1];
 align();
+
+function fatEntry(name, attr, cluster, size, time) {
+  const [base, ext = ''] = name === '..' ? [name] : name.split('.');
+  if (base.length > 8 || ext.length > 3) throw Error('not an 8.3 name: ' + name);
+  img.write(base.padEnd(8) + ext.padEnd(3), here, 'latin1');
+  img[here + 11] = attr;
+  img.writeUInt16LE(cluster >>> 16, here + 20);
+  img.writeUInt16LE(time.getHours() << 11 | time.getMinutes() << 5, here + 22);
+  img.writeUInt16LE(time.getFullYear() - 1980 << 9 | time.getMonth() + 1 << 5 | time.getDate(), here + 24);
+  img.writeUInt16LE(cluster & 0xFFFF, here + 26);
+  put(here + 28, size);
+  here += 32;
+}
+const inRom = at => (at | 0x80000000) >>> 0;
+const rom = here;
+fatEntry('ROM', 0x11, inRom(rom + 32), 0, coreText.time);
+fatEntry('..', 0x10, 0, 0, coreText.time);
+for (const { f, at, size, time } of files)
+  fatEntry(path.basename(f).toUpperCase(), 1, inRom(at), size, time);
+here += 32;                     // a zero entry ends the directory
+entry('ROM'); literal(rom); comma(ref('EXIT'));
 
 img.write('FRTH', 0);
 put(4, ref('BOOT'));
@@ -102,6 +131,6 @@ put(8, here);
 put(12, latest);
 put(40, 10);                    // BASE
 put(44, ref('HANG'));           // 'ERR
-put(48, bootAt);
-put(52, boot.length);
+put(48, files[0].at);
+put(52, coreText.at - files[0].at);
 fs.writeFileSync(outFile, img.subarray(0, here));

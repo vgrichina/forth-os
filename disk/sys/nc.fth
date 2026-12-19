@@ -1,4 +1,12 @@
-\ nc.fth: a Norton Commander lookalike.
+\ nc.fth: a Norton Commander lookalike. Loaded by init.fth.
+HEX
+
+\ --- directory records, 80 bytes: class, name (0-terminated), raw entry ---
+\ class: 1 = "..", 2 = directory, 3 = file, so comparing bytes sorts them
+: ENTRY   ( rec -- entry ) 60 + ;
+: BEFORE? ( rec rec -- f )
+  BEGIN 2DUP C@ UPC SWAP C@ UPC OVER = AND WHILE 1+ SWAP 1+ SWAP REPEAT
+  C@ UPC SWAP C@ UPC > ;
 
 \ --- panels: two 1 MB areas. Fields, sorted record pointers, records ---
 VARIABLE P  200000 P !
@@ -13,23 +21,14 @@ VARIABLE P  200000 P !
 : THIS    ( -- rec ) CUR @ REC @ ;
 
 : INSERT  ( entry -- ) \ insert in order; skips dot files, keeps ..
-  NAME C@ 0= IF DUP SHORT THEN
   NAME W@ DUP FF AND 2E = SWAP 2E2E = 0= AND  N @ FFF > OR IF DROP EXIT THEN
   N @ 80 * P @ + 8000 + >R
-  R@ 60 + 20 MOVE  NAME R@ 1+ 5E MOVE  0 R@ 5F + C!
-  R@ 6B + C@ 10 AND IF NAME C@ 2E = IF 1 ELSE 2 THEN ELSE 3 THEN R@ C!
+  R@ ENTRY 20 MOVE  NAME R@ 1+ 5E MOVE  0 R@ 5F + C!
+  R@ ENTRY B + C@ 10 AND IF NAME C@ 2E = IF 1 ELSE 2 THEN ELSE 3 THEN R@ C!
   N @ BEGIN DUP IF R@ OVER 1- REC @ BEFORE? ELSE 0 THEN WHILE
     DUP 1- REC @ OVER REC ! 1-
   REPEAT R> SWAP REC !  1 N +! ;
-: READDIR
-  0 CUR ! 0 TOP ! 0 N !  DIR @ BUF CHAIN 0 SWAP !  NAME 400 ERASE
-  BUF BEGIN DUP C@ WHILE
-    DUP C@ E5 = 0= IF
-      DUP B + C@ DUP F = IF DROP DUP LONG ELSE
-        8 AND 0= IF DUP INSERT THEN NAME 400 ERASE
-      THEN
-    THEN 20 +
-  REPEAT DROP ;
+: READDIR 0 CUR ! 0 TOP ! 0 N ! DIR @ ['] INSERT EACH ;
 : GO      ( n -- ) \ move the selection, scroll to keep it visible
   CUR @ + N @ 1- MIN 0 MAX CUR !
   TOP @ CUR @ MIN CUR @ 35 - MAX TOP ! ;
@@ -37,8 +36,8 @@ VARIABLE P  200000 P !
   DIR @ SWAP
   DUP C@ 1 = IF PATH Z + BEGIN 1- DUP C@ 5C = UNTIL 0 SWAP C!
   ELSE DUP 1+ Z 1+  PATH Z + 5C OVER C! 1+  SWAP MOVE THEN
-  CLUSTER DIR !  READDIR
-  N @ FOR DUP R@ 1- REC @ CLUSTER = IF R@ 1- CUR ! THEN NEXT DROP  0 GO ;
+  ENTRY CLUSTER DIR !  READDIR
+  N @ FOR DUP R@ 1- REC @ ENTRY CLUSTER = IF R@ 1- CUR ! THEN NEXT DROP  0 GO ;
 
 \ --- drawing ---
 VARIABLE HOT                \ drawing the active panel?
@@ -58,8 +57,8 @@ VARIABLE HOT                \ drawing the active panel?
 : .INFO   ( rec -- ) \ name, size, date
   1B COLOR 1 15 PAT  DUP 1+ 14 FIT
   DUP C@ 1 = IF S" UP--DIR" ELSE DUP C@ 2 = IF S" SUB-DIR" ELSE 0 0 THEN THEN
-  ?DUP IF 10 PUT TYPE 11 PUT ELSE DROP DUP SIZE 9 U.R THEN SPACE
-  78 + W@ DUP 1F AND A .2 2D PUT  DUP 5 RSHIFT F AND A .2 2D PUT
+  ?DUP IF 10 PUT TYPE 11 PUT ELSE DROP DUP ENTRY 1C + @ 9 U.R THEN SPACE
+  ENTRY 18 + W@ DUP 1F AND A .2 2D PUT  DUP 5 RSHIFT F AND A .2 2D PUT
   9 RSHIFT 50 + 64 MOD A .2 ;
 : PANEL   ( active -- )
   HOT !  1B COLOR  0 C9CDD1BB BAR  13 FOR R@ BA20B3BA BAR NEXT
@@ -106,38 +105,45 @@ VARIABLE END                \ of the text at BUF
     C8 K? D0 K? OR C9 K? OR D1 K? OR 0=
   UNTIL DROP ;
 
-\ --- actions ---
+\ --- user screen: what programs and the REPL print, kept under the panels ---
+112000 CONSTANT USER
+VARIABLE USERPOS
+: SAVE    VGA USER FA0 MOVE POS @ USERPOS ! ;
+: RESTORE USER VGA FA0 MOVE USERPOS @ POS ! 7 COLOR 1 ECHO ! DECIMAL ;
 : PAUSE   0 ECHO ! CR 70 COLOR ."  Press any key " 7 COLOR KEY DROP ;
-: RUN     ( a u -- ) \ run text on a clean screen, whatever it does
-  DECIMAL 1 ECHO ! 7 COLOR PAGE
-  ['] EVALUATE CATCH DROP  S0 SP! 0 STATE ! PAUSE ;
-: LOAD    ( rec -- a u )
-  DUP SIZE DUP 400000 > OVER 0< OR IF S" TOO BIG" ERROR THEN
-  DUP IF SWAP CLUSTER BUF CHAIN DROP ELSE NIP THEN BUF SWAP ;
+: SAY     ( a u -- ) \ the command about to run, as if typed there
+  RESTORE POS @ 50 MOD IF CR THEN .PATH 3E EMIT TYPE CR ;
+: GUARDED EVAL ?STACK ;
+: RUN     ( a u -- )
+  DIR @ CWD !  ['] GUARDED CATCH IF S0 SP! THEN  0 STATE !
+  7 COLOR SAVE PAUSE ;
+
+\ --- actions ---
 : DIR?    ( -- f ) THIS C@ 3 < ;
+: LOAD    ( -- a u ) THIS ENTRY FETCH ;
 : OPEN
   DIR? IF THIS CHDIR EXIT THEN
-  THIS LOAD  THIS 1+ Z + 4 - S" .fth" SAME? IF
-    DP @ >R LATEST @ >R RUN R> LATEST ! R> DP !   \ forget its words
-  ELSE VIEW THEN ;
-: LOOK    DIR? IF THIS CHDIR ELSE THIS LOAD VIEW THEN ;
+  THIS 1+ Z + 4 - S" .fth" SAME? IF
+    THIS 1+ Z SAY  DP @ >R LATEST @ >R
+    LOAD RUN  R> LATEST ! R> DP !   \ forget its words
+  ELSE LOAD VIEW THEN ;
+: LOOK    DIR? IF THIS CHDIR ELSE LOAD VIEW THEN ;
 : TRY     ( xt -- ) N @ IF CATCH IF PAUSE THEN ELSE DROP THEN ;
-: COMMAND K @ UNGET ! TIB 100 ACCEPT ?DUP IF TIB SWAP RUN THEN ;
+: COMMAND K @ UNGET ! TIB 100 ACCEPT ?DUP IF TIB SWAP 2DUP SAY RUN THEN ;
 : BY      ( key n -- ) SWAP K? AND GO ;
-: START   ( x -- ) X0 ! 0 DIR ! 3A43 PATH ! READDIR ;  \ 3A43 = "C:"
 : NC
-  MOUNT OTHER 28 START OTHER 0 START
-  BEGIN
+  SAVE BEGIN
     SHOW CURSOR BEGIN CLOCK INKEY ?DUP UNTIL K !
     C8 -1 BY  D0 1 BY  CB -12 BY  CD 12 BY
     C9 -36 BY  D1 36 BY  C7 -1000 BY  CF 1000 BY
     9 K? IF OTHER THEN
     D K? IF ['] OPEN TRY THEN
     BD K? IF ['] LOOK TRY THEN
-    K @ 20 7F WITHIN IF COMMAND THEN
-  C4 K? UNTIL
-  7 COLOR PAGE 1 ECHO ! ;
+    K @ 20 7F WITHIN IF ['] COMMAND CATCH DROP THEN
+  C4 K? F K? OR UNTIL       \ F10 or Ctrl-O
+  RESTORE ;
 
-." forth-os x86" CR
-: MAIN    DISK? IF NC THEN DECIMAL QUIT ;
-MAIN
+: START   ( x -- ) X0 ! 0 DIR ! 3A43 PATH ! READDIR ;  \ 3A43 = "C:"
+OTHER 28 START OTHER 0 START
+' NC PANELS !               \ Ctrl-O in the REPL comes back here
+DECIMAL
