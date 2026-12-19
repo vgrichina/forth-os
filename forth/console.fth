@@ -77,6 +77,11 @@ CODE TIMER 50 B020 E620 66C705C0001000EB1D 58 CF ;
 CODE SPURIOUS CF ;
 \ mov word [next],its first two bytes; mov eax,TICK; jmp call
 CODE DETOUR 66C705C00010008B04 B800000000 EBE6 ;
+\ A CPU fault, as from bad machine code, becomes an error like any other.
+\ mov edi,200000; lea esp,[edi+E8000]; lea ebp,[edi+F8000] (spare stacks, as
+\ THROW restores the real ones); mov ecx,next; cld; mov esi,FAULT; sti
+: FAULT   ." CPU fault" FAIL ;
+CODE OOPS BF00002000 8DA700800E00 8DAF00800F00 B9C0001000 FC BE00000000 FB ;
 CODE EI FB ;
 CODE DI FA ;
 CREATE GDT 0 , 0 , FFFF , CF9A00 , FFFF , CF9200 ,  \ flat code 8, data 10
@@ -94,6 +99,7 @@ CODE TABLES 58 0F011407 0F011C1F 6A08 E800000000 83042405 CB
 : INTERRUPTS
   0 IN> ! 0 OUT> ! 0 CTL ! 0 HOLD ! 0 LATE !
   ['] DETOUR 4 + 1000DF PHYS 10 MOVE  ['] TICK 1000E9 PHYS !
+  ['] FAULT ['] OOPS 1C + !  20 FOR ['] OOPS R@ 1- GATE NEXT
   ['] TIMER 20 GATE  ['] SPURIOUS 27 GATE  GDTR IDTR TABLES
   11 20 PC! 20 21 PC! 4 21 PC! 1 21 PC!   \ IRQ 0 is vector 20
   FE 21 PC! FF A1 PC! EI ;                \ and the only one enabled

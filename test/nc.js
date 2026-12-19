@@ -126,6 +126,8 @@ const groups = {
     await step('f10 shift-semicolon ' + typed(' spin begin again ') + ' semicolon ret', ' ok');
     await step(typed('spin') + ' ret wait1 ctrl-c', '^C');
     await step(typed('7 .') + ' ret', '7  ok');
+    await step(typed('hex code boom 0f0b ') + ' semicolon ret ' + typed('boom') + ' ret', 'CPU fault');
+    await step(typed('decimal 3 .') + ' ret', '3  ok');
     await step(typed('claude spin') + ' ret wait1 ctrl-c', 'Got [^C] ok');
     await step(typed('claude slow') + ' ret wait1 ctrl-c', 'slow (again)', '^C');
     await step(typed('claude bye') + ' ret', 'You said: bye (again)');

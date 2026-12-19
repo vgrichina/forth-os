@@ -82,6 +82,9 @@ SAFELY runs a word that must not be cut short, such as a file write: BREAK
 waits for it. A machine code loop, or code that catches and ignores the
 throw, still needs a reset.
 
+CPU faults are caught the same way and become the error `CPU fault`. If a
+program has overwritten Forth itself, the box may still hang.
+
 ## Code format
 
 Cells are 32-bit offsets from the image base. A cell below 64 is an opcode,
