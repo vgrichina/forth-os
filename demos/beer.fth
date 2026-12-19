@@ -1,5 +1,5 @@
 \ beer.fth: BEER fills the phone with a beer. Tip it and drink; hold it upright for another.
-\ Needs gpu.fth and sensors.fth. Any key ends it.
+\ Needs gpu.fth, sensors.fth and buzz.fth. Any key ends it.
 HEX
 \ 10000 is 1. The glass is 2 high and 2 * WALL wide, 0 in the middle.
 \ The beer has its own directions: s along the surface, p against gravity.
@@ -137,6 +137,9 @@ VARIABLE LIFT
   FULL @ IF PLAIN  0 28000 FF28B8FF FF0048B0 BAND  FIZZLE FOAM THEN  BURPING  SHINE ;
 : BEER!   ( -- ) SIXES!  ['] FROTHY ROUND-ONE FROTH !  ['] FIZZY ROUND-ONE FIZZ !  BURP!
   0 UPX ! 10000 UPY ! 0 VX ! 0 VY !  0 FULL ! 0 HEAD ! -1 THIRST !  0 CLOCK !  SURFACE TOP ! ;
-: ROUNDS  ( -- ) BEGIN ACCEL DROP BEER-STEP GLASS
+: SHAKE   ( -- )                 \ the burp can be felt, too
+  FULL @ IF 0 ELSE THIRST @ THEN
+  DUP 8 = IF MOTOR-ON THEN  DUP A = IF 80 MOTOR-TUNES THEN  DUP 20 = IF MOTOR-OFF THEN  DROP ;
+: ROUNDS  ( -- ) BEGIN ACCEL DROP BEER-STEP GLASS SHAKE
     NEXT-SHOWN 0= IF ." The GPU hangs" CR EXIT THEN  INKEY UNTIL ;
-: BEER    ( -- ) ACCEL DROP 2DROP  GPU-OPEN 0= IF ." The GPU does not start" CR EXIT THEN  BEER! ['] ROUNDS OWN ;
+: BEER    ( -- ) ACCEL DROP 2DROP  GPU-OPEN 0= IF ." The GPU does not start" CR EXIT THEN  BEER! ['] ROUNDS OWN  MOTOR-OFF ;

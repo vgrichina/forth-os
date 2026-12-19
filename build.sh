@@ -21,7 +21,7 @@ node ../tools/bootimg.js ../build/phone.bin ../build/phone.img
 # A beer for the phone, with the drivers it needs. It starts by itself
 sed 's/S" DOOM" FIND/S" BEER" FIND/' show.fth > ../build/beershow.fth;  echo NATIVE-ON > ../build/native.fth
 arm ../build/beer.bin lang.fth phone.fth text.fth font.fth glass.fth touch.fth usb.fth console.fth trap.fth keys.fth \
-  stitch64.fth stitch.fth watchdog.fth rpm.fth emmc.fth ext4.fth files.fth ../build/native.fth gpu.fth sensors.fth \
+  stitch64.fth stitch.fth watchdog.fth rpm.fth emmc.fth ext4.fth files.fth ../build/native.fth gpu.fth sensors.fth buzz.fth \
   ../demos/beer.fth ../build/beershow.fth
 node ../tools/bootimg.js ../build/beer.bin ../build/beer.img
 

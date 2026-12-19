@@ -55,7 +55,7 @@ the source of Linux and Mesa. DESIGN.md says how to load them. Sound is being wo
 
 `demos/beer.fth` fills the phone with a beer, drawn by the GPU at 57 pictures a second. Hold
 it upright and tip it to drink: it sloshes, foams and runs out over the rim. When it is
-empty, hold it upright for another.
+empty, the phone burps and shakes (`forth/buzz.fth` drives the motor); hold it upright for another.
 
 ## Doom
 
