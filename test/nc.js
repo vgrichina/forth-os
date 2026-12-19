@@ -113,6 +113,15 @@ const groups = {
     await step(typed('rm nothing') + ' ret', 'nothing ?');
     await step('ctrl-o', '║x.fth', 'readme.txt');
   },
+  async copying(step) {
+    await step('f10 ' + typed('cp hello.fth docs') + ' ret ' + typed('include docs/hello.fth') + ' ret', 'Hello from a file!');
+    await step(typed('mv docs/hello.fth hi.fth') + ' ret ' + typed('include docs/hello.fth') + ' ret', 'hello.fth ?');
+    await step(typed('cp hello.fth hi.fth') + ' ret', 'hi.fth EXISTS ?');
+    await step('ctrl-o tab down down ret tab end f5', 'Copy readme.txt to');
+    await step('ret', 'READ ONLY ?', 'Press any key');
+    await step('spc f6', 'Move ');
+    await step('esc f10 ' + typed('include hi.fth') + ' ret', 'Hello from a file!');
+  },
   async stopping(step) {
     await step('f10 ' + typed('claude think') + ' ret', 'Thinking 1s');
     await step('', 'You said: think (first)'.padEnd(80) + '\n ok');

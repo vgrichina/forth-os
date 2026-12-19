@@ -4,6 +4,7 @@ forth-os commander
   Tab       other panel
   Enter     open a directory, run a .fth file, view anything else
   F3        view a file
+  F5 F6     copy; move or rename (Enter = to the other panel)
   Ctrl-O    hide the panels: a Forth REPL, with all earlier output
             (F10 does the same; Ctrl-O brings the panels back)
 
@@ -17,6 +18,7 @@ Type any Forth at the prompt below the panels, or in the REPL:
   SAVE                     keep the whole system as it is now, words and all;
                            every boot then resumes from it
   RM sys/system.img        forget that, and boot from sys/init.fth again
+  CP a.txt docs            copy into a directory or to a new name; MV moves
   CLAUDE draw a tree       ask Claude, who can run Forth here; Esc stops
 
   rom       read-only sources built into the boot image

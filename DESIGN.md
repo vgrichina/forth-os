@@ -13,6 +13,7 @@ else is Forth.
     disk/sys/nc.fth    the commander
     disk/sys/see.fth   decompiler
     disk/sys/write.fth   WRITE and RM files
+    disk/sys/cp.fth      CP and MV, also F5 and F6 in the commander
     disk/sys/save.fth    SAVE the running system
     disk/sys/claude.fth  talk to Claude Code on the host
     tools/hex.sh       strips comments from the hex

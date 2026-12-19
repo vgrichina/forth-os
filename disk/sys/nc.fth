@@ -71,7 +71,7 @@ VARIABLE HOT                \ drawing the active panel?
 : KEYBAR  \ gray labels do nothing yet
   S" Help  Menu  View  Edit  Copy  RenMovMkdir DeletePullDnQuit  " DROP
   0 18 AT A FOR
-    7 COLOR B R@ - 2 U.R  R@ 8 = R@ 1 = OR IF 30 ELSE 38 THEN COLOR
+    7 COLOR B R@ - 2 U.R  R@ 8 = R@ 1 = OR R@ 5 7 WITHIN OR IF 30 ELSE 38 THEN COLOR
     DUP 6 TYPE 6 +
   NEXT DROP ;
 : SHOW
@@ -129,6 +129,14 @@ VARIABLE USERPOS
     LOAD RUN  R> LATEST ! R> DP !   \ forget its words
   ELSE LOAD VIEW THEN ;
 : LOOK    DIR? IF THIS CHDIR ELSE LOAD VIEW THEN ;
+: ASK     ( verb u -- f ) \ set FROM and TO for cp.fth; false = cancelled
+  DIR @ CWD !  THIS 1+ Z FROM# ! FROM !  SOURCE DROP
+  7 COLOR 730 50 BLANKS TYPE  FROM @ FROM# @ 14 MIN TYPE
+  ."  to (Enter = other panel, Esc = cancel): "
+  KEY DUP 1B = IF DROP 0 EXIT THEN  UNGET !
+  TIB 100 ACCEPT DUP TO# !  IF TIB ELSE OTHER DIR @ OTHER THEN TO !  -1 ;
+: COPY-TO S" Copy " ASK IF COPY REFRESH THEN ;
+: MOVE-TO S" Move " ASK IF RENMOV REFRESH THEN ;
 : TRY     ( xt -- ) N @ IF CATCH IF PAUSE THEN ELSE DROP THEN ;
 : COMMAND K @ UNGET ! TIB 100 ACCEPT ?DUP IF TIB SWAP 2DUP SAY RUN THEN ;
 : BY      ( key n -- ) SWAP K? AND GO ;
@@ -140,6 +148,8 @@ VARIABLE USERPOS
     9 K? IF OTHER THEN
     D K? IF ['] OPEN TRY THEN
     BD K? IF ['] LOOK TRY THEN
+    BF K? IF ['] COPY-TO TRY THEN
+    C0 K? IF ['] MOVE-TO TRY THEN
     K @ 20 7F WITHIN IF ['] COMMAND CATCH DROP THEN
   C4 K? F K? OR UNTIL       \ F10 or Ctrl-O
   RESTORE ;
