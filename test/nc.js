@@ -147,6 +147,10 @@ const groups = {
     await step('spc f3 ' + typed('/t.mod') + ' ret wait1 right', 'forth-os demo', '/t.mod', 'EDIT');
     await step('esc ' + typed('6 .') + ' ret', '6  ok');
   },
+  async rays(step) {
+    await step('f10 ' + typed('hex code x 5 ') + ' semicolon ret', '5 ?');
+    await step(typed('include orbs.fth') + ' ret wait4 esc wait1 ' + typed('decimal 5 .') + ' ret', '5  ok');
+  },
   async stopping(step) {
     await step('f10 ' + typed('claude think') + ' ret', 'Thinking 1s');
     await step('', 'You said: think (first)'.padEnd(80) + '\n ok');

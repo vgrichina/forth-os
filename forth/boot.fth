@@ -45,11 +45,15 @@ HEX
 : CREATE   HEADER COMPILE LIT HERE 8 + , COMPILE EXIT ;
 : VARIABLE CREATE 0 , ;
 : CONSTANT ( n -- ) HEADER COMPILE LIT , COMPILE EXIT ;
-\ CODE name hex ; makes a machine code word
-: CODE     HEADER COMPILE NATIVE
+\ CODE name hex ; makes a machine code word. The hex is in pairs of digits,
+\ with no comments. The word stays hidden until it is complete.
+: CODE     HEADER COMPILE NATIVE  FLAGS C@ 40 OR FLAGS C!
   BEGIN PARSE-NAME OVER C@ 3B = 0= WHILE
-    BEGIN DUP WHILE OVER 2 NUMBER DROP C, STEP STEP REPEAT 2DROP
-  REPEAT 2DROP FF C, E1 C, ALIGN ;
+    DUP 1 AND OVER 0= OR IF ERROR-HOOK THEN
+    BEGIN DUP WHILE
+      OVER 2 NUMBER 0= IF DROP ERROR-HOOK THEN C, STEP STEP
+    REPEAT 2DROP
+  REPEAT 2DROP FF C, E1 C, ALIGN  FLAGS C@ BF AND FLAGS C! ;
 
 \ --- x86: the only CPU-specific part of this file ---
 \ EBX = top of stack, ESP = rest, EDI = base, EAX EDX free. CODE appends
