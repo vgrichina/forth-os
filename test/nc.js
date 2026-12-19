@@ -71,7 +71,7 @@ const groups = {
     await step('down f3', 'VFAT long name entries');
     await step('esc up ret down down ret', ' C:\\rom ', 'boot.fth', 'console.fth', 'fat.fth', 'core.fth');
     await step('down f3', 'the rest of the language');
-    await step('esc tab end up ret', 'forth-os commander');
+    await step('esc tab end up up ret', 'forth-os commander');
   },
   async run(step) {
     await step('down down down down down ret', 'C:\\>hello.fth', 'Hello from a file!', 'Press any key');
@@ -118,7 +118,7 @@ const groups = {
     await step('f10 ' + typed('cp hello.fth docs') + ' ret ' + typed('include docs/hello.fth') + ' ret', 'Hello from a file!');
     await step(typed('mv docs/hello.fth hi.fth') + ' ret ' + typed('include docs/hello.fth') + ' ret', 'hello.fth ?');
     await step(typed('cp hello.fth hi.fth') + ' ret', 'hi.fth EXISTS ?');
-    await step('ctrl-o tab down down ret tab end up f5', 'Copy readme.txt to');
+    await step('ctrl-o tab down down ret tab end up up f5', 'Copy readme.txt to');
     await step('ret', 'READ ONLY ?', 'Press any key');
     await step('spc f6', 'Move ');
     await step('esc f10 ' + typed('include hi.fth') + ' ret', 'Hello from a file!');
