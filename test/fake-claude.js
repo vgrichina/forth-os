@@ -15,6 +15,7 @@ process.stdin.on('data', d => { text += d; }).on('end', async () => {
   if (text.includes('oops')) say(`Got [${(await tool('forth', { code: '1 2\nFROB' })).trim()}]`);
   if (text.includes('look')) say((await tool('forth', { code: '.SCREEN' })).includes('claude look') ? 'I see it' : 'I see nothing');
   if (text.includes('count')) say(`Got [${(await tool('forth', { code: '1 hits +! hits @ .' })).trim()}]`);
+  if (text.includes('spin')) say(`Got [${(await tool('forth', { code: ': SPIN BEGIN AGAIN ; SPIN' })).trim()}]`);
   if (text.includes('slow')) await sleep(60000);
   process.exit();
 });

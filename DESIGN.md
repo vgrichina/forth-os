@@ -68,6 +68,18 @@ REPL and returns its output; .SCREEN is a word it can use there to read the
 display. It has no tools for the host. It uses the host's Claude login, and
 any program in the box can write to COM2.
 
+## Ctrl-C
+
+The only interrupt is the timer. Its handler patches the first two bytes of
+the VM's next, so that the VM calls the Forth word TICK once between two
+words, wherever it is. If the program has not asked for input lately, TICK
+reads the devices into a ring buffer and looks for Ctrl-C. BREAK then throws,
+like any error: to the REPL, the commander, or Claude's tool.
+
+SAFELY runs a word that must not be cut short, such as a file write: BREAK
+waits for it. A machine code loop, or code that catches and ignores the
+throw, still needs a reset.
+
 ## Code format
 
 Cells are 32-bit offsets from the image base. A cell below 64 is an opcode,
@@ -83,7 +95,7 @@ CODE word built on this in boot.fth.
     40       core, boot text, then HERE growing up
     F0000    data stack, growing down
     100000   return stack, growing down
-    110000   FAT sector, file name, user screen and Claude code buffers
+    110000   FAT sector, input events, file name, user screen and Claude code buffers
     200000   left panel, 300000 right panel
     400000   files and directories being read
 
@@ -91,8 +103,8 @@ CODE word built on this in boot.fth.
 
 Enter on a .fth file evaluates it on a clear screen, starting in DECIMAL.
 Errors return to the commander, and the program's words are forgotten when
-it ends; INCLUDE path keeps them. Useful words: AT ATTR PUT PAGE KEY INKEY MS PIT. There are no
-interrupts, so a program stuck in a loop needs a reset.
+it ends; INCLUDE path keeps them. Useful words: AT ATTR PUT PAGE KEY INKEY MS PIT. Ctrl-C
+stops any program. EVENT gives raw scancodes; do not read ports 60 and 64.
 
 Numbers are looked up as words first, so do not name a word CD or ADD while
 using hex.

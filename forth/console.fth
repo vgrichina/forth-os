@@ -38,8 +38,68 @@ VARIABLE CTRL
   DUP 7F AND 1D = IF 80 AND 0= CTRL ! 0 EXIT THEN
   DUP 7F > IF DROP 0 EXIT THEN
   DUP 3A < IF SHIFT @ + KEYMAP + C@ CTRL @ IF 1F AND THEN ELSE 80 + THEN ;
+
+\ --- Ctrl-C ---
+VARIABLE HOLD               \ nonzero while a break must wait, as in disk writes
+VARIABLE LATE               \ one is waiting
+: FAIL    CR 0 STATE ! 0 HOLD ! -1 THROW ;
+110800 CONSTANT EVENTS      \ ring of 100 cells: input nobody has asked for yet
+VARIABLE IN>   VARIABLE OUT>
+VARIABLE STALE              \ ticks since the program last asked for input
+VARIABLE CTL                \ Ctrl is down, as of the last event read
+: BREAK
+  IN> @ OUT> !  0 SHIFT ! 0 CTRL !
+  HANDLER @ IF HOLD @ IF 1 LATE ! ELSE 0 LATE ! ." ^C" FAIL THEN THEN ;
+: RELEASE HOLD @ 1- 0 MAX DUP HOLD ! 0= LATE @ AND IF BREAK THEN ;
+: SAFELY  ( xt -- ) 1 HOLD +! CATCH RELEASE THROW ;  \ run it unbroken
+\ An event is a scancode, or 100 + a character from COM1
+: DEVICE  ( -- event | 0 )
+  3FD PC@ 1 AND IF 3F8 PC@ 100 + ELSE 64 PC@ 1 AND IF 60 PC@ ELSE 0 THEN THEN ;
+: WATCH   ( event -- event | 0 )
+  DUP 100 < IF DUP 7F AND 1D = IF DUP 80 < CTL ! THEN THEN
+  DUP 103 = OVER 2E = CTL @ AND OR IF DROP 0 BREAK THEN ;
+: SLOT    ( n -- a ) FF AND 2* 2* EVENTS + ;
+: EVENT   ( -- event | 0 )
+  0 STALE !
+  OUT> @ IN> @ = IF DEVICE WATCH ELSE OUT> @ SLOT @ 1 OUT> +! THEN ;
+: TICK    \ runs 18 times a second, between any two words of any program
+  1 STALE +!  STALE @ 3 > IF
+    BEGIN IN> @ OUT> @ - 100 < IF DEVICE ELSE 0 THEN ?DUP WHILE
+      WATCH ?DUP IF IN> @ SLOT ! 1 IN> +! THEN
+    REPEAT
+  THEN ;
+
+\ x86: the timer interrupt only makes the VM's next (1000C0 in vm/x86.hex)
+\ jump to spare room at 1000DF. DETOUR, copied there, undoes that and has
+\ the VM call TICK, so no word is ever cut in half.
+\ push eax; mov al,20; out 20,al; mov word [next],jmp 1000DF; pop eax; iret
+CODE TIMER 50 B020 E620 66C705C0001000EB1D 58 CF ;
+CODE SPURIOUS CF ;
+\ mov word [next],its first two bytes; mov eax,TICK; jmp call
+CODE DETOUR 66C705C00010008B04 B800000000 EBE6 ;
+CODE EI FB ;
+CODE DI FA ;
+CREATE GDT 0 , 0 , FFFF , CF9A00 , FFFF , CF9200 ,  \ flat code 8, data 10
+CREATE IDT 140 ALLOT
+: TABLE,  ( a limit -- ) DUP C, 8 RSHIFT C, 200000 + , ;
+CREATE GDTR GDT 17 TABLE,
+CREATE IDTR IDT 13F TABLE,
+\ ( gdtr idtr -- ) pop eax; lgdt [edi+eax]; lidt [edi+ebx]; push 8; call +0;
+\ add dword [esp],5; retf; mov ax,10; mov ds,ax; mov es,ax; mov ss,ax; pop ebx
+CODE TABLES 58 0F011407 0F011C1F 6A08 E800000000 83042405 CB
+  66B81000 8ED8 8EC0 8ED0 5B ;
+: GATE    ( xt vector -- )
+  8 * IDT + >R  4 + 200000 +
+  DUP FFFF AND 80000 OR R@ !  FFFF0000 AND 8E00 OR R> 4 + ! ;
+: INTERRUPTS
+  0 IN> ! 0 OUT> ! 0 CTL ! 0 HOLD ! 0 LATE !
+  ['] DETOUR 4 + 1000DF PHYS 10 MOVE  ['] TICK 1000E9 PHYS !
+  ['] TIMER 20 GATE  ['] SPURIOUS 27 GATE  GDTR IDTR TABLES
+  11 20 PC! 20 21 PC! 4 21 PC! 1 21 PC!   \ IRQ 0 is vector 20
+  FE 21 PC! FF A1 PC! EI ;                \ and the only one enabled
+
 : INKEY   ( -- c | 0 )
-  3FD PC@ 1 AND IF 3F8 PC@ ELSE 64 PC@ 1 AND IF 60 PC@ SCAN ELSE 0 THEN THEN ;
+  EVENT DUP 100 AND IF FF AND ELSE DUP IF SCAN THEN THEN ;
 : CRTC    ( n reg -- ) 3D4 PC! 3D5 PC! ;
 : CURSOR  ?SCROLL POS @ DUP F CRTC 8 RSHIFT E CRTC ;
 VARIABLE UNGET
@@ -70,7 +130,6 @@ VARIABLE UNGET
 CREATE TIB 100 ALLOT
 : .LINE   1 SRC @ >IN @ FOR COUNT A = IF SWAP 1+ SWAP THEN NEXT DROP
           ."  line " . ;
-: FAIL    CR 0 STATE ! -1 THROW ;
 : ERROR   ( a u -- ) TYPE ."  ?" SRC @ TIB = 0= IF .LINE THEN FAIL ;
 ' ERROR 'ERR !
 : ?STACK  SP@ S0 SWAP U< IF ." STACK ?" FAIL THEN ;
@@ -78,12 +137,14 @@ CREATE TIB 100 ALLOT
           STATE @ IF ."  .." ELSE ."  ok" THEN CR ;
 VARIABLE PANELS             \ what Ctrl-O (F) runs, once the commander is loaded
 : QUIT
-  R0 RP! 1 ECHO ! BEGIN
+  R0 RP! BEGIN  1 ECHO ! 0 TAP !
     ['] LINE CATCH ?DUP IF
       F = IF PANELS @ ?DUP IF EXECUTE THEN ELSE S0 SP! THEN
     THEN
   AGAIN ;
 : BYE     2000 604 PW! BEGIN AGAIN ;   \ QEMU ACPI power off
+
+INTERRUPTS
 
 \ Interpret the rest of the boot text; on error drop into the REPL
 : BOOT    PAGE ['] INTERPRET CATCH DROP DECIMAL QUIT ;

@@ -7,8 +7,8 @@ HEX
 \ mov edx,ebx; pop eax; out dx,eax; pop ebx
 CODE P! 89DA 58 EF 5B ;
 : SECTOR! ( lba a -- )
-  SWAP 30 ATA  80 FOR DUP @ 1F0 P! 4 + NEXT DROP
-  BEGIN 1F7 PC@ DUP 80 AND WHILE DROP REPEAT 21 AND IF S" DISK" ERROR THEN ;
+  1 HOLD +!  SWAP 30 ATA  80 FOR DUP @ 1F0 P! 4 + NEXT DROP
+  BEGIN 1F7 PC@ DUP 80 AND WHILE DROP REPEAT 21 AND IF S" DISK" ERROR THEN  RELEASE ;
 : CHAIN!  ( cluster a -- ) \ CHAIN, but writing; never leave IO set
   ['] SECTOR! IO ! ['] CHAIN CATCH ['] SECTOR IO ! THROW DROP ;
 
@@ -71,7 +71,7 @@ VARIABLE AT>                \ where entries go
   PARENT WD @ 0< IF S" READ ONLY" ERROR THEN
   DUP 1- 5E U< 0= IF S" BAD NAME" ERROR THEN
   2DUP FOUND DUP IF DUP B + C@ 11 AND IF S" READ ONLY" ERROR THEN THEN ;
-: WRITE-FILE ( a u path u -- ) \ the data must not be at BUF
+: STORE    ( a u path u -- ) \ the data must not be at BUF
   TARGET ?DUP IF REMOVE THEN
   DUP LEN ! NAME 400 ERASE NAME SWAP MOVE
   ENT 20 ERASE ALIAS STAMP RESERVE
@@ -80,9 +80,11 @@ VARIABLE AT>                \ where entries go
   DUP ENT 1A + W!  DUP 10 RSHIFT ENT 14 + W!
   ?DUP IF SWAP CHAIN! ELSE DROP THEN
   ENTRY, SAVE-DIR ;
+: WRITE-FILE ( a u path u -- ) ['] STORE SAFELY ;  \ Ctrl-C waits
 : WRITE
   PARSE-NAME  ADV SRC @ >IN @ +  SRC# @ >IN @ - 0 MAX  SRC# @ >IN !
   2SWAP WRITE-FILE ;
-: RM
-  PARSE-NAME TARGET ?DUP 0= IF ERROR THEN REMOVE 2DROP SAVE-DIR ;
+: DISCARD ( path u -- )
+  TARGET ?DUP 0= IF ERROR THEN REMOVE 2DROP SAVE-DIR ;
+: RM      PARSE-NAME ['] DISCARD SAFELY ;
 DECIMAL

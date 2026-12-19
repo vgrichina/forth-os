@@ -5,7 +5,8 @@
 HEX
 : WAKE    PAGE MOUNT HOME NC ;
 : RESUME  \ stacks, devices and buffers start afresh
-  S0 SP! R0 RP!  0 STATE ! 0 CWD ! 0 TAP ! 0 UNGET ! 0 SHIFT ! 0 CTRL !
+  S0 SP! R0 RP!  0 HANDLER ! INTERRUPTS
+  0 STATE ! 0 CWD ! 0 TAP ! 0 UNGET ! 0 SHIFT ! 0 CTRL !
   400000 BUF> !  2 HINT !  7 ATTR !  DECIMAL  ['] WAKE CATCH DROP QUIT ;
 : DUMP    \ write a copy, as writing changes variables
   HERE 80000 > IF S" TOO BIG" ERROR THEN

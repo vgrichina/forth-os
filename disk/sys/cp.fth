@@ -28,11 +28,12 @@ VARIABLE TO     VARIABLE TO#
 : COPY    ( -- ) \ FROM to TO
   BUF> @ >R CWD @ >R  ['] DO-COPY CATCH  R> CWD ! R> BUF> !  THROW ;
 : CP      PATHS COPY ;
-: RENMOV  ( -- ) \ the original goes only after the copy is written
+: (RENMOV) ( -- ) \ the original goes only after the copy is written
   SOURCE DROP
   FROM @ FROM# @ TARGET DROP 2DROP   \ refuse read-only before copying
   COPY
   FROM @ FROM# @ TARGET REMOVE 2DROP SAVE-DIR ;
+: RENMOV  ['] (RENMOV) SAFELY ;
 : MV      PATHS RENMOV ;
 DECIMAL
 

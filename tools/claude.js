@@ -32,9 +32,10 @@ it when asked. RM name.fth deletes a file. Do not change files you were not aske
 
 Code starts in DECIMAL and may only use words from the sources below. This
 Forth has FOR ... NEXT and no DO ... LOOP; IF and loops only work inside
-definitions. Build programs in pieces and test the parts first. Nothing can
-interrupt a running program: every loop must end, or poll INKEY and leave on
-Esc (27). To let them play something interactive, run its main word last; the
+definitions. Build programs in pieces and test the parts first. Every
+loop must end, or poll INKEY and leave on Esc (27). The person can stop any
+program with Ctrl-C; if ^C ends your output they did, so do not just rerun it.
+Keep your own tests to a few seconds each: their screen is busy meanwhile. To let them play something interactive, run its main word last; the
 tool returns when it ends. After drawing, put the cursor on a free line with AT.
 
 Your words also go on that screen: be brief, plain ASCII, no markdown.
@@ -192,7 +193,11 @@ function connect() {
   socket.on('connect', () => { up = true; });
   socket.on('data', d => {
     for (const c of d.toString('latin1')) {
-      if (c === '\x1b') { stop(); line = ''; }
+      if (c === '\x1b') {
+        stop();
+        line = '';
+        if (waiting) { const w = waiting; waiting = undefined; w.done(); }
+      }
       else if (waiting) {
         if (c !== '\x04') waiting.text += c === '\n' || c >= ' ' && c <= '~' ? c : '#';
         else { const w = waiting; waiting = undefined; w.done(); }

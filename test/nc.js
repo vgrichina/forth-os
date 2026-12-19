@@ -122,6 +122,19 @@ const groups = {
     await step('spc f6', 'Move ');
     await step('esc f10 ' + typed('include hi.fth') + ' ret', 'Hello from a file!');
   },
+  async breaking(step) {
+    await step('f10 shift-semicolon ' + typed(' spin begin again ') + ' semicolon ret', ' ok');
+    await step(typed('spin') + ' ret wait1 ctrl-c', '^C');
+    await step(typed('7 .') + ' ret', '7  ok');
+    await step(typed('claude spin') + ' ret wait1 ctrl-c', 'Got [^C] ok');
+    await step(typed('claude slow') + ' ret wait1 ctrl-c', 'slow (again)', '^C');
+    await step(typed('claude bye') + ' ret', 'You said: bye (again)');
+    await step(typed('spin') + ' ret ' + typed('8 .') + ' ret wait1 ctrl-c ' + typed('9 .') + ' ret', '9  ok');
+    await step('ctrl-o', '10Quit');
+    await step('ctrl-c ' + typed('6 .') + ' ret', '6  ok');
+    await step(typed('include games/cogward.fth') + ' ret wait1 spc', 'HEALTH 100');
+    await step('wait1 ctrl-c wait1 ' + typed('5 .') + ' ret', '5  ok');
+  },
   async stopping(step) {
     await step('f10 ' + typed('claude think') + ' ret', 'Thinking 1s');
     await step('', 'You said: think (first)'.padEnd(80) + '\n ok');
@@ -152,6 +165,8 @@ async function persistence() {
   }, drive);
   await session('again', async step => {        // a save of a resumed system
     await step('f10 ' + typed('gold ') + ' shift-2 ' + typed(' .') + ' ret', '11  ok');
+    await step('shift-semicolon ' + typed(' spin begin again ') + ' semicolon ret ' + typed('spin') + ' ret wait1 ctrl-c', '^C');
+    await step(typed('4 .') + ' ret', '4  ok');
   }, drive);
   await session('recover', async step => {
     await step(typed('gold') + ' ret', 'gold ?');

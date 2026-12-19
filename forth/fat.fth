@@ -6,7 +6,8 @@
 : ATA     ( lba command -- ) \ start a one sector transfer
   SWAP 1 1F2 PC!  DUP 1F3 PC!  DUP 8 RSHIFT 1F4 PC!  DUP 10 RSHIFT 1F5 PC!
   18 RSHIFT E0 OR 1F6 PC!  1F7 PC!  DRQ ;
-: SECTOR  ( lba a -- ) SWAP 20 ATA  80 FOR 1F0 P@ OVER ! 4 + NEXT DROP ;
+: SECTOR  ( lba a -- )
+  1 HOLD +!  SWAP 20 ATA  80 FOR 1F0 P@ OVER ! 4 + NEXT DROP  RELEASE ;
 VARIABLE IO  ' SECTOR IO !  \ write.fth swaps this to turn reads into writes
 : SECTORS ( lba a n -- a' )
   FOR 2DUP IO @ EXECUTE 200 + SWAP 1+ SWAP NEXT NIP ;
@@ -31,7 +32,7 @@ VARIABLE FATS  VARIABLE LIMIT  \ copies of the FAT, last cluster + 1
   SEC 2C + @ FAT32 @ AND ROOTC !  0 CACHED ! ;
 : LINK    ( cluster -- next )
   2* FAT32 @ IF 2* THEN  200 U/MOD FAT @ +
-  DUP CACHED @ = IF DROP ELSE DUP CACHED ! SEC SECTOR THEN
+  DUP CACHED @ = IF DROP ELSE 0 CACHED ! DUP SEC SECTOR CACHED ! THEN
   SEC + FAT32 @ IF @ FFFFFFF AND ELSE W@ THEN ;
 : LIVE?   ( cluster -- f ) 2 FAT32 @ IF FFFFFF0 ELSE FFF0 THEN WITHIN ;
 \ Clusters with the top bit set are 64 KB of the boot image: the ROM files
@@ -112,7 +113,7 @@ CODE BECOME 89CA 89D9 5E 01FE 57 F3A4 5F 8B4704 894500 FFE2 ;
     FETCH  OVER @ 48545246 =  >R OVER 8 + @ OVER = R> AND   \ FRTH, size
     0= IF S" system.img" ERROR THEN
     OVER ARCH + ARCH SWAP 8 MOVE        \ keep what the VM found
-    ['] BECOME SEC 40 MOVE  SEC EXECUTE \ from a copy, as we get overwritten
+    DI ['] BECOME SEC 40 MOVE  SEC EXECUTE \ from a copy, as we get overwritten
   THEN ;
 
 \ Everything else is on the disk
