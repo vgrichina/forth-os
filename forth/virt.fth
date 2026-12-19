@@ -23,3 +23,4 @@ CODE PSCI 2A1603E0 D4000002 ;
 : MAP     ( a -- )
   DUP 20 ERASE  401 OVER !  600000 OVER 4 + !
   3 FOR R@ 1E LSHIFT 705 OR OVER R@ 8 * + ! NEXT DROP ;
+1FE000 DUP MAP MMU          \ from here on memory is fast

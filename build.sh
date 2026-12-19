@@ -14,5 +14,17 @@ arm() {
   (dd if=../build/bootvm64 bs=4096 conv=sync 2>/dev/null; cat ../build/forth64.img) > "$out"
 }
 arm ../build/virt.img lang.fth virt.fth console.fth trap.fth start.fth
-arm ../build/phone.bin lang.fth phone.fth text.fth font.fth glass.fth usb.fth console.fth trap.fth show.fth
+arm ../build/phone.bin lang.fth phone.fth text.fth font.fth glass.fth touch.fth usb.fth console.fth trap.fth keys.fth show.fth
 node ../tools/bootimg.js ../build/phone.bin ../build/phone.img
+
+# Doom for the phone, if tools/getwad.sh has been run: started from a ramdisk with
+# the WAD and the sources of doom/
+[ -f ../build/doom1.wad ] || exit 0
+arm ../build/doom.bin lang.fth phone.fth text.fth font.fth glass.fth touch.fth usb.fth console.fth trap.fth keys.fth \
+  native.fth load.fth show.fth
+cd ../doom
+set -- ../forth/native.fth; for f in arm64 defs trig wad map draw render things info play play1 play2 play3 play4 play5 play6 play7 hud game main; do
+  if [ -f $f.fth ]; then set -- "$@" $f.fth; fi
+done
+node ../tools/ramdisk.js ../build/doom.rd ../build/doom1.wad "$@"
+node ../tools/bootimg.js ../build/doom.bin ../build/doom.img ../build/doom.rd

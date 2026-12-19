@@ -9,20 +9,24 @@ process.chdir(__dirname + '/..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const FB = 0x60000000, STRIDE = 1080 * 3, RESET = 0xFC4AB000, ARB = 0xFC4CF800, START = 0xFD90201C, USB = 0xF9200000;
 // A pipe reading 3 bytes per pixel at FB, as LK sets it up
-const registers = { 0xFD902000: 0x200, 0xFD915014: FB, 0xFD915024: STRIDE, 0xFD915030: 0x2243F, [RESET]: 1,
+const registers = { 0xFD901014: 0x100 /* a picture is sent at once */, 0xFD902000: 0x200, 0xFD915014: FB, 0xFD915024: STRIDE, 0xFD915030: 0x2243F, [RESET]: 1,
   [ARB + 8]: 1, [ARB + 0x18]: 1 };   // power chip: done, and 1 is in every register
+// Apple's processors run Doom themselves
+const slow = ['-cpu', 'cortex-a53'], cpu = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG ? ['-cpu', 'host', '-accel', 'hvf'] : slow;
 let failed = 0;
 const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'phone', what); failed |= !ok; return ok; };
 const until = async (f, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(1)) if (await f()) return true; return false; };
 
-function phone(name) {
+function phone(name, kernel = 'build/phone.bin', ramdisk) {
   const file = `build/test-${name}.ram`;
   fs.rmSync(file, { force: true });
   const fd = fs.openSync(file, 'w+');
   fs.ftruncateSync(fd, 3 * 2 ** 30);   // takes only the space that is written
-  const q = spawn('qemu-system-aarch64', ['-M', 'virt,highmem=off,memory-backend=ram', '-m', '3G', '-cpu', 'cortex-a53',
+  const q = spawn('qemu-system-aarch64', ['-M', 'virt,highmem=off,memory-backend=ram', '-m', '3G', ...ramdisk ? cpu : slow,
     '-object', `memory-backend-file,id=ram,size=3G,share=on,mem-path=${file}`,
-    '-display', 'none', '-serial', 'null', '-monitor', 'none', '-kernel', 'build/phone.bin',
+    '-display', 'none', '-serial', 'null', '-monitor', 'none', '-kernel', kernel,
+    // where the phone's bootloader puts it
+    ...ramdisk ? ['-device', `loader,file=${ramdisk},addr=0x42a00000,force-raw=on`] : [],
     ...Object.entries(registers).flatMap(([at, n]) => ['-device', `loader,addr=${at},data=${n},data-len=4`])],
     { stdio: ['ignore', 'ignore', 'inherit'], timeout: 90000 });
   const read = (at, n) => { const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, at - 0x40000000); return b; };
@@ -150,13 +154,31 @@ async function main() {
       for (let y = 0; y < 1080; y++) for (let x = 0; x < 1920; x++) o.writeUIntBE(lit(b, 1079 - y, x), (y * 1920 + x) * 3, 3);
       fs.writeFileSync(process.argv[2], Buffer.concat([Buffer.from('P6 1920 1080 255\n'), o]));
     }
+    // A finger instead of the touch chip
+    await says(': FAKE -1 ; \' FAKE LOOKING ! HEX FINGERS ORIGIN + U. DECIMAL\r', '\n');
+    await until(() => / ok/.test(c.heard()));
+    const fingers = parseInt(c.heard().match(/([0-9A-F]+)  ok/)[1], 16);
+    const tap = async (row, column) => {     // key, as in keys.fth
+      const x = 1079 - Math.round((15 + row * 2 + 1) * 43), y = Math.round((column + .5) * 1920 / 14);
+      p.write(fingers, Buffer.from([1, x & 255, x >> 8, y & 255, y >> 8, 1, 1, 1]));
+      await sleep(150); p.write(fingers, Buffer.alloc(8)); await sleep(150);
+    };
+    const space = [4, 6], ret = [2, 12], shift = [3, 0], ctrl = [2, 0];
+    for (const k of [[0, 6], space, [0, 7], space, shift, [0, 8], space, [3, 9], ret]) await tap(...k);
+    await shows('6 7 * .', '42  ok', 'Esc', 'Ret', 'q', 'linked 1 open 1');
+    await c.type('KEY . KEY .\r'); await sleep(100);
+    for (const k of [ctrl, [2, 1], shift, [2, 1]]) await tap(...k);
+    check(await until(() => c.heard().includes('1 65  ok')), 'touch: Ctrl and Shift') || console.log(c.heard());
+    await tap(...shift); await shows('6 7 * .', 'Q', '+');
     check(p.get(RESET) === 1, 'still up');
-    await c.type('BYE\r');
-    check(await until(() => p.get(RESET) === 0), 'BYE restarts');
+    await c.type("' STRAY TAP !\r");       // now every letter is a fault, also those of the message
+    check(await until(() => p.get(RESET) === 0), 'faults without end restart');
   } finally { c.stop(); await sleep(20); p.stop(); }
 }
 async function alone() {
   const p = phone('alone');
   try { check(await until(() => p.get(START)) && await until(() => p.get(RESET) === 0, 60000), 'restart after a minute (of the phone\'s clock) without USB'); } finally { p.stop(); }
 }
-Promise.all([main, alone].map(f => f().catch(e => check(false, e.stack)))).then(() => { process.exitCode = failed; });
+exports.phone = phone; exports.computer = computer; exports.until = until; exports.check = check; exports.sleep = sleep;
+exports.STRIDE = STRIDE; exports.FB = FB; exports.START = START; exports.RESET = RESET; exports.read = read; exports.failed = () => failed;
+if (require.main === module) Promise.all([main, alone].map(f => f().catch(e => check(false, e.stack)))).then(() => { process.exitCode = failed; });

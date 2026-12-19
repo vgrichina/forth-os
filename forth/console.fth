@@ -59,8 +59,9 @@ VARIABLE CTL                \ Ctrl is down, as of the last event read
 : INKEY   ( -- c | 0 )
   EVENT DUP 100 AND IF FF AND ELSE DUP IF SCAN THEN THEN ;
 VARIABLE UNGET
+VARIABLE FAULTS             \ since the last key, see trap.fth
 : KEY     ( -- c )
-  CURSOR UNGET @ 0 UNGET ! BEGIN ?DUP 0= WHILE INKEY REPEAT ;
+  CURSOR UNGET @ 0 UNGET ! BEGIN ?DUP 0= WHILE INKEY REPEAT 0 FAULTS ! ;
 
 \ --- numbers ---
 : .DIGIT  ( n -- ) DUP A < IF 30 ELSE 37 THEN + EMIT ;

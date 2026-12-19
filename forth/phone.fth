@@ -56,8 +56,14 @@ VARIABLE FLUSH   40022048 FLUSH !  \ what to tell it has changed
 : PIPES   7 40022041 5000 PIPE  E00 40022048 15000 PIPE  1C0000 40022840 25000 PIPE ;
 PIPES
 VARIABLE SENT                      \ when the last picture was
-\ The panel has its own memory, so a change shows only once it is sent
-: SEND    FLUSH @ MDP 2018 + !  1 MDP 201C + !  TICKS SENT ! ;
+\ The panel has its own memory, so a change shows only once it is sent. That waits for
+\ the panel's own refresh and takes 15 to 30 ms. Starting another one before it is
+\ done shifts the picture, so nobody sends or draws while SENDING?. 1014 and 1018 are
+\ the status of interrupts, which we leave off, and what clears it; 100: all is sent.
+\ After 50 ms we no longer believe it.
+: SENDING? ( -- f ) MDP 1014 + @ 100 AND 0=  TICKS SENT @ - HZ 14 / U< AND ;
+: SEND    BEGIN SENDING? WHILE REPEAT
+  100 MDP 1018 + !  FLUSH @ MDP 2018 + !  1 MDP 201C + !  TICKS SENT ! ;
 
 \ --- for trap.fth ---
 F9000000 PHYS CONSTANT GICD
@@ -74,3 +80,4 @@ F9002000 PHYS CONSTANT GICC
   705 ORIGIN -200000 AND 1A BLOCKS  709 FB @ ORIGIN + -200000 AND 4 BLOCKS ;
 
 118000 CONSTANT VGA                \ text screen, for text.fth
+1FE000 DUP MAP MMU          \ from here on memory is fast

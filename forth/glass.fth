@@ -29,25 +29,40 @@ STRIDE @ PEN 4 + !  BYTES @ NEGATE PEN 8 + !  18 PEN C + !  2B PEN 10 + !
   DUP FF AND 10 * FONT + ORIGIN + PEN 14 + !
   8 RSHIFT DUP INKS PEN 18 + !  4 RSHIFT INKS PEN 1C + !  PEN GLYPH ;
 
+\ --- what is where ---
+\ The keyboard, see keys.fth, covers the lines from EDGE down. Above it are the
+\ lines that end with the cursor's.
+2 CONSTANT TALL                    \ lines per row of keys
+19 TALL 5 * - 50 * CONSTANT EDGES  \ EDGE while there is a keyboard
+VARIABLE EDGE  7D0 EDGE !
+VARIABLE SKIP                      \ cells hidden above the top
+11C000 CONSTANT KEYTEXT            \ laid out as VGA
+: CELL    ( i -- cell )
+  DUP EDGE @ < IF
+    SKIP @ + DUP 2* VGA + W@  SWAP POS @ = 7700 AND XOR     \ the cursor
+  ELSE 2* KEYTEXT + W@ THEN ;
+
 \ Draw the cells that changed, 30 times a second at most
 119000 CONSTANT SHOWN              \ what is on the display, a cell each
 VARIABLE BUSY
 : FRAME
-  BUSY @  TICKS SENT @ - HZ 1E / U<  OR IF EXIT THEN  1 BUSY !
+  BUSY @  SENDING? OR  TICKS SENT @ - HZ 1E / U< OR IF EXIT THEN  1 BUSY !
+  POS @ 7CF MIN 50 / 1+ 50 * EDGE @ - 0 MAX SKIP !
   0 7D0 FOR
-    R@ 1- DUP 2* VGA + W@  OVER POS @ = 7700 AND XOR     \ the cursor
-    OVER 4 * SHOWN + 2DUP @ = IF 2DROP DROP ELSE
+    R@ 1- DUP CELL  OVER 4 * SHOWN + 2DUP @ = IF 2DROP DROP ELSE
       OVER SWAP ! SWAP DRAW DROP 1
     THEN
   NEXT IF SEND THEN  0 BUSY ! ;
 SHOWN 1F40 FOR FF OVER C! 1+ NEXT DROP
 
-\ --- buttons: power resets; so does a minute with neither button nor computer ---
+\ --- buttons: power resets; volume shows or hides the keyboard ---
+VARIABLE STAY                      \ else a minute resets too, in case all is stuck
 VARIABLE BUTTONS                   \ 1 power, 2 volume up, 4 volume down
 VARIABLE ARMED                     \ power has been seen up
 : BUTTON
   PET FRAME  810 PMIC@ 0 MAX 3 AND  C208 PMIC@ 1 AND 0= 4 AND OR  DUP BUTTONS !
   DUP 1 AND IF ARMED @ IF BYE THEN ELSE 1 ARMED ! THEN
-  6 AND IF TICKS BORN ! THEN
-  TICKS BORN @ - 3C SECONDS U< 0= IF BYE THEN ;
+  DUP 2 AND IF EDGES EDGE ! THEN  DUP 4 AND IF 7D0 EDGE ! THEN
+  6 AND IF 1 STAY ! THEN
+  STAY @ TICKS BORN @ - 3C SECONDS U< OR 0= IF BYE THEN ;
 : CURSOR  ?SCROLL ;

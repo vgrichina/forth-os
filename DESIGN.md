@@ -21,8 +21,13 @@ else is Forth.
     forth/phone.fth    Nexus 5X: reset, power chip, display
     forth/glass.fth    Nexus 5X: text on the display, buttons
     forth/usb.fth      Nexus 5X: serial line over USB
+    forth/touch.fth    Nexus 5X: touch screen
+    forth/keys.fth     Nexus 5X: keyboard on it
+    forth/native.fth   ARM: compiles : words to machine code
+    forth/load.fth     Nexus 5X: loads Doom from the boot image
     forth/show.fth     Nexus 5X: start, and a demo
     forth/font.fth     PC letters, for screens that have none
+    doom/              Doom in Forth, see doom/PLAN.md
     disk/              the demo VFAT drive
     disk/sys/init.fth  runs at boot, loads the rest of sys
     disk/sys/nc.fth    the commander
@@ -37,6 +42,8 @@ else is Forth.
     tools/hex.sh       strips comments from the hex
     tools/cross.js     core.fth + boot text -> forth.img
     tools/claude.js    host end of claude.fth
+    tools/getwad.sh    fetches the shareware WAD
+    tools/ramdisk.js   the WAD and doom/ in one file
     tools/bootimg.js   wraps the Nexus 5X test as an Android boot image
 
     ./run.sh           boot from disk.img, made from disk/ the first time
@@ -182,6 +189,25 @@ through X25, and the handler points that at DETOUR.
 Missing: disk, files, screen, commander, SAVE, the read-only core, and the
 missing pages below the stacks, so a runaway stack overwrites other memory.
 
+## Native code
+
+After NATIVE-ON, `: name ... ;` ends by translating the new word's cells to ARM
+machine code, about 20 times as fast. NATIVE-OFF goes back. Both kinds call each
+other freely. FAST name translates a word that exists.
+
+    cells .. EXIT | FEEDF00D | address of cells | xt: NATIVE | machine code
+
+The cells stay, for inlining short words. Top of stack is W22, as in the VM; other
+items live in W0 to W15 between calls. Return addresses are on the Forth return
+stack as cells. The differences:
+
+- A native word may not take its caller's return address off with R>.
+- A CONSTANT's value is built in; patching the constant later changes nothing.
+- Ctrl-C and TICK come at the head of loops, where W27 is looked at, not between
+  any two words.
+
+test/native.js runs the same words both ways and compares.
+
 ## Nexus 5X
 
     fastboot boot build/phone.img
@@ -210,6 +236,7 @@ by the timer and while waiting for a key, draws the cells that changed. The
 panel has its own memory, so it then tells the display processor to send a
 picture. phone.fth asks that processor which buffer it reads.
 
+The MMU goes on at the end of phone.fth, as all memory is slow until then.
 MAP lets the CPU see only the RAM below the screen buffer, the screen and the
 devices. The secure firmware owns parts of the rest.
 
@@ -221,6 +248,41 @@ timer 19.2 MHz, board ids. From Google's prebuilt kernel (device/lge/bullhead-
 kernel): gzip, then six device trees. From Qualcomm's LK bootloader for the
 MSM8994: pipe setup, flush bits, power chip commands, device tree matching,
 entry in EL1.
+
+Eight CPU faults without a KEY in between restart the phone, as then the message is
+probably what fails.
+
+## Doom
+
+    tools/getwad.sh && ./build.sh
+    fastboot boot build/doom.img
+
+The kernel is the phone's plus native.fth and load.fth. The ramdisk has the WAD and
+behind it the sources, which are compiled at each start. The first is native.fth once
+more, so that the compiler runs as machine code too, and load.fth has a hash table for
+FIND; without these loading takes seconds. This bootloader puts
+it at 2A00000, whatever the image's header says, so SOURCES looks for the WAD's first
+word. It has to end before the screen memory at 3400000.
+
+main.fth runs TIC 35 times a second, DRAW after it, then shows the 320 x 200 bytes
+of SCREEN# five times as large. One column of it makes five rows of the panel, as the phone is held
+sideways. Only columns that changed are written. All of them take 4 ms.
+
+SEND waits for the panel's refresh, so a picture takes 15 to 30 ms to get there. One that is
+started before the last is done moves the whole picture. So SENDING? asks the display
+processor, and nobody draws or sends until then. With all in motion that makes 30 pictures a
+second, every other refresh; the game itself keeps its 35 tics.
+
+The left half is a stick that starts where the finger goes down; for menus it is the
+arrow keys. The right half fires and is Enter; its margin has Menu, Weapon, Use and Fire.
+Over USB: arrows or w a s d, comma and full stop for sideways, f or / fire, space or e
+use, 1 to 7 and Tab weapons, Esc, Enter. A terminal does not tell when a key goes up, so
+each acts for 0.16 s. i prints the speed. Ctrl-C ends it, and PLAY goes on.
+
+    200000   SCREEN#, 210000 scratch      400000   Doom's words
+    800000   ALLOC, up to 1C00000         297F000  the ramdisk, as an offset
+
+test/doom.js plays it in QEMU.
 
 ## Limits
 

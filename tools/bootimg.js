@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Wrap a kernel image for the Nexus 5X bootloader, then read it back:
-//   bootimg.js kernel boot.img [Image.gz-dtb]
+//   bootimg.js kernel boot.img [ramdisk [Image.gz-dtb]]
 // Layout as in Google's own images: Android boot image v0, whose kernel is
 // gzip data followed by one device tree for each board revision. The
 // bootloader picks one by the id properties, adds memory and the command line
@@ -9,7 +9,7 @@
 const fs = require('fs');
 const zlib = require('zlib');
 const crypto = require('crypto');
-const [kernelFile, outFile, stockFile] = process.argv.slice(2);
+const [kernelFile, outFile, ramdiskFile, stockFile] = process.argv.slice(2);
 const PAGE = 4096;
 
 const be = (...ns) => { const b = Buffer.alloc(4 * ns.length); ns.forEach((n, i) => b.writeUInt32BE(n, 4 * i)); return b; };
@@ -51,7 +51,8 @@ function gunzip(b) {
 const image = fs.readFileSync(kernelFile);
 const stock = stockFile && fs.readFileSync(stockFile);
 const kernel = Buffer.concat([zlib.gzipSync(image), ...stock ? [stock.subarray(gunzip(stock).end)] : trees]);
-const ramdisk = Buffer.from('none\n');           // never read; stock images always have one
+// Stock images always have one. This bootloader puts it at 2A00000, whatever the header says
+const ramdisk = ramdiskFile ? fs.readFileSync(ramdiskFile) : Buffer.from('none\n');
 
 // --- the boot image: header, kernel, ramdisk, each padded to a page ---
 const BASE = 0;                                  // as in Google's BoardConfig.mk
@@ -72,7 +73,9 @@ const u = at => b.readUInt32LE(at);
 const check = (ok, what) => { if (!ok) throw Error('bad boot image: ' + what); };
 check(b.toString('latin1', 0, 8) === 'ANDROID!' && u(36) === PAGE && u(40) === 0, 'header');
 const k = b.subarray(PAGE, PAGE + u(8));
-check(b.toString('latin1', PAGE * (1 + Math.ceil(u(8) / PAGE))).startsWith('none\n'), 'ramdisk');
+const r = PAGE * (1 + Math.ceil(u(8) / PAGE));
+check(b.subarray(r, r + u(16)).equals(ramdisk), 'ramdisk');
+check(0x2A00000 + u(16) < 0x3400000, 'ramdisk size');   // there the screen memory starts
 const { data, end } = gunzip(k);
 check(data.equals(image), 'kernel data');
 check(data.readUInt32LE(56) === 0x644D5241 && data.readUInt32LE(8) === 0x80000, 'arm64 header');

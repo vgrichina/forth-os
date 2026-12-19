@@ -1,30 +1,15 @@
-\ trap.fth: the ARM machinery behind Ctrl-C and CPU faults, and the MMU.
-
-\ --- memory ---
-\ Address = memory, as the board's MAP says. With the MMU off all memory counts as a
-\ device: slow, and a cell that is not aligned is a fault. The boot text up to
-\ here has none. No page is read-only or missing yet, unlike in guard.fth.
-\ add x0,x20,x22; mov x1,x20; add x2,x20,#200000; 1: dc ivac,x1 (drop what
-\ the loader left in the cache); add x1,x1,#16; cmp x1,x2; b.lo 1b; dsb sy;
-\ msr ttbr0_el1,x0; mov x1,#44FF00 (memory kinds: 0 device, 1 cached,
-\ 2 not cached); msr mair_el1,x1; mov w1,#803520 (4 GB, 4 KB pages, tables cached);
-\ msr tcr_el1,x1; tlbi vmalle1; ic iallu; dsb sy; isb; mrs x1,sctlr_el1;
-\ mov w2,#1005; orr x1,x1,x2; msr sctlr_el1,x1; isb; ldr w22,[x23],#4   ( table -- )
-CODE MMU
-  8B160280 AA1403E1 91480282 D5087621 91004021 EB02003F 54FFFFA3 D5033F9F
-  D5182000 D29FE001 F2A00881 D518A201 5286A401 72A01001 D5182041 D508871F D508751F
-  D5033F9F D5033FDF D5381001 528200A2 AA020021 D5181001 D5033FDF B84046F6 ;
-1FE000 DUP MAP MMU
+\ trap.fth: the ARM machinery behind Ctrl-C and CPU faults.
 
 \ --- timer ---
 \ Primitives jump to next through X25. The interrupt only points X25 at
 \ DETOUR, which undoes that and has the VM call TICK, so no word is ever cut
-\ in half. The zeros are GICC, the period and DETOUR, filled in below.
+\ in half. Loops of machine code from native.fth look at W27. The zeros are GICC,
+\ the period and DETOUR, filled in below.
 \ stp x0,x1,[sp,#-16]!; ldr w0,GICC; ldr w1,[x0,#12]; ldr w25,period;
 \ msr cntv_tval_el0,x25; isb; str w1,[x0,#16]; ldr w25,DETOUR;
-\ ldp x0,x1,[sp],#16; eret
-CODE TIMER A9BF07E0 18000120 B9400C01 18000119 D51BE319 D5033FDF B9001001
-  180000B9 A8C107E0 D69F03E0 00000000 00000000 00000000 ;
+\ mov w27,#1; ldp x0,x1,[sp],#16; eret
+CODE TIMER A9BF07E0 18000140 B9400C01 18000139 D51BE319 D5033FDF B9001001
+  180000D9 5280003B A8C107E0 D69F03E0 00000000 00000000 00000000 ;
 \ sub x25,x30,#30; ldr w0,TICK; add x1,x25,#8 (dispatch); br x1
 CODE DETOUR D100C3D9 18000060 91002321 D61F0020 00000000 ;
 \ msr cntv_tval_el0,x22; mov w0,#1; msr cntv_ctl_el0,x0; ldr w22,[x23],#4   ( ticks -- )
@@ -43,15 +28,19 @@ CODE DI D50342DF ;          \ msr daifset,#2
 \ adrp x20,-10B pages; mrs x0,esr_el1; mrs x1,far_el1; add x2,x20,#10A000;
 \ stp w0,w1,[x2]; add x2,x20,#10B000; mov sp,x2; sub x30,x20,#F00 (ops);
 \ sub x25,x30,#30; add x23,x20,#E8000; add x24,x20,#F8000; ldr w21,FAULT;
-\ msr daifclr,#6; br x25
+\ ldr w3,FAULTS; ldr w4,[x20,x3]; add w4,w4,#1; str w4,[x20,x3]; cmp w4,#8; b.lo 1f;
+\ ldr w21,BYE; 1: msr daifclr,#6; br x25
+\ The 8th without a KEY in between is not worth a message, or the message is what fails
 CODE OOPS B0FFF7B4 D5385200 D5386001 91442A82 29000440 91442E82 9100005F D13C029E
-  D100C3D9 9143A297 9143E298 18000075 D50346FF D61F0320 00000000 ;
+  D100C3D9 9143A297 9143E298 18000155 18000143 B8636A84 11000484 B8236A84 7100209F
+  54000043 180000B5 D50346FF D61F0320 00000000 00000000 00000000 ;
 
 : INTERRUPTS
   DI  0 IN> ! 0 OUT> ! 0 CTL ! 0 HOLD ! 0 LATE !
-  ['] FAULT ['] OOPS 3C + !  ['] TICK ['] DETOUR 14 + !
-  GICC ORIGIN + ['] TIMER 2C + !  HZ 12 / ['] TIMER 30 + !
-  ['] DETOUR 4 + ORIGIN + ['] TIMER 34 + !
+  ['] FAULT ['] OOPS 58 + !  FAULTS ['] OOPS 5C + !  ['] BYE ['] OOPS 60 + !
+  ['] TICK ['] DETOUR 14 + !
+  GICC ORIGIN + ['] TIMER 30 + !  HZ 12 / ['] TIMER 34 + !
+  ['] DETOUR 4 + ORIGIN + ['] TIMER 38 + !
   ['] OOPS HANDLE-ALL  ['] TIMER 5 HANDLE     \ interrupt, on the stack in use
   ['] TIMER HERE SYNC  HANDLERS
   20 FOR -1 GICD 17C + R@ 4 * + ! NEXT      \ off with all the loader used
