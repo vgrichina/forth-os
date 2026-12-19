@@ -1,7 +1,10 @@
 #!/bin/sh
-# Boot to a REPL on this terminal. Type BYE or press Ctrl-A X to quit.
+# Boot into the commander, with the disk/ folder as a VFAT drive.
+# Another folder: ./run.sh path    F10 leaves to the REPL, BYE powers off.
 set -e
+disk=$(cd "${1:-$(dirname "$0")/disk}" && pwd)
 cd "$(dirname "$0")"
 ./build.sh
-exec qemu-system-i386 -display none -no-reboot -serial mon:stdio \
-  -kernel build/bootvm -initrd build/forth.img
+exec qemu-system-i386 -no-reboot -serial mon:stdio \
+  -kernel build/bootvm -initrd build/forth.img \
+  -drive "file=fat:$disk,format=raw,snapshot=on"

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Cross-compile core.fth and append boot.fth as text:
-//   cross.js core.fth boot.fth forth.img
+// Cross-compile core.fth and append the boot files as text:
+//   cross.js forth.img core.fth boot.fth ...
 // Supports only what core.fth uses. Everything compiled here is either an
 // opcode number, the offset of a word, or inline data.
 const fs = require('fs');
-const [coreFile, bootFile, outFile] = process.argv.slice(2);
+const [outFile, coreFile, ...bootFiles] = process.argv.slice(2);
 
 const img = Buffer.alloc(0x80000);
 const xts = new Map();          // name -> opcode or offset
@@ -91,7 +91,7 @@ while (pos < tokens.length) {
   } else throw Error('unexpected at top level: ' + t);
 }
 
-const boot = fs.readFileSync(bootFile);
+const boot = Buffer.concat(bootFiles.map(f => fs.readFileSync(f)));
 const bootAt = here;
 here += boot.copy(img, here);
 align();
