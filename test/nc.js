@@ -90,7 +90,7 @@ const groups = {
     await step('ctrl-o', ' C:\\games ');
   },
   async cogward(step) {
-    await step('down ret down down ret', 'C O G W A R D', 'Graphics 320x200');
+    await step('down ret down down down ret', 'C O G W A R D', 'Graphics 320x200');
     await step('wait1 tab spc', 'HEALTH 100', 'GEARS 0/3', 'FLOOR 1', '▀▀▀▀▀▀▀▀');
     await step('wait1 esc', 'Press any key');
   },

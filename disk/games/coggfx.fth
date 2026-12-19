@@ -1,4 +1,5 @@
-\ coggfx.fth: 320x200 graphics for cogward.fth, which includes this file.
+\ coggfx.fth: the display of cogward.fth, which includes this file: 320x200
+\ graphics, and the same picture made of text characters.
 \ Draws the same game state with textures, lit floors and smoothed sprites.
 \ The VGA register code is from teapot.fth. Written by Claude in the box.
 HEX
@@ -8,7 +9,14 @@ GBUF 20000 + CONSTANT LUTS      \ 16 light levels, then all white
 GBUF 22000 + CONSTANT FNT       \ the text font
 GBUF 24000 + CONSTANT WORK      \ room to enlarge sprites
 GBUF 28000 + CONSTANT ZG        \ wall distance for each column
+GBUF 2A000 + CONSTANT PB        \ arguments for the CODE words: not in the
+PB 40 + CONSTANT RAY            \ dictionary, as QEMU is slow when data
+PB 80 + CONSTANT NP             \ changes next to machine code
+PB C0 + CONSTANT QP
+PB 100 + CONSTANT CP4
 A0000 PHYS CONSTANT GRAPH
+: NEW-PAGE 1000 HERE FFF AND - ALLOT ;  \ around machine code, for the same reason
+NEW-PAGE
 \ A texel is colour + 16 * shade. Shade 15 glows in the dark, 0 is a hole.
 \ CPY ( from to cells -- )
 CODE CPY 5A 58 56 57 51 8D3407 8D3C17 89D9 F3A5 59 5F 5E 5B ;
@@ -33,6 +41,8 @@ CODE FROW 01FB 56 57 51 55 8B33 01FE 8B6B04 01FD 8B5308 8B4B0C 037B18
 CODE DDA 01FB 56 57 51 8B03 8B5304 8B7310 01FE
   39D0 7D0A 034308 037314 31C9 EB09 03530C 037318 83C9FF 803E2E 74E4
   8903 895304 894B1C 29FE 897310 59 5F 5E 5B ;
+
+NEW-PAGE
 
 \ --- VGA registers: misc, 5 sequencer, 25 CRTC, 9 graphics, 21 attribute ---
 : HX    BEGIN PARSE-NAME OVER C@ 3B = 0= WHILE
@@ -166,8 +176,6 @@ CREATE SPRS SPR-A , SPR-B , SPR-Z , SPR-D , SPR-G , SPR-H , SPR-V , SPR-F0 , SPR
   9 FOR DUP R@ 1- 4 * SPRS + @ = IF DROP R> 6 + TEX EXIT THEN NEXT DROP 7 TEX ;
 
 \ --- view: distances and directions here have 4096 for 1 ---
-CREATE PB 32 ALLOT
-CREATE RAY 32 ALLOT
 VARIABLE SA4 VARIABLE CA4 VARIABLE FLASH VARIABLE D4
 : UDIV U/MOD NIP ;
 : SIN4 ( a -- s ) 255 AND DUP 127 > IF 128 - -1 ELSE 1 THEN >R
@@ -211,6 +219,9 @@ VARIABLE SX4 VARIABLE CX4
   2097152 OVER UDIV 88 MIN               ( step half )
   SWAP OVER * 2097152 SWAP - 2 PB!
   DUP 2* 4 PB!  88 SWAP - 320 * GBUF + R> + 5 PB!  PB VCOL ;
+: GWALL2 ( x -- ) \ one ray for two columns, enough for text mode
+  DUP GWALL  4 * ZG + DUP @ SWAP 4 + !  1 PB 20 + +!  PB VCOL ;
+VARIABLE COARSE
 \ SS SL ST SZ as in text mode, but 4 times as large
 : GCOL ( x -- )
   DUP 4 * ZG + @ SZ @ > 0= IF DROP EXIT THEN
@@ -259,11 +270,116 @@ CREATE NUMS 4 ALLOT
 : GRENDER AIM PA @ SIN4 SA4 ! PA @ 64 + SIN4 CA4 !
   SA4 @ 169 * 160 / SX4 ! CA4 @ 169 * 160 / CX4 !
   COOL @ 5 > IF 450000 ELSE 320000 THEN FLASH !
-  88 FOR R@ 1- GFLOOR NEXT  320 FOR R@ 1- GWALL NEXT
+  88 FOR R@ 1- GFLOOR NEXT  COARSE @ IF 160 FOR R@ 1- 2* GWALL2 NEXT ELSE 320 FOR R@ 1- GWALL NEXT THEN
   ZG 640 + @ ZB 160 + !                      \ for TARGET
-  GSPRITES GFORK GMSG GHUD ;
-: GDRAW GRENDER
+  GSPRITES GFORK ;
+: GDRAW GRENDER GMSG GHUD
   HURT @ 0= 0= DUP REDDER @ = IF DROP ELSE PALETTE THEN
   GBUF GRAPH 16000 CPY ;
 : SHOW-GFX GREGS REGS! 0 PALETTE -1 HUDK ! ;
 
+
+\ --- text mode: the same picture in 80x22 characters ---
+\ Each cell gets two of 16 colours, chosen for this game, and one of: full
+\ block, shades that mix both, or a half block. Least squared error wins.
+CREATE TPAL                      \ replaces the 16 text colours
+ 0 C,  0 C,  0 C,   7 C,  9 C, 17 C,   6 C, 25 C,  9 C,   8 C, 34 C, 40 C,
+31 C, 10 C,  7 C,  18 C, 10 C,  5 C,  41 C, 26 C, 11 C,  41 C, 41 C, 45 C,
+16 C, 16 C, 19 C,  17 C, 21 C, 36 C,  24 C, 60 C, 26 C,  30 C, 60 C, 63 C,
+63 C, 16 C, 10 C,  27 C, 33 C, 54 C,  63 C, 49 C, 16 C,  63 C, 63 C, 60 C,
+HEX
+C80000 CONSTANT SOL              \ for 32768 colours: error, best plain colour
+CA0000 CONSTANT MIX              \ error, best cell of one mixed colour
+CC0000 CONSTANT QUADB            \ 160x44 colour sums, 10 bits each for r g b
+CC8000 CONSTANT PACK             \ the 256 graphics colours in that form
+CC9000 CONSTANT COMBOS           \ r g b noise cell, for each usable mix
+NEW-PAGE
+\ NEAREST ( pb -- ) r g b list count; leaves error and cell after them
+CODE NEAREST 01FB 56 51 55 89DD 8B750C 01FE C74514FFFFFF7F
+  8B06 2B4500 0FAFC0 89C1  8B4604 2B4504 0FAFC0 01C1
+  8B4608 2B4508 0FAFC0 01C1  034E0C 3B4D14 7D09 894D14 8B4610 894518
+  83C614 FF4D10 75C7 5D 59 5E 5B ;
+\ QUADS ( pb -- ) add up 2x4 pixels: from, colours, to, rows
+CODE QUADS 01FB 56 57 51 55 8B33 01FE 8B6B04 01FD FF730C 037B08
+  B9A0000000  31D2
+  0FB68600000000 03548500  0FB68601000000 03548500
+  0FB68640010000 03548500  0FB68641010000 03548500
+  0FB68680020000 03548500  0FB68681020000 03548500
+  0FB686C0030000 03548500  0FB686C1030000 03548500
+  89D0 AB 83C602 49 759D  81C6C0030000 FF0C24 758D
+  58 5D 59 5F 5E 5B ;
+: CALL, ( a -- ) E8 C, HERE 4 + - , ;
+: JNZ,  ( a -- ) 0F C, 85 C, HERE 4 + - , ;
+CREATE >IDX                      \ eax: sums to a 15 bit colour
+  HX 89C1 89C2 C1E805 83E01F C1E90A 81E1E0030000 C1EA0F 81E2007C0000
+  09C8 09D0 C3 ;
+CREATE >SOL  >IDX CALL, HX 8B84870000C800 C3 ;
+CREATE >DIST                     \ ebx = a quarter of the squared distance
+  HX 31DB
+  89C1 81E1FF030000 52 81E2FF030000 29D1 5A C1F904 0FAFC9 01CB C1E80A C1EA0A
+  89C1 81E1FF030000 52 81E2FF030000 29D1 5A C1F904 0FAFC9 01CB C1E80A C1EA0A
+  89C1 81E1FF030000 52 81E2FF030000 29D1 5A C1F904 0FAFC9 01CB
+  C1EB02 C3 ;
+\ CELLS! ( pb -- ) sums, 2 unused, to, rows, columns, then work space
+HEADER CELLS! ' NATIVE ,
+  HX 01FB 56 51 55 89DD 8B7500 01FE ;
+  HERE
+  HX 8B06 8B5604 8B8E80020000 8B9E84020000
+     50 01D0 894518 58 01C8 894520 01DA 895524 01D9 894D1C
+     8B4518 8B551C ; >DIST CALL, HX 895D28                    8B4520 8B5524 ; >DIST CALL, HX 895D2C
+     8B4518 8B551C D1E8 D1EA 25FFFDF71F 81E2FFFDF71F 01D0 ; >IDX CALL,
+  HX 8B84870000CA00 89C1 C1E910 034D28 034D2C 0FB7C0 894530 894D34
+     8B4518 ; >SOL CALL, HX 89C3 8B451C ; >SOL CALL,          \ upper, lower
+  HX 8D0C03 C1E909 034D2C 3B4D34 7316
+     894D34 83E30F C1E004 09D8 0FB6C0 C1E008 0CDF 894530
+     8B4520 ; >SOL CALL, HX 89C3 8B4524 ; >SOL CALL,          \ left, right
+  HX 8D0C03 C1E909 034D28 3B4D34 7316
+     894D34 83E30F C1E004 09D8 0FB6C0 C1E008 0CDD 894530
+     8B4530 8B550C 66890417 83450C02 83C608 FF4D14 ; DUP JNZ,
+  HX C7451450000000 81C680020000 FF4D10 ; JNZ,
+  HX 5D 59 5E 5B FFE1 ; NEW-PAGE
+DECIMAL
+VARIABLE FGC VARIABLE BGC VARIABLE K4 VARIABLE C>
+: TC    ( colour part -- n ) SWAP 3 * + TPAL + C@ ;
+: ISQRT ( n -- r ) 0 BEGIN 2DUP DUP 1+ * > WHILE 1+ REPEAT NIP ;
+: BLEND ( part -- n ) \ the eye adds light, about the square of the value
+  FGC @ OVER TC DUP * K4 @ *  BGC @ ROT TC DUP * 4 K4 @ - * +  4 / ISQRT ;
+: NOISE ( -- n ) \ prefer mixes of similar colours, which look smoother
+  0 3 FOR FGC @ R@ 1- TC BGC @ R@ 1- TC - DUP * + NEXT
+  K4 @ 4 K4 @ - * * 160 / ;
+: C>,   ( n -- ) C> @ ! 4 C> +! ;
+: COMBO ( fg bg quarters -- ) K4 ! BGC ! FGC !
+  0 BLEND C>, 1 BLEND C>, 2 BLEND C>, NOISE C>,
+  K4 @ 4 = IF 219 ELSE 175 K4 @ + THEN  BGC @ 16 * FGC @ + 256 * + C>, ;
+: PAIRS ( a -- ) 16 FOR DUP R@ 1- = 0= IF
+    DUP R@ 1- 1 COMBO  DUP R@ 1- < IF DUP R@ 1- 2 COMBO THEN THEN NEXT DROP ;
+: MAKE-COMBOS COMBOS C> !
+  16 FOR R@ 1- 0 4 COMBO NEXT  16 FOR R@ 1- PAIRS NEXT ;
+: LEVEL5 ( n -- n ) 31 AND DUP IF 2* 1+ THEN ;
+: BEST-OF ( count -- cell error ) \ of the first mixes in the list
+  NP 16 + ! COMBOS NP 12 + ! NP NEAREST  NP 24 + @ NP 20 + @ ;
+: MAKE-CELLS MAKE-COMBOS
+  32768 FOR R@ 1-
+    DUP 10 RSHIFT LEVEL5 NP !  DUP 5 RSHIFT LEVEL5 NP 4 + !  DUP LEVEL5 NP 8 + !
+    4 *  376 BEST-OF 16 LSHIFT OR OVER MIX + !
+    16 BEST-OF 8 LSHIFT SWAP 8 RSHIFT 15 AND OR SWAP SOL + ! NEXT
+  256 FOR R@ 1- DUP 15 AND 3 * RGBS + SWAP 4 RSHIFT  0 3 FOR ( rgb shade sum )
+      1024 * >R OVER C@ OVER * 14 / 63 MIN R> +  ROT 1+ ROT ROT NEXT
+    NIP NIP R@ 1- 4 * PACK + ! NEXT ;
+: PICTURE ( to -- ) \ GBUF as characters
+  CP4 12 + !  QUADB CP4 !  22 CP4 16 + !  80 CP4 20 + !
+  GBUF QP !  PACK QP 4 + !  QUADB QP 8 + !  44 QP 12 + !
+  QP QUADS CP4 CELLS! ;
+: DACREG ( n -- n ) DUP 6 = IF DROP 20 ELSE DUP 7 > IF 48 + THEN THEN ;
+: COLOURS ( red? -- ) REDDER !
+  16 FOR R@ 1- DUP DACREG 968 PC!
+    DUP 0 TC REDDER @ IF 18 + 63 MIN THEN 969 PC!
+    DUP 1 TC REDDER @ IF 2 / THEN 969 PC!
+        2 TC REDDER @ IF 2 / THEN 969 PC! NEXT ;
+: SHOW-TEXT \ 16 backgrounds instead of blinking, and no gaps between cells
+  PAGE FLIP 48 960 PC! 4 960 PC!  FLIP 51 960 PC! 0 960 PC!
+  1 964 PC! 965 PC@ 1 OR 965 PC!  972 PC@ 243 AND 962 PC!
+  32 10 CRTC  0 COLOURS ;
+: TDRAW 1 COARSE ! GRENDER 0 COARSE !
+  HURT @ 0= 0= DUP REDDER @ = IF DROP ELSE COLOURS THEN
+  VGA PICTURE HUD ;
