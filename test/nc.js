@@ -90,8 +90,8 @@ const groups = {
     await step('ctrl-o', ' C:\\games ');
   },
   async cogward(step) {
-    await step('down ret down ret', 'C O G W A R D', 'Press a key');
-    await step('spc', 'HEALTH 100', 'GEARS 0/3', 'FLOOR 1', '▀▀▀▀▀▀▀▀');
+    await step('down ret down down ret', 'C O G W A R D', 'Graphics 320x200');
+    await step('wait1 tab spc', 'HEALTH 100', 'GEARS 0/3', 'FLOOR 1', '▀▀▀▀▀▀▀▀');
     await step('wait1 esc', 'Press any key');
   },
   async claude(step) {
@@ -135,7 +135,8 @@ const groups = {
     await step(typed('spin') + ' ret ' + typed('8 .') + ' ret wait1 ctrl-c ' + typed('9 .') + ' ret', '9  ok');
     await step('ctrl-o', '10Quit');
     await step('ctrl-c ' + typed('6 .') + ' ret', '6  ok');
-    await step(typed('include games/cogward.fth') + ' ret wait1 spc', 'HEALTH 100');
+    await step(typed('include games/cogward.fth') + ' ret', 'Graphics 320x200');
+    await step('wait1 tab spc', 'HEALTH 100');
     await step('wait1 ctrl-c wait1 ' + typed('5 .') + ' ret', '5  ok');
   },
   async guarding(step) {             // stray writes and runaway stacks
