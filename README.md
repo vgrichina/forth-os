@@ -48,6 +48,15 @@ There are also drivers for its storage, motion sensors, GPU (a cube at 60 pictur
 second, and Doom) and Wi-Fi (it joins a WPA2 network and fetches a web page), written from
 the source of Linux and Mesa. DESIGN.md says how to load them. Sound is being worked on.
 
+## Beer
+
+    ./build.sh
+    fastboot boot build/beer.img
+
+`demos/beer.fth` fills the phone with a beer, drawn by the GPU at 57 pictures a second. Hold
+it upright and tip it to drink: it sloshes, foams and runs out over the rim. When it is
+empty, hold it upright for another.
+
 ## Doom
 
 `doom/` is the shareware episode of Doom, rewritten in Forth from id Software's
