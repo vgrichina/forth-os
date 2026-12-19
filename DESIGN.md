@@ -316,7 +316,7 @@ existed runs it threaded, which is slow: RM sys/system.img first.
 On the PC 400000 to 2380000 are in use, with the WAD at 1F7F000; sound.fth has its
 buffers behind that, at 2400000, so it needs 40 MB. test/doompc.js tests all this.
 
-## The phone's storage, sensors and GPU
+## The phone's storage, sensors, GPU and Wi-Fi
 
 These drivers are not in the images yet. With build/phone.img running, send them over USB:
 
@@ -351,6 +351,15 @@ firmware until the next reset and must never be mapped. A picture is: CLEAR; MAT
 TEXTURE, TRIANGLES, as often as needed; NEXT-SHOWN; all in a word that OWN runs, after GPU-OPEN.
 The display reads one picture while the GPU draws the other. CUBE-DEMO makes 60 a second.
 gpudoom.fth, loaded after doom/main.fth, has the GPU look up Doom's colors and enlarge it.
+
+**Wi-Fi.** A QCA6174 on PCIe. Load, in this order, native, then after NATIVE-ON rpm, emmc, ext4,
+files, pcie, wifi, wpa, wlan, net, and type WIFI on the phone: it lists the networks, asks for a
+number and a password, and gets an address. The password shows as stars and never goes over USB.
+pcie.fth turns the port on; wifi.fth starts the chip with the firmware of the installed Android
+and scans; wlan.fth joins; wpa.fth has the key arithmetic; net.fth has ARP, DHCP, ping, DNS and
+one TCP connection, as a client. The chip encrypts, the four messages about keys are ours.
+Limits: open networks, or WPA2 with a password and AES; rates up to 54 Mbit/s; the chip starts
+once per boot. Its buffers are at 3A40000 to 3AC0000. Source: Linux's ath10k.
 
 From the same kernel source, Mesa's freedreno (registers of the a4xx) and Google's contexthub.
 

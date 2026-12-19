@@ -44,9 +44,9 @@ This starts it from RAM. Nothing is flashed, and the storage driver can only rea
 It is an experiment that talks to the hardware directly, so use it at your own
 risk, and only on a Nexus 5X.
 
-There are also drivers for its storage, motion sensors and GPU (a cube at 60 pictures a
-second, and Doom), written from the kernel's and Mesa's source. DESIGN.md says how to load
-them. Wi-Fi and sound are being worked on.
+There are also drivers for its storage, motion sensors, GPU (a cube at 60 pictures a
+second, and Doom) and Wi-Fi (it joins a WPA2 network and fetches a web page), written from
+the source of Linux and Mesa. DESIGN.md says how to load them. Sound is being worked on.
 
 ## Doom
 
