@@ -1,6 +1,6 @@
-\ cogward.fth: COGWARD, a first-person shooter in 80x44 half-block pixels.
+\ cogward.fth: COGWARD, a first-person shooter in 320x200 graphics or text.
 \ You are the night warden of a clock tower full of rogue wind-ups. Find 3
-\ gears on each floor, then open the striped lift. Written by Claude in the box.
+\ gears on each floor, then open the striped lift. Tab switches mode. Written by Claude in the box.
 DECIMAL
 VARIABLE SEED  PIT 1+ SEED !
 : RND ( -- n ) SEED @ 1103515245 * 12345 + DUP SEED ! 16 RSHIFT ;
@@ -382,9 +382,14 @@ CREATE KD 128 ALLOT ALIGN
   S"    SCRAPPED " PUTS KILLS @ PUTN POS @ 1840 OVER - BLANKS
   15 ATTR ! 1840 80 BLANKS MSGT @ IF -1 MSGT +! 2 23 AT MSGA @ MSGU @ PUTS THEN
   7 ATTR ! 1920 79 BLANKS 2 24 AT
-  S" W/S or up/down walk  A/D strafe  left/right turn  Space fire  E open  Esc quit" PUTS ;
+  S" W/S walk  Tab mode  A/D strafe  left/right turn  Space fire  E open  Esc quit" PUTS ;
+
+INCLUDE /games/coggfx.fth
 
 \ --- game ---
+VARIABLE GMODE  1 GMODE !       \ 1 = graphics, 0 = 80x44 half blocks of text
+VARIABLE INGFX VARIABLE TABBED VARIABLE LAST
+: PACE BEGIN LAST @ PIT - 65535 AND 23000 > STALE @ OR UNTIL PIT LAST ! ;
 VARIABLE TINT
 : PRESENT TINT @ IF FB 3520 FOR DUP C@ 4 OR OVER C! 1+ NEXT DROP THEN
   FB VGA 1+ 22 FOR 80 FOR
@@ -394,12 +399,22 @@ VARIABLE TINT
 : GLYPHS VGA 1760 FOR 223 OVER C! 2 + NEXT DROP ;
 : COUNTERS COOL @ IF -1 COOL +! THEN HURT @ IF -1 HURT +! THEN
   SNDT @ IF -1 SNDT +! SNDT @ 0= IF HUSH THEN THEN 1 TICK +! ;
+: LEAVE-MODE INGFX @ IF TEXT-MODE 0 INGFX ! THEN 12 BLINK ;
+: ENTER-MODE GMODE @ IF 1 INGFX ! SHOW-GFX ELSE PAGE 4 BLINK GLYPHS THEN ;
+: ?TAB 15 HELD 0= 0= DUP TABBED @ 0= AND IF
+  LEAVE-MODE GMODE @ 0= GMODE ! ENTER-MODE THEN TABBED ! ;
 : SIM THINK-ALL COUNTERS HP @ 1 < IF 2 DONE ! THEN ;
-: DRAW HURT @ TINT ! RENDER PRESENT HUD ;
+: DRAW GMODE @ IF GDRAW ELSE HURT @ TINT ! RENDER PRESENT HUD THEN PACE ;
 : FRESH 100 HP ! 30 AMMO ! 0 KILLS ! 0 MSGT ! KD 128 ERASE ;
 VARIABLE OLDE
 : CENTER ( a u y -- ) OVER 80 SWAP - 2 / SWAP AT PUTS ;
-: WAITKEY 400 MS BEGIN INKEY 0= UNTIL 0 23 AT 0 SHIFT ! 0 CTRL ! KEY DROP ;
+: GETKEY 0 23 AT 0 SHIFT ! 0 CTRL ! KEY ;
+: WAITKEY 400 MS BEGIN INKEY 0= UNTIL GETKEY DROP ;
+: CHOICE ( a u on? x -- ) 19 AT IF 224 ELSE 7 THEN ATTR ! PUTS 7 ATTR ! ;
+: SETUP 400 MS BEGIN INKEY 0= UNTIL BEGIN
+    S"  Graphics 320x200 " GMODE @ 20 CHOICE
+    S"  Text 80x44 " GMODE @ 0= 46 CHOICE
+    GETKEY 9 = WHILE GMODE @ 0= GMODE ! REPEAT ;
 : TITLE PAGE 14 ATTR !
   S" C O G W A R D" 5 CENTER
   6 ATTR ! S" -----=====(*)=====-----" 7 CENTER
@@ -408,17 +423,19 @@ VARIABLE OLDE
   S" Find 3 gears on each floor, then open the green lift with E." 13 CENTER
   11 ATTR ! S" W/S or up/down walk   A/D strafe   left/right turn" 16 CENTER
   S" Space fire   E open doors and lift   Esc quit" 17 CENTER
-  15 ATTR ! S" Press a key" 20 CENTER 7 ATTR ! WAITKEY ;
+  15 ATTR ! S" Tab: change display, here or in the game     Any other key: play" 21 CENTER
+  7 ATTR ! SETUP ;
 : ENDING ( a u color -- ) HUSH 12 BLINK PAGE ATTR ! 9 CENTER
   7 ATTR ! S" Wind-ups scrapped: " 11 CENTER KILLS @ PUTN
   S" Press a key" 14 CENTER WAITKEY ;
-: STAGE ( n -- ) LOAD PAGE 4 BLINK GLYPHS KD 128 ERASE
+: STAGE ( n -- ) LOAD ENTER-MODE KD 128 ERASE
   1 LVL @ = IF S" Space fires, E opens doors. Find 3 gears."
   ELSE S" Second floor. The last lift goes to the street." THEN MSG!
-  BEGIN CONTROL DONE @ 0= IF SIM THEN DRAW DONE @ UNTIL HUSH 12 BLINK ;
+  BEGIN CONTROL ?TAB DONE @ 0= IF SIM THEN DRAW DONE @ UNTIL HUSH LEAVE-MODE ;
 : PLAY TITLE FRESH 1 STAGE DONE @ 1 = IF 2 STAGE THEN
   DONE @ 1 = IF S" The lift opens on a quiet street. You made it out!" 10 ENDING THEN
   DONE @ 2 = IF S" The wind-ups got you. The clock ticks on." 12 ENDING THEN ;
-: COGWARD ECHO @ OLDE ! 0 ECHO ! ['] PLAY CATCH HUSH 12 BLINK
+: COGWARD ECHO @ OLDE ! 0 ECHO ! SAVE-TEXT MAKE-TEXTURES
+  ['] PLAY CATCH HUSH LEAVE-MODE
   0 SHIFT ! 0 CTRL ! 7 ATTR ! PAGE OLDE @ ECHO ! THROW ;
 COGWARD
