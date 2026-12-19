@@ -1,0 +1,14 @@
+2 3 + .
+: SQUARE DUP * ;
+7 square .
+FOO
+-7 2 / . -7 2 MOD . 5 0 / .
+: COUNT-DOWN
+BEGIN DUP . 1- DUP 0= UNTIL DROP ;
+3 COUNT-DOWN
+DROP
+1 2 3 .S
+: HI ." hello" ; HI
+HEX FF DECIMAL .
+1 4 LSHIFT . 256 4 RSHIFT . 6 3 XOR . -1 1 < . 1 -1 < .
+BYE

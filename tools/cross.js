@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+// Cross-compile core.fth and append boot.fth as text:
+//   cross.js core.fth boot.fth forth.img
+// Supports only what core.fth uses. Everything compiled here is either an
+// opcode number, the offset of a word, or inline data.
+const fs = require('fs');
+const [coreFile, bootFile, outFile] = process.argv.slice(2);
+
+const img = Buffer.alloc(0x80000);
+const xts = new Map();          // name -> opcode or offset
+let here = 64, latest = 0;      // the first 64 bytes are the header
+
+const put = (a, n) => img.writeUInt32LE(n >>> 0, a);
+const comma = n => { put(here, n); here += 4; };
+const align = () => { here = (here + 3) & ~3; };
+
+function entry(name, xt) {
+  align();
+  const at = here;
+  comma(latest); comma(0);
+  here += img.writeUInt8(name.length, here) - here;
+  here += img.write(name, here, 'latin1');
+  align();
+  xt = xt ?? here;
+  put(at + 4, xt);
+  latest = at;
+  xts.set(name, xt);
+}
+
+const tokens = [];
+for (const line of fs.readFileSync(coreFile, 'latin1').split('\n')) {
+  const words = line.split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const naming = i > 0 && words[i - 1] === ':';   // ": \" defines a word
+    if (words[i] === '\\' && !naming) break;
+    if (words[i] === '(' && !naming) { while (words[i] !== ')') i++; continue; }
+    tokens.push(words[i]);
+  }
+}
+
+let pos = 0;
+const next = () => {
+  if (pos >= tokens.length) throw Error('unexpected end of ' + coreFile);
+  return tokens[pos++];
+};
+const ref = name => {
+  if (!xts.has(name)) throw Error('undefined word: ' + name);
+  return xts.get(name);
+};
+const literal = n => { comma(ref('LIT')); comma(n); };
+
+const ctl = [];                 // control-flow stack of offsets
+const forward = op => { comma(ref(op)); ctl.push(here); comma(0); };
+const back = op => { comma(ref(op)); comma(ctl.pop()); };
+const resolve = () => put(ctl.pop(), here);
+const swap = () => ctl.push(...ctl.splice(-2).reverse());
+const control = {
+  IF() { forward('0BRANCH'); },
+  ELSE() { forward('BRANCH'); swap(); resolve(); },
+  THEN() { resolve(); },
+  BEGIN() { ctl.push(here); },
+  UNTIL() { back('0BRANCH'); },
+  AGAIN() { back('BRANCH'); },
+  WHILE() { forward('0BRANCH'); swap(); },
+  REPEAT() { back('BRANCH'); resolve(); },
+  "[']"() { literal(ref(next())); },
+};
+const isNumber = t => /^-?\d+$/.test(t);
+
+function definition() {
+  const name = next();
+  entry(name);
+  for (let t; (t = next()) !== ';';) {
+    if (Object.hasOwn(control, t)) control[t]();
+    else if (xts.has(t)) comma(ref(t));
+    else if (isNumber(t)) literal(Number(t));
+    else throw Error(`undefined word: ${t} in ${name}`);
+  }
+  if (ctl.length) throw Error('unbalanced control flow in ' + name);
+  comma(ref('EXIT'));
+}
+
+while (pos < tokens.length) {
+  const t = next();
+  if (t === 'OPCODES') {
+    for (let n = 0, name; (name = next()) !== 'END-OPCODES'; n++) entry(name, n);
+  } else if (t === ':') definition();
+  else if (t === 'IMMEDIATE') img[latest + 8] |= 128;
+  else if (isNumber(t) && next() === 'CONSTANT') {
+    entry(next()); literal(Number(t)); comma(ref('EXIT'));
+  } else throw Error('unexpected at top level: ' + t);
+}
+
+const boot = fs.readFileSync(bootFile);
+const bootAt = here;
+here += boot.copy(img, here);
+align();
+
+img.write('FRTH', 0);
+put(4, ref('BOOT'));
+put(8, here);
+put(12, latest);
+put(40, 10);                    // BASE
+put(44, ref('HANG'));           // 'ERR
+put(48, bootAt);
+put(52, boot.length);
+fs.writeFileSync(outFile, img.subarray(0, here));

@@ -1,0 +1,102 @@
+# bootvm for 32-bit x86: Multiboot entry + Forth VM. No drivers.
+# This hex is the source. tools/hex.sh strips # comments to make the binary.
+# Loaded at 100000. The first column of each comment is the file offset.
+#
+#   ESI IP (offset)    EDI base (200000)   EBX top of stack
+#   ESP data stack     EBP return stack    EAX ECX EDX scratch
+#
+# Jumps are relative: target - address of the next instruction.
+
+02 B0 AD 1B                   # 00  Multiboot magic
+03 00 01 00                   # 04  flags: page-align modules, memory info, load addresses
+FB 4F 51 E4                   # 08  checksum: the first three sum to 0
+00 00 10 00                   # 0C  address of this header
+00 00 10 00                   # 10  load address
+00 00 00 00                   # 14  load end: 0 = whole file
+00 00 00 00                   # 18  bss end: 0 = none
+20 00 10 00                   # 1C  entry point
+
+# start: called by the Multiboot loader, EBX = info struct
+FA                            # 20  cli
+FC                            # 21  cld
+3D 02 B0 AD 2B                # 22  cmp eax, 0x2BADB002
+75 51                         # 27  jne halt
+F6 03 08                      # 29  test byte [ebx], 8
+74 4C                         # 2C  jz halt
+83 7B 14 00                   # 2E  cmp dword [ebx+20], 0
+74 46                         # 32  je halt
+8B 53 08                      # 34  mov edx, [ebx+8]
+8B 43 18                      # 37  mov eax, [ebx+24]
+8B 30                         # 3A  mov esi, [eax]
+8B 48 04                      # 3C  mov ecx, [eax+4]
+29 F1                         # 3F  sub ecx, esi
+81 F9 00 00 08 00             # 41  cmp ecx, 0x80000
+77 31                         # 47  ja halt
+BF 00 00 20 00                # 49  mov edi, 0x200000
+F3 A4                         # 4E  rep movsb
+BF 00 00 20 00                # 50  mov edi, 0x200000
+81 3F 46 52 54 48             # 55  cmp dword [edi], 'FRTH'
+75 1D                         # 5B  jne halt
+C7 47 18 01 00 00 00          # 5D  mov dword [edi+24], 1
+89 57 1C                      # 64  mov [edi+28], edx
+8B 77 04                      # 67  mov esi, [edi+4]
+8D A7 00 00 0F 00             # 6A  lea esp, [edi+0xF0000]
+8D AF 00 00 10 00             # 70  lea ebp, [edi+0x100000]
+31 DB                         # 76  xor ebx, ebx
+EB 46                         # 78  jmp short next
+
+# halt: give up silently
+F4                            # 7A  hlt
+EB FD                         # 7B  jmp short halt
+CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC # 7D  padding
+CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC # 8D  padding
+CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC # 9D  padding
+CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC # AD  padding
+CC CC CC                                        # BD  padding
+
+# next: fetch a cell and run it
+8B 04 37                      # C0  mov eax, [edi+esi]
+83 C6 04                      # C3  add esi, 4
+
+# dispatch: EXECUTE enters here with the cell in EAX
+83 F8 40                      # C6  cmp eax, 64
+73 0A                         # C9  jae call
+C1 E0 04                      # CB  shl eax, 4
+05 00 01 10 00                # CE  add eax, ops
+FF E0                         # D3  jmp eax
+
+# call: not an opcode, so it is a word. Push IP and go there
+83 ED 04                      # D5  sub ebp, 4
+89 75 00                      # D8  mov [ebp], esi
+89 C6                         # DB  mov esi, eax
+EB E1                         # DD  jmp short next
+CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC # DF  padding
+CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC # EF  padding
+CC                                              # FF  padding
+
+# Opcodes: one 16-byte slot each, at 100 + 10 * opcode. CC is padding.
+# Most end in EB or E9 = jmp next. Opcodes past the last slot are undefined.
+8B 75 00 83 C5 04 EB B8 CC CC CC CC CC CC CC CC  # 00 EXIT     mov esi,[ebp]; add ebp,4
+53 8B 1C 37 83 C6 04 EB A7 CC CC CC CC CC CC CC  # 01 LIT      push ebx; mov ebx,[edi+esi]; add esi,4
+8B 34 37 EB 9B CC CC CC CC CC CC CC CC CC CC CC  # 02 BRANCH   mov esi,[edi+esi]
+85 DB 5B 74 EB 83 C6 04 EB 86 CC CC CC CC CC CC  # 03 0BRANCH  test ebx,ebx; pop ebx; jz short ops+0x20; add esi,4
+89 D8 5B EB 81 CC CC CC CC CC CC CC CC CC CC CC  # 04 EXECUTE  mov eax,ebx; pop ebx; jmp dispatch
+8D 04 37 B9 00 01 10 00 FF E0 CC CC CC CC CC CC  # 05 NATIVE   lea eax,[edi+esi]; mov ecx,ops; jmp eax
+53 E9 5A FF FF FF CC CC CC CC CC CC CC CC CC CC  # 06 DUP      push ebx
+5B E9 4A FF FF FF CC CC CC CC CC CC CC CC CC CC  # 07 DROP     pop ebx
+8B 04 24 89 1C 24 89 C3 E9 33 FF FF FF CC CC CC  # 08 SWAP     mov eax,[esp]; mov [esp],ebx; mov ebx,eax
+8B 04 24 53 89 C3 E9 25 FF FF FF CC CC CC CC CC  # 09 OVER     mov eax,[esp]; push ebx; mov ebx,eax
+83 ED 04 89 5D 00 5B E9 14 FF FF FF CC CC CC CC  # 0A >R       sub ebp,4; mov [ebp],ebx; pop ebx
+53 8B 5D 00 83 C5 04 E9 04 FF FF FF CC CC CC CC  # 0B R>       push ebx; mov ebx,[ebp]; add ebp,4
+53 8B 5D 00 E9 F7 FE FF FF CC CC CC CC CC CC CC  # 0C R@       push ebx; mov ebx,[ebp]
+58 01 C3 E9 E8 FE FF FF CC CC CC CC CC CC CC CC  # 0D +        pop eax; add ebx,eax
+58 29 D8 89 C3 E9 D6 FE FF FF CC CC CC CC CC CC  # 0E -        pop eax; sub eax,ebx; mov ebx,eax
+58 F7 E3 50 89 D3 E9 C5 FE FF FF CC CC CC CC CC  # 0F UM*      pop eax; mul ebx; push eax; mov ebx,edx
+58 21 C3 E9 B8 FE FF FF CC CC CC CC CC CC CC CC  # 10 AND      pop eax; and ebx,eax
+58 09 C3 E9 A8 FE FF FF CC CC CC CC CC CC CC CC  # 11 OR       pop eax; or ebx,eax
+58 39 D8 0F 94 C3 0F B6 DB F7 DB E9 90 FE FF FF  # 12 =        pop eax; cmp eax,ebx; sete bl; movzx ebx,bl; neg ebx
+58 39 D8 0F 92 C3 0F B6 DB F7 DB E9 80 FE FF FF  # 13 U<       pop eax; cmp eax,ebx; setb bl; movzx ebx,bl; neg ebx
+8B 1C 1F E9 78 FE FF FF CC CC CC CC CC CC CC CC  # 14 @        mov ebx,[edi+ebx]
+58 89 04 1F 5B E9 66 FE FF FF CC CC CC CC CC CC  # 15 !        pop eax; mov [edi+ebx],eax; pop ebx
+0F B6 1C 1F E9 57 FE FF FF CC CC CC CC CC CC CC  # 16 C@       movzx ebx,byte [edi+ebx]
+58 88 04 1F 5B E9 46 FE FF FF CC CC CC CC CC CC  # 17 C!       pop eax; mov [edi+ebx],al; pop ebx

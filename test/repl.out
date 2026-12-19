@@ -1,0 +1,28 @@
+forth-os x86
+2 3 + .
+5  ok
+: SQUARE DUP * ;
+ ok
+7 square .
+49  ok
+FOO
+FOO ?
+-7 2 / . -7 2 MOD . 5 0 / .
+-3 -1 -1  ok
+: COUNT-DOWN
+ ..
+BEGIN DUP . 1- DUP 0= UNTIL DROP ;
+ ok
+3 COUNT-DOWN
+3 2 1  ok
+DROP
+STACK ?
+1 2 3 .S
+1 2 3  ok
+: HI ." hello" ; HI
+hello ok
+HEX FF DECIMAL .
+255  ok
+1 4 LSHIFT . 256 4 RSHIFT . 6 3 XOR . -1 1 < . 1 -1 < .
+16 16 5 -1 0  ok
+BYE
