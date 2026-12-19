@@ -4,10 +4,20 @@ A toy Forth OS. The bootloader is a tiny VM with no drivers; everything
 else is Forth.
 
     vm/x86.hex       boot + VM, as commented hex         per platform
+    vm/arm64.hex     the same for 64-bit ARM
     forth/core.fth   dictionary, compiler, interpreter   portable
-    forth/boot.fth     rest of the language, x86 words    compiled at boot
-    forth/console.fth  VGA, keyboard, serial, REPL        compiled at boot
-    forth/fat.fth      ATA disk, FAT16/FAT32, long names  compiled at boot
+    forth/boot.fth     CODE and what it needs             compiled at boot, as are:
+    forth/lang.fth     rest of the language
+    forth/console.fth  input, Ctrl-C, REPL
+    forth/fat.fth      FAT16/FAT32, long names
+    forth/x86.fth      PC: machine code words
+    forth/pc.fth       PC: VGA, keyboard, serial
+    forth/guard.fth    PC: CPU faults, read-only core
+    forth/ide.fth      PC: ATA disk
+    forth/arm64.fth    ARM: machine code words
+    forth/virt.fth     ARM: devices of QEMU's virt board
+    forth/trap.fth     ARM: MMU, timer, CPU faults
+    forth/phone.fth    Nexus 5X screen test
     disk/              the demo VFAT drive
     disk/sys/init.fth  runs at boot, loads the rest of sys
     disk/sys/nc.fth    the commander
@@ -22,12 +32,13 @@ else is Forth.
     tools/hex.sh       strips comments from the hex
     tools/cross.js     core.fth + boot text -> forth.img
     tools/claude.js    host end of claude.fth
+    tools/bootimg.js   wraps the Nexus 5X test as an Android boot image
 
     ./run.sh           boot from disk.img, made from disk/ the first time
     ./run.sh folder    boot from a host folder; changes are lost on exit
     ./test.sh          REPL over serial, and key events checked on screen
 
-Needs: sh, xxd, node, qemu-system-i386.
+Needs: sh, xxd, node, qemu-system-i386, and qemu-system-aarch64 for ARM.
 
 ## Boot
 
@@ -144,8 +155,46 @@ using hex.
 ## Porting
 
 Write vm/<cpu>.hex with the same 24 opcodes, that CPU's CODE words and
-drivers for its console and disk. The x86 ones are marked in boot.fth, and
-are all of guard.fth and the drivers in console.fth and fat.fth.
+drivers for its console and disk. build.sh lists the files that make up
+each system.
+
+## ARM
+
+A REPL over serial on QEMU's virt board, with Ctrl-C and CPU faults as errors:
+
+    ./build.sh
+    qemu-system-aarch64 -M virt -cpu cortex-a53 -nographic -kernel build/virt.img
+
+The VM starts with a Linux arm64 Image header and has forth64.img behind it in
+the same file, so there is nothing to copy. The cells are still 32 bits, so the
+image format is the same. Offset 1C holds the address of the device tree,
+which nothing uses yet. CODE ends by flushing the new word out of the data
+cache, which x86 does not need.
+
+The interrupt does not patch next, as it does on x86. Primitives jump to next
+through X25, and the handler points that at DETOUR.
+
+Missing: disk, files, screen, commander, SAVE, the read-only core, and the
+missing pages below the stacks, so a runaway stack overwrites other memory.
+
+## Nexus 5X
+
+build/phone.img is a first test, never run on a phone. It is for
+`fastboot boot`, which loads it to RAM. It should show green for two seconds,
+then FORTH in white, then in red, green and blue by turns, and reset the phone
+after about half a minute. Any error resets at once. test/phone.js runs the
+same kernel in QEMU, with plain RAM in place of the phone's registers.
+
+The panel has its own memory, so a change shows only after the display
+processor is told to send a frame. phone.fth asks it which buffer it reads.
+
+From Google's kernel source for the phone (kernel/msm, branch
+android-msm-bullhead-3.10-oreo-m4): screen buffer 3400000, 1080 x 1920, command
+mode panel, display registers FD900000, watchdog F9017000, PS_HOLD FC4AB000,
+timer 19.2 MHz, board ids. From Google's prebuilt kernel (device/lge/bullhead-
+kernel): gzip, then six device trees. From Qualcomm's LK bootloader for the
+MSM8994: pipe setup, flush bits, device tree matching, entry in EL1. The
+phone's own bootloader is closed, so that it does as LK does is a guess.
 
 ## Limits
 

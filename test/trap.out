@@ -1,0 +1,34 @@
+forth-os arm64
+HEX 1234 .
+1234  ok
+: SPIN BEGIN AGAIN ;
+ ok
+SPIN
+^C
+7 .
+7  ok
+CODE BOOM 00000000 ;
+ ok
+BOOM
+CPU fault
+2 3 + .
+5  ok
+1 50000000 PHYS !
+CPU fault: write to FF7F000 
+50000000 PHYS @
+CPU fault: read of FF7F000 
+CREATE ODD 1 C, 22334455 ,
+ ok
+ODD 1+ @ .
+22334455  ok
+CODE X 5 ;
+5 ?
+CODE SEVEN B81FCEF6 528000F6 ;
+ ok
+SEVEN .
+7  ok
+: BUSY BEGIN TICKS DROP AGAIN ; BUSY
+^C
+DECIMAL 8 .
+8  ok
+BYE

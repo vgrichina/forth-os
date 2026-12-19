@@ -1,15 +1,31 @@
 #!/usr/bin/env node
-// Boot in QEMU, type repl.in over serial, compare with repl.out.
+// Boot in QEMU, type repl.in over serial, compare with repl.out, for each CPU.
+// trap.in then does what only a machine with Ctrl-C and CPU faults survives.
 // Run ./build.sh first.
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
 process.chdir(__dirname + '/..');
-const r = spawnSync('qemu-system-i386', ['-display', 'none', '-no-reboot',
-  '-monitor', 'none', '-serial', 'stdio',
-  '-kernel', 'build/bootvm', '-initrd', 'build/forth.img'],
-  { input: fs.readFileSync('test/repl.in'), timeout: 20000 });
-const got = String(r.stdout).replace(/\r/g, '');
-const ok = !r.error && r.status === 0 && got === fs.readFileSync('test/repl.out', 'utf8');
-if (!ok) process.stdout.write(got + String(r.stderr));
-console.log(ok ? 'PASS' : `FAIL ${r.error ? r.error.code : 'output differs'}`);
-process.exit(ok ? 0 : 1);
+const x86 = ['qemu-system-i386', '-kernel', 'build/bootvm', '-initrd', 'build/forth.img'];
+const arm = ['qemu-system-aarch64', '-M', 'virt', '-cpu', 'cortex-a53', '-kernel', 'build/virt.img'];
+
+function run(name, [qemu, ...args], test) {
+  const want = fs.readFileSync(`test/${test}.out`, 'utf8').replace(/^forth-os .*/, 'forth-os ' + name);
+  const q = spawn(qemu, ['-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio', ...args],
+    { timeout: 20000 });
+  let got = '', err = '';
+  q.stdout.on('data', d => got += d);
+  q.stderr.on('data', d => err += d);
+  q.on('error', e => err += e);
+  q.stdin.on('error', () => {});
+  q.stdin.end(fs.readFileSync(`test/${test}.in`));
+  q.on('close', status => {
+    got = got.replace(/\r/g, '');
+    const ok = status === 0 && got === want;
+    if (!ok) process.stdout.write(got + err);
+    console.log(ok ? 'PASS' : 'FAIL', name, test, ok ? '' : status === 0 ? 'output differs' : `exit ${status}`);
+    process.exitCode |= !ok;
+  });
+}
+run('x86', x86, 'repl');
+run('arm64', arm, 'repl');
+run('arm64', arm, 'trap');

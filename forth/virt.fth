@@ -1,0 +1,24 @@
+\ virt.fth: drivers for QEMU's ARM board, -M virt: PL011 serial line, power.
+
+: PLATFORM S" forth-os arm64" ;
+
+\ --- no screen yet, only the serial line ---
+: SCREEN  DROP ;
+: PAGE    ;
+: CURSOR  ;
+9000000 PHYS CONSTANT UART
+: SERIAL  ( c -- ) BEGIN UART 18 + @ 20 AND 0= UNTIL UART ! ;
+: DEVICE  ( -- event | 0 )
+  UART 18 + @ 10 AND IF 0 ELSE UART @ FF AND 100 + THEN ;
+
+\ mov w0,w22; hvc #0   ( fn -- )
+CODE PSCI 2A1603E0 D4000002 ;
+: BYE     84000008 PSCI BEGIN AGAIN ;
+
+\ --- for trap.fth ---
+8000000 PHYS CONSTANT GICD  \ interrupt controller, GICv2
+8010000 PHYS CONSTANT GICC
+\ What each GB of memory is, see MMU: one of devices, the rest RAM
+: MAP     ( a -- )
+  DUP 20 ERASE  401 OVER !  600000 OVER 4 + !
+  3 FOR R@ 1E LSHIFT 705 OR OVER R@ 8 * + ! NEXT DROP ;

@@ -1,0 +1,116 @@
+# bootvm for AArch64: Linux Image header + Forth VM. No drivers.
+# This hex is the source. tools/hex.sh strips # comments to make the binary.
+# Each group of 8 digits is a 32-bit word as an ARM manual or disassembler
+# prints it; hex.sh stores it low byte first. The loader enters at the first
+# byte with X0 = device tree, MMU and D-cache off, in EL1 or EL2. The code runs
+# anywhere. forth.img follows it in the same file, at the 4 KB mark, and stays
+# there: that is the base.
+#
+#   W22 top of stack   X23 data stack     X21 IP (offset)   X20 base
+#   X24 return stack   X0..X17 scratch    X25 next          X30 ops
+#
+# Primitives end with br x25, so an interrupt handler that wants to run Forth
+# between two words only changes X25. RET goes to ops, which is EXIT.
+# Upper halves of W registers are always 0.
+
+14000010                # 00  b start
+00000000                # 04  (second instruction, unused)
+00080000 00000000       # 08  load offset from a 2 MB boundary
+00C01000 00000000       # 10  memory needed, from the start of this file
+0000000A 00000000       # 18  flags: little endian, 4 KB pages, anywhere in memory
+00000000 00000000       # 20  reserved
+00000000 00000000       # 28  reserved
+00000000 00000000       # 30  reserved
+644D5241                # 38  magic: ARM, 64
+00000000                # 3C  reserved
+
+# start: all interrupts off; from EL2, drop to EL1
+D5034FDF                # 40  msr daifset, #15
+D5384241                # 44  mrs x1, CurrentEL
+F100203F                # 48  cmp x1, #8
+54000121                # 4C  b.ne 70
+D2B00001                # 50  mov x1, #0x80000000
+D51C1101                # 54  msr hcr_el2, x1
+D51CE07F                # 58  msr cntvoff_el2, xzr
+D28078A1                # 5C  mov x1, #0x3c5
+D51C4001                # 60  msr spsr_el2, x1
+10000061                # 64  adr x1, 70
+D51C4021                # 68  msr elr_el2, x1
+D69F03E0                # 6C  eret
+
+# MMU and caches off, so the first CODE words need no cache maintenance
+52810001                # 70  movz w1, #0x0800
+72A61A01                # 74  movk w1, #0x30D0, lsl #16
+D5181001                # 78  msr sctlr_el1, x1
+D508751F                # 7C  ic iallu
+D5033F9F                # 80  dsb sy
+D5033FDF                # 84  isb
+
+# 18 in the image header is ARCH, 2 here; 1C the device tree address
+10007BD4                # 88  adr x20, base (this file + 1000)
+10000239                # 8C  adr x25, next
+1000039E                # 90  adr x30, ops
+B9400281                # 94  ldr w1, [x20]
+18000182                # 98  ldr w2, magic
+6B02003F                # 9C  cmp w1, w2
+54000101                # A0  b.ne halt
+52800041                # A4  mov w1, #2
+29030281                # A8  stp w1, w0, [x20, #24]
+B9400695                # AC  ldr w21, [x20, #4]
+D2800016                # B0  mov x22, #0
+9143C297                # B4  add x23, x20, #0xF0, lsl #12
+91440298                # B8  add x24, x20, #0x100, lsl #12
+D61F0320                # BC  br x25
+
+# halt: give up silently
+D503205F                # C0  wfe
+17FFFFFF                # C4  b halt
+48545246                # C8  magic: 'FRTH'
+00000000                # CC  padding
+
+# next: fetch a cell and run it
+B8756A80                # D0  ldr w0, [x20, x21]
+910012B5                # D4  add x21, x21, #4
+
+# dispatch: EXECUTE enters here with the cell in W0
+7101001F                # D8  cmp w0, #64
+54000062                # DC  b.hs call
+8B0013C0                # E0  add x0, x30, x0, lsl #4
+D61F0000                # E4  br x0
+
+# call: not an opcode, so it is a word. Push IP and go there
+B81FCF15                # E8  str w21, [x24, #-4]!
+2A0003F5                # EC  mov w21, w0
+D61F0320                # F0  br x25
+
+# high: the end of UM*
+D360FED6                # F4  lsr x22, x22, #32
+D61F0320                # F8  br x25
+00000000                # FC  padding
+
+# Opcodes: one 16-byte slot each, at 100 + 10 * opcode. 0 is padding.
+# All but the jumps end in D61F0320 = br x25. Undefined past the last slot.
+B8404715 D61F0320 00000000 00000000  # 00 EXIT     ldr w21,[x24],#4
+B81FCEF6 B8756A96 910012B5 D61F0320  # 01 LIT      str w22,[x23,#-4]!; ldr w22,[x20,x21]; add x21,x21,#4
+B8756A95 D61F0320 00000000 00000000  # 02 BRANCH   ldr w21,[x20,x21]
+2A1603E0 B84046F6 34FFFF40 17FFFFF7  # 03 0BRANCH  mov w0,w22; ldr w22,[x23],#4; cbz w0,120; b 118
+2A1603E0 B84046F6 17FFFFE4 00000000  # 04 EXECUTE  mov w0,w22; ldr w22,[x23],#4; b dispatch
+8B150280 D61F0000 00000000 00000000  # 05 NATIVE   add x0,x20,x21; br x0
+B81FCEF6 D61F0320 00000000 00000000  # 06 DUP      str w22,[x23,#-4]!
+B84046F6 D61F0320 00000000 00000000  # 07 DROP     ldr w22,[x23],#4
+B94002E0 B90002F6 2A0003F6 D61F0320  # 08 SWAP     ldr w0,[x23]; str w22,[x23]; mov w22,w0
+B81FCEF6 B94006F6 D61F0320 00000000  # 09 OVER     str w22,[x23,#-4]!; ldr w22,[x23,#4]
+B81FCF16 B84046F6 D61F0320 00000000  # 0A >R       str w22,[x24,#-4]!; ldr w22,[x23],#4
+B81FCEF6 B8404716 D61F0320 00000000  # 0B R>       str w22,[x23,#-4]!; ldr w22,[x24],#4
+B81FCEF6 B9400316 D61F0320 00000000  # 0C R@       str w22,[x23,#-4]!; ldr w22,[x24]
+B84046E0 0B160016 D61F0320 00000000  # 0D +        ldr w0,[x23],#4; add w22,w0,w22
+B84046E0 4B160016 D61F0320 00000000  # 0E -        ldr w0,[x23],#4; sub w22,w0,w22
+B94002E0 9BB67C16 B90002F6 17FFFFBE  # 0F UM*      ldr w0,[x23]; umull x22,w0,w22; str w22,[x23]; b high
+B84046E0 0A160016 D61F0320 00000000  # 10 AND      ldr w0,[x23],#4; and w22,w0,w22
+B84046E0 2A160016 D61F0320 00000000  # 11 OR       ldr w0,[x23],#4; orr w22,w0,w22
+B84046E0 6B16001F 5A9F13F6 D61F0320  # 12 =        ldr w0,[x23],#4; cmp w0,w22; csetm w22,eq
+B84046E0 6B16001F 5A9F23F6 D61F0320  # 13 U<       ldr w0,[x23],#4; cmp w0,w22; csetm w22,lo
+0B160280 B9400016 D61F0320 00000000  # 14 @        add w0,w20,w22; ldr w22,[x0]
+0B160280 28C15AE1 B9000001 D61F0320  # 15 !        add w0,w20,w22; ldp w1,w22,[x23],#8; str w1,[x0]
+0B160280 39400016 D61F0320 00000000  # 16 C@       add w0,w20,w22; ldrb w22,[x0]
+0B160280 28C15AE1 39000001 D61F0320  # 17 C!       add w0,w20,w22; ldp w1,w22,[x23],#8; strb w1,[x0]

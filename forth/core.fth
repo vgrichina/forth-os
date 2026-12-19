@@ -20,7 +20,7 @@ END-OPCODES
 1081356 CONSTANT LATEST    \ newest dictionary entry
 1081360 CONSTANT SRC       \ text being interpreted
 1081364 CONSTANT SRC#
-1081368 CONSTANT ARCH      \ set by the VM: 1 = x86-32
+1081368 CONSTANT ARCH      \ set by the VM: 1 = x86-32, 2 = AArch64
 1081372 CONSTANT RAM-KB    \ set by the VM: RAM above 1 MB
 1081376 CONSTANT >IN       \ position in SRC
 1081380 CONSTANT STATE     \ nonzero = compiling

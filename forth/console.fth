@@ -1,22 +1,9 @@
-\ console.fth: PC drivers (VGA text, PS/2, COM1, PIT), text I/O and REPL.
+\ console.fth: text I/O, Ctrl-C, numbers and the REPL. The drivers before it
+\ supply SCREEN SERIAL PAGE CURSOR DEVICE MS BYE and PLATFORM.
 
 \ --- output: screen, mirrored to serial while ECHO is set ---
-B8000 PHYS CONSTANT VGA
-VARIABLE POS                \ 0..7CF, 7D0 = scroll before the next character
-VARIABLE ATTR  7 ATTR !
 VARIABLE ECHO  1 ECHO !
 VARIABLE TAP                \ word ( c -- ) given a copy of all output, or 0
-: AT      ( x y -- ) 50 * + POS ! ;
-: PUT     ( c -- ) POS @ 2* VGA + SWAP OVER C! ATTR @ SWAP 1+ C! 1 POS +! ;
-: BLANKS  ( pos n -- ) OVER POS ! FOR 20 PUT NEXT POS ! ;
-: PAGE    0 7D0 BLANKS ;
-: ?SCROLL POS @ 7CF > IF VGA A0 + VGA F00 MOVE 780 50 BLANKS THEN ;
-: SCREEN  ( c -- )
-  ?SCROLL
-  DUP D = IF DROP POS @ DUP 50 MOD - POS ! ELSE
-  DUP A = IF DROP 50 POS +! ELSE
-  DUP 8 = IF DROP -1 POS +! ELSE PUT THEN THEN THEN ;
-: SERIAL  ( c -- ) BEGIN 3FD PC@ 20 AND UNTIL 3F8 PC! ;
 : EMIT    TAP @ ?DUP IF OVER SWAP EXECUTE THEN  ECHO @ IF DUP SERIAL THEN SCREEN ;
 : CR      D EMIT A EMIT ;
 : SPACE   20 EMIT ;
@@ -52,9 +39,7 @@ VARIABLE CTL                \ Ctrl is down, as of the last event read
   HANDLER @ IF HOLD @ IF 1 LATE ! ELSE 0 LATE ! ." ^C" FAIL THEN THEN ;
 : RELEASE HOLD @ 1- 0 MAX DUP HOLD ! 0= LATE @ AND IF BREAK THEN ;
 : SAFELY  ( xt -- ) 1 HOLD +! CATCH RELEASE THROW ;  \ run it unbroken
-\ An event is a scancode, or 100 + a character from COM1
-: DEVICE  ( -- event | 0 )
-  3FD PC@ 1 AND IF 3F8 PC@ 100 + ELSE 64 PC@ 1 AND IF 60 PC@ ELSE 0 THEN THEN ;
+\ An event from DEVICE is a scancode, or 100 + a character from the serial line
 : WATCH   ( event -- event | 0 )
   DUP 100 < IF DUP 7F AND 1D = IF DUP 80 < CTL ! THEN THEN
   DUP 103 = OVER 2E = CTL @ AND OR IF DROP 0 BREAK THEN ;
@@ -71,13 +56,9 @@ VARIABLE CTL                \ Ctrl is down, as of the last event read
 
 : INKEY   ( -- c | 0 )
   EVENT DUP 100 AND IF FF AND ELSE DUP IF SCAN THEN THEN ;
-: CRTC    ( n reg -- ) 3D4 PC! 3D5 PC! ;
-: CURSOR  ?SCROLL POS @ DUP F CRTC 8 RSHIFT E CRTC ;
 VARIABLE UNGET
 : KEY     ( -- c )
   CURSOR UNGET @ 0 UNGET ! BEGIN ?DUP 0= WHILE INKEY REPEAT ;
-: PIT     ( -- n ) 0 43 PC! 40 PC@ 40 PC@ 8 LSHIFT OR ;  \ 1.19 MHz, falling
-: MS      ( n -- ) FOR PIT BEGIN DUP PIT - FFFF AND 4A9 > UNTIL DROP NEXT ;
 
 \ --- numbers ---
 : .DIGIT  ( n -- ) DUP A < IF 30 ELSE 37 THEN + EMIT ;
@@ -113,7 +94,6 @@ VARIABLE PANELS             \ what Ctrl-O (F) runs, once the commander is loaded
       F = IF PANELS @ ?DUP IF EXECUTE THEN ELSE S0 SP! THEN
     THEN
   AGAIN ;
-: BYE     2000 604 PW! BEGIN AGAIN ;   \ QEMU ACPI power off
 
 \ Interpret the rest of the boot text; on error drop into the REPL
 : BOOT    PAGE ['] INTERPRET CATCH DROP DECIMAL QUIT ;

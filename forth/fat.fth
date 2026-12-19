@@ -1,13 +1,5 @@
-\ fat.fth: ATA disk (primary master, polled) and reading FAT16/FAT32.
+\ fat.fth: reading FAT16/FAT32, and what runs after the boot text.
 
-\ --- disk ---
-: DISK?   ( -- f ) E0 1F6 PC! 1F7 PC@ C0 AND 40 = ;
-: DRQ     BEGIN 1F7 PC@ DUP 21 AND IF S" DISK" ERROR THEN 88 AND 8 = UNTIL ;
-: ATA     ( lba command -- ) \ start a one sector transfer
-  SWAP 1 1F2 PC!  DUP 1F3 PC!  DUP 8 RSHIFT 1F4 PC!  DUP 10 RSHIFT 1F5 PC!
-  18 RSHIFT E0 OR 1F6 PC!  1F7 PC!  DRQ ;
-: SECTOR  ( lba a -- )
-  1 HOLD +!  SWAP 20 ATA  80 FOR 1F0 P@ OVER ! 4 + NEXT DROP  RELEASE ;
 VARIABLE IO  ' SECTOR IO !  \ write.fth swaps this to turn reads into writes
 : SECTORS ( lba a n -- a' )
   FOR 2DUP IO @ EXECUTE 200 + SWAP 1+ SWAP NEXT NIP ;
@@ -105,9 +97,6 @@ VARIABLE WD   VARIABLE WANT   VARIABLE WANT#   VARIABLE HIT
 : INCLUDE  PARSE-NAME INCLUDED ;
 
 \ --- a system saved by sys/save.fth: an image like this one, up to HERE ---
-\ mov edx,ecx; mov ecx,ebx; pop esi; add esi,edi; push edi; rep movsb;
-\ pop edi; mov eax,[edi+4]; mov [ebp],eax; jmp edx   ( a u -- )
-CODE BECOME 89CA 89D9 5E 01FE 57 F3A4 5F 8B4704 894500 FFE2 ;
 : ?RESUME \ replace ourselves with it, if there is one
   S" sys/system.img" PARENT FOUND ?DUP IF
     FETCH  OVER @ 48545246 =  >R OVER 8 + @ OVER = R> AND   \ FRTH, size
@@ -123,5 +112,5 @@ CODE BECOME 89CA 89D9 5E 01FE 57 F3A4 5F 8B4704 894500 FFE2 ;
   MOUNT ." Esc: ROM only" CR
   ESC? IF SEAL ." INCLUDE sys/init.fth loads the rest" CR EXIT THEN
   ?RESUME S" sys/init.fth" INCLUDED ;
-: MAIN    ." forth-os x86" CR DISK? IF START ELSE SEAL THEN DECIMAL QUIT ;
+: MAIN    PLATFORM TYPE CR DISK? IF START ELSE SEAL THEN DECIMAL QUIT ;
 MAIN
