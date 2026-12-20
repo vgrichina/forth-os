@@ -82,8 +82,8 @@ CODE CORE-LOOP /* job core -- */  const core = t, job = at(s) >> 2, s0 = s + 4, 
     Atomics.wait(M, job, 0); words.clear(); s = s0; r = r0; t = 0; push(core);
     try { run(M[job]); } catch (e) { tell(`console.log(${JSON.stringify('core ' + core + ': ' + (e.stack || e))})`); M[job + 2] = -1; }
     Atomics.store(M, job, 0); Atomics.notify(M, job); } ;
-\ A core knows its number by its stack, as it may come up late
-: A-CORE   ( -- ) NOTATION STITCHER FLUSH  SP@ 0C RSHIFT E0 - DUP CORE# SWAP CORE-LOOP ;
+\ A core knows its number by its stack, as it may come up late: empty, that of core 1 is at E2000
+: A-CORE   ( -- ) NOTATION STITCHER FLUSH  SP@ 0C RSHIFT E1 - DUP CORE# SWAP CORE-LOOP ;
 S" var cores = []" TELL
 CODE START-CORE  xt core -- { tell(`cores[${core}] = go([${xt}, ${0xE1000+core*0x1000}, ${0xF1000+core*0x1000}])`) } ;
 CODE CORES-HERE  -- navigator.hardwareConcurrency ;

@@ -28,14 +28,14 @@ CODE TELL  a u -- { tell(String.fromCharCode(...B.slice(a,a+u))) } ;
 10B400 CONSTANT PAL                \ and for pictures
 
 CODE HOST  tell(`
-  var node = typeof process === 'object', M = new DataView(mem), queue = [];
+  var node = typeof process === 'object', M = new DataView(mem), I = new Int32Array(mem), queue = [];
   var more = events => {
     queue.push(...events);
     let n = M.getInt32(0x10B000, true);
     while (queue.length && n - M.getInt32(0x10B004, true) < 1024)
       M.setUint16(0x10B800 + (n++ & 1023) * 2, queue.shift(), true);
-    M.setInt32(0x10B000, n, true);
-    Atomics.notify(new Int32Array(mem), 0x10B000 / 4); };
+    I[0x10B000 >> 2] = n;
+    Atomics.notify(I, 0x10B000 >> 2); };
   var chars = text => [...text].map(c => 256 + (c.charCodeAt() & 255));
   if (node) {
     if (process.stdin.isTTY) process.stdin.setRawMode(true);

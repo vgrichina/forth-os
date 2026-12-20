@@ -40,8 +40,8 @@ The VM has the 24 opcodes and, for machine code, what a CPU has: registers `t s 
 and `words`, the cache of compiled functions. There are no drivers. The page only runs text that it is sent, so even
 the keyboard handler is source in host.fth.
 
-An interrupt is an xt that somebody leaves in cell 0. The VM looks there between two words. Cell 0 is free, as
-the header is copied away at boot.
+An interrupt is an xt that somebody leaves in cell 0. The VM looks there between two words. It must be written through
+an Int32Array: a DataView stores byte by byte, and half an xt is run, too. Cell 0 is free, as the header is copied away at boot.
 
 Price: 100 lines instead of 100 lines of hex, but on top of a browser of 30 million.
 
