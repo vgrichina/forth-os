@@ -1,6 +1,7 @@
 \ arm64.fth: the machine code words of Doom for AArch64. x86.fth has the same ones.
 \ W22 is the top of the stack, X23 the rest, X20 the base that addresses count from.
 HEX
+1C0 CONSTANT SCREENW                     \ bytes in a row of the picture: 448, see draw.fth
 \ --- arithmetic ---
 \ ldr w0,[x23],#4; smull x0,w0,w22; ubfx x22,x0,#16,#32
 CODE F*   B84046E0 9B367C00 D350BC16 ;
@@ -53,10 +54,10 @@ CODE COPY
 \ ( pixels map y step to n -- ) down a column; pixel y>>10h, and y wraps after 80
 \ mov w6,w22; ldp w5,w4,[x23],#8; ldp w3,w2,[x23],#8; ldp w1,w22,[x23],#8;
 \ add w5,w20,w5; add w2,w20,w2; add w1,w20,w1; 1: ubfx w7,w3,#16,#7; ldrb w7,[x1,x7];
-\ ldrb w7,[x2,x7]; strb w7,[x5]; add x5,x5,#320; add w3,w3,w4; subs w6,w6,#1; b.gt 1b
+\ ldrb w7,[x2,x7]; strb w7,[x5]; add x5,x5,#448; add w3,w3,w4; subs w6,w6,#1; b.gt 1b
 CODE DRAW-COLUMN
   2A1603E6 28C112E5 28C10AE3 28C15AE1 0B050285 0B020282 0B010281 53105867
-  38676827 38676847 390000A7 910500A5 0B040063 710004C6 54FFFF2C ;
+  38676827 38676847 390000A7 910700A5 0B040063 710004C6 54FFFF2C ;
 \ ( flat map x y xstep ystep to n -- ) along a row; pixel (y>>10h & 3F) * 40 + (x>>10h & 3F)
 \ mov w8,w22; ldp w7,w6,[x23],#8; ldp w5,w4,[x23],#8; ldp w3,w2,[x23],#8; ldp w1,w22,[x23],#8;
 \ add w7,w20,w7; add w2,w20,w2; add w1,w20,w1; 1: ubfx w9,w3,#16,#6; ubfx w10,w4,#16,#6;
@@ -67,17 +68,17 @@ CODE DRAW-SPAN
   0B0A1929 38696829 38696849 380014E9 0B050063 0B060084 71000508 54FFFEEC ;
 \ ( map to n i FUZZ -- i' ) shadow: darkens what is there, taken from the row below (+) or above
 \ add w5,w20,w22; ldp w22,w4,[x23],#8; ldp w3,w2,[x23],#8; add w3,w20,w3; add w2,w20,w2;
-\ mov w6,#320; mov w9,#'+' + 1; 1: ldrb w7,[x5,x22]; sub w7,w9,w7; smull x7,w7,w6;
-\ ldrb w7,[x3,x7]; ldrb w7,[x2,x7]; strb w7,[x3]; add x3,x3,#320; add w22,w22,#1;
+\ mov w6,#448; mov w9,#'+' + 1; 1: ldrb w7,[x5,x22]; sub w7,w9,w7; smull x7,w7,w6;
+\ ldrb w7,[x3,x7]; ldrb w7,[x2,x7]; strb w7,[x3]; add x3,x3,#448; add w22,w22,#1;
 \ cmp w22,#50; csel w22,wzr,w22,eq; subs w4,w4,#1; b.gt 1b
 CODE FUZZ-LOOP
-  0B160285 28C112F6 28C10AE3 0B030283 0B020282 52802806 52800589 387668A7 4B070127 9B267CE7
-  38676867 38676847 39000067 91050063 110006D6 7100CADF 1A9603F6 71000484 54FFFEAC ;
+  0B160285 28C112F6 28C10AE3 0B030283 0B020282 52803806 52800589 387668A7 4B070127 9B267CE7
+  38676867 38676847 39000067 91070063 110006D6 7100CADF 1A9603F6 71000484 54FFFEAC ;
 \ ( from to n -- ) pixels down the screen as they are
 \ mov w2,w22; ldp w1,w0,[x23],#8; ldr w22,[x23],#4; add w0,w20,w0; add w1,w20,w1;
-\ 1: ldrb w3,[x0],#1; strb w3,[x1]; add x1,x1,#320; subs w2,w2,#1; b.gt 1b
+\ 1: ldrb w3,[x0],#1; strb w3,[x1]; add x1,x1,#448; subs w2,w2,#1; b.gt 1b
 CODE DRAW-POST
-  2A1603E2 28C102E1 B84046F6 0B000280 0B010281 38401403 39000023 91050021 71000442 54FFFF8C ;
+  2A1603E2 28C102E1 B84046F6 0B000280 0B010281 38401403 39000023 91070021 71000442 54FFFF8C ;
 \ ( a end c -- a' ) past the bytes c, at most to end
 \ ldp w1,w0,[x23],#8; b 2f; 1: add w0,w0,#1; 2: cmp w0,w1; b.hs 3f; ldrb w2,[x20,x0];
 \ cmp w2,w22; b.eq 1b; 3: mov w22,w0

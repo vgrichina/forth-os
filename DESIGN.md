@@ -291,9 +291,16 @@ FIND, without which loading takes seconds. This bootloader puts
 it at 2A00000, whatever the image's header says, so SOURCES looks for the WAD's first
 word. It has to end before the screen memory at 3400000.
 
-main.fth runs TIC 35 times a second, DRAW after it, then shows the 320 x 200 bytes
-of SCREEN# five times as large. One column of it makes five rows of the panel, as the phone is held
-sideways. Only columns that changed are written. All of them take 4 ms.
+main.fth runs TIC 35 times a second, DRAW after it, then shows SCREEN#.
+The original's 320 x 200 pixels were shown 4 wide and 3 high, so each is 1.2 times as high as wide.
+Without the GPU one column makes 4 or 5 rows of the panel, as the phone is held sideways: 1333 x
+1000 pixels. Only columns that changed are written. On the PC 200 rows go onto 480 lines.
+
+On the phone a row of SCREEN# has 448 bytes (SCREENW, in arm64.fth; 320 in x86.fth): the pictures
+of the original are in the middle, MARGIN from the edge, and the view goes on at both sides, at
+the same scale, so it shows more and stretches nothing. With the GPU the panel shows 427 of them.
+Typed while it runs: WIDE is that, NARROW the original's 320 with black beside it, STRETCHED 320 over the
+whole panel. SIDES! says how many columns nobody sees; they are not drawn.
 
 SEND waits for the panel's refresh, so a picture takes 15 to 30 ms to get there. One that is
 started before the last is done moves the whole picture. So SENDING? asks the display
@@ -306,10 +313,11 @@ Over USB: arrows or w a s d, comma and full stop for sideways, f or / fire, spac
 use, 1 to 7 and Tab weapons, Esc, Enter. A terminal does not tell when a key goes up, so
 each acts for 0.16 s. i prints the speed. Ctrl-C ends it, and PLAY goes on.
 
-    200000   SCREEN#, 210000 scratch      400000   Doom's words
+    200000   SCREEN#, 220000 scratch      400000   Doom's words
     800000   ALLOC, up to 1C00000         297F000  the ramdisk, as an offset
 
-test/doom.js plays it in QEMU.
+test/doom.js plays it in QEMU. test/doomgpu.js plays the GPU for gpudoom.fth: it draws what the
+commands in the ring say, and checks the proportions.
 
 On the PC:
 

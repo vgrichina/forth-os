@@ -74,6 +74,10 @@ QUAKE, in this order, each shown working before the next
 5. sound: quake/sound.fth, through forth/mix64.fth (tested in QEMU only, not yet heard on the phone)
 No network, demos or savegames.
 
+Proportions. The view is as high as the original's 90 degrees on a 4 by 3 screen, 74, which makes 106 across on this panel; nothing is
+stretched. `90 FOV`, typed while it runs, is a narrower one, nearer; the gun keeps its size. Status bar, menu and letters have square pixels as
+in GLQuake. test/quake.js measures a square at several angles.
+
 Sound. PLAY calls SPEAKER, which calls SFX-ON once until the phone restarts; without a speaker, or if the driver gives up, the
 game goes on in silence. SOUNDS runs once a picture after NEXT-SHOWN, with Ctrl-C held back.
 - WAVs are used in their place in the PAK. The first use makes them signed and marks them, so PAK-SUM is right only before that.

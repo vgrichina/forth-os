@@ -4,8 +4,8 @@
 HEX
 
 \ --- memory ---
-200000  CONSTANT SCREEN#           \ the picture: 320 x 200 bytes, colors of PLAYPAL
-210000  CONSTANT SCRATCH           \ the renderer's tables, up to
+200000  CONSTANT SCREEN#           \ the picture: 200 rows of SCREENW bytes, colors of PLAYPAL
+220000  CONSTANT SCRATCH           \ the renderer's tables, up to
 400000  CONSTANT CODE-SPACE        \ the dictionary while Doom is loaded, up to
 800000  CONSTANT ZONE              \ ALLOC takes from here, up to
 1C00000 CONSTANT ZONE-END

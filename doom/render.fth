@@ -9,17 +9,19 @@ HEX
 \ --- the eye, and tables between columns and angles ---
 VARIABLE VIEWX  VARIABLE VIEWY  VARIABLE VIEWZ  VARIABLE VIEWANGLE
 VARIABLE VIEWSIN  VARIABLE VIEWCOS
-CENTERX 10 LSHIFT CONSTANT PROJECTION    \ also the middle column, fixed
+A00000 CONSTANT PROJECTION               \ 320 columns are 90 degrees
+VIEWW F LSHIFT CONSTANT MIDDLE           \ the middle column, fixed
 CENTERY 10 LSHIFT CONSTANT CENTERYF
 40000000 CONSTANT ANG90   80000000 CONSTANT ANG180
 4000 TABLE ANGLE>X                       \ column for a fine angle, 0 = 90 degrees to the right
-504  TABLE X>ANGLE                       \ angle of each column's left edge, 0 = ahead
-500  TABLE X-STRETCH                     \ 1/cos of that
+VIEWW 4 * CONSTANT /COLS                \ a cell for each column
+/COLS 4 + TABLE X>ANGLE                       \ angle of each column's left edge, 0 = ahead
+/COLS TABLE X-STRETCH                    \ 1/cos of that
 2A0  TABLE Y-SLOPE                       \ distance of a floor seen in row y, for height 1
 VARIABLE CLIPANGLE                       \ half of what the view covers
 : >COLUMN  ( fine -- x ) \ 0..VIEWW, or one beyond that on either side
   FINETANGENT DUP 20000 > IF DROP -1 EXIT THEN  DUP -20000 < IF DROP VIEWW 1+ EXIT THEN
-  PROJECTION C00 FINETANGENT F/ F*  PROJECTION SWAP - FFFF + 10 >> -1 MAX VIEWW 1+ MIN ;
+  PROJECTION C00 FINETANGENT F/ F*  MIDDLE SWAP - FFFF + 10 >> -1 MAX VIEWW 1+ MIN ;
 : VIEW-INIT
   1000 FOR R@ 1- DUP >COLUMN SWAP 4 * ANGLE>X + ! NEXT
   0 VIEWW 1+ FOR                         \ from the right: the first angle that is not beyond x
@@ -39,7 +41,7 @@ VARIABLE CLIPANGLE                       \ half of what the view covers
 
 \ --- planes: all of the view that shows floor or ceiling of one height, flat and light ---
 0 FIELD PL.HEIGHT FIELD PL.PIC FIELD PL.LIGHT FIELD PL.MIN FIELD PL.MAX
-  51 FIELDS PL.TOPS  51 FIELDS PL.BOTTOMS  \ bytes, for columns -1 .. VIEWW
+  VIEWW 2 RSHIFT 1+ FIELDS PL.TOPS  VIEWW 2 RSHIFT 1+ FIELDS PL.BOTTOMS  \ bytes, for columns -1 .. VIEWW
 CONSTANT /PLANE
 : TOP      ( x plane -- a ) PL.TOPS + 1+ ;     \ first row; FF: not in this column
 : BOTTOM   ( x plane -- a ) PL.BOTTOMS + 1+ ;  \ last row
@@ -77,8 +79,8 @@ CONSTANT /DRAWSEG
 /DRAWSEG 400 * TABLE DRAWSEGS            \ a wall too many is not drawn
 VARIABLE DS                              \ the next free one
 80000 TABLE OPENINGS   VARIABLE OPENING  \ room for the a[x] above
-500 TABLE CEIL-CLIP    500 TABLE FLOOR-CLIP  \ last row taken from above, first from below
-500 TABLE NO-ROWS      500 TABLE ALL-ROWS    \ -1 and VIEWH
+/COLS TABLE CEIL-CLIP  /COLS TABLE FLOOR-CLIP  \ last row taken from above, first from below
+/COLS TABLE NO-ROWS    /COLS TABLE ALL-ROWS    \ -1 and VIEWH
 
 \ --- a piece of wall ---
 VARIABLE SEG   VARIABLE FRONT   VARIABLE BACK     \ back: 0 or the sector behind
@@ -198,7 +200,7 @@ VARIABLE TEXCOL  VARIABLE YL  VARIABLE YH  VARIABLE CC  VARIABLE FC
 : WALL     ( start stop -- ) \ draw the open columns start to stop of SEG
   X2 ! X1 !
   DS @ DRAWSEGS /DRAWSEG 400 * + = IF EXIT THEN
-  OPENING @ OPENINGS 80000 500 3 * - + U< 0= IF EXIT THEN
+  OPENING @ OPENINGS 80000 /COLS 3 * - + U< 0= IF EXIT THEN
   SEG @ G.SIDE @ WSIDE !  SEG @ G.LINE @ L.FLAGS DUP @ DUP PEG ! 100 OR SWAP !  \ 100: seen, for a map
   PLACE
   0 MIDTEX !  0 TOPTEX !  0 LOWTEX !  0 MASKED !
@@ -305,14 +307,18 @@ VARIABLE T1  VARIABLE B1  VARIABLE T2  VARIABLE B2
   /PLANE + REPEAT DROP ;
 
 \ --- a frame ---
+VARIABLE SIDES#                          \ columns at each side that nobody sees: not drawn
+: SIDES!   ( n -- ) \ what hides sprites above hides all of them there
+  SIDES# !  VIEWW FOR  VIEWH ALL-ROWS R@ 1- CELL!
+    R@ 1- SIDES# @ -  VIEWW SIDES# @ 2* -  U< IF -1 ELSE VIEWH THEN  NO-ROWS R@ 1- CELL! NEXT ;
 : RENDER-LEVEL \ all but the things, seen from VIEWX VIEWY VIEWZ VIEWANGLE
   1 VALIDCOUNT +!
   VIEWANGLE @ 13 RSHIFT DUP FINESINE VIEWSIN !  FINECOSINE VIEWCOS !
   VIEWANGLE @ ANG90 - 13 RSHIFT DUP FINECOSINE PROJECTION F/ XBASE !
   FINESINE PROJECTION F/ NEGATE YBASE !
   PLANES PLANE-END !  DRAWSEGS DS !  OPENINGS OPENING !  0 #SEEN !
-  SHUT VIEWW 0 FILL  NO-ROWS CEIL-CLIP 500 COPY  ALL-ROWS FLOOR-CLIP 500 COPY
+  SHUT VIEWW 1 FILL  SHUT SIDES# @ +  VIEWW SIDES# @ 2* -  0 FILL
+  NO-ROWS CEIL-CLIP /COLS COPY  ALL-ROWS FLOOR-CLIP /COLS COPY
   #NODES @ 1- WALK  DRAW-PLANES ;
 : LEVEL-INIT
-  S" F_SKY1" FLAT# SKYFLAT !  PLANES #PLANES 1+ /PLANE * 0 FILL
-  VIEWW FOR -1 NO-ROWS R@ 1- CELL!  VIEWH ALL-ROWS R@ 1- CELL! NEXT ;
+  S" F_SKY1" FLAT# SKYFLAT !  PLANES #PLANES 1+ /PLANE * 0 FILL  MARGIN SIDES! ;

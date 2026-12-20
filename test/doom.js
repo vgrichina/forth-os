@@ -6,7 +6,7 @@ const fs = require('fs');
 process.chdir(__dirname + '/..');
 if (!fs.existsSync('build/doom.rd')) { console.log('skip doom: no WAD, see tools/getwad.sh'); process.exit(0); }
 const { phone, computer, until, check, sleep, FB, STRIDE, read, RESET, failed } = require('./phone.js');
-const BASE = 0x40081000, SCREEN = BASE + 0x200000;
+const BASE = 0x40081000, SCREEN = BASE + 0x200000, W = 448;   // bytes in a row of the picture, the middle 320 are shown
 
 // --- no source may use a word that means something else on the phone than in virt.img ---
 // or, for main.fth, than in the phone's own files
@@ -35,12 +35,13 @@ const color = (n, c) => wad.readUIntBE(palettes + n * 768 + c * 3, 3);
 (async () => {
   const p = phone('doom', 'build/doom.bin', 'build/doom.rd'), c = computer(p);
   let panel, screen;
-  const look = () => { panel = p.read(FB, STRIDE * 1920); screen = p.read(SCREEN, 64000); };
-  const at = (x, y) => panel.readUIntLE((160 + x) * STRIDE + (1039 - y) * 3, 3);   // of the enlarged picture
-  const same = () => { look(); return [...Array(14).keys()].some(n => { for (let y = 0; y < 200; y++) for (let x = 0; x < 320; x++)
-    if (at(x * 5, y * 5) !== color(n, screen[y * 320 + x]) || at(x * 5 + 4, y * 5 + 4) !== color(n, screen[y * 320 + x])) return false; return true; }); };
+  const look = () => { panel = p.read(FB, STRIDE * 1920); screen = p.read(SCREEN, W * 200); };
+  // 1333 x 1000 pixels in the middle of the panel, 4 wide and 3 high, and black beside it
+  const at = (x, y) => panel.readUIntLE((293 + x) * STRIDE + (1039 - y) * 3, 3), left = x => Math.floor(x * 25 / 6);
+  const same = () => { look(); return [...Array(14).keys()].some(n => { for (let y = 0; y < 200; y++) { if (at(-1, y * 5) || at(1333, y * 5)) return false; for (let x = 0; x < 320; x++) { const want = color(n, screen[y * W + 64 + x]);
+    if (at(left(x), y * 5) !== want || at(left(x + 1) - 1, y * 5 + 4) !== want) return false; } } return true; }); };
   try {
-    check(await until(async () => { await sleep(200); return same() && new Set(screen).size > 20; }, 45000), 'doom: loaded, and the panel shows the picture') || console.log(read(panel).replace(/\s+\n/g, '\n'));
+    check(await until(async () => { await sleep(200); return same() && new Set(screen).size > 20; }, 45000), 'doom: loaded, and the panel shows the picture, 4 wide and 3 high') || console.log(read(panel).replace(/\s+\n/g, '\n'));
     await c.running(); await c.event(0x101); await c.event(0x201);
     await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
     const says = async (line, want, ms) => { await c.type(line); check(await until(() => c.heard().includes(want), ms), `doom: ${JSON.stringify(line)}`) || console.log(JSON.stringify(c.heard().slice(-600))); };

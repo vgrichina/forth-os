@@ -12,7 +12,13 @@ const HELP = [': STEPS F# 0.05 STEP-TIME ! FOR GAME-STEP NEXT ;', ": LOOK-NOW ['
   // every face, whatever the level says can be seen from here: nothing may be missing
   // a key acts for some time after it, here much longer than a step takes
   ': GATE 0 SWAP FOR BEGIN NEXT-ENT DUP .CLASSNAME @ S" trigger_changelevel" IS? UNTIL NEXT ;', ': IDLE ACTS 20 0 FILL ;',
-  ': ALL-SEEN VISIBLE 400 FF FILL ;'];
+  ': ALL-SEEN VISIBLE 400 FF FILL ;',
+  // a square seen straight on, 200 ahead, 100 wide and high
+  'VECTOR FAR-CORNER : TO-SIDE ( 0|1 vector -- ) SWAP IF F# 50 ELSE F# -50 THEN FAR-CORNER DUP V*+ ;',
+  ': SQUARE-CORNER V-AHEAD F# 200 EYE FAR-CORNER V*+ DUP 1 RSHIFT DUP V-UP TO-SIDE SWAP 1 AND XOR V-RIGHT TO-SIDE FAR-CORNER V@ 0 0 0 0 8 PICK 8 PICK VERTEX! NIP ;',
+  ': SQUARE VIEWED PLACE 0 DEPTH 1 BACKS 0 BLEND PLAIN FFFF00FF 80 FRESH DUP MESH 4 FOR R@ 1- SQUARE-CORNER NEXT 2DROP 18 FRESH QUAD OVER 18 COPIED 6 BATCH ;',
+  ": LOOK-SQUARE ['] SQUARE THINGS ! RENDER SHOW-IT ;",
+  ": ONLY-GUN 0 CLEAR 1 DEPTH DRAW-WEAPON ;", ": LOOK-GUN ['] ONLY-GUN THINGS ! RENDER SHOW-IT ;"];
 (async () => {
   Q.build();
   const b = await Q.boot();
@@ -58,6 +64,18 @@ const HELP = [': STEPS F# 0.05 STEP-TIME ! FOR GAME-STEP NEXT ;', ": LOOK-NOW ['
       for (let i = 0; i < all.length; i += 3) if (all.readUIntLE(i, 3) !== seen.readUIntLE(i, 3)) other++;
       console.log(`     ${m}: ${other} pixels differ when all leaves count as seen`);
     }
+
+    // the proportions: a square is one, whatever the angle of view, and as large as that says
+    const guns = [];
+    for (const [say, degrees] of [['', 106.26], ['90 FOV', 90], ['HEX 90 FOV DECIMAL', 90], ['120 FOV', 120], ['106 FOV', 106]]) {
+      await b.line(say + ' 0 ANGLES ! LOOK-SQUARE'); const a = b.picture(), xs = [], ys = [];
+      for (let y = 0; y < 270; y++) for (let x = 0; x < 480; x++) if (a.readUIntBE((y * 480 + x) * 3, 3) === 0xFF00FF) { xs.push(x); ys.push(y); }
+      const long = v => Math.max(...v) - Math.min(...v) + 1, w = long(xs), h = long(ys), want = 120 / Math.tan(degrees * Math.PI / 360);
+      check(Math.abs(w - want) < 2 && Math.abs(h - want) < 2, `quake: ${say || 'at first'}: a square is ${w} x ${h} pixels, ${want.toFixed(1)} expected`);
+      await b.line('LOOK-GUN'); guns.push(b.picture());
+      await b.line('LOOK-NOW'); b.png(`${dir}/shot-fov${say ? degrees : ''}.png`); }
+    const ink = guns[0].filter(x => x).length, other = guns.map(g => g.filter((x, i) => Math.abs(x - guns[0][i]) > 8).length);
+    check(ink > 3000 && other.every(n => n < ink / 50), `quake: the gun is as large at each angle, ${ink} bytes of it, ${other} differ`);
 
     await b.line('S" e1m1" NEW-GAME');
     await b.line('S" monster_army" FIND-ONE DUP .ORIGIN V@ ROT F# 100 F- ROT ROT PUT 10 STEPS');

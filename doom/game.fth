@@ -94,10 +94,9 @@ S" It stinks like rotten meat, but looks" LINE,    S" like the lost Deimos base.
 S" you're stuck on The Shores of Hell." LINE,      S" The only way out is through." LINE,   S"  " LINE,
 S" To continue the DOOM experience, play" LINE,    S" The Shores of Hell and its amazing" LINE,
 S" sequel, Inferno!" LINE,  0 C, ALIGN
-: PAVE      ( -- ) 3E8 FOR R@ 1-  DUP 5 / 3F AND 40 * PAPER >FLAT +  SWAP 40 * SCREEN# +  40 COPY NEXT ;
 : DRAW-END  ( -- )
   CLOCK @ 6A4 > IF 0 0 HELP-2 PIC EXIT THEN
-  PAVE  A LETTER-HOME CLOCK @ A - 0 MAX 3 /                             ( y line letters )
+  PAPER 0 PAVE  A LETTER-HOME CLOCK @ A - 0 MAX 3 /                             ( y line letters )
   BEGIN OVER C@ OVER AND WHILE >R
     2DUP COUNT R@ MIN >R >R A SWAP R> R> TEXT
     COUNT DUP R> SWAP - 1- 0 MAX >R + SWAP B + SWAP R> REPEAT 2DROP DROP ;
@@ -172,6 +171,7 @@ VARIABLE WANTED                          \ what CMD needs to change the weapon
   MODE @ 2 = IF STATS-TIC THEN ;
 : DRAW-TITLE ( -- ) 0 0 CLOCK @ 249 MOD 181 < IF TITLE ELSE CREDITS THEN PIC ;
 : DRAW      ( -- )
-  MODE @ DUP 0= IF DRAW-TITLE THEN  DUP 1 = IF RENDER STATUS-BAR .MESSAGE THEN
+  MODE @ DUP 1 = IF RENDER STATUS-BAR .MESSAGE ELSE SCREEN# SCREENW SCREENH * 0 FILL THEN
+  DUP 0= IF DRAW-TITLE THEN
   DUP 2 = IF DRAW-STATS THEN  3 = IF DRAW-END THEN  DRAW-MENU ;
 : PALETTE#  ( -- n ) MODE @ 1 = IF PALETTE ELSE 0 THEN ;

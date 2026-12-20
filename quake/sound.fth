@@ -5,11 +5,11 @@ HEX
 \ --- WAV files: pieces with a name of 4 letters and a size ---
 40 TABLE WAV-FILE   S" sound/" WAV-FILE SWAP COPIED
 VARIABLE WAV-END
-: PART-OF    ( a letters -- a' u | 0 0 ) \ the piece of that name, from a on
+: PIECE-NAMED    ( a letters -- a' u | 0 0 ) \ the piece of that name, from a on
   SWAP BEGIN DUP WAV-END @ U< WHILE
     2DUP @ = IF NIP DUP 8 + SWAP 4 + @ EXIT THEN
     DUP 4 + @ 1+ FFFFFE AND + 8 + REPEAT 2DROP 0 0 ;
-: DATA     ( wav -- a u ) C + 61746164 PART-OF ;
+: DATA     ( wav -- a u ) C + 61746164 PIECE-NAMED ;
 : FLIPPED  ( a u -- ) \ bytes 0 .. FF to -80 .. 7F
   2DUP 2 RSHIFT FOR DUP @ 80808080 XOR OVER ! 4 + NEXT DROP
   3 OVER AND ROT ROT -4 AND + SWAP FOR DUP C@ 80 XOR OVER C! 1+ NEXT DROP ;
@@ -24,7 +24,7 @@ VARIABLE WAV-END
   DUP 0= IF 0 EXIT THEN  OVER + WAV-END !
   DUP MADE-SIGNED  DUP DATA                   ( wav a n )
   ROT DUP 22 + W@ 10 = IF DROP 0 EXIT THEN
-  C + 20657563 PART-OF                   ( a n cue size ) \ where it starts; how long is in the next piece
+  C + 20657563 PIECE-NAMED                   ( a n cue size ) \ where it starts; how long is in the next piece
   OVER 0= IF 2DROP 0 EXIT THEN
   OVER + 18 + @ SWAP 18 + @              ( a n loop start )
   OVER + ROT MIN SWAP ;

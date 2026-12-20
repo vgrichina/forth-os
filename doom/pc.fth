@@ -4,13 +4,11 @@
 \ Needs QEMU's standard VGA.
 HEX
 NEW-PAGE
-\ ( from to -- ) 320 x 200 bytes to a screen of 640 x 400
-\ pop eax; push esi; push edi; push ecx; lea esi,[edi+eax]; add edi,ebx; mov edx,200;
-\ 1: mov ecx,320; 2: lodsb; mov ah,al; mov [edi+640],ax; stosw; dec ecx; jnz 2b;
-\ add edi,640; dec edx; jnz 1b; pop ecx; pop edi; pop esi; pop ebx
+\ ( from to -- ) a row of 320 bytes, each twice
+\ pop eax; push esi; push edi; push ecx; lea esi,[edi+eax]; add edi,ebx; mov ecx,320;
+\ 1: lodsb; mov ah,al; stosw; dec ecx; jnz 1b; pop ecx; pop edi; pop esi; pop ebx
 CODE DOUBLE
-  58 56 57 51 8D3407 01DF BAC8000000 B940010000 AC 88C4 66898780020000 66AB 49 75F1
-  81C780020000 4A 75E3 59 5F 5E 5B ;
+  58 56 57 51 8D3407 01DF B940010000 AC 88C4 66AB 49 75F8 59 5F 5E 5B ;
 \ 32 bit ports, as in disk/mandel.fth
 CODE D@P   89DA ED 89C3 ;
 CODE D!P   89DA 58 EF 5B ;
@@ -33,7 +31,7 @@ VARIABLE LFB   VARIABLE PORT   VARIABLE KEPT
   5 3C4 REGS KEEP-REGS  9 3CE REGS 8 + KEEP-REGS  19 3D4 REGS 14 + KEEP-REGS
   0 3C7 PC! TEXT-COLORS 300 FOR 3C9 PC@ OVER C! 1+ NEXT DROP ;
 \ The picture starts at row 200, as the text is kept in the memory before that
-: GRAPHICS 0 4 VBE!  280 1 VBE!  190 2 VBE!  8 3 VBE!  C1 4 VBE!  0 8 VBE!  200 9 VBE! ;
+: GRAPHICS 0 4 VBE!  280 1 VBE!  1E0 2 VBE!  8 3 VBE!  C1 4 VBE!  0 8 VBE!  200 9 VBE! ;
 : TEXT-MODE
   0 4 VBE!  11 3D4 PC! REGS 25 + C@ 7F AND 3D5 PC!
   5 3C4 REGS PUT-REGS  9 3CE REGS 8 + PUT-REGS  19 3D4 REGS 14 + PUT-REGS
@@ -42,7 +40,8 @@ VARIABLE COLORS#                         \ the palette in use, or -1
 : COLORS!  ( n -- )
   300 * S" PLAYPAL" LUMP# LUMP DROP +  0 3C8 PC! 300 FOR COUNT 2 RSHIFT 3C9 PC! NEXT DROP ;
 : BLIT     ( -- )
-  PALETTE# DUP COLORS# @ = IF DROP ELSE DUP COLORS# ! COLORS! THEN  SCREEN# LFB @ DOUBLE ;
+  PALETTE# DUP COLORS# @ = IF DROP ELSE DUP COLORS# ! COLORS! THEN
+  1E0 FOR 0 R@ 1- 5 * C / >SCREEN  R@ 1- 280 * LFB @ + DOUBLE NEXT ;     \ 200 rows on 480: 4 wide, 3 high
 
 \ --- keys: scancodes tell of keys going up too ---
 CREATE DOWN 80 ALLOT  DOWN 80 0 FILL

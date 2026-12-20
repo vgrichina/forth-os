@@ -1,4 +1,5 @@
 \ Doom. Left half: a stick. Right half: fire, and at the edge Menu, Weapon, Use, Fire.
+\ Typed over USB while it runs: WIDE fills the panel, NARROW is 4 by 3, STRETCHED is neither.
 \ Menu, Quit comes back here. With a keyboard: arrows, f fires, space opens, Esc is the menu.
 HEX
 CREATE FRONTS 400 ALLOT              \ of the two panels, as in /doom/doom.fth
@@ -28,7 +29,7 @@ CREATE PATH$ 20 ALLOT                \ /doom/NAME.fth
 : PLAY-SAFE
   S" DISK-AT" FIND @ OLDEST !  DP @ >R LATEST @ >R
   200000 FRONTS 200 MOVE  300000 FRONTS 200 + 200 MOVE  ['] PLAY-IT CATCH
-  FRONTS 200000 200 MOVE  FRONTS 200 + 300000 200 MOVE
+  FRONTS 200000 200 MOVE  FRONTS 200 + 300000 200 MOVE  0 20000C !  0 30000C !   \ N: their files are gone
   NATIVE-OFF  PCM-LIVE @ IF SFX-OFF THEN
   R> LATEST ! R> DP !  -1 SEEN !  DECIMAL THROW ;
 PLAY-SAFE

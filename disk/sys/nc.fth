@@ -34,7 +34,7 @@ VARIABLE P  200000 P !
   TOP @ CUR @ MIN CUR @ 35 - MAX TOP ! ;
 60 BUFFER PICKED
 : REFRESH \ files may have changed: stay on the same name, or else the same place
-  0 DIRTY !  2 FOR
+  0 DIRTY !  2 FOR  0 PICKED C!
     N @ IF THIS 1+ PICKED 5F MOVE THEN  CUR @ READDIR GO
     N @ FOR R@ 1- REC @ 1+ PICKED 5F SAME? IF R@ 1- CUR ! THEN NEXT  0 GO  OTHER NEXT ;
 : CHDIR   ( rec -- ) \ then select the directory we came from

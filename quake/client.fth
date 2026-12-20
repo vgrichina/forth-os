@@ -97,10 +97,12 @@ VECTOR VIEW-ANGLES
 : DRAW-WEAPON ( -- ) \ nearer than all else
   PLAYER .HEALTH @ 0 F> 0=  OVER? @ OR  PLAYER .ITEMS @ F>S 80000 AND OR IF EXIT THEN
   PLAYER .WEAPONMODEL @ MODEL# DUP 0= IF DROP EXIT THEN
+  ZOOM-X @ >R  F# 0.75 ZOOM! VIEW! FRUSTUM!                  \ the same at each angle of view
   V-AHEAD BOB @ F# 0.4 F* EYE IT-AT V*+  V-UP F# 3 IT-AT DUP V*+       \ above the status bar
   VIEW-ANGLES V@ ROT FNEGATE ROT ROT IT-TURNED V!
   PLAYER .WEAPONFRAME @ F>S IT-FRAME !  0 IT-SKIN !  18 IT-LIGHT !
-  0 F# 0.3 DEPTHS  >MODEL DRAW-IT  0 1.0 DEPTHS  0 IT-LIGHT ! ;
+  0 F# 0.3 DEPTHS  >MODEL DRAW-IT  0 1.0 DEPTHS  0 IT-LIGHT !
+  R> ZOOM! VIEW! FRUSTUM! ;
 
 \ --- colors over all of the picture: water, pain, gold, powers ---
 CREATE UNIT 1.0 , 0 , 0 , 0 ,  0 , 1.0 , 0 , 0 ,  0 , 0 , 1.0 , 0 ,  0 , 0 , 0 , 1.0 ,

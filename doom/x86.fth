@@ -4,6 +4,7 @@
 HEX
 : NEW-PAGE 1000 HERE FFF AND - ALLOT ;   \ QEMU is slow if data is next to code
 NEW-PAGE
+140 CONSTANT SCREENW                     \ bytes in a row of the picture, see draw.fth
 \ --- arithmetic ---
 \ pop eax; imul ebx; shrd eax,edx,16; mov ebx,eax
 CODE F*   58 F7EB 0FACD010 89C3 ;

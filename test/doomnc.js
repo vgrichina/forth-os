@@ -9,7 +9,7 @@ const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'doomnc', what);
 (async () => {
   const p = phone('doomnc', image + '.bin', image + '.rd'), c = computer(p), BASE = 0x40081000;
   const screen = () => { const v = p.read(BASE + 0x118000, 4000); return v.filter((_, i) => !(i & 1)).toString('latin1').replace(/(.{80})/g, '$1\n'); };
-  const picture = () => p.read(BASE + 0x200000, 64000), colors = () => new Set(picture()).size;
+  const picture = () => p.read(BASE + 0x200000, 448 * 200), colors = () => new Set(picture()).size;
   const panels = () => /10Quit/.test(screen()) && /doom\.fth/.test(screen());
   const wait = async (f, what, ms = 15000) => check(await until(async () => { await sleep(50); return f(); }, ms), what) || console.log(screen());
   const type = async (s, ms = 400) => { await c.type(s); await sleep(ms); return c.heard(); };

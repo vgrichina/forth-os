@@ -6,8 +6,9 @@ VECTOR V-AHEAD  VECTOR V-RIGHT  VECTOR V-UP      \ its directions
 VECTOR FORWARD  VECTOR ASIDE  VECTOR ALOFT         \ those of the last ANGLE-VECTORS
 VARIABLE NOW                             \ the time in the level, seconds
 VARIABLE STEP-TIME                       \ how long this picture takes
-F# 0.75 CONSTANT ZOOM-X                  \ 1 / tan of half the angle of view; high as wide
-F# 1.3333 CONSTANT ZOOM-Y                \ times 16/9
+\ 1 / tan of half the angle of view. The original's 90 degrees across on a screen 4 wide and 3
+\ high are 74 from top to bottom, and 106 across on this one, 16 wide and 9 high
+CREATE ZOOM-X F# 0.75 ,   CREATE ZOOM-Y F# 1.3333333 ,
 
 \ --- angles to vectors ---
 VARIABLE SP'  VARIABLE CP'  VARIABLE SY'  VARIABLE CY'  VARIABLE SR'  VARIABLE CR'
@@ -31,14 +32,21 @@ F# 1.00196 CONSTANT DEPTH-A   F# -8.0078 CONSTANT DEPTH-B     \ z = A w + B
   3 FOR OVER R@ 1- 4 * + @ OVER F*  R> R@ SWAP >R  R@ 1- 10 * + ! NEXT R> DROP 2DROP ;
 : VIEW!    ( -- )
   ANGLES ANGLE-VECTORS  FORWARD V-AHEAD V>V  ASIDE V-RIGHT V>V  ALOFT V-UP V>V
-  V-UP ZOOM-Y 0 ROW!  V-RIGHT ZOOM-X FNEGATE 1 ROW!
+  V-UP ZOOM-Y @ 0 ROW!  V-RIGHT ZOOM-X @ FNEGATE 1 ROW!
   V-AHEAD DEPTH-A 2 ROW!  VIEWED 38 + DUP @ DEPTH-B F+ SWAP !  V-AHEAD 1.0 3 ROW! ;
+
+: ZOOM!    ( 1/tan -- ) DUP ZOOM-X !  F# 1.7777778 F* ZOOM-Y ! ;
+: AS-READ  ( n -- n' )                   \ its digits as decimal ones, whatever BASE it was typed in
+  DUP IF BASE @ U/MOD RECURSE A * + THEN ;
+: FOV      ( degrees -- )                \ across: 90 FOV typed while it runs. 106 is the usual
+  AS-READ A MAX AA MIN S>F RADIANS F# 0.5 F* SINCOS SWAP F/ ZOOM! ;
 
 \ --- what is outside of the view ---
 40 TABLE FRUSTUM                         \ 4 planes through the eye that look inwards
 : PLANE!   ( vector zoom i -- ) 10 * FRUSTUM + >R  V-AHEAD R@ V*+  R@ EYE V. R> C + ! ;
 : FRUSTUM! ( -- )
-  V-RIGHT ZOOM-X 0 PLANE!  V-RIGHT ZOOM-X FNEGATE 1 PLANE!  V-UP ZOOM-Y 2 PLANE!  V-UP ZOOM-Y FNEGATE 3 PLANE! ;
+  V-RIGHT ZOOM-X @ 0 PLANE!  V-RIGHT ZOOM-X @ FNEGATE 1 PLANE!  V-UP ZOOM-Y @ 2 PLANE!
+  V-UP ZOOM-Y @ FNEGATE 3 PLANE! ;
 \ ( box planes n -- f ) all of the box, 2 times x y z, behind one of the planes?:
 \ ldp w1,w0,[x23],#8; add x0,x20,x0; add x1,x20,x1; ldr d0,[x0]; ldr s1,[x0,#8]; ldur d2,[x0,#C];
 \ ldr s3,[x0,#14]; mov v0.d[1],v1.d[0]; mov v2.d[1],v3.d[0]; 1: ldr q4,[x1],#10;

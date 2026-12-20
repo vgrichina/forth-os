@@ -23,8 +23,8 @@ RENDER
   `TEXTURE-NOW` and `FLAT-NOW` ( cell arrays by number ) for animation and switches
 - `RENDER-INIT ( -- )` once; sets KEEP. `LOAD-MAP ( episode map -- )` level arrays, no things
 - `IN-SUBSECTOR ( x y -- subsector )`, `SIDE-OF ( x y node -- 0 | 1 )`
-- `RENDER ( -- )` the view of PLAYER into SCREEN#, 320 x 168, with sprites and weapon
-- `PATCH ( x y lump-address -- )` draws a patch, clipped to 320 x 200
+- `RENDER ( -- )` the view of PLAYER into SCREEN#, SCREENW x 168, with sprites and weapon
+- `PATCH ( x y lump-address -- )` draws a patch, x from MARGIN on, clipped to SCREENW x 200
 - `SKYTEXTURE` variable
 
 GAME
@@ -33,7 +33,7 @@ GAME
 - `GAME-INIT ( -- )` after RENDER-INIT. `NEW-GAME ( skill episode map -- )`
 - `TIC ( -- )` one 35th of a second with the input in CMD; handles level changes,
   death and rebirth, title, menu and intermission
-- `DRAW ( -- )` the whole 320 x 200 picture for the current state, status bar included
+- `DRAW ( -- )` the whole SCREENW x 200 picture for the current state, status bar included
 - `PALETTE# ( -- n )` which of PLAYPAL's 14 palettes
 - `MENU-KEY ( c -- )` Esc, Enter, arrows as 200.. 208 203 205, Y and N; weapons 1..7
   through `WEAPON-KEY ( n -- )`
@@ -43,7 +43,7 @@ PLATFORM
   colon definitions, so the code of the others needs no change to be fast
 - the ramdisk of the boot image has the WAD, then the Forth sources behind it
 - main.fth: loads the files, runs TIC 35 times a second and DRAW in between, sends
-  SCREEN# to the panel turned and enlarged 5 times (1600 x 1000), touch controls, USB keys
+  SCREEN# to the panel turned and enlarged (4 wide, 3 high: 1333 x 1000), touch controls, USB keys
 
 Rules for all: words may not depend on the timer or on `TICK`. No DO/LOOP, no DOES>,
 no EXIT from inside FOR without `R> DROP`; `n FOR .. NEXT` counts R@ from n to 1.

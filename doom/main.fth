@@ -8,29 +8,30 @@ HEX
 ' NO-WORD STUB GAME-INIT  ' NO-WORD STUB TIC  ' NO-DRAW STUB DRAW  ' DROP STUB MENU-KEY
 ' DROP STUB WEAPON-KEY   : FIRST 0 ;  ' FIRST STUB PALETTE#
 
-\ --- the picture: 5 times as large, in the middle ---
-\ A column of it is 5 rows of the panel, from the bottom up, each 3000 bytes
-A0 PANEL-ROW 78 + CONSTANT CORNER
+\ --- the picture without the GPU: the middle 320 columns, 4 wide and 3 high ---
+\ A column of it is 4 or 5 rows of the panel, 25/6 on average, from the bottom up, each
+\ 3000 bytes: 1333 x 1000 pixels
+: >ROW     ( column -- row ) 19 * 6 / 125 + ;
 CREATE STRIP   C00 ALLOT                 \ one such row
-CREATE BEFORE  FA00 ALLOT                \ SCREEN# as it is on the panel
+CREATE BEFORE  FA00 ALLOT                \ what the panel has, 320 bytes a row
 CREATE COLORS  1000 ALLOT                \ 16 bytes each: blue, green, red and so on
 \ ( pixel old colors strip -- changed? ) a column from its last pixel up; keeps it in old
 \ ldp w2,w1,[x23],#8; ldr w0,[x23],#4; add x0,x20,x0; add x1,x20,x1; add x2,x20,x2;
 \ add x3,x20,x22; mov w4,#200; mov w22,#0; 1: ldrb w5,[x0]; ldrb w6,[x1];
 \ eor w6,w6,w5; orr w22,w22,w6; strb w5,[x1]; add x5,x2,x5,lsl #4; ldp x6,x7,[x5];
-\ stp x6,x7,[x3]; add x3,x3,#15; sub x0,x0,#320; sub x1,x1,#320; subs w4,w4,#1; b.ne 1b
+\ stp x6,x7,[x3]; add x3,x3,#15; sub x0,x0,#448; sub x1,x1,#320; subs w4,w4,#1; b.ne 1b
 CODE STRIP!
   28C106E2 B84046E0 8B000280 8B010281 8B020282 8B160283 52801904 52800016
   39400005 39400026 4A0500C6 2A0602D6 39000025 8B051045 A9401CA6 A9001C66
-  91003C63 D1050000 D1050021 71000484 54FFFE81 ;
-\ ( strip to stride -- ) to 5 rows. Nothing caches the panel's memory, so it gets long
+  91003C63 D1070000 D1050021 71000484 54FFFE81 ;
+\ ( strip to stride n -- ) to n rows. Nothing caches the panel's memory, so it gets long
 \ writes and no reads
-\ ldp w1,w0,[x23],#8; add x0,x20,x0; add x1,x20,x1; mov w2,#5; 1: mov w3,#75;
+\ mov w2,w22; ldr w22,[x23],#4; ldp w1,w0,[x23],#8; add x0,x20,x0; add x1,x20,x1; 1: mov w3,#75;
 \ mov x4,x0; mov x5,x1; 2: ldp x6,x7,[x4]; ldp x8,x9,[x4,#16]; ldr x10,[x4,#32];
 \ add x4,x4,#40; stp x6,x7,[x5]; stp x8,x9,[x5,#16]; str x10,[x5,#32]; add x5,x5,#40;
 \ subs w3,w3,#1; b.ne 2b; add x1,x1,x22; subs w2,w2,#1; b.ne 1b; ldr w22,[x23],#4
 CODE BURST
-  28C102E1 8B000280 8B010281 528000A2 52800963 AA0003E4 AA0103E5 A9401C86
+  2A1603E2 B84046F6 28C102E1 8B000280 8B010281 52800963 AA0003E4 AA0103E5 A9401C86
   A9412488 F940108A 9100A084 A9001CA6 A90124A8 F90010AA 9100A0A5 71000463
   54FFFEE1 8B160021 71000442 54FFFE21 B84046F6 ;
 \ ( a n -- ) clear n bytes, a multiple of 64
@@ -56,8 +57,8 @@ VARIABLE CHANGED
 : BLIT     ( -- )
   PALETTE# DUP COLORS# @ = IF DROP 0 ELSE DUP COLORS# ! COLORS! 1 THEN ALL !  0 CHANGED !
   140 FOR
-    F8BF R@ + DUP SCREEN# + SWAP BEFORE + COLORS STRIP STRIP!  ALL @ OR IF
-      STRIP  R@ 1- 5 * ROW-BYTES * CORNER +  ROW-BYTES BURST  1 CHANGED ! THEN
+    R@ 1- MARGIN + C7 >SCREEN  F8BF R@ + BEFORE +  COLORS STRIP STRIP!  ALL @ OR IF
+      STRIP  R@ 1- >ROW DUP PANEL-ROW 78 + SWAP  R@ >ROW SWAP -  ROW-BYTES SWAP BURST  1 CHANGED ! THEN
   NEXT CHANGED @ IF SEND THEN ;
 
 \ --- what is being done: 0 forward 1 back 2 left 3 right 4 5 sideways 6 fire 7 use ---

@@ -1,8 +1,12 @@
-\ draw.fth: columns, spans and patches into SCREEN#, 320 bytes to a row, and the light tables.
+\ draw.fth: columns, spans and patches into SCREEN#, and the light tables.
 HEX
-140 CONSTANT SCREENW   C8 CONSTANT SCREENH
-140 CONSTANT VIEWW     A8 CONSTANT VIEWH     \ the view is at the top
-A0  CONSTANT CENTERX   54 CONSTANT CENTERY
+\ The original is 320 x 200, shown 4 wide and 3 high, so its pixels are higher than wide. A row
+\ here has SCREENW of them: on the phone 448, of which its panel shows 427. The pictures of
+\ the original go in the middle, and the view goes on at both sides of that
+C8 CONSTANT SCREENH
+SCREENW CONSTANT VIEWW   A8 CONSTANT VIEWH   \ the view is at the top
+54 CONSTANT CENTERY
+SCREENW 140 - 1 RSHIFT CONSTANT MARGIN
 
 \ --- inner loops. A color goes through a map: 100 bytes, one step of darkness ---
 \ The loops are in arm64.fth and x86.fth. The shadow takes pixels from the row below (+) or above
@@ -32,7 +36,7 @@ VARIABLE EXTRALIGHT                      \ of a shot
 VARIABLE COL-X  VARIABLE COL-STEP        \ where; pixels of the picture to one of the screen
 VARIABLE COL-MAP                         \ 0: a shadow
 VARIABLE FUZZ-AT                         \ where in FUZZ it goes on
-: >SCREEN    ( x y -- a ) 140 * + SCREEN# + ;
+: >SCREEN    ( x y -- a ) SCREENW * + SCREEN# + ;
 : COLUMN     ( y top bottom pixels -- ) \ the pixel at y, fixed point, comes to CENTERY
   >R OVER - 1+ DUP 0 > 0= IF 2DROP R> 2DROP EXIT THEN
   R> SWAP >R SWAP DUP >R                 ( y pixels top ; n top )
@@ -46,10 +50,10 @@ VARIABLE FUZZ-AT                         \ where in FUZZ it goes on
 VARIABLE POST-X  VARIABLE POST-Y
 : A-POST     ( post -- )
   POST-Y @ SCREENH CUT DUP 0 > IF >R POST-X @ SWAP >SCREEN R> DRAW-POST ELSE 2DROP DROP THEN ;
-: PATCH      ( x y patch -- ) \ the patch says which of its pixels goes to x y
+: PATCH      ( x y patch -- ) \ x from MARGIN on; the patch says which of its pixels goes there
   DUP >R 6 + SW@ - POST-Y !  R@ 4 + SW@ -  R>
   DUP W@ FOR                             ( left patch )
-    OVER R@ 1- + DUP SCREENW U< IF
+    OVER R@ 1- + MARGIN + DUP SCREENW U< IF
       POST-X !  R@ 1- OVER PATCH-COLUMN
       BEGIN POST? WHILE DUP A-POST NEXT-POST REPEAT DROP
     ELSE DROP THEN

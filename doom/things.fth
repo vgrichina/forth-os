@@ -33,7 +33,7 @@ CONSTANT /VISSPRITE
 100 CONSTANT #VISSPRITES
 #VISSPRITES 1+ /VISSPRITE * TABLE VISSPRITES    \ the last one is scratch
 VARIABLE VS                              \ the next free one
-: EDGE     ( x -- column ) VS @ VS.SCALE @ F* PROJECTION + 10 >> ;
+: EDGE     ( x -- column ) VS @ VS.SCALE @ F* MIDDLE + 10 >> ;
 : SHAPE    ( lump x scale step -- f ) \ x to the right of the eye; fills in the columns. 0: not in view
   VS @ >R  R@ VS.STEP !  R@ VS.SCALE !
   SWAP DUP FLIPPED AND SWAP 7FFF AND LUMP DROP  DUP R@ VS.PATCH !    ( x flip patch )
@@ -64,7 +64,7 @@ VARIABLE VS                              \ the next free one
   1+ REPEAT DROP ;
 
 \ --- drawing things with holes ---
-500 TABLE BOTTOM-CLIP  500 TABLE TOP-CLIP    \ a[x] for one sprite
+/COLS TABLE BOTTOM-CLIP  /COLS TABLE TOP-CLIP  \ a[x] for one sprite
 80808080 CONSTANT UNKNOWN                \ in them: nothing hides it so far
 VARIABLE SHOWN-FROM  VARIABLE SHOWN-TO   \ the a[x] in use: last row above, first below
 VARIABLE POST-MID                        \ pixel of the patch at eye height, fixed
@@ -124,7 +124,7 @@ VARIABLE POST-SCALE  VARIABLE POST-TOP   \ rows per pixel; row of the first pixe
     2DROP
   ELSE NIP DUP DS.MASKED @ IF X1 @ X2 @ DRAW-GRATING ELSE DROP THEN THEN ;
 : DRAW-SPRITE ( vs -- )
-  BOTTOM-CLIP 500 80 FILL  TOP-CLIP 500 80 FILL
+  BOTTOM-CLIP /COLS 80 FILL  TOP-CLIP /COLS 80 FILL
   DS @ BEGIN DUP DRAWSEGS U> WHILE /DRAWSEG -                ( vs drawseg )
     2DUP DS.X1 @ SWAP VS.X1 @ MAX X1 !  2DUP DS.X2 @ SWAP VS.X2 @ MIN X2 !
     X1 @ X2 @ > 0= IF 2DUP CLIP-BY THEN
