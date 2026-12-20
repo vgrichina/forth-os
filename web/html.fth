@@ -7,7 +7,7 @@
 HEX
 NATIVE-ON
 800000 CONSTANT WEB-AT             \ room for pages: texts, trees, lines
-2000000 CONSTANT WEB-END
+1FF0000 CONSTANT WEB-END
 VARIABLE WEB>   WEB-AT WEB> !      \ free from here. PARSE puts its nodes there, but does not move it
 VARIABLE NODES   VARIABLE #NODES
 : NODE     ( n -- a ) C * NODES @ + ;
@@ -137,7 +137,8 @@ VARIABLE IN-FOREIGN?               \ inside svg or math, where CDATA counts
           3E = IF 3 + TXT> ! RECURSE EXIT THEN  2 TK !  COMMENT-AT TXT> ! 2DROP EXIT THEN
       ELSE
         IN-FOREIGN? @ IF DUP S" <![CDATA[" STARTS? IF
-          9 + DUP TOK !  S" ]]>" TO-STRING 3 + TXT-END @ MIN TXT> !  5 TEXT-FLAGS !  1 TK ! EXIT THEN THEN
+          9 + DUP TOK !  DUP S" ]]>" TO-STRING DUP 3 + TXT-END @ MIN TXT> !
+          < 0= IF RECURSE EXIT THEN  5 TEXT-FLAGS !  1 TK ! EXIT THEN THEN
         DUP S" <!doctype" STARTS? IF 3 TK ! 3E TO-CHAR 1+ TXT-END @ MIN TXT> ! EXIT THEN
         2 TK !  COMMENT-AT TXT> ! 2DROP EXIT THEN THEN THEN
   1 TK !  1+ 3C TO-CHAR TXT> ! ;
@@ -154,7 +155,8 @@ VARIABLE ROOT-NODE                 \ the page
 7 CONSTANT FULL                    \ thrown when there is no more room: the tree ends there
 : NEW-NODE ( place flags tag -- node )
   NEW> @ DUP NEW-END @ < 0= IF FULL THROW THEN  1C NEW> +!
-  >R  R@ 1C ERASE  R@ C! R@ 1+ C! R@ 4 + !  R> ;
+  7 FOR 0 OVER ! 4 + NEXT 1C -                     \ ERASE is slow: it is older than the stitcher
+  >R  R@ C! R@ 1+ C! R@ 4 + !  R> ;
 : APPEND   ( node parent -- )
   >R  R@ OVER >UP !  R@ >LAST @ ?DUP IF 2DUP >NEXT ! OVER >PREV ! ELSE DUP R@ >FIRST ! THEN  R> >LAST ! ;
 : PUT-BEFORE ( node other -- )
@@ -343,7 +345,7 @@ CREATE STATE-IN \ which state an element means
 : HEAD-TAG ( -- ) \ <tag> one of IN-HEAD?
   TAG @ DUP IN{ base basefont bgsound link meta } IF DROP LONE-TAG EXIT THEN
   DUP T title = IF DROP 0 RAW EXIT THEN
-  T template = IF OPEN-TAG LIMIT-FORMATS @TEMPLATE AS ! 1 #TEMPLATES +! @TEMPLATE TEMPLATE! EXIT THEN
+  T template = IF OPEN-TAG LIMIT-FORMATS @TEMPLATE AS ! #TEMPLATES @ 1+ 300 MIN #TEMPLATES ! @TEMPLATE TEMPLATE! EXIT THEN
   1 RAW ;
 : IN-HEAD  ( -- again )
   KEEP-WHITE IF 0 EXIT THEN
@@ -390,6 +392,7 @@ CREATE STATE-IN \ which state an element means
 : HIDDEN-INPUT? ( -- f ) TOK @ S" type" ATTR-AT IF 6 = IF S" hidden" SAME? ELSE DROP 0 THEN ELSE 0 THEN ;
 : PUT-FOREIGN ( flags -- ) \ 8 svg, 10 math; a title there counts as desc
   TAG-CODE @ DUP HTML-TAGS < IF T title = IF T desc ELSE FF THEN THEN
+  2DUP T foreignobject T malignmark WITHIN SWAP 8 = = 0= IF DROP FF THEN    \ those two only count in svg, the rest in math
   TOK @ ROT ROT NEW-NODE PUT-OPEN  LONE @ IF SHUT THEN ;
 : BLOCK-START? ( tag -- f ) IN{ address article aside blockquote center details dialog dir div dl fieldset figcaption
   figure footer header hgroup main menu nav ol p search section summary ul } ;
@@ -599,7 +602,7 @@ VARIABLE PUB   VARIABLE PUB#   VARIABLE SYST   VARIABLE SYST#
 \ --- all of it ---
 : ONE-STEP ( -- again )
   TK @ 2 = IF
-    TOK @ 0 T #comment NEW-NODE  AS @ DUP @PAST-BODY = IF DROP 1 OPEN@ ELSE
+    TOK @ 0 T #comment NEW-NODE  IN-FOREIGN? @ IF CUR APPEND 0 EXIT THEN  AS @ DUP @PAST-BODY = IF DROP 1 OPEN@ ELSE
       DUP @END = SWAP @END-FRAMES = OR IF ROOT-NODE @ ELSE CUR THEN THEN APPEND 0 EXIT THEN
   TK @ 3 = IF AS @ @START = IF
     TOK @ 0 T #doctype NEW-NODE ROOT-NODE @ APPEND  TOK @ DOCTYPE-AT OLD-PAGE? QUIRKS !  @HTML AS ! THEN 0 EXIT THEN
@@ -708,11 +711,13 @@ VARIABLE FIRST-AT
   DUP 7F > IF DROP UTF EXIT THEN
   DUP 0= IF HOW @ 1 AND NEGATE FFFD AND OR THEN
   SWAP 1+ SWAP  DUP D = IF DROP DUP AT@ A = IF 1+ THEN A THEN ;
-: EMIT-UTF ( c -- )
-  DUP 80 < IF EMIT EXIT THEN
-  DUP 800 < IF DUP 6 RSHIFT C0 OR EMIT ELSE
-    DUP 10000 < IF DUP C RSHIFT E0 OR EMIT ELSE DUP 12 RSHIFT F0 OR EMIT DUP C RSHIFT 3F AND 80 OR EMIT THEN
-    DUP 6 RSHIFT 3F AND 80 OR EMIT THEN  3F AND 80 OR EMIT ;
+: UTF,     ( c xt -- ) \ each of its bytes to xt ( c -- )
+  OVER 80 < IF EXECUTE EXIT THEN
+  >R  DUP 800 < IF DUP 6 RSHIFT C0 OR R@ EXECUTE ELSE
+    DUP 10000 < IF DUP C RSHIFT E0 OR R@ EXECUTE ELSE
+      DUP 12 RSHIFT F0 OR R@ EXECUTE  DUP C RSHIFT 3F AND 80 OR R@ EXECUTE THEN
+    DUP 6 RSHIFT 3F AND 80 OR R@ EXECUTE THEN  3F AND 80 OR R> EXECUTE ;
+: EMIT-UTF ( c -- ) ['] EMIT UTF, ;
 : DECODED  ( a u how xt -- ) \ each character to xt ( c -- )
   >R HOW !  OVER + STOP !  BEGIN DUP STOP @ < WHILE CHAR+ ?DUP IF R@ EXECUTE THEN REPEAT DROP R> DROP ;
 
