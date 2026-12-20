@@ -17,7 +17,7 @@ let failed = 0;
 const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'phone', what); failed |= !ok; return ok; };
 const until = async (f, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(1)) if (await f()) return true; return false; };
 
-function phone(name, kernel = 'build/phone.bin', ramdisk) {
+function phone(name, kernel = 'build/phone.bin', ramdisk, more = [], ms = 90000) {
   const file = `build/test-${name}.ram`;
   fs.rmSync(file, { force: true });
   const fd = fs.openSync(file, 'w+');
@@ -27,8 +27,8 @@ function phone(name, kernel = 'build/phone.bin', ramdisk) {
     '-display', 'none', '-serial', 'null', '-monitor', 'none', '-kernel', kernel,
     // where the phone's bootloader puts it
     ...ramdisk ? ['-device', `loader,file=${ramdisk},addr=0x42a00000,force-raw=on`] : [],
-    ...Object.entries(registers).flatMap(([at, n]) => ['-device', `loader,addr=${at},data=${n},data-len=4`])],
-    { stdio: ['ignore', 'ignore', 'inherit'], timeout: 90000 });
+    ...Object.entries(registers).flatMap(([at, n]) => ['-device', `loader,addr=${at},data=${n},data-len=4`]), ...more],
+    { stdio: ['ignore', 'ignore', 'inherit'], timeout: ms });
   const read = (at, n) => { const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, at - 0x40000000); return b; };
   const write = (at, b) => fs.writeSync(fd, b, 0, b.length, at - 0x40000000);
   return { read, write, get: at => read(at, 4).readUInt32LE(0),
@@ -77,9 +77,9 @@ function computer(p) {
   };
   (async () => { while (!off) { commands(); await sleep(0); } })();
   const event = async n => {
-    const at = p.get(reg(0xC400)) + slot;
+    const at = p.get(reg(0xC400)) + slot; slot = (slot + 4) % p.get(reg(0xC408));   // at once: two may come here together
     if (!await until(() => p.get(at) === 0)) throw Error('event ring is stuck');
-    p.put(at, n); slot = (slot + 4) % p.get(reg(0xC408));
+    p.put(at, n);
   };
   // Finish the transfer waiting at an endpoint; data is what the computer sends
   const finish = async (ep, kind, data) => {
@@ -106,7 +106,10 @@ function computer(p) {
   };
   let heard = '', deaf = false;
   (async () => { while (!off) if (pending[3] && !deaf) heard += await finish(3, 1); else await sleep(1); })().catch(e => check(false, e.message));
-  return { log, control, event, heard: () => heard, stop: () => { off = true; }, deaf: yes => { deaf = yes; },
+  // as the controller cuts it: a full request ends, and so does one with a packet that is not full
+  const feed = async b => { for (let i = 0; i < b.length;) { if (!await until(() => pending[2])) throw Error('nobody listens');
+    const n = Math.min(p.get(pending[2] + 8) & 0xFFFFFF, b.length - i); await finish(2, 1, b.subarray(i, i + n)); i += n; } };
+  return { log, control, event, feed, heard: () => heard, stop: () => { off = true; }, deaf: yes => { deaf = yes; },
     type: async s => { heard = ''; await finish(2, 1, Buffer.from(s)); },
     send: b => finish(2, 1, b),          // and heard goes on
     running: () => until(() => p.get(reg(0xC704)) >>> 31) };

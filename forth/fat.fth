@@ -58,12 +58,14 @@ VARIABLE NAME>
     DUP FF > IF FFFF = 0= 3F AND THEN  OVER C! 1+
   NEXT 2DROP ;
 VARIABLE VISIT
+CREATE ALSO 0 , 0 ,         \ one more directory for the root, see store.fth: its entry, and a word that describes
+                            \ a file of it ( entry -- a u )
 VARIABLE DIR-END            \ of the directory EACH read into BUF
 : NAMED   ( entry -- )
   NAME C@ 0= IF DUP SHORT THEN  VISIT @ EXECUTE  NAME 400 ERASE ;
 : EACH    ( cluster xt -- ) \ call xt ( entry -- ) with NAME set
   VISIT ! NAME 400 ERASE
-  DUP 0= IF ROM NAMED THEN  BUF CHAIN DUP DIR-END ! 0 SWAP !
+  DUP 0= IF ROM NAMED  ALSO @ ?DUP IF NAMED THEN THEN  BUF CHAIN DUP DIR-END ! 0 SWAP !
   BUF BEGIN DUP C@ WHILE
     DUP C@ E5 = 0= IF
       DUP B + C@ DUP F = IF DROP DUP LONG ELSE
@@ -90,7 +92,7 @@ VARIABLE WD   VARIABLE WANT   VARIABLE WANT#   VARIABLE HIT
 : RESOLVE ( path u -- entry ) PARENT LOOKUP ;
 : FETCH   ( entry -- a u ) \ read a file into BUF
   DUP 1C + @ DUP 400000 > OVER 0< OR IF S" TOO BIG" ERROR THEN
-  DUP IF SWAP CLUSTER BUF CHAIN DROP ELSE NIP THEN BUF SWAP
+  DUP IF SWAP CLUSTER DUP 0< IF 7FFFFFFF AND OVER BUF SWAP MOVE ELSE BUF CHAIN DROP THEN ELSE NIP THEN BUF SWAP
   WD @ WANT @ WANT# @ NOTE-READ ;      \ source.fth notes where words come from
 : EVAL    ( a u -- ) \ evaluate text that may itself be in BUF
   BUF >R DUP BUF> +!  ['] EVALUATE CATCH  R> BUF> ! THROW ;

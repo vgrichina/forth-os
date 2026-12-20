@@ -314,7 +314,7 @@ tests.gzip = async (cpu) => {
   await b.say(`BLOB 8 + 0 THERE 10 UNPACK . WHY TYPE`, /^0 (this is not|the packed data)/); await b.say(`S" 123456789" 2DUP 0 -1 0 2DROP DROP -1 ROT ROT CRC+ -1 XOR U. S" 123456789" -1 ROT ROT CRC-PLAIN -1 XOR U. S" Wikipedia" 1 ROT ROT ADLER+ U. 2DROP`, 'CBF43926 CBF43926 11E60398'); return b;
 };
 
-module.exports = { image, box, sleep, dir };
+module.exports = { driver, image, box, sleep, dir };
 if (require.main === module) (async () => {
   for (const c of cpus) image(c);
   let bad = 0, t0 = Date.now();

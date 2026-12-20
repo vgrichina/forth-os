@@ -126,7 +126,8 @@ VARIABLE USERPOS
 
 \ --- actions ---
 : DIR?    ( -- f ) THIS C@ 3 < ;
-: LOAD    ( -- a u ) DIR @ WD !  THIS 1+ Z LOOKUP FETCH ;   \ it may have been written since READDIR
+: LOAD    ( -- a u ) \ a file of the store is described: it may have 100 MB
+  ALSO @ IF DIR @ ALSO @ CLUSTER = IF THIS ENTRY ALSO 4 + @ EXECUTE EXIT THEN THEN  DIR @ WD !  THIS 1+ Z LOOKUP FETCH ;   \ it may have been written since READDIR
 : OPEN
   DIR? IF THIS CHDIR EXIT THEN
   THIS 1+ Z + 4 - S" .fth" SAME? IF

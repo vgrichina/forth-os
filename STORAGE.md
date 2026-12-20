@@ -1,6 +1,9 @@
 # Storage, and models to download: a design
 
-Nothing of this is built. The aim: speech models of 10 to 120 MB, also Ukrainian and Russian ones, that are fetched by
+Stage A is built and tested on the emulator, not yet on the phone: `forth/store.fth` keeps the files, 190 MB from physical
+34000000, `tools/put.js` brings them over USB, `web/models.fth` over Wi-Fi by plain HTTP, `tools/models.js serve` gives them
+from the Mac, `test/store.js` tests it. The commander shows them in `C:\store`, not as a drive D:. Still to do: the speeds on the phone,
+HTTPS, the PC and the browser. Nothing of stage B is built. The aim: speech models of 10 to 120 MB, also Ukrainian and Russian ones, that are fetched by
 name, checked, and used where they lie. **Measured**: seen by us. **Published**: the maker's figure or source. **Estimate**:
 nobody has seen it. MB here are millions of bytes, MiB are 1048576.
 
