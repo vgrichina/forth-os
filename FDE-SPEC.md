@@ -111,7 +111,8 @@ Uses the same ARMv8 yielding SMC convention already proven in `forth/adsp.fth` (
 | `TZ_OS_APP_LOOKUP_ID` | `0x32000103` | `0x0022` (2: `BUF_RW`, `VAL`) | `x2` = `name_phys`, `x3` = `name_len` | `x0`=0, `x1`=`app_id`, `x2`=`resp_type` (`0xEE01`) |
 | `TZ_APP_QSAPP_SEND_DATA_ID` | `0x30000101` | `0x0885` (5: `VAL`, `BUF_RW`, `VAL`, `BUF_RW`, `VAL`) | `x2`=`app_id`, `x3`=`req_phys`, `x4`=`req_len`, `x5`=`&extra` (`u32[2] = {rsp_phys, rsp_len}`) | `x0`=0, `x1`=`result` (`0`=OK, `1`=listener), `x2`=`resp_type`, `x3`=`data` |
 
-- Shared command/response buffer: `0xA000` (40 KiB) physically contiguous uncached RAM (`0x16000000` via `QSEE-MAP`, cleanly outside `gpu.fth`'s SMMU window `0x03400000..0x03BFFFFF`).
+- Shared command/response buffer: `0xA000` (40 KiB) physically contiguous uncached RAM (`0x17000000` via `QSEE-MAP`, cleanly outside `gpu.fth`'s SMMU window `0x03400000..0x03BFFFFF`, `REAR-RAM` `0x16000000..0x16FFFFFF`, Camera `0x14000000`, and ADSP `0x15000000`).
+- Read-only QSEE listeners (`forth/rpmbro.fth`, `QSEE-LISTEN-ON`): registers `0x000B` (Time), `0x2000` (RPMB read-only), and `0x3000` (SSD read-only) **before** the first Keymaster key-blob op (`KM-BEGIN`), because live MSM8992 TZ issues a read-only `RPMB_READ` (`0x102`, 25 frames, JEDEC `0x0004` `AUTH_DATA_READ`) on the first key op. `RPMB_WRITE` (`0x103`) and `SSD_WRITE` (`0x203`) are unconditionally rejected, and `EXT_CSD[179]` is verified `== 3` before any RPMB transfer and unconditionally restored to `0` (User Data Area) in `CATCH`.
 - **Never unload** the `keymaster` TA (the stock bullhead kernel explicitly forbids unloading it).
 
 ### 3.3 Keymaster 1 QTI TA Wire Protocol
@@ -171,7 +172,8 @@ Decoded directly from `vendor/lib64/hw/keystore.msm8992.so` (`0x2a5c`–`0x4308`
 |---|---|---|
 | `web/crypto.fth` + `web/crypto64.fth` | Unified `ESSIV-KEY` / `ESSIV-ENCRYPT` / `ESSIV-DECRYPT` (`ESSIV-SIZE = 0x4E0`) with ARMv8 CE `ESSIV-ENC64`/`ESSIV-DEC64` + `V-WIPE` | `node test/crypto.js arm essiv`, `node test/crypto.js arm gcm`, `node test/essblock.js` |
 | `forth/fdecryp.fth` | `PBKDF2-1`, `SCRYPT` (NEON `SALSA-CORE` + `XOR-BLK` + `WIPE64` + `'FDE-PET`), `FDE-CBC-UNWRAP` (ARMv8 CE AES-128-CBC + `V-WIPE`) | `node test/fde-crypto.js` (NIST AES-128-CBC, RFC 7914 scrypt, Android `N=32768 r=8 p=2`) |
-| `forth/qsee.fth` | `QSEE-SMC` (5-arg indirect SMC returning `x0..x3`), `QSEE-MAP` (`0x16000000`), `QSEE-LOOKUP`, `QSEE-SEND`, `KM-VERSION`, `KM-SET-VER`, `KM-SIGN`, `KM-ABORT` | `node test/fde.js` wire-accurate Keymaster 1.0 TA mock + live read-only `QSEE-LOOKUP` & `KM-VERSION` probe |
+| `forth/qsee.fth` | `QSEE-SMC` (5-arg indirect SMC returning `x0..x3`), `QSEE-MAP` (`0x17000000`), `QSEE-LOOKUP` (`x3=app_id`), `QSEE-REG`/`QSEE-UNREG`/`QSEE-CONT`, `QSEE-SEND` listener loop, `KM-VERSION`, `KM-SET-VER`, `KM-SIGN`, `KM-ABORT` | `node test/fde.js` (14/14, including `0x2000` listener callback) + live Nexus 5X probes (`app_id=3`, `api=1.0`, `ta=1.10`, `SetVersion=0`, `RPMB_READ 0x102` callback observed) |
+| `forth/rpmbro.fth` | Strictly read-only QSEE listeners (`RPMB 0x2000` read-only with `req_type` & `EXT_CSD[179]` interlocks, `Time 0x000B`, `SSD 0x3000` read-only) | Code-audited read-only interlocks; live `RPMB_READ` (`0x102`, 25 frames, `req_type=0x0004`) observed on Nexus 5X |
 | `forth/fde.fth` | `FDE-META`, `FDE-MAP`/`FDE-UNMAP`, `FDE-UNLOCK` (requires Keymaster KDF 3..5, verifies cipher + ext4 superblock), `FDE-LOCK`, `FDE-DRIVE` | `node test/fde.js` (13/13 passing: metadata, wrong PIN, right PIN, 9,001B ext4 read, full wipe on lock) |
 
 ---

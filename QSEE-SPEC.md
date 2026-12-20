@@ -11,18 +11,20 @@ All multi-byte integers are little-endian unless explicitly noted (JEDEC RPMB 51
 MSM8992 TrustZone accepts 32-bit yielding SMCs (`bit 30 = 0`, `bit 31 = 0`) and rejects 64-bit SMCs (`0x42...`).
 - **Registers in:** `x0` = SMC Function ID, `x1` = `arginfo`, `x2..x4` = `args[0..2]`, `x5` = `args[3]` (if `nargs <= 4`) or physical address of `uint32_t extra[]` containing `args[3..nargs-1]` (if `nargs > 4`), `x6` = `0` (session ID).
 - **Interrupt retry:** While `x0 == 1` (`TZ_INTERRUPTED`), re-issue `smc #0` preserving `x0` and `x6` (session ID).
-- **Registers out:** `x0` = SMC status (`0` = OK), `x1` = QSEE result (`0` = `QSEOS_RESULT_SUCCESS`, `1` = `QSEOS_RESULT_INCOMPLETE` / listener request), `x2` = response type (`0xEE01` = `APP_ID`, `0xEE02` = `LISTENER_ID`, `0xEE03` = `APP_STATE_ID`), `x3` = payload (listener ID when `x2 == 0xEE02`).
+- **Registers out:** `x0` = SMC status (`0` = OK), `x1` = QSEE result (`0` = `QSEOS_RESULT_SUCCESS`, `1` = `QSEOS_RESULT_INCOMPLETE` / listener request, `0xFFFFFFFF` = not found/error), `x2` = response type (`0xEE01` = `APP_ID`, `0xEE02` = `LISTENER_ID`, `0xEE03` = `APP_STATE_ID`), `x3` = payload (`app_id` when `x2 == 0xEE01`, `listener_id` when `x2 == 0xEE02`, app state `2=LOADED` when `x2 == 0xEE03`).
 - **Arginfo bitfield:** `nargs` in `[3:0]`; 2-bit type for `arg[k]` in `[5+2k : 4+2k]` where `0`=`VAL`, `1`=`BUF_RO`, `2`=`BUF_RW`, `3`=`BUFVAL`.
 
-| Call | `x0` (SMC ID) | `x1` (`arginfo`) | Arguments |
+| Call | `x0` (SMC ID) | `x1` (`arginfo`) | Arguments (live-verified on MSM8992) |
 |---|---:|---:|---|
-| `TZ_OS_APP_LOOKUP_ID` | `0x32000103` | `0x0022` (2: `BUF_RW`, `VAL`) | `name_phys`, `name_len` -> `x1 = app_id` when `x2 == 0xEE01` |
+| `TZ_OS_APP_LOOKUP_ID` | `0x32000103` | `0x0022` (2: `BUF_RW`, `VAL`) | `name_phys`, `name_len` -> `x1=0, x2=0xEE01, x3=app_id` (`3` for `"keymaster"`) |
+| `TZ_OS_APP_GET_STATE_ID` | `0x32000104` | `0x0001` (1: `VAL`) | `app_id` -> `x1=0, x2=0xEE03, x3=2` (`LOADED`) |
 | `TZ_APP_QSAPP_SEND_DATA_ID` | `0x30000101` | `0x0885` (5: `VAL`, `BUF_RW`, `VAL`, `BUF_RW`, `VAL`) | `app_id`, `req_phys`, `req_len`, `extra = {rsp_phys, rsp_len}` |
-| `TZ_OS_REGISTER_LISTENER` | `0x32000101` | — | Register listener ID + uncached shared buffer (for Track B) |
-| `TZ_OS_CONTINUE_BLOCKED_REQ` | `0x30000102` | — | Resume blocked TA command after servicing listener `x3` |
+| `TZ_OS_REGISTER_LISTENER_ID` | `0x32000201` | `0x0083` (3: `VAL`, `BUF_RW`, `VAL`) | `listener_id`, `sb_phys`, `sb_len` -> `x0=0, x1=0` |
+| `TZ_OS_DEREGISTER_LISTENER_ID` | `0x32000202` | `0x0001` (1: `VAL`) | `listener_id` -> `x0=0, x1=0` |
+| `TZ_OS_LISTENER_RESPONSE_HANDLER_ID` | `0x32000203` | `0x0002` (2: `VAL`, `VAL`) | `listener_id`, `status` (`0`=OK) -> resumes blocked TA (`x1=0, x2=0xEE01` or next `x1=1, x2=0xEE02`) |
 
 **Memory & lifecycle rules:**
-- Shared command/response buffer must be physically contiguous uncached RAM (`709` attribute) **outside** GPU/Camera/Wi-Fi DMA windows (e.g. `0x16000000`, mapped by `QSEE-MAP` in `forth/qsee.fth`).
+- Shared command/response buffer must be physically contiguous uncached RAM (`709` attribute) **outside** GPU (`0x03400000..0x03BFFFFF`), Camera (`0x14000000`, `0x16000000..0x16FFFFFF`), ADSP (`0x15000000`), and Wi-Fi DMA windows (e.g. `0x17000000`, mapped by `QSEE-MAP` in `forth/qsee.fth`).
 - Execute `dsb sy` before and after `smc #0`.
 - **Never unload** the `keymaster` TA (the stock bullhead kernel explicitly forbids unloading it).
 
@@ -49,9 +51,11 @@ Response begins immediately at `buf + req_len` with `rsp_len = 0xA000 - req_len`
 3. **`KEYMASTER_SET_VERSION` (`0x207`)** — does **not** require QSEE listeners:
    - Req (24B): `[+0x00] 0x207`, `[+0x04] 0x100` (KM 1.0), `[+0x08] 1`, `[+0x0C] 1`, `[+0x10] 1`, `[+0x14] 1`
    - Rsp: `[+0x00] s32 status`
-4. Android's Keymaster HAL waits for `sys.listeners.registered == "true"` **only after** `GetVersion` and `SetVersion`.
-   - `KM_TAG_NO_AUTH_REQUIRED` keys (such as Android FDE's RSA-2048 signing key) run `BEGIN`/`UPDATE`/`FINISH` without Gatekeeper or RPMB writes.
-   - Auth-bound keys (`KM_TAG_USER_SECURE_ID` + `KM_TAG_AUTH_TOKEN` `0x900003EA`) and key deletion (`0x10D`/`0x10E`) require the **RPMB (`0x2000`)** and **Time (`0x000B`)** listeners.
+4. Android's Keymaster HAL waits for `sys.listeners.registered == "true"` **only after** `GetVersion` and `SetVersion`, and **live Nexus 5X testing confirmed why**:
+   - Even for `KM_TAG_NO_AUTH_REQUIRED` FDE keys (raw 1,408-byte QCOM KM1 blob; Android 8.1's `android.hardware.keymaster@3.0-impl.so` bridges via `SoftKeymasterDevice::SetHardwareDevice(keymaster1_device*)` without re-wrapping the blob), the **very first** key-blob operation (`0x109` `get_key_characteristics` or `0x10F` `begin`) triggers a read-only **`RPMB_READ` (`0x102`, 25 frames, JEDEC `req_type = 0x0004` `AUTH_DATA_READ`)** via listener `0x2000` (`r1=1, r2=0xEE02, r3=0x2000`).
+   - If listener `0x2000` is **not** registered before that first key op, the TA fails the first op with `-8` and caches the failure, returning `-24` (`-0x18`) on all subsequent key ops (even if `0x2000` is registered later), while still verifying key-blob integrity (`-33` / `-0x21` on any 1-bit flip).
+   - Register the strictly read-only listeners (`QSEE-LISTEN-ON` in `forth/rpmbro.fth`: `0x000B` Time, `0x2000` RPMB read-only, `0x3000` SSD read-only) **after** `KM-VERSION`/`KM-SET-VER` and **before** the first `KM-BEGIN` or `get_key_characteristics`.
+   - Auth-bound keys (`KM_TAG_USER_SECURE_ID` + `KM_TAG_AUTH_TOKEN` `0x900003EA`) and key deletion (`0x10D`/`0x10E`) additionally require writable RPMB (`0x103`) and Time (`0x000B`) listeners (Track B).
 
 ### 3.2 Command Table
 | `cmd_id` | Operation | Notes |

@@ -272,21 +272,36 @@ CREATE MK-IDX 1 ALLOT
   DUP 113 = IF DROP 0 MK-RSP @ ! -1 EXIT THEN          \\ KEYMASTER_ABORT
   DROP -10 MK-RSP @ ! -1 ;
 
+VARIABLE MK-LST-REG   0 MK-LST-REG !
+VARIABLE MK-LST-HIT   0 MK-LST-HIT !
+: MK-MOCK-LST ( id -- st ) 2000 = IF 1 MK-LST-HIT +! 0 ELSE -1 THEN ;
+
 : MOCK-QSEE-SMC ( a b c d kinds fn res -- err )
   MK-RES ! MK-FN ! MK-K ! MK-D ! MK-C ! MK-B ! MK-A !
-  MK-FN @ 32000103 = IF                                \\ TZ_OS_APP_LOOKUP_ID
+  MK-FN @ 32000103 = IF                                \\ TZ_OS_APP_LOOKUP_ID (live MSM8992: r1=0 r2=EE01 r3=app_id)
     MK-K @ 22 = 0= IF -1 MK-FAIL EXIT THEN
-    MK-B @ 9 =  MK-A @ PHYS S" keymaster" DROP 9 EQUAL? AND IF 42 EE01 0 MK-OK EXIT THEN
+    MK-B @ 9 =  MK-A @ PHYS S" keymaster" DROP 9 EQUAL? AND IF 0 EE01 42 MK-OK EXIT THEN
     -1 0 0 MK-OK EXIT THEN
+  MK-FN @ 32000201 = IF                                \\ TZ_OS_REGISTER_LISTENER_ID
+    MK-K @ 83 = 0= IF -6 MK-FAIL EXIT THEN
+    MK-A @ 2000 = IF 1 MK-LST-REG ! THEN  0 0 0 MK-OK EXIT THEN
+  MK-FN @ 32000202 = IF                                \\ TZ_OS_DEREGISTER_LISTENER_ID
+    MK-A @ 2000 = IF 0 MK-LST-REG ! THEN  0 0 0 MK-OK EXIT THEN
+  MK-FN @ 32000203 = IF                                \\ TZ_OS_LISTENER_RESPONSE_HANDLER_ID
+    MK-K @ 2 =  MK-A @ 2000 = AND  MK-B @ 0= AND 0= IF -7 MK-FAIL EXIT THEN
+    MK-TA-CMD IF 0 EE01 42 MK-OK ELSE -4 MK-FAIL THEN EXIT THEN
   MK-FN @ 30000101 = IF                                \\ TZ_APP_QSAPP_SEND_DATA_ID
     MK-K @ 885 = 0= IF -2 MK-FAIL EXIT THEN
     MK-A @ 42 = 0= IF -3 MK-FAIL EXIT THEN
     MK-B @ PHYS MK-REQ !  MK-C @ MK-RLEN !
     MK-D @ PHYS DUP @ PHYS MK-RSP !  4 + @ MK-RSLEN !
-    MK-TA-CMD IF 0 0 0 MK-OK ELSE -4 MK-FAIL THEN EXIT THEN
+    MK-REQ @ @ 10F =  MK-LST-REG @ AND  MK-LST-HIT @ 0= AND IF
+      1 EE02 2000 MK-OK EXIT THEN                      \\ simulate live RPMB listener pause on first BEGIN
+    MK-TA-CMD IF 0 EE01 42 MK-OK ELSE -4 MK-FAIL THEN EXIT THEN
   -5 MK-FAIL ;
 
 ' MOCK-QSEE-SMC 'QSEE-SMC !
+' MK-MOCK-LST 'QSEE-LST !
 
 4000 BUFFER READ-BUF
 1000 BUFFER DIR-BUF
@@ -347,9 +362,10 @@ q.stdout.on('data', d => got += d); q.stderr.on('data', d => process.stderr.writ
   await say('HEX', '');
   await say('FDE-META', /FDE v1 \.3 size=90C.*cipher=aes-cbc-essiv:sha256.*kdf=5 N=1<<A r=1<<3 p=1<<1 km_blob=32/s, 'FDE-META parses metadata header');
   await say('CHECK-WIPED .', '-1', 'FDE-META wipes footer after print');
-  await say('KM-OPEN . KM-APP @ .', '-1 42', 'QSEE-LOOKUP finds keymaster TA');
+  await say('KM-OPEN . KM-APP @ .', '-1 42', 'QSEE-LOOKUP finds keymaster TA (r3=app_id)');
   await say('KM-VERSION . . . . .', '0 1 1 1 0', 'KEYMASTER_GET_VERSION wire protocol');
   await say('KM-SET-VER .', '0', 'KEYMASTER_SET_VERSION wire protocol');
+  await say('2000 17015000 5000 QSEE-REG .', '-1', 'TZ_OS_REGISTER_LISTENER_ID registers RPMB 0x2000');
 
   // Before unlock: userdata is ciphertext, ext4 must fail
   await say('EXT-MOUNT .', '0', 'locked userdata rejected by ext4');
@@ -359,8 +375,8 @@ q.stdout.on('data', d => got += d); q.stderr.on('data', d => process.stderr.writ
   await say('CHECK-WIPED .', '-1', 'keys wiped after wrong PIN');
   await say('EXT-MOUNT .', '0', 'userdata still locked after wrong PIN');
 
-  // Right PIN must unlock via scrypt #1 -> QSEE Keymaster TA -> scrypt #2 -> DEK unwrap -> ext4 superblock verify
-  await say('S" 8026" FDE-UNLOCK .', '-1', 'correct PIN unlocks FDE volume');
+  // Right PIN must unlock via scrypt #1 -> QSEE Keymaster TA (with RPMB listener callback) -> scrypt #2 -> DEK unwrap -> ext4 superblock verify
+  await say('S" 8026" FDE-UNLOCK . MK-LST-HIT @ .', '-1 1', 'correct PIN unlocks FDE volume (and serviced RPMB 0x2000 callback)');
   await say('READ-SECRET', `2329 ${wantHash}`, 'ext4 reads 9001-byte /secret.bin byte-for-byte');
 
   // Lock must restore DRIVE and wipe all keys
