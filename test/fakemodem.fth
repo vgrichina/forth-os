@@ -107,12 +107,13 @@ VARIABLE #NOT-OK
   SM 1FF000 + 100 ERASE  434F5424 SM 1FF000 + !  2 SM 1FF008 + !
   10000 SM 1FF020 + !  20000 SM 1FF02C + !   20000 SM 1FF050 + !  10000 SM 1FF05C + !
   54525024 SM 10000 + !  20 SM 1000C + !   54525024 SM 20000 + !  20 SM 2000C + !
+  1 SM D0 1A30 + + !  31000 SM D4 1A30 + + !  10 SM D8 1A30 + + !  5 SM 31000 + !  9 SM 31004 + !   \ its sizes: not the usual ones
   1 SM C0 + !  30000 SM C4 + !  1000 SM C8 + !  0 SMEM-LOCK ! ;  \ the general heap: 55 and 14D are for us to make
 CREATE F-CH 14 ALLOT               \ the channel as the modem sees it
 VARIABLE F-OPEN
 : MAKE-CH  ( -- )
-  55 SMEM-ITEM 20 = SWAP 30000 SM + = AND NOT-OK  14D SMEM-ITEM 60 = SWAP 30020 SM + = AND NOT-OK
-  SM 3002C + @ 49 = NOT-OK  SM C4 + @ 30080 = NOT-OK  SM C8 + @ F80 = NOT-OK  SMEM-LOCK @ 0= NOT-OK
+  55 SMEM-ITEM 28 = SWAP 30000 SM + = AND NOT-OK  14D SMEM-ITEM B8 = SWAP 30028 SM + = AND NOT-OK
+  SM 3003C + @ 49 = NOT-OK  SM C4 + @ 300E0 = NOT-OK  SM C8 + @ F20 = NOT-OK  SMEM-LOCK @ 0= NOT-OK
   9 SM 30004 + !                   \ it runs, its channels are ready
   D 800 ITEM, DUP S" IPCRTR" ROT SWAP MOVE  3 OVER 14 + !  0 SWAP 18 + !
   11 28 ITEM, DUP F-CH 4 + ! 14 + DUP F-CH !  1 SWAP !

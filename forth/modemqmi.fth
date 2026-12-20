@@ -34,12 +34,16 @@ FD484180 PHYS CONSTANT SMEM-LOCK
     SMEM @ + OVER ERASE DSB  1 R@ ! DSB
     DUP SMEM @ C4 + +!  NEGATE SMEM @ C8 + +! DSB
   ELSE DROP THEN  R> DROP  0 SMEM-LOCK ! DSB ;
-\ 8 cells of states, and of each for 3 readers which bits ring. We want 49 of the modem's
+\ A cell of state for each part, and for each of them and each reader which bits ring. How
+\ many of both the bootloader has noted in item 1A3, else 3 and 8. We want 49 of the modem's
+: SIZES    ( -- readers parts ) 1A3 SMEM-ITEM 8 U< IF DROP 3 8 ELSE DUP @ SWAP 4 + @ THEN ;
+: EVEN     ( cells -- bytes ) 1+ 2 / 8 * ;
 : GREETING ( -- )
   SMEM @ 0= IF SMEM-ON 0= IF S" no shared memory" ERROR THEN THEN
-  55 20 SMEM-NEW  14D 60 SMEM-NEW
-  55 SMEM-ITEM 20 U< SWAP 0= OR  14D SMEM-ITEM 60 U< SWAP 0= OR OR IF S" no room for a greeting" ERROR THEN
-  49 14D SMEM-ITEM DROP C + ! DSB ;
+  SIZES 2DUP 20 U< SWAP 20 U< AND 0= IF S" an odd greeting" ERROR THEN
+  DUP EVEN 55 SWAP SMEM-NEW  * EVEN 14D SWAP SMEM-NEW
+  55 SMEM-ITEM SIZES NIP EVEN = 0= SWAP 0= OR  14D SMEM-ITEM SIZES * EVEN = 0= SWAP 0= OR OR IF S" no room for a greeting" ERROR THEN
+  49 14D SMEM-ITEM DROP SIZES DROP 4 * + ! DSB ;
 \ Bits that say how far each side is, ours and then its: 1 it runs, 8 its channels are ready
 : GREET    ( -- )
   SMEM @ 0= IF EXIT THEN
@@ -118,7 +122,7 @@ VARIABLE IO-FILE   VARIABLE IO-WRITES
   IF DUP 4 + @ OPEN-AT - SWAP 8 + @ 9 LSHIFT OPEN-SIZE FITS? ELSE DROP 0 THEN ;
 : IO       ( a -- )
   DUP @ 9 LSHIFT IO-FILE @ COPY-OF +  OVER 4 + @ PHYS  ROT 8 + @ 9 LSHIFT >R
-  IO-WRITES @ IF SWAP R@ #WRITTEN +! THEN  R> COPY DSB ;
+  IO-WRITES @ IF SWAP R@ #WRITTEN +! THEN  R> MOVE DSB ;
 : MOVE-FILE ( -- error ) \ first look at all pieces, then move them
   CALLER DUP IF NIP EXIT THEN DROP IO-FILE !
   2 BYTE-OF DUP 2 U< 0= IF DROP 2 EXIT THEN IO-WRITES !

@@ -467,7 +467,7 @@ registration. Its memory is 9000000..F400000, its loader 1A000000, the files it 
 1A400000..1AE00000. It reads and writes its files only in those copies: the storage is never written, and its changes are
 lost at power-off. MODEM-RUN is the only way to start it: it is off afterwards whatever happens, once per restart, and
 wants SIM-OUT first. S7 is its own rail; S1, S2 and L12 are shared and never switched off. On the phone its files,
-rails, clocks and its small loader have been tried, the modem itself has not been started yet. Test: `node test/modem.js`.
+rails, clocks and its small loader work; the modem itself takes its start (once so far), but has not answered yet. Test: `node test/modem.js`.
 
 ### Not tried on the phone yet
 
