@@ -36,7 +36,7 @@ keyboard (`KEYS-ON`). An error in between skips both.
     base    core boot arm64 lang phone text font glass touch usb console trap keys stitch64 stitch
             fastfind watchdog remote parts
     parts   rails: rpm | storage: emmc ext4 files | sound: adsp sound64 mix64 | mic | gpu | sensors | motor: buzz
-            | disk: ramdisk fat | commander: nctap | start: show
+            | cores: heat cores smp (starts none) | disk: ramdisk fat | commander: nctap | start: show
 
 The watchdog comes before `remote.fth`, so that it also covers the start of USB. USB needs no interrupt of
 its own: `TICK` calls `POLL` from the timer, also while the parts load.

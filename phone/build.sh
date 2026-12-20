@@ -20,13 +20,14 @@ node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.f
   '\ PART rails' rpm.fth  '\ PART storage' emmc.fth ext4.fth files.fth \
   '\ PART sound' $sound mix64.fth  '\ PART mic' $mic \
   '\ PART gpu NATIVE-ON' gpu.fth  '\ PART sensors NATIVE-ON' sensors.fth  '\ PART motor NATIVE-ON' buzz.fth \
+  '\ PART cores NATIVE-ON' heat.fth cores.fth smp.fth \
   '\ PART disk' ramdisk.fth $G/fat.fth  '\ PART commander' nctap.fth  '\ PART start' $G/show.fth
 (dd if=../build/bootvm64 bs=4096 conv=sync 2>/dev/null; cat $G/forth.img) > $G/forth.bin
 cd ..
 
 put() { d=$1; shift; for f; do [ ! -f "$f" ] || files="$files $d/=$f"; done; }
 files="$(ls phone/*.fth) phone/readme.txt disk/hello.fth disk/demo.mod disk/teapot.fth disk/mandel.fth disk/paint.fth disk/orbs.fth"
-put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/camera.fth forth/nap.fth forth/heat.fth forth/cores.fth forth/smp.fth build/nc/write.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
+put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/camera.fth forth/nap.fth forth/heat.fth build/nc/write.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
 put new phone/new/*.fth
 put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth
 put bt phone/bt/*.fth forth/bt.fth

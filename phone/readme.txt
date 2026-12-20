@@ -29,7 +29,7 @@ forth-os on a Nexus 5X
 
   bt.fth        Bluetooth devices nearby, it only listens
   new           camera, nfc, torch, nap (until power or volume is pressed)
-  sys           cores.fth smp.fth heat.fth: more CPU cores, from the prompt
+  new/cores.fth: one picture by 1, 2, 3 and 4 CPU cores; from the prompt: 1 CORE-ON
 
   10Quit leads to the prompt, a tap there leads back here.
 

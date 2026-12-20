@@ -1,6 +1,7 @@
 \ smp.fth: how the cores of the MSM8992 are started, for cores.fth.
 \     1 CORE-ON .                    1 to 3: the small ones (Cortex-A53), like the first
-\     4 CORE-ON .                    4 and 5: the big ones (Cortex-A57), in a part of their own
+\ 4 and 5, the big ones (Cortex-A57), have a rail and a clock of their own. Their start is here, but
+\ has never run: without  -1 BIG-TOO !  it is refused, and the word does the job on core 0.
 \ As Google's kernel does (cpu_ops.c, scm-boot.c, cpu_pwr_ctl.c, spm_devices.c): the secure
 \ firmware is told where the core is to begin, then we close its power switches in steps and
 \ take it out of reset. There is no PSCI. Once on, a core stays on; without work it sleeps
@@ -12,20 +13,20 @@ HEX
 \ b.eq 1b; str w0,[x23,#16]!; mov w22,w1
 CODE BOOT-SMC 2A1603E0 294016E1 29410EE4 B94012E2 D2800006 D4000003 F100041F 54FFFFC0 B8010EE0 2A0103F6 ;
 : GRANTED?     ( error result -- f ) SWAP 0= AND 0= 0= ;
-: CAN-BOOT? ( -- f ) \ does the firmware take 64 bit calls, and this one?
-  82000601 0 0 0 1 C2000601 BOOT-SMC GRANTED?  2000111 0 0 0 1 42000601 BOOT-SMC GRANTED? AND ;
-\ Arguments 4 to 6 are 64 bits each in memory: which cluster of clusters; unused; cold
+\ This firmware refuses 64 bit calls (42000601 gives -1), so all are 32 bit ones, see scm.c
+: CAN-BOOT? ( -- f ) 2000111 0 0 0 1 82000601 BOOT-SMC GRANTED? ;    \ does it know the call below?
+\ Arguments 4 to 6 are 32 bits each in memory: which cluster of clusters; unused; cold
 \ start, and for us, not for the secure side
 HERE 3F + -40 AND DUP 40 + HERE - ALLOT CONSTANT BOOT-ARGS
 : TELL-ENTRY ( core entry -- ok? )
-  BOOT-ARGS 40 ERASE  1 BOOT-ARGS !  -1 BOOT-ARGS 8 + !  -1 BOOT-ARGS C + !  3 BOOT-ARGS 10 + !
+  BOOT-ARGS 40 ERASE  1 BOOT-ARGS !  -1 BOOT-ARGS 4 + !  3 BOOT-ARGS 8 + !
   BOOT-ARGS 40 CLEAN-OUT
   SWAP 4 U/MOD SWAP 1 SWAP LSHIFT SWAP 1 SWAP LSHIFT   \ bits: core, cluster
-  BOOT-ARGS ORIGIN + 6 42000111 BOOT-SMC DROP 0= ;
+  BOOT-ARGS ORIGIN + 6 2000111 BOOT-SMC DROP 0= ;
 \ One register, F911210C, only the firmware may touch. Bit 0 wakes a cache that sleeps
 : L2-KICK  ( f -- )
-  F911210C 0 0 0 1 C2000501 BOOT-SMC SWAP IF 2DROP EXIT THEN  -2 AND OR
-  F911210C SWAP 0 0 2 C2000502 BOOT-SMC 2DROP ;
+  F911210C 0 0 0 1 82000501 BOOT-SMC SWAP IF 2DROP EXIT THEN  -2 AND OR
+  F911210C SWAP 0 0 2 82000502 BOOT-SMC 2DROP ;
 
 : MICROS   ( n -- ) HZ F4240 / 1+ * TICKS BEGIN 2DUP TICKS SWAP - U< UNTIL 2DROP ;
 VARIABLE REGS-AT                     \ a block of registers
@@ -53,7 +54,9 @@ VARIABLE REGS-AT                     \ a block of registers
   79 4 2 REG  7D 4 2 REG             \ memory
   3D 4 0 REG  3C 4 1 REG  C 4 0 REG  8C 4 0 REG           \ clamps, reset, power is up
   0 L2-KICK ;
+VARIABLE BIG-TOO  0 BIG-TOO !
 : MSM-START ( core entry -- ok? )
+  OVER 3 > BIG-TOO @ 0= AND IF 2DROP 0 EXIT THEN
   OVER 10000 * F908B004 + PHYS @ FF AND 8C = IF 2DROP -1 EXIT THEN   \ on already: wait for it
   CAN-BOOT? 0= IF 2DROP 0 EXIT THEN
   OVER SWAP TELL-ENTRY 0= IF DROP 0 EXIT THEN

@@ -452,9 +452,17 @@ command, shows the start of what it printed, and forgets the driver. So an error
 `n WANTED !` at the prompt presses button n. BACKLIGHT! in `light.fth` sets the brightness, 20 to FFF;
 LOUDER in `louder.fth` the volume, in dB, for all programs, never above the 16 dB below full we tested.
 
+### More cores
+
+Core 0 owns the prompt, the drivers and compiling. The others are Forth VMs with stacks of their own on the same
+dictionary (`cores.fth`), asleep in WFE until ON-CORE or EVERYWHERE gives them a word; CLAIM hands out work. A
+fault ends only the job, heat pauses jobs, TICK stops jobs whose words are gone. If a core is off, core 0 does
+its job. The firmware takes only 32-bit secure calls. The big cores need a supply of their own: `smp.fth` refuses
+them unless BIG-TOO is set. Test: `node test/cores.js`.
+
 ### Not tried on the phone yet
 
-`nap.fth` (light off, CPU asleep), `cores.fth` and `smp.fth` (the other five cores) have only run
+`nap.fth` (light off, CPU asleep) and starting a core with `smp.fth` have only run
 on the emulator, against fake registers made from reading the kernel's source. Half way:
 
 - `bt.fth`: the chip starts, takes its firmware and says 4.2; no scan yet.

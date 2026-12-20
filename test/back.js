@@ -21,7 +21,7 @@ const { phone, computer, sleep } = require('./phone.js');
       check(await until(panels, 6000), 'a tap leads back') || console.log(screen());
     }
     check(/ 5 +ok|\n5 +ok/.test(await say('2 3 + .')), 'Forth over USB');
-    for (const f of ['light', 'nfc', 'camera', 'nap', 'heat cores smp'])  {
+    for (const f of ['light', 'nfc', 'camera', 'nap', 'heat'])  {
       let s = ''; for (const x of f.split(' ')) s += await say(`NATIVE-ON INCLUDE /sys/${x}.fth`, 2500);
       check(!/\?|fault|THROW/i.test(s.replace(/INCLUDE \S+/g, '')) && s.includes('ok'), f + ' load') || console.log(JSON.stringify(s)); }
     check(/\n0 0 0 0 0 0 0 0 +ok/.test(await say('.S')), 'nothing is left on the stack');
