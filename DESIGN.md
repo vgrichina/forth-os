@@ -497,7 +497,7 @@ on the emulator, against fake registers made from reading the kernel's source. H
   At 838 Mbit/s a wire lines got lost, for seconds at a time, and red and blue changed places below them: it sends at 614.
   The CSID counts spoilt packets at 8898; such pictures are left out. The averages are at physical 14400000..14800000.
   Which way up it is and how the colours look is still to be judged in light.
-- `new/rear.fth`: the rear camera answers and runs at 30 pictures a second without errors; nobody has looked at a real picture yet.
+- `new/rear.fth`: the rear camera answers and runs at 30 pictures a second without errors. In a dim room both are darker and paler than under Android.
   It uses physical 16000000..17000000, F00000 in it is a page table the VFE cannot reach. The lens motor stays off.
 
 On the disk they are in `new` and `sys`. Nothing of them runs unless it is opened.

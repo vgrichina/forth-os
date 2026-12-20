@@ -51,13 +51,13 @@ What works there, all of it driven from Forth, written from the source of Linux 
 | screen, touch, buttons, USB prompt | yes |
 | storage | reads only, by design |
 | GPU | a cube at 60 pictures a second, Doom, Quake |
-| sound, microphone, vibration motor | yes |
+| sound, microphone, vibration motor | yes, with a voice recorder |
 | tilt, compass, light, pressure, proximity | yes |
 | Wi-Fi | joins a WPA2 network, fetches plain web pages |
 | Bluetooth | lists what is near, no connections |
 | torch, coloured light, battery, heat | yes |
 | CPU cores | the four small ones; the two big ones stay off |
-| cameras | both live; nobody has judged the rear one's picture yet |
+| cameras | both live, without noise; still dark and pale in a dim room |
 | NFC | notices cards; reads nothing from them |
 | modem | starts, only to listen; nothing useful yet |
 
