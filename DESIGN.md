@@ -460,6 +460,15 @@ fault ends only the job, heat pauses jobs, TICK stops jobs whose words are gone.
 its job. The firmware takes only 32-bit secure calls. The big cores need a supply of their own: `smp.fth` refuses
 them unless BIG-TOO is set. Test: `node test/cores.js`.
 
+### The modem
+
+`modem.fth` and `modemqmi.fth`, loaded by hand, only to listen: there are no words for texts, calls, data or
+registration. Its memory is 9000000..F400000, its loader 1A000000, the files it shares 1A200000, copies of its partitions
+1A400000..1AE00000. It reads and writes its files only in those copies: the storage is never written, and its changes are
+lost at power-off. MODEM-RUN is the only way to start it: it is off afterwards whatever happens, once per restart, and
+wants SIM-OUT first. S7 is its own rail; S1, S2 and L12 are shared and never switched off. On the phone its files,
+rails, clocks and its small loader have been tried, the modem itself has not been started yet. Test: `node test/modem.js`.
+
 ### Not tried on the phone yet
 
 `nap.fth` (light off, CPU asleep) and starting a core with `smp.fth` have only run
@@ -477,6 +486,7 @@ On the disk they are in `new` and `sys`. Nothing of them runs unless it is opene
 USB host waits until the core is stable and there is a safe mode to boot and recover: see SAFE-MODE.md.
 
 A web browser is designed, not built: see BROWSER.md.
+
 A program's words are forgotten when it ends, but a radio chip goes on, and takes seconds to start. So `phone/sys/reside.fth`
 keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to
 physical 14000000..14400000.

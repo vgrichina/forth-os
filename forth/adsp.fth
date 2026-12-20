@@ -83,14 +83,18 @@ VARIABLE DSP-RUNS
 
 \ --- what we share with it: a partition of the shared memory, $PRT ---
 \ 20 of header, then items: mark A5A5 + type * 10000, size, two paddings, 0, data
+\ The modem has the same: modemqmi.fth sets PART-AT, CH-KIND and BELL for it, and back
 VARIABLE PART-AT
-: FIND-PART ( -- ok? ) \ for the processors 0, us, and 2
-  SMEM @ 0= IF SMEM-ON 0= IF 0 EXIT THEN THEN
-  SMEM @ 1FF000 + DUP @ 434F5424 = 0= IF DROP 0 EXIT THEN    \ $TOC, a list at the end
-  DUP 8 + @ 20 MIN SWAP 20 + SWAP FOR
-    DUP C + @ DUP 20000 = SWAP 2 = OR IF
-      @ SMEM @ + PART-AT ! R> DROP  PART-AT @ @ 54525024 = EXIT THEN
-  30 + NEXT DROP 0 ;
+VARIABLE CH-KIND  1 CH-KIND !            \ kind of channel: 1 the ADSP's, 0 the modem's
+VARIABLE BELL  100 BELL !          \ the bit that interrupts the other side
+: PART-OF  ( processor -- ok? ) \ what it shares with us, processor 0
+  SMEM @ 0= IF SMEM-ON 0= IF DROP 0 EXIT THEN THEN
+  SMEM @ 1FF000 + DUP @ 434F5424 = 0= IF 2DROP 0 EXIT THEN   \ $TOC, a list at the end
+  DUP 8 + @ 20 MIN SWAP 20 + SWAP FOR          ( processor entry )
+    2DUP C + @ DUP 10 RSHIFT + FFFF AND = IF   \ two halves, one of them 0
+      NIP @ SMEM @ + PART-AT ! R> DROP  PART-AT @ @ 54525024 = EXIT THEN
+  30 + NEXT 2DROP 0 ;
+: FIND-PART ( -- ok? ) 2 PART-OF ;
 : SHARED   ( type -- a u | 0 0 )
   10 LSHIFT A5A5 OR >R  PART-AT @ 20 +
   BEGIN DUP PART-AT @ DUP C + @ + U< WHILE
@@ -111,15 +115,16 @@ VARIABLE CHAN                      \ the one in use: ours, its, our data, its da
 : CH-US    ( -- a ) CHAN @ @ ;
 : CH-IT    ( -- a ) CHAN @ 4 + @ ;
 : CH#      ( -- n ) CHAN @ 10 + @ ;
-: DSP-TELL ( -- ) DSB 100 F900D008 PHYS ! ;
-: DSP-WAIT ( xt -- f ) \ until it gives true, for 2 seconds at most
-  TICKS >R BEGIN PET DUP EXECUTE IF R> 2DROP -1 EXIT THEN TICKS R@ - HZ 2* U< 0= UNTIL R> 2DROP 0 ;
+: DSP-TELL ( -- ) DSB BELL @ F900D008 PHYS ! ;
+VARIABLE WAITS  HZ 2* WAITS !      \ ticks: how long we wait for the other side, 2 seconds
+: DSP-WAIT ( xt -- f ) \ until it gives true, for that long at most
+  TICKS >R BEGIN PET DUP EXECUTE IF R> 2DROP -1 EXIT THEN TICKS R@ - WAITS @ U< 0= UNTIL R> 2DROP 0 ;
 : CH-WHOLE ( n -- n | -1 ) \ its name appears first, its state and ring only later
   DUP E + SHARED NIP 28 =  OVER 152 + SHARED NIP 0= 0= AND 0= IF DROP -1 THEN ;
 : CH-FIND  ( a u -- n | -1 ) \ in the list of 40 channels
   D SHARED DROP DUP 0= IF NIP NIP 1- EXIT THEN
   40 FOR ( a u entry )
-    >R 2DUP R@ SWAP SAME? IF DUP R@ + C@ 0= R@ 18 + @ FF AND 1 = AND ELSE 0 THEN
+    >R 2DUP R@ SWAP SAME? IF DUP R@ + C@ 0= R@ 18 + @ FF AND CH-KIND @ = AND ELSE 0 THEN
     IF 2DROP R> 14 + @ R> DROP CH-WHOLE EXIT THEN  R> 20 +
   NEXT 2DROP DROP -1 ;
 : CH-STATE ( n -- ) \ 0 closed, 1 opening, 2 open
@@ -142,7 +147,7 @@ VARIABLE CH>                       \ how far we have written
 CREATE CH-HEAD 0 , 0 , 0 , 0 , 0 ,
 : CH-SEND  ( a u -- )
   DUP 14 + TICKS >R BEGIN DUP CH-ROOM > WHILE
-    TICKS R@ - HZ U< 0= IF S" the ADSP does not listen" ERROR THEN REPEAT R> 2DROP
+    TICKS R@ - WAITS @ U< 0= IF S" the other side does not listen" ERROR THEN REPEAT R> 2DROP
   CH-US 10 + @ CH> !  DUP CH-HEAD !  CH-HEAD 14 CH-PUT  CH-PUT
   DSB CH> @ CH-US 10 + !  DSB 1 CH-US 8 + C!  DSP-TELL ;
 : CH-LEFT  ( -- n ) CH-IT 10 + @ CH-IT C + @ - DUP 0< IF CH# + THEN ;
