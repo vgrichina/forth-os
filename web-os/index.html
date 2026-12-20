@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<!-- Forth in a page. Everything else is in vm/js.js and, as Forth source, in js.img: node test/js.js builds it -->
+<!-- Forth in a page. Everything else is in js.js and, as Forth source, in js.img and disk.img.
+     web-os/build.sh puts all files into build/page, for any web server. Nothing of the address is ever run -->
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width">
 <title>forth-os</title>
 <style>
-  body { background: #000; color: #ccc; font: 16px/1.2 monospace }
-  pre::after { content: '\2588' }
+  body { margin: 0; height: 100vh; display: grid; place-items: center; background: #000; color: #ccc; overflow: hidden }
+  canvas { touch-action: none }
 </style>
-<pre>No Forth yet. If this stays: the server has to send the headers
-  Cross-Origin-Opener-Policy: same-origin
-  Cross-Origin-Embedder-Policy: require-corp
-and build/js.img must be there.</pre>
-<script src="../vm/js.js" data-image="../build/js.img"></script>
+<canvas width="640" height="400"></canvas>
+<pre>No Forth yet. It needs https or localhost, and a browser with shared memory and service workers.</pre>
+<script src="js.js" data-image="js.img"></script>

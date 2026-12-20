@@ -6,6 +6,8 @@ sh ../tools/hex.sh ../vm/x86.hex ../build/bootvm
 node ../tools/cross.js ../build/forth.img \
   core.fth boot.fth x86.fth lang.fth text.fth pc.fth console.fth guard.fth stitch86.fth stitch.fth source.fth ide.fth fat.fth
 
+sh ../web-os/build.sh     # JavaScript, see WEB.md: build/js.img for Node, build/page for a browser
+
 # AArch64: the VM, padded to 4 KB, and the image in one file
 sh ../tools/hex.sh ../vm/arm64.hex ../build/bootvm64
 arm() {

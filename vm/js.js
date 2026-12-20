@@ -1,8 +1,8 @@
 // bootvm for JavaScript: Forth VM for Node and for web pages. No drivers.
 // This file is the source, there is nothing to build. The same image as for the other
-// CPUs, in 64 MB of shared memory at offset 0:
-//   node vm/js.js build/js.img
-//   <script src="vm/js.js" data-image="build/js.img">
+// CPUs, in 128 MB of shared memory at offset 0, and only what is used costs any:
+//   node vm/js.js build/js.img [disk]
+//   <script src="js.js" data-image="js.img">
 //
 //   page or Node's main thread       a Worker, which may wait and loop for ever
 //   runs the JavaScript it is sent   the VM: t s r ip, at() put() push() pop()
@@ -101,7 +101,7 @@ function vm(mem, tell) {            // tell(js): the main thread runs it
 // The two threads
 {
   const start = (image, worker) => {
-    const mem = new SharedArrayBuffer(64 << 20);
+    const mem = new SharedArrayBuffer(128 << 20);
     new Uint8Array(mem).set(image);
     return worker(mem);
   };
@@ -115,7 +115,12 @@ function vm(mem, tell) {            // tell(js): the main thread runs it
     });
   } else if (typeof document === 'object') {
     const { src, dataset } = document.currentScript;
-    fetch(dataset.image).then(f => f.arrayBuffer()).then(image => start(new Uint8Array(image), mem => {
+    // Shared memory needs two headers. If the server does not send them sw.js adds them, from the second time on
+    if (!crossOriginIsolated) {
+      if (!sessionStorage.again) navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready)
+        .then(() => { sessionStorage.again = 1; location.reload(); });
+      onpageshow = e => e.persisted && setTimeout(() => location.reload());      // at a reload Chrome may bring this page back
+    } else delete sessionStorage.again, fetch(dataset.image).then(f => f.arrayBuffer()).then(image => start(new Uint8Array(image), mem => {
       const box = new Worker(src);
       Object.assign(globalThis, { mem, box });
       box.onmessage = e => globalThis.eval(e.data);

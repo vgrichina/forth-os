@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// The JavaScript platform, see WEB.md: builds build/js.img, types repl.in at it in Node and
+// The JavaScript platform, see WEB.md: types repl.in at build/js.img in Node and
 // compares with repl.out, then the words of native.fth threaded and stitched. Needs no QEMU.
-//   node test/js.js page      also in Chrome, headless, with a server of our own for that time
+// The page has test/web.js. Run web-os/build.sh first
 //   node test/js.js bench     some loops, threaded and stitched, in microseconds
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 process.chdir(__dirname + '/..');
 fs.mkdirSync('build', { recursive: true });
 const build = (img, ...more) => execFileSync('node', ['tools/cross.js', img, ...'core boot js lang'.split(' ').map(f => `forth/${f}.fth`),
-  'web-os/host.fth', 'forth/console.fth', 'web-os/ticks.fth', ...more, 'forth/start.fth']);
+  'web-os/host.fth', 'forth/text.fth', 'forth/font.fth', 'web-os/screen.fth', 'forth/console.fth', 'web-os/ticks.fth', ...more, 'forth/start.fth']);
 const file = (name, text) => (fs.writeFileSync(name, text), name);
 const result = (name, ok, got) => { if (!ok) console.log(got.slice(-1500)); console.log(ok ? 'PASS' : 'FAIL', name); process.exitCode |= !ok; };
 
@@ -27,15 +27,6 @@ const run = (img, text) => new Promise(done => {
   q.on('close', status => done([got.replace(/\r/g, ''), status]));
 });
 
-const WORDS = `HEX 55 CONSTANT EVERY  -40080FFF CONSTANT NOWHERE
-CODE MIX a b -- Math.imul(a^b>>3,a^b>>3) ;
-CODE CLZ a -- Math.clz32(a) ;
-CODE MYF* a b -- Number(BigInt(a)*BigInt(b)>>16n&0xFFFFFFFFn) ;
-CODE MY/ a b -- b?a/b:0 ;
-CODE 2W@ a -- D.getInt16(a,true) ;
-CODE SUM3 a b c -- a+b+c ;
-: #PIECE BEGIN PARSE-NAME OVER C@ 3B = 0= WHILE 2DROP REPEAT 2DROP ;   \\ there are none here
-`;
 // What only this platform has: errors of JavaScript, stacks that run away, REPLACE under stitched callers
 const OWN = `HEX NATIVE-OFF
 : DEEP1 1 >R RECURSE R> DROP ; ' DEEP1 CATCH . : DEEP2 1 RECURSE DROP ; ' DEEP2 CATCH .
@@ -56,43 +47,11 @@ const BENCH = `HEX CREATE SIEVE# 2000 ALLOT  VARIABLE AREA1  VARIABLE BEST
 NATIVE-OFF .( ${on === 'ON' ? 'stitched' : 'threaded'} us: ADD-LOOP BENCH SIEVE FIB ) ' ADD-LOOP TIMED ' BENCH TIMED ' SIEVE TIMED ' FIBS TIMED CR
 `).join('').replace(/\.\( (.*?) \)/g, '." $1 "');
 
-async function page() {                // the server adds a script that types and sends back what it sees
-  const http = require('http'), os = require('os');
-  const types = { html: 'text/html', js: 'text/javascript' };
-  const dir = fs.mkdtempSync(os.tmpdir() + '/js-page-');
-  const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  const script = `const keys = [...'2 3 + .', 'Enter', ...': LOOPS BEGIN AGAIN ; LOOPS', 'Enter'];
-    const press = (key, ctrlKey) => dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey }));
-    setTimeout(() => keys.forEach(k => press(k)), 1500); setTimeout(() => press('c', true), 2500);
-    setTimeout(() => fetch('/result', { method: 'POST', body: document.querySelector('pre').textContent }), 3500);`;
-  let box;
-  const got = await new Promise(done => {
-    const server = http.createServer((q, a) => {
-      const path = new URL(q.url, 'http://x').pathname;
-      a.setHeader('Cross-Origin-Opener-Policy', 'same-origin'); a.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
-      if (path === '/result') { let s = ''; q.on('data', d => s += d).on('end', () => { a.end(); finish(s); }); return; }
-      if (path === '/type.js') { a.setHeader('Content-Type', types.js); return a.end(script); }
-      if (!['/web-os/index.html', '/vm/js.js', '/build/js.img'].includes(path)) { a.statusCode = 404; return a.end(); }
-      a.setHeader('Content-Type', types[path.split('.').pop()] || 'application/octet-stream');
-      a.write(fs.readFileSync('.' + path)); a.end(path.endsWith('html') ? '<script src="/type.js"></script>' : '');
-    }).listen(0, '127.0.0.1', () => {
-      box = spawn(chrome, ['--headless=new', '--no-first-run', '--user-data-dir=' + dir, `http://127.0.0.1:${server.address().port}/web-os/index.html`]);
-      box.on('error', e => finish(String(e)));
-    });
-    const late = setTimeout(() => finish('no answer from the page'), 30000);
-    const finish = s => { clearTimeout(late); server.close(); server.closeAllConnections(); done(s); };
-  });
-  if (box.pid && box.exitCode === null) { box.kill(); await new Promise(r => box.on('close', r)); }
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
-  result('js page in Chrome', got.includes('5  ok') && got.includes('LOOPS\n^C'), got);
-}
-
 (async () => {
-  build('build/js.img');
   const [repl] = await run('build/js.img', fs.readFileSync('test/repl.in'));
   result('js repl', repl === fs.readFileSync('test/repl.out', 'utf8').replace(/^forth-os .*/, 'forth-os js'), repl);
 
-  build('build/js-native.img', file('build/js-words.fth', WORDS), 'test/native.fth', file('build/js-count.fth', 'DECIMAL #TESTS @ . ." words, " BAD# @ . ." bad" CR HEX\nNATIVE-OFF\n'),
+  build('build/js-native.img', 'test/nativejs.fth', 'test/native.fth', file('build/js-count.fth', 'DECIMAL #TESTS @ . ." words, " BAD# @ . ." bad" CR HEX\nNATIVE-OFF\n'),
     'test/native2.fth', file('build/js-own.fth', OWN));
   const [native] = await run('build/js-native.img', 'BYE\r');
   const want = ['70 words, 0 bad\n', 'CPU fault: RangeError: Offset is outside', 'Stack overflow\n-1 CPU fault: RangeError: Stack overflow\n-1',
@@ -103,5 +62,4 @@ async function page() {                // the server adds a script that types an
     build('build/js-bench.img', file('build/js-bench.fth', BENCH));
     console.log((await run('build/js-bench.img', 'BYE\r'))[0].match(/.* us: .*/g).join('\n'));
   }
-  if (process.argv.includes('page')) await page();
 })();

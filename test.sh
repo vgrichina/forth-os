@@ -8,6 +8,7 @@ node test/doompc.js & d=$!
 wait $a; x=$?; wait $b; y=$?; wait $c; z=$?; wait $d; t=$?
 node test/native.js arm & a=$!
 node test/native.js x86 & b=$!
+(node test/js.js && node test/native.js js && node test/web.js) & d=$!
 node test/doom.js & c=$!
-wait $a; v=$?; wait $b; w=$?; wait $c; s=$?
-exit $((x + y + z + v + w + s + t))
+wait $a; v=$?; wait $b; w=$?; wait $c; s=$?; wait $d; u=$?
+exit $((x + y + z + v + w + s + t + u))

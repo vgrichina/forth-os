@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Compare threaded and machine code, on QEMU's ARM board or PC: the words of native.fth
-// here, then random ones, then native2.fth. native.js arm|x86 seed repeats a run.
+// here, then random ones, then native2.fth; js in Node. native.js arm|x86|js seed repeats a run.
 // Run ./build.sh first.
 const { spawn, execFileSync } = require('child_process');
-const fs = require('fs');
+const fs = require('fs'), path = require('path');
 process.chdir(__dirname + '/../forth');
 const cpu = process.argv[2] || 'arm', x86 = cpu === 'x86';
 let seed = Number(process.argv[3] || Date.now() % 1e6);
@@ -46,7 +46,7 @@ function code(d, size, level, r) {
   }
   return [out.join(' '), d];
 }
-const N = 100;
+const N = +process.env.N || 100;
 let text = ': TUCKED SWAP OVER ; 5 V ! 7 W ! WIPE\n';
 // Each starts from the same memory
 for (let i = 0; i < N; i++) text += `: R${i} 5 V ! 7 W ! WIPE ${code(3, 5 + random(25), 0, 0)[0].replace(/(.{60,90}) /g, '$1\n  ')} CRC V @ W @ T;\n`;
@@ -61,17 +61,19 @@ SLOW TIMED ' BENCH TIMED / DECIMAL . ." times as fast" CR
 const dir = '../build/native-' + cpu, files = (list, d) => list.split(' ').map(f => `${d}${f}.fth`);
 fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(dir + '/random.fth', text);
-execFileSync('node', ['../tools/cross.js', dir + '/forth.img', ...files(x86 ? 'core boot x86 lang text pc console guard stitch86 stitch' : 'core boot arm64 lang virt console trap stitch64 stitch', ''),
-  ...files((x86 ? 'native86' : 'native64') + ' native', '../test/'), dir + '/random.fth', '../test/native2.fth', 'start.fth']);
-if (!x86) {
+const js = cpu === 'js';
+execFileSync('node', ['../tools/cross.js', dir + '/forth.img', ...js ? [...files('core boot js lang', ''), ...files('host text font screen console ticks', 'web-os/').map(f => fs.existsSync('../' + f) ? '../' + f : path.basename(f))]
+    : files(x86 ? 'core boot x86 lang text pc console guard stitch86 stitch' : 'core boot arm64 lang virt console trap stitch64 stitch', ''),
+  ...files((js ? 'nativejs' : x86 ? 'native86' : 'native64') + ' native', '../test/'), dir + '/random.fth', '../test/native2.fth', 'start.fth']);
+if (cpu === 'arm') {
   const vm = Buffer.alloc(4096); fs.readFileSync('../build/bootvm64').copy(vm);
   fs.writeFileSync(dir + '/forth.img', Buffer.concat([vm, fs.readFileSync(dir + '/forth.img')]));
 }
 // Apple's processors run ARM code themselves, which also tests that SYNC is right
 const own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
-const machine = x86 ? ['qemu-system-i386', '-kernel', '../build/bootvm', '-initrd', dir + '/forth.img']
+const machine = js ? ['node', '../vm/js.js', dir + '/forth.img'] : x86 ? ['qemu-system-i386', '-kernel', '../build/bootvm', '-initrd', dir + '/forth.img']
   : ['qemu-system-aarch64', '-M', 'virt', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53'], '-kernel', dir + '/forth.img'];
-const q = spawn(machine[0], [...machine.slice(1), '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { timeout: 50000 });
+const q = spawn(machine[0], [...machine.slice(1), ...js ? [] : ['-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']], { timeout: 50000 });
 let got = '', loops = 0, over;
 q.stdout.on('data', d => {
   got += d;
@@ -83,7 +85,7 @@ q.stderr.on('data', d => got += d);
 q.on('close', () => {
   got = got.replace(/\r/g, '');
   fs.writeFileSync(dir + '/out', got);
-  const missing = ['170 words, 0 bad\n', 'CPU fault: write to', ...x86 ? ['Stack overflow\n-1 Stack overflow\n-1'] : [], ...fs.readFileSync('../test/native.out', 'utf8').trim().split('\n')].filter(s => !got.includes(s));
+  const missing = [`${N + 70} words, 0 bad\n`, js ? 'CPU fault:' : 'CPU fault: write to', ...x86 ? ['Stack overflow\n-1 Stack overflow\n-1'] : [], ...fs.readFileSync('../test/native.out', 'utf8').trim().split('\n')].filter(s => !got.includes(s));
   if (missing.length) console.log(got.slice(-1500));
   console.log(missing.length ? 'FAIL' : 'PASS', cpu, 'native code', (got.match(/.* times as fast/) || [])[0], missing.join(' | '));
   process.exitCode = missing.length ? 1 : 0;

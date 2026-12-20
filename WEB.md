@@ -4,32 +4,37 @@ Here the OS runs inside a web page, or in Node. BROWSER.md is the opposite: a we
 
 The idea works. "Machine code" is the text of a JavaScript function, and the compiler that pastes pieces together
 pastes text. core.fth, boot.fth, lang.fth and console.fth run unchanged. What there is now has a prompt, Ctrl-C,
-errors and the stitcher; the rest of this file is a plan and says so.
+errors, the stitcher, and in a browser the commander with its disk; section 8 says what is still a plan.
 
-    node test/js.js               builds build/js.img and tests it, 2 seconds, no QEMU
-    node vm/js.js build/js.img    the prompt, BYE ends it
-    node test/js.js page          the same prompt in Chrome, headless
-    node test/js.js bench         the numbers below
+    sh web-os/build.sh && node tools/web.js    the page, http://localhost:8017/
+    node vm/js.js build/js.img                 the prompt in Node, BYE ends it
+    node test/js.js                            the prompt and the stitcher, no QEMU
+    node test/native.js js                     random words, threaded and stitched
+    node test/web.js                           the page, in headless Chrome
+    node test/js.js bench                      the numbers below
 
     vm/js.js          100 lines   the VM and its two threads      like vm/x86.hex
     forth/js.fth      170         CODE words, the stitcher        like x86.fth + stitch86.fth + stitch.fth
-    web-os/host.fth    50         keys, text, time                like pc.fth
-    web-os/ticks.fth   10         timer, errors                   like trap.fth
-    web-os/index.html  14         the page
+    web-os/host.fth               keys, shared cells              like pc.fth
+    web-os/screen.fth             text, pixels, pointer, time     like vga.fth
+    web-os/disk.fth               the disk, kept in IndexedDB
+    web-os/ticks.fth              timer, errors                   like trap.fth
+    web-os/sw.js                  the two headers, see 4
+    web-os/sys/                   the *code.fth files of the programs, in JavaScript
 
        page, or Node's main thread                       a Worker
       +-----------------------------+   text of JS     +--------------------------+
       | runs what it is sent.       | <--------------- | VM: t s r ip             |
       | Screen, keys, sound, GPU    |                  | may wait and loop for ever|
       +-------------+---------------+                  +-------------+------------+
-                    |     64 MB of shared memory, the base is 0      |
+                    |     128 MB of shared memory, the base is 0     |
                     +---- keys --> ring      cell 0 --> interrupt ---+
 
 ## 1 The VM
 
 **One SharedArrayBuffer, the same image, the same addresses.** Two views of it: Int32Array for stacks and cells
 that are always aligned, DataView for `@` and `!`, which take any address. An address outside is a RangeError, so a
-CPU fault comes for free; inside the 64 MB nothing is protected.
+CPU fault comes for free; inside the 128 MB nothing is protected.
 
 The VM has the 24 opcodes and, for machine code, what a CPU has: registers `t s r ip`, `at put push pop`, `run(xt)`,
 and `words`, the cache of compiled functions. There are no drivers. The page only runs text that it is sent, so even
@@ -123,7 +128,7 @@ The price is two headers, without which a page has no SharedArrayBuffer:
 |---|---|
 | Node | works, no headers |
 | own server, Netlify, Cloudflare Pages | a line of configuration each |
-| GitHub Pages | cannot send them. A service worker of some 20 lines can add them; the page then loads twice the first time. Not tried |
+| GitHub Pages, any plain server | cannot send them. web-os/sw.js, a service worker, adds them; the page loads twice the first time. Tested with `node tools/web.js 8018 bare`, not on a real host |
 | a file opened by double click | does not work: no Worker and no shared memory there. Use Node |
 
 Because the Worker never returns to its event loop, **no promise ever resolves in it** and no message arrives. All that
@@ -155,7 +160,7 @@ Forth and CODE in web-os/. The bridge stays TELL, shared memory and the interrup
 | keyboard | KeyboardEvent.code to PC scancodes, so SCAN works | some keys belong to the browser: Ctrl-W, F5 |
 | touch | pointer events into the cells touch.fth fills | |
 | sound | AudioWorklet reads a ring in shared memory, MIX fills it | starts only after a click |
-| disk | the FAT image in memory; the page saves changed blocks to IndexedDB | OPFS is faster, but opening a file is a promise. The browser may delete both |
+| disk | the FAT image in memory; from the first change on the page keeps it in IndexedDB | one page at a time saves. FRESH-DISK gives up the changes. The browser may delete it too. No SAVE of the whole system |
 | GPU | WebGL in the page, calls sent as a list in memory | WebGPU the same way; gpu.fth's Adreno code is of no use |
 | motion | DeviceMotionEvent; iPhones ask first | BEER in a browser |
 | cores | a Worker each on the same memory; JOB! JOB@ CLAIM with Atomics | below |
@@ -182,18 +187,33 @@ code finds a full stack at the next call.
 | step | lines | what one has then |
 |---|---|---|
 | 0 VM, CODE, stitcher, prompt | done | Node and a page |
-| 1 into build.sh, test.sh and native.js (random words) | 15 | JS is tested with every change |
-| 2 text screen, scancodes, service worker for the headers | 120 | a link to send |
-| 3 disk in memory, fat.fth, init.fth, nc.fth | 100 | the commander in a page |
-| 4 framebuffer, touch, saved disk | 150 | demos |
+| 1 into build.sh, test.sh and native.js (random words) | done | JS is tested with every change |
+| 2 text screen, scancodes, service worker for the headers | done | a link to send |
+| 3 disk in memory, fat.fth, init.fth, nc.fth | done | the commander in a page |
+| 4 framebuffer, touch, saved disk | done for the programs of the PC's disk | demos |
 | 5 sound | 80 | tracker, beeps |
 | 6 CODE words of Doom as JS | 250 | Doom in a page |
 | 7 cores | 150 | the ray tracer on all of them |
 | 8 Web Serial to the phone | 60 | the phone's prompt in a page |
 | 9 WebAssembly from the stitcher, if needed | 150 | |
 
-The counts of steps 1 to 9 are estimates. Tried so far: Node 24 and Chrome on a Mac. Not tried: Safari, Firefox, phones, any
+The counts of steps 5 to 9 are estimates. Tried so far: Node 24 and Chrome on a Mac. Not tried: Safari, Firefox, phones, any
 real host.
+
+### Programs
+
+| program | needs | in the page |
+|---|---|---|
+| hello, snake, rogue | text | yes, unchanged |
+| mandel, paint, teapot, orbs; asteroids, cogward, embers | pixels, keys, mouse, machine code | yes, unchanged; their *code.fth files are in web-os/sys |
+| tracker | sound | planned: Web Audio |
+| race, phone's cores | several cores | planned: one core first |
+| cube, ball, beer, compass, vader | GPU; tilt | planned: WebGL; mouse or arrows tilt |
+| phone's ray | cores, touch | planned |
+| voice, camera | microphone, camera | planned, only after the browser's question |
+| doom, quake | their data files | planned, from build/ on this computer only |
+
+Left out, as they are about the phone's hardware: torch, bt, nfc, wifi, rear, nap, hardware, sensors, modem.
 
 ## To decide
 
