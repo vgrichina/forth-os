@@ -13,7 +13,7 @@ PART battery, heat|works|BATTERY|/sys/light.fth|.BATTERY|HEAT|/sys/heat.fth|: T 
 PART sensors|works; all in sensors.fth|TILT||: T DECIMAL ACCEL ROT . SWAP . . ." /1000 g" ; T|LIGHT||: T DECIMAL LIGHT 1000 / . ." lux, " PRESSURE 100 / . ." hPa" ; T
 PART sound, motor|works|TUNE||: T SOUND-ON 0= IF S" no sound" ERROR THEN TUNE SOUND-OFF ; T|BUZZ||C8 BUZZ
 PART storage, sleep|storage works, sleep not tried|READ||: T S" system/build.prop" FILE-SIZE DUP 0< IF S" not found" ERROR THEN DECIMAL ." build.prop of Android has " . ." bytes" ; T|NAP|/sys/nap.fth|NAP
-PART torch, light|not tried; do not look into it|TORCH|/sys/light.fth|1 TORCH-LEVEL ! 1F4 TORCH|COLOUR|/sys/light.fth|FF0000 1F4 LED FF00 1F4 LED FF 1F4 LED
+PART torch, light|works; do not look into it|TORCH|/sys/light.fth|1 TORCH-LEVEL ! 1F4 TORCH|COLOUR|/sys/light.fth|FF0000 1F4 LED FF00 1F4 LED FF 1F4 LED
 PART NFC|not tried|CHECK|/sys/nfc.fth|: T ['] NFC-ON CATCH NFC-OFF THROW ." it answers" ; T|LISTEN|/sys/nfc.fth|F NFC
 PART Bluetooth|works; bt.fth lists devices|CHECK|/bt/bt.fth|: T 2FF7F044 @ IF S" bt.fth uses it" ERROR THEN BT-HELLO BT-OFF 0= IF ." step " BT-STEP @ . S" no answer" ERROR THEN ." it answers: " BT-ROM @ U. BT-SOC @ U. ; T|||
 PART camera's chip|works|CHECK|/sys/camera.fth|EYE-ID?|PATTERN|/sys/camera.fth|RAMP?

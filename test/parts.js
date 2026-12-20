@@ -1,4 +1,4 @@
-// node test/parts.js [case]: after phone/build.sh fake. An error is put into one driver after another: the prompt
+// node test/parts.js [case]: after phone/build.sh fake and phone/build.sh safe fake. An error is put into one driver after another: the prompt
 // over USB must be there, the part named, with file and line, and all else must work. See SAFE-MODE.md.
 const fs = require('fs'), { phone, computer, sleep } = require('./phone.js');
 process.chdir(__dirname + '/..');
@@ -36,6 +36,23 @@ async function run(name) {
   } catch (e) { check(false, e.stack); } finally { c.stop(); await sleep(50); p.stop(); if (part) fs.rmSync(file, { force: true }); }
   console.log(log.trim()); return bad;
 }
-(async () => { const names = process.argv.slice(2); let bad = 0, l = names.length ? names : Object.keys(CASES);
-  for (let i = 0; i < l.length; i += 4) bad += (await Promise.all(l.slice(i, i + 4).map(run))).reduce((a, b) => a + b, 0);
+// The image that loads nothing: parts by hand, one that fails and is loaded again
+async function safe() {
+  let bad = 0; const p = phone('parts-safe', 'build/safe-fake.bin', 'build/safe-fake.rd'), c = computer(p);
+  const say = async (s, ms = 1500) => { c.heard(); await c.type(s + '\r'); await sleep(ms); return c.heard().replace(/\r/g, ''); };
+  const check = (ok, what, s) => { console.log(ok ? 'ok  ' : 'FAIL', 'parts safe:', what); if (!ok) { bad++; console.log(s); } };
+  try {
+    await c.running(); await c.event(0x101); await c.event(0x201); await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
+    let s = await say('.PARTS'); check((s.match(/not loaded/g) || []).length === 10, 'nothing is loaded', s);
+    s = await say('LOAD nix'); check(/nix is no part/.test(s), 'it knows its parts', s);
+    s = await say('LOAD gpu'); check(/gpu +FAILED \S+ \? GPU line/.test(s), 'the GPU needs rails and storage', s);
+    s = await say('LOAD rails') + await say('LOAD storage'); check(/rails +ok/.test(s) && /storage +ok/.test(s), 'which load', s);
+    s = await say('LOAD gpu', 3000); check(/gpu +ok/.test(s), 'then the GPU too', s);
+    s = await say('REST', 6000) + await say('.PARTS .S'); check((s.match(/ ok\n/g) || []).length >= 10 && !/FAILED|not loaded/.test(s.split('.PARTS')[1]), 'then the rest', s);
+    await say('TYPE-IN COMMANDER', 5000); const v = p.read(0x40081000 + 0x118000, 4000).filter((_, i) => !(i & 1)).toString('latin1'); check(/10Quit/.test(v), 'and the commander', v);
+  } catch (e) { check(false, e.stack); } finally { c.stop(); await sleep(50); p.stop(); }
+  return bad;
+}
+(async () => { const names = process.argv.slice(2); let bad = 0, l = names.length ? names : [...Object.keys(CASES), 'safe'];
+  for (let i = 0; i < l.length; i += 4) bad += (await Promise.all(l.slice(i, i + 4).map(n => n === 'safe' ? safe() : run(n)))).reduce((a, b) => a + b, 0);
   process.exit(bad ? 1 : 0); })();

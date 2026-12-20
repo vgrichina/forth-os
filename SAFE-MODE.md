@@ -1,6 +1,6 @@
 # Safe mode: a design
 
-Step 1 of the order below is built: `forth/parts.fth`. The aim: whatever is broken, the phone (and the PC) starts far enough to say what it was and to
+Steps 1 and 2 of the order below are built: `forth/parts.fth`. The aim: whatever is broken, the phone (and the PC) starts far enough to say what it was and to
 repair it at the prompt. USB host waits for this.
 
     bootloader
@@ -86,16 +86,16 @@ Four ways in, from the softest to the one that always works:
 1. by itself, after a hang at the start (3.)
 2. volume down held at the start: `BUTTONS` is there as soon as `glass.fth` is. No waiting in a normal start
 3. `SAFE` at the prompt: leaves the commander, no restart
-4. `fastboot boot build/safe.img`: the base alone, built from the last commit that passed the tests. This helps when the
-   base itself is broken, which 1 to 3 cannot
+4. `fastboot boot build/safe.img` (built): all texts, but it loads no driver by itself. Keep the one of the last commit that
+   passed the tests: it helps when the base itself is broken, which 1 to 3 cannot
 
 It is the prompt, on screen and over USB, with the keyboard, and a few words:
 
-    SAFE MODE. The last start hung in: gpu
-    .PARTS .. what is there       LOAD gpu .. try one        REST .. all but the failed ones
-    COMMANDER .. if the disk is there
+    SAFE MODE. The last start hung in: gpu                  (the second sentence is still to come)
+    .PARTS .. what is there       LOAD gpu .. try one, also again       REST .. all that has not been tried
+    COMMANDER .. when disk and commander are there
 
-`LOAD` takes the part's text from the image, which is in memory anyway, or from a file if one was sent. So the way
+`LOAD` takes the part's text from the image, which is in memory anyway; from a file if one was sent is still to come. So the way
 to repair is the one of `CLAUDE.md`, at the live prompt:
 
     node tools/send.js forth/gpu.fth=/sys/gpu.fth        then:  LOAD gpu
@@ -123,7 +123,7 @@ on disk or in the clock chip's memory, so that a hang leads to the ROM without a
 ## Tests, on the emulator
 
 `node test/parts.js` puts an error into the first line, the middle or the last word of one part after another: each time
-the prompt answers over USB, `.PARTS` names part, file and line, and all others work. The emulator has no timer, so a
+the prompt answers over USB, `.PARTS` names part, file and line, and all others work. It also loads the parts by hand in `safe.img`. The emulator has no timer, so a
 loop ended with Ctrl-C was tried on the phone. To come: the note with a wrong check sum; hang, restart, safe mode,
 `LOAD` of a repaired file, commander; a stray write into the base; and all existing tests, as the normal start must not
 change. The emulator can keep memory through a restart, so the note can be tested there, but whether the phone keeps
@@ -132,9 +132,9 @@ it only the phone can say.
 ## Order
 
 1. done: USB and the keyboard first, parts, `.PARTS`      no more start without a prompt
-2. `safe.img`                                             a way in that does not depend on 1
+2. done: `phone/build.sh safe`, `LOAD`, `REST`           a way in that does not depend on 1
 3. try 1FF00000 on the phone, then the note               needs two restarts of the phone
-4. volume down, `SAFE`, `LOAD`, `REST`
+4. volume down, `SAFE` at the prompt, `LOAD` from a file
 5. the base read-only
 6. the PC
 

@@ -1,19 +1,22 @@
 #!/bin/sh
 # The commander for the phone: build/nc.img, with a disk of 64 MB in memory. Run ../build.sh first.
 # phone/build.sh fake   has a sound driver that only counts, for the emulator: build/nc-fake.*
+# phone/build.sh safe   loads no driver by itself, see SAFE-MODE.md: build/safe.*; safe fake: safe-fake.*
 # On the disk: this folder, demos/, the programs of disk/ that run here, and the data of Doom and
 # Quake if it is there. Run the image with: fastboot boot build/nc.img
 set -e
 cd "$(dirname "$0")/../forth"
 G=../build/nc; mkdir -p $G; out=../build/nc; sound="adsp.fth sound64.fth"; mic=mic.fth
-[ "$1" != fake ] || { out=../build/nc-fake; sound=../test/fakesnd.fth; mic=; }
+start=START-UP; [ "$1" != safe ] || { out=../build/safe; start=SAFE; shift; }
+[ "$1" != fake ] || { out=$out-fake; sound=../test/fakesnd.fth; mic=; }
 sed -e 's/S" DOOM" FIND/S" COMMANDER" FIND/' -e '/^0 VP/s/ MAIN$/ : START MAIN ;/' show.fth > $G/show.fth
+sed "s/^START-UP/$start/" parts.fth > $G/parts.fth
 sed -n '/--- a faster FIND/,/^NATIVE-OFF/p' load.fth > $G/fastfind.fth
 sed '/^\\ --- a system saved/,$d' fat.fth > $G/fat.fth                         # no SAVE here
 sed '/^\\ mov edx,ebx; pop eax/,/RELEASE ;/d' ../disk/sys/write.fth > $G/write.fth  # SECTOR! is in ramdisk.fth
 # A line from \ PART on is a part that may fail, see parts.fth; a word after its name runs first
 node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.fth text.fth font.fth glass.fth \
-  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth $G/fastfind.fth watchdog.fth remote.fth parts.fth \
+  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth $G/fastfind.fth watchdog.fth remote.fth $G/parts.fth \
   '\ PART rails' rpm.fth  '\ PART storage' emmc.fth ext4.fth files.fth \
   '\ PART sound' $sound mix64.fth  '\ PART mic' $mic \
   '\ PART gpu NATIVE-ON' gpu.fth  '\ PART sensors NATIVE-ON' sensors.fth  '\ PART motor NATIVE-ON' buzz.fth \
