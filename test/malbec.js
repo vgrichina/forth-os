@@ -12,7 +12,11 @@ const usb = read('forth/mtu32.fth').replace('11211000 PHYS','41211000 PHYS')
   .replace('11213E00 PHYS','41213E00 PHYS')
   .replace('\\ CDC ACM identity', read('test/mtu-fake.fth')+'\n\\ CDC ACM identity');
 fs.writeFileSync('build/usb.fth', usb);
-const files = 'core boot arm32 lang ../build/board ../build/usb ../test/fake32 console trap32 stitch32 stitch ../test/board32 ../test/host32 start';
+const bus = read('forth/i2c32.fth').replace('1001E000 PHYS','4131E000 PHYS')
+  .replace('11000180 PHYS','41400180 PHYS')
+  .replace(': BUS-WAIT', read('test/bus-fake.fth')+'\n: BUS-WAIT');
+fs.writeFileSync('build/bus.fth', bus);
+const files = 'core boot arm32 lang ../build/board ../build/usb ../build/bus parade32 ../test/fake32 console trap32 stitch32 stitch ../test/board32 ../test/host32 ../test/touch32 start';
 execFileSync('node', ['../tools/cross.js', '../build/board.img', ...files.split(' ').map(f => f+'.fth')], {cwd:'forth'});
 const vm = Buffer.alloc(4096);
 fs.readFileSync('build/bootvm32').copy(vm);
@@ -30,7 +34,7 @@ q.stdout.on('data', d => {
 q.stderr.pipe(process.stderr);
 q.on('close', status => {
   console.log(got);
-  const expected = ['board 0 ', '5  ok', '^C', '7  ok', 'CPU fault: read of', '8  ok', 'done 0 '];
+  const expected = ['touch 0 ', 'board 0 ', '5  ok', '^C', '7  ok', 'CPU fault: read of', '8  ok', 'done 0 '];
   const transfers = [...got.matchAll(/\[([^\]]*)\]/g)].map(m => m[1]);
   if (!transfers[0]?.includes('3C  ok') || !transfers[1]?.includes('43  ok')) process.exitCode=1;
   if (process.exitCode || status !== 0 || !expected.every(s => got.includes(s)) || got.includes(' ?')) process.exitCode=1;
