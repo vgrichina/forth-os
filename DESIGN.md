@@ -484,7 +484,7 @@ for mode, SIM and network. Two guards end it in time, also in a long copy or a h
 `nap.fth` (light off, CPU asleep) has only run
 on the emulator, against fake registers made from reading the kernel's source. Half way:
 
-- `bt.fth`: the chip starts, takes its firmware and says 4.2; and lists low energy devices; no connections.
+- `bt.fth`: the chip starts, takes its firmware and says 4.2; and lists what is near with names (it sends scan requests from a random address); no connections.
 - `nfc.fth`: the chip answers and looks for tags to the end; none was read yet.
 - `camera.fth`: the front camera, live on the screen at 28.4 pictures a second, 10 bits, averaged over time. The CPU makes the colours (12 ms a
   picture), the GPU enlarges them (6 ms). Two traps: the chip's pattern generator sends on four lanes, the sensor

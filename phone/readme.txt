@@ -27,7 +27,7 @@ forth-os on a Nexus 5X
   Not tried on a real phone before this disk was made. If one hangs, the
   phone restarts into its bootloader after some seconds; nothing is stored:
 
-  bt.fth        Bluetooth devices nearby, it only listens
+  bt.fth        Bluetooth devices nearby and their names; asks, never connects
   new           camera, nfc, torch, nap (until power or volume is pressed)
   new/cores.fth: one picture by 1, 2, 3 and 4 CPU cores; from the prompt: 1 CORE-ON
   new/ray.fth: mirror balls, ray traced by 1 to 4 CPU cores: a tap adds a core, on the bottom line it leaves

@@ -1,7 +1,9 @@
 \ bt.fth: the Bluetooth half of the QCA6174, Nexus 5X. Needs rpm.fth, and files.fth for the firmware.
 \     BT-UP .          power, speed, firmware of the phone's Android, reset: -1 if all went well
-\     4 SECS BLE-SCAN  listens for low energy devices; it only listens, nothing is sent
+\     4 SECS BLE-SCAN  looks for low energy devices, and asks each for its name
 \     .STRENGTHS       how strong each is; .DEVICES shows names, too, on the phone's screen only
+\ What it sends is scan requests, from a random address, and the inquiry of classic Bluetooth, which has
+\ no address at all. It never connects or pairs, and never tells the phone's own address.
 \ It hangs on a serial port, UART 2 of BLSP 2, and speaks HCI, the commands of every Bluetooth
 \ chip. After Qualcomm's msm_serial_hs.c, bluetooth-power.c and hw_rome.c, and the device tree.
 HEX
@@ -82,34 +84,112 @@ VARIABLE BT-JUNK                         \ bytes that are no event
     40 BT-BYTE DUP 0< IF 2DROP DROP 1 BT-JUNK +! 0 EXIT THEN
     OVER BT-EVENT + C!  1+  DUP 2 = IF NIP 1 EV@ 2 + SWAP THEN REPEAT 2DROP  0 EV@ ;
 
-\ --- devices nearby ---
-28 CONSTANT #BLE                         \ at most
-\ 0 address, 6 its kind, 7 used, 8 strength, C how often heard, 10 length of the name, 14 name
-CREATE BLES  #BLE 28 * ALLOT
-: BLE      ( i -- a ) 28 * BLES + ;
+\ --- what a number says. Lists: number, text, comma; what comes first counts more ---
+\ Numbers of the Bluetooth SIG: companies, and from FC00 on the services they have registered
+: IS       ( n -- ) DUP C, 8 RSHIFT C,  HERE 0 C,  2C PARSE ROT 2DUP C! DROP S, ;
+: WHAT-IS  ( n list -- a | 0 ) \ a counted text
+  BEGIN DUP W@ WHILE 2DUP W@ = IF NIP 2 + EXIT THEN  2 + COUNT + REPEAT 2DROP 0 ;
+CREATE MAKERS
+   4C IS Apple,         6 IS Microsoft,   75 IS Samsung,      E0 IS Google,      18E IS Google,
+   87 IS Garmin,       9E IS Bose,       12D IS Sony,         57 IS Harman,       CC IS Beats,
+   C4 IS LG,           65 IS HP,         27D IS Huawei,      38F IS Xiaomi,      171 IS Amazon,
+   67 IS GN,           89 IS GN,          55 IS Plantronics, 494 IS Sennheiser,  103 IS Bang & Olufsen,
+  5A7 IS Sonos,       65A IS Marshall,   4AD IS Shure,       7C9 IS Skullcandy,  CC2 IS Anker,
+   6B IS Polar,        D1 IS Polar,       9F IS Suunto,      304 IS Oura,        2B2 IS Oura,
+  3FF IS Withings,    1DA IS Logitech,   553 IS Nintendo,    55D IS Valve,       60F IS Signify,
+  1AB IS Meta,        58E IS Meta,       22B IS Tesla,       67C IS Tile,        8C3 IS Chipolo,
+  CCB IS Nothing,     72F IS OnePlus,    837 IS vivo,        9C6 IS Honor,       A12 IS Dyson,
+ FEED IS Tile,       FEEC IS Tile,      FD84 IS Tile,       FE33 IS Chipolo,    FE65 IS Chipolo,
+ FD5A IS Samsung,    FE9F IS Google,    FE95 IS Xiaomi,     FE07 IS Sonos,      FEBE IS Bose,
+ 0 C, 0 C,
+\ Appearances in steps of 40, with a few finer ones; 8000 + class of a classic device; services
+CREATE THINGS
+   83 IS laptop,       87 IS tablet,     3C1 IS keyboard,    3C2 IS mouse,       3C4 IS gamepad,
+  841 IS speaker,     941 IS earbud,     942 IS headset,     943 IS headphones,   40 IS phone,
+   80 IS computer,     C0 IS watch,      100 IS clock,       140 IS display,     180 IS remote control,
+  1C0 IS glasses,     200 IS tag,        240 IS key ring,    280 IS media player, 300 IS thermometer,
+  340 IS heart rate sensor,              380 IS blood pressure meter,            3C0 IS input device,
+  440 IS step sensor, 480 IS bicycle sensor,                 540 IS sensor,      580 IS light,
+  7C0 IS light,       840 IS audio device,                   880 IS audio source, 940 IS audio device,
+  8C0 IS vehicle,     A40 IS hearing aid, C80 IS scales,
+ FEED IS tag,        FEEC IS tag,       FD84 IS tag,        FE33 IS tag,        FE65 IS tag,
+ FD5A IS tag,        FCB2 IS tag,       FEAA IS beacon,     FD6F IS contact tracing,
+ 180D IS heart rate sensor,             1816 IS bicycle sensor,                 1818 IS bicycle sensor,
+ 1814 IS step sensor,                   1826 IS fitness machine,                1809 IS thermometer,
+ 181D IS scales,     181A IS climate sensor,                1812 IS input device,
+ 1854 IS hearing aid,                   184E IS audio device,                   1850 IS audio device,
+ 1853 IS audio device,                  1844 IS audio device,
+ 8001 IS computer,   8002 IS phone,     8003 IS network device,                 8004 IS audio or video device,
+ 8005 IS input device,                  8006 IS printer or camera,              8007 IS wearable,
+ 8008 IS toy,        8009 IS health device,                 180F IS device with battery,
+ 0 C, 0 C,
+
+\ --- devices nearby: a list without gaps ---
+80 CONSTANT #BLE   VARIABLE BLES#        \ at most, and now
+\ 0 address, 6 its kind, 8 strength, C when last heard, 10 maker, 14 what it is: counted texts, or 0
+\ 18 is the name complete?, 19 name, counted and clean
+CREATE BLES  #BLE 1+ 40 * ALLOT
+: BLE      ( i -- a ) 40 * BLES + ;
 : BLE-SAME? ( a1 a2 -- f ) 7 FOR OVER R@ 1- + C@ OVER R@ 1- + C@ = 0= IF R> 2DROP DROP 0 EXIT THEN NEXT 2DROP -1 ;
-: BLE-OF   ( kind+address -- a | 0 ) \ its entry, perhaps a new one
-  0 BEGIN DUP #BLE < WHILE
-    DUP BLE 7 + C@ 0= IF BLE >R  R@ 28 ERASE  R@ 7 MOVE  1 R@ 7 + C!  R> EXIT THEN
-    2DUP BLE BLE-SAME? IF NIP BLE EXIT THEN  1+ REPEAT 2DROP 0 ;
-: BLES#    ( -- n ) 0 #BLE FOR R@ 1- BLE 7 + C@ + NEXT ;
+: BLE-OF   ( address+kind -- a | 0 ) \ its entry, perhaps a new one at the end
+  0 BEGIN DUP BLES# @ < WHILE 2DUP BLE BLE-SAME? IF NIP BLE EXIT THEN  1+ REPEAT
+  DUP #BLE = IF 2DROP 0 EXIT THEN  1 BLES# +!  BLE >R  R@ 40 ERASE  R@ 7 MOVE  R> ;
+: BLE-DROP ( i -- ) -1 BLES# +!  BLES# @ OVER - SWAP BLE DUP 40 + SWAP ROT 40 * MOVE ;
+VARIABLE BLE-OLD   7530 BLE-OLD !        \ not heard for so many ms: gone
+: BLE-AGE  ( -- ) BLES# @ FOR R@ 1- BLE C + @ MS-SINCE BLE-OLD @ > IF R@ 1- BLE-DROP THEN NEXT ;
+: BLE-UP   ( i -- ) \ changes places with the one before
+  BLE >R  #BLE BLE R@ OVER 40 MOVE  R@ 40 - R@ 40 MOVE  R> 40 - 40 MOVE ;
+: BLE-SORT ( -- ) \ the strongest first; equal ones stay as they are
+  0 BEGIN DUP BLES# @ < WHILE
+    DUP BEGIN DUP IF DUP BLE 8 + @ OVER 1- BLE 8 + @ > ELSE 0 THEN WHILE DUP BLE-UP 1- REPEAT DROP
+  1+ REPEAT DROP ;
+\ The strength goes up and down by 10 dB even if nothing moves. So we keep a mean: 8 * (dBm + 128), 0 not known
+: HEARD    ( strength ble -- ) \ as it comes, a signed byte; 7F: not known
+  TICKS OVER C + !  8 + >R  80 XOR DUP FF = IF DROP ELSE
+    2* R@ @ ?DUP 0= IF DUP 4 * THEN DUP 2 RSHIFT - + R@ ! THEN R> DROP ;
+: DBM      ( ble -- n | 7F ) 8 + @ ?DUP IF 3 RSHIFT 80 - ELSE 7F THEN ;
+
 VARIABLE AD-END   VARIABLE AD-OF
-: BLE-NAME ( a n ble -- ) \ a, n: fields of length, kind, data; kinds 8 and 9 are a name
+: KNOWN    ( a | 0 field -- ) \ remember it, if it stands before what we have
+  AD-OF @ + >R  ?DUP IF R@ @ ?DUP IF MIN THEN R@ ! THEN R> DROP ;
+: MAKER    ( n -- ) MAKERS WHAT-IS 10 KNOWN ;
+: THING    ( n -- ) THINGS WHAT-IS 14 KNOWN ;
+: NAME+    ( c -- ) \ no control characters, no blanks in front; of UTF-8 one sign each, E2 is mostly a '
+  DUP 7E > IF DUP C0 < IF DROP EXIT THEN  E2 = IF 27 ELSE 2E THEN THEN
+  AD-OF @ 19 + >R  DUP R@ C@ IF 1F ELSE 20 THEN >  R@ C@ 1C < AND
+  IF R@ C@ 1+ DUP R@ C!  R@ + C! ELSE DROP THEN  R> DROP ;
+: AD-NAME  ( a n complete? -- ) \ a short form does not replace the whole one
+  DUP AD-OF @ 18 + C@ < IF 2DROP DROP EXIT THEN  ROT ROT
+  0 AD-OF @ 19 + C!  FOR COUNT NAME+ NEXT DROP  AD-OF @ 19 + C@ 0= 0= AND AD-OF @ 18 + C! ;
+: AD-FIELD ( a n kind -- )
+  DUP -2 AND 8 = IF 1 AND AD-NAME EXIT THEN
+  DUP -2 AND 2 = IF DROP 1 RSHIFT FOR DUP W@ DUP MAKER THING  2 + NEXT DROP EXIT THEN     \ services
+  OVER 2 < IF 2DROP DROP EXIT THEN
+  DUP 16 = IF 2DROP W@ DUP MAKER THING EXIT THEN                            \ what a service says
+  DUP 19 = IF 2DROP W@ DUP THING  -40 AND THING EXIT THEN                   \ appearance
+  FF = 0= IF 2DROP EXIT THEN                                                \ a company's own
+  3 > IF DUP @ 1502004C = IF DROP FEAA THING EXIT THEN THEN  W@ MAKER ;     \ iBeacons: anybody's
+: AD-FIELDS ( a n ble -- ) \ each: length, kind, data. The first that is broken ends it
   AD-OF !  OVER + AD-END !
   BEGIN DUP AD-END @ < WHILE
     COUNT 2DUP + AD-END @ > OVER 0= OR IF 2DROP EXIT THEN
-    OVER C@ -2 AND 8 = IF 2DUP 1- 14 MIN DUP AD-OF @ 10 + !  SWAP 1+ SWAP AD-OF @ 14 + SWAP MOVE THEN
-  + REPEAT DROP ;
+    2DUP + >R  1- SWAP COUNT ROT SWAP AD-FIELD  R> REPEAT DROP ;
 CREATE BLE-WHO 8 ALLOT
 : ADVERT   ( -- ) \ event 3E, 2: count, then kind, kind of address, address, length, data, strength
-  2 EV@ 2 = 0= IF EXIT THEN
+  2 EV@ 2 = 0= IF EXIT THEN                                \ the answer to a scan request looks the same
   3 EV@ BT-EVENT 4 + BEGIN OVER WHILE    ( reports a )
     BT-EVENT 1 EV@ 2 + + OVER -  DUP A < IF 2DROP DROP EXIT THEN
     OVER 8 + C@ A + < IF 2DROP EXIT THEN
     DUP 2 + BLE-WHO 6 MOVE  DUP 1+ C@ BLE-WHO 6 + C!
-    BLE-WHO BLE-OF ?DUP IF >R
-      1 R@ C + +!  DUP 8 + COUNT 2DUP R@ BLE-NAME  + C@ DUP 7F > IF 100 - THEN R> 8 + ! THEN
+    BLE-WHO BLE-OF ?DUP IF >R  DUP 8 + COUNT 2DUP R@ AD-FIELDS  + C@ R> HEARD THEN
     DUP 8 + C@ + A +  SWAP 1- SWAP REPEAT 2DROP ;
+: FOUND    ( -- ) \ 22, 2F, of classic ones: count, then address, 2 bytes, class, clock, strength; 2F: fields
+  2 EV@ 1 EV@ E / MIN BT-EVENT 3 + SWAP FOR                ( a )
+    DUP BLE-WHO 6 MOVE  0 BLE-WHO 6 + C!
+    BLE-WHO BLE-OF ?DUP IF >R
+      DUP E + 0 EV@ 2F = IF BT-EVENT 1 EV@ 2 + + OVER - ELSE 0 THEN R@ AD-FIELDS
+      DUP 9 + C@ 1F AND 8000 OR THING  DUP D + C@ R> HEARD THEN
+  E + NEXT DROP ;
 
 \ --- commands: 1, number, length, data ---
 CREATE BT-OUT 110 ALLOT   VARIABLE BT-TO
@@ -122,6 +202,7 @@ VARIABLE BT-STATUS                       \ 0 good; else the chip's reason; -1 no
 : BT-NEWS ( kind -- bits ) \ 2: the command is done. 1: an event of Qualcomm's own came
   DUP FF = IF DROP BT-EVENT BT-OWN 108 MOVE 1 EXIT THEN
   DUP 3E = IF DROP ADVERT 0 EXIT THEN
+  DUP 22 = OVER 2F = OR IF DROP FOUND 0 EXIT THEN
   DUP E = IF DROP 3 EV@ 4 EV@ 8 LSHIFT OR  BT-ASKED @ OVER 0= IF FC00 < 0= ELSE = DUP THEN
     SWAP DROP IF 5 EV@ BT-STATUS ! 2 ELSE 0 THEN EXIT THEN
   F = IF 2 EV@ DUP BT-STATUS ! 0= IF 0 ELSE 2 THEN ELSE 0 THEN ;
@@ -188,27 +269,39 @@ VARIABLE BT-STEP                         \ how far it came, for the case that it
 VARIABLE HCI-VERSION                     \ 6: Bluetooth 4.0, 7: 4.1, 8: 4.2
 : BT-VERSION? ( -- ok? ) 1001 BT[ ]HCI 6 EV@ HCI-VERSION ! ;
 
-\ --- listening ---
+\ --- listening and asking ---
 : BLE-LISTEN ( on? -- ok? ) 200C BT[ B, 0 B, ]HCI ;
+: BLE-MASK ( -- ok? ) \ a new random address for what we send, of the kind that nobody can resolve: 00 on top
+  2018 BT[ ]HCI 0= IF 0 EXIT THEN  B EV@ 3F AND BT-EVENT B + C!
+  2005 BT[ BT-EVENT 6 + 6 BS, ]HCI ;
 : BLE-ON   ( -- ok? ) \ half of the time, so that Wi-Fi has the antenna, too
-  BLES #BLE 28 * ERASE
+  0 BLES# !  0 BLE-LISTEN DROP           \ while it scans it takes no address
   C01 BT[ 7 FOR FF B, NEXT 3F B, ]HCI    \ events, with those of low energy
   2001 BT[ 1F B, 7 FOR 0 B, NEXT ]HCI AND
-  200B BT[ 0 B,  60 B, 0 B,  30 B, 0 B,  0 B, 0 B, ]HCI AND  \ passive, 1E of 3C ms
-  DUP IF DROP 1 BLE-LISTEN THEN ;
+  C45 BT[ 2 B, ]HCI DROP                 \ classic ones: with strength and name
+  BLE-MASK AND IF
+    200B BT[ 1 B,  60 B, 0 B,  30 B, 0 B,  1 B, 0 B, ]HCI  \ ask, 1E of 3C ms, from the random address
+    DUP IF DROP 1 BLE-LISTEN THEN ELSE 0 THEN ;
+: SEEK     ( -- ) \ 5 s of inquiry: classic ones that want to be found answer, and say their names
+  401 BT[ 33 B, 8B B, 9E B, 4 B, 0 B, ]BT DROP ;
+: BLE-OFF  ( -- ) 402 BT[ ]HCI DROP  0 BLE-LISTEN DROP ;
 : BLE-DO   ( ms -- ) BT-HEAR ?DUP IF BT-NEWS DROP THEN ;    \ one event, if one comes by then
+: BLE-FOR  ( ms -- ) TICKS BEGIN 14 BLE-DO 2DUP MS-SINCE > 0= UNTIL 2DROP ;
 : BLE-SCAN ( ms -- devices | -1 )
-  BLE-ON 0= IF DROP -1 EXIT THEN
-  TICKS >R BEGIN 14 BLE-DO DUP R@ MS-SINCE > 0= UNTIL R> 2DROP  0 BLE-LISTEN DROP  BLES# ;
+  BLE-ON 0= IF DROP -1 EXIT THEN  ['] BLE-FOR CATCH BLE-OFF THROW  BLE-SORT BLES# @ ;
 : .DBM     ( n -- ) DUP 7F = IF DROP ."    ? " EXIT THEN
   DUP 0< IF ."  -" NEGATE ELSE ."   " THEN BASE @ DECIMAL SWAP 2 U.R SPACE BASE ! ;
-: .STRENGTHS ( -- ) #BLE FOR #BLE R@ - BLE DUP 7 + C@ IF 8 + @ .DBM ELSE DROP THEN NEXT CR ;
-: .BAR     ( strength -- ) DUP 7F = IF DROP -64 THEN  64 + 0 MAX 4 / 14 MIN DUP FOR DB EMIT NEXT 14 SWAP - SPACES ;
-: .CLEAN   ( a n -- ) FOR COUNT DUP 20 7F WITHIN 0= IF DROP 2E THEN EMIT NEXT DROP ;
-: .BLE     ( ble -- ) \ strength, bar, name
-  DUP 8 + @ DUP .DBM .BAR SPACE  DUP 14 + SWAP 10 + @ DUP >R .CLEAN 14 R> - SPACES CR ;
+: .STRENGTHS ( -- ) BLES# @ FOR BLES# @ R@ - BLE DBM .DBM NEXT CR ;
+: .BAR     ( strength -- ) DUP 7F = IF DROP -64 THEN  64 + 0 MAX 4 / 10 MIN DUP FOR DB EMIT NEXT 10 SWAP - SPACES ;
+: .REST    ( -- ) 50 POS @ 50 MOD - SPACES ;                \ of the line
+: .KIND    ( ble -- ) \ only what it says itself: "Garmin watch", "Apple device", "tag"
+  DUP 10 + @ ?DUP IF COUNT TYPE SPACE THEN
+  DUP 14 + @ ?DUP IF COUNT TYPE ELSE DUP 10 + @ IF ." device" THEN THEN DROP ;
+: .BLE     ( ble -- ) \ strength, bar, name, kind
+  ATTR @ >R  DUP DBM DUP .DBM .BAR SPACE
+  DUP 19 + COUNT ?DUP IF F ATTR ! TYPE 2 SPACES ELSE DROP THEN  7 ATTR ! .KIND  .REST R> ATTR ! ;
 : BT-TALKS ( -- a ) \ what else sends output over USB, see remote.fth
   S" TALKING" FIND ?DUP 0= IF S" ECHO" FIND THEN 4 + @ EXECUTE ;
 BT-TALKS CONSTANT BT-TALK
 : .DEVICES ( -- ) \ muted over USB: names are other people's
-  ECHO @ BT-TALK @  0 ECHO ! 0 BT-TALK !  #BLE FOR #BLE R@ - BLE DUP 7 + C@ IF .BLE ELSE DROP THEN NEXT  BT-TALK ! ECHO ! ;
+  ECHO @ BT-TALK @  0 ECHO ! 0 BT-TALK !  BLES# @ FOR BLES# @ R@ - BLE .BLE NEXT  BT-TALK ! ECHO ! ;
