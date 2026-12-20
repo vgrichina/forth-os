@@ -1,10 +1,6 @@
-\ pak.fth: memory, the files in PAK0.PAK, the pictures of gfx.wad, and Quake's colors.
+\ pak.fth: the files in PAK0.PAK, the pictures of gfx.wad, and Quake's colors. PAK, HUNK,
+\ HUNK-END and SCRATCH are in memory.fth, or in phone/quake.fth.
 HEX
-\ --- memory, as offsets from the base ---
-\ The words of Quake are from 400000 on. The bootloader unpacks the PAK with the kernel:
-800000  CONSTANT PAK
-19E0000 CONSTANT HUNK                    \ TAKE takes from here, up to
-2970000 CONSTANT HUNK-END                \ the sources, at 297F000
 : FATAL    ( a u -- ) ERROR-HOOK ;
 : PAK?     PAK @ 4B434150 = 0= IF S" no PAK" FATAL THEN ;  PAK?
 VARIABLE HUNK>  HUNK HUNK> !

@@ -136,7 +136,7 @@ VARIABLE IT-LIGHT                        \ at least that
 \ How light it is at a point: a ray goes down to the first face and looks at its samples
 VECTOR RAY                               \ its x and y stay the same
 : RAY-SIDE ( z plane -- f ) SWAP RAY 8 + ! RAY SWAP ABOVE ;
-: SAMPLE   ( surf s t -- light ) \ s and t count samples
+: LIGHT-SAMPLE   ( surf s t -- light ) \ s and t count samples
   2 PICK S.LIGHT @ 0= IF 2DROP DROP 0 EXIT THEN
   2 PICK S.SIZE @ * + OVER S.LIGHT @ +   ( surf a )
   0 4 FOR  2 PICK S.STYLES 4 R@ - + C@ DUP FF = IF DROP ELSE
@@ -147,7 +147,7 @@ VECTOR RAY                               \ its x and y stay the same
   DUP S.TEXTURE @ T.KIND @ IF DROP -1 EXIT THEN
   2 FOR RAY OVER R@ 1- AXIS-AT F>S OVER S.MIN R@ 1- 4 * + @ -  4 >>  DUP 2 PICK S.SIZE R@ 1- 4 * + @ U< 0= IF
     2DROP R@ 1 = IF DROP THEN R> DROP -1 EXIT THEN SWAP NEXT    ( t s surf )
-  ROT ROT SWAP SAMPLE ;
+  ROT ROT SWAP LIGHT-SAMPLE ;
 : NODE-LIGHT ( node -- light | -1 ) \ of one of the faces in its plane
   DUP 14 + W@ /SURF * SURFS +  SWAP 16 + W@ FOR
     DUP FACE-LIGHT DUP 0< 0= IF NIP R> DROP EXIT THEN DROP /SURF + NEXT DROP -1 ;
@@ -169,8 +169,8 @@ VECTOR RAY                               \ its x and y stay the same
 : DRAW-MDL ( -- )
   MODEL @ M.SIZE @ >R
   IT-TURNED V@ ROT FNEGATE ROT ROT BOX V!  BOX ANGLE-VECTORS      \ up is the other way than for the eye
-  AHEAD R@ @ STANCE V*  ASIDE R@ 4 + @ FNEGATE STANCE 10 + V*  ALOFT R@ 8 + @ STANCE 20 + V*
-  AHEAD R@ C + @ IT-AT STANCE 30 + V*+  ASIDE R@ 10 + @ FNEGATE STANCE 30 + DUP V*+
+  FORWARD R@ @ STANCE V*  ASIDE R@ 4 + @ FNEGATE STANCE 10 + V*  ALOFT R@ 8 + @ STANCE 20 + V*
+  FORWARD R@ C + @ IT-AT STANCE 30 + V*+  ASIDE R@ 10 + @ FNEGATE STANCE 30 + DUP V*+
   ALOFT R> 14 + @ STANCE 30 + DUP V*+  PLACE-IT
   IT-AT LIGHT-AT IT-LIGHT @ MAX  #LIT @ FOR  R@ 1- 4 * LIT-BY + @      ( light source )
     DUP L.AT IT-AT BOX V-  L.RADIUS @ BOX VLENGTH F- F>S 0 MAX + NEXT
@@ -227,15 +227,15 @@ VARIABLE SEED
   R@ /DOT 0 FILL  R@ P.KIND !  NOW @ F+ R@ P.DIES !  R> ;
 : SPREAD   ( vector n half to -- ) \ each of the 3 and a random part: 0..n-1 less half
   3 FOR 3 PICK @  3 PICK RND 3 PICK - S>F F+ OVER !  4 + >R >R >R 4 + R> R> R> NEXT 2DROP 2DROP ;
-VECTOR ZERO
+VECTOR ZERO-VECTOR
 : BURST    ( at -- ) \ a rocket explodes
   400 FOR  5 S>F R@ 1 AND IF BURSTS ELSE BURSTS2 THEN NEW-DOT
     6F OVER P.INK !  4 RND S>F OVER P.RAMP !
-    2DUP P.AT 20 10 ROT SPREAD  ZERO 200 100 3 PICK P.SPEED SPREAD DROP NEXT DROP ;
+    2DUP P.AT 20 10 ROT SPREAD  ZERO-VECTOR 200 100 3 PICK P.SPEED SPREAD DROP NEXT DROP ;
 : SPLAT    ( at -- ) \ a tarbaby
   400 FOR  1.0 9 RND 8 AND S>F F# 0.05 F* F+ R@ 1 AND IF SPLATS ELSE SPLATS2 THEN NEW-DOT
     6 RND R@ 1 AND IF 42 ELSE 96 THEN + OVER P.INK !
-    2DUP P.AT 20 10 ROT SPREAD  ZERO 200 100 3 PICK P.SPEED SPREAD DROP NEXT DROP ;
+    2DUP P.AT 20 10 ROT SPREAD  ZERO-VECTOR 200 100 3 PICK P.SPEED SPREAD DROP NEXT DROP ;
 : SPRAY    ( at dir color n -- )
   DUP 400 = IF 2DROP DROP BURST EXIT THEN
   FOR  5 RND S>F F# 0.1 F* FALLS NEW-DOT           ( at dir color dot )

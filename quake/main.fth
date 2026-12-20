@@ -31,7 +31,7 @@ VARIABLE ARENA0>                         \ the arena before any level
   FIRST-GLOBALS G /GLOBALS COPIED  ENTS0 /ENT MANY-ENTS * 0 FILL  PLAYER /ENT + ENTS !
   MODELS /MODEL 100 * 0 FILL  2 #MODELS !  0 #STATICS !  0 #DOTS !  0 #MAIL !
   BEAMS /BEAM 8 * 0 FILL  LIGHT-LIST /LIGHT #LIGHTS * 0 FILL  STYLE-TEXTS 100 0 FILL
-  NOTES 100 0 FILL  0 MIDDLE-TILL !  SAVED SAVED> !  0 RUNNING !  1.0 NOW !  0 OVER? !  0 NEXT-LEVEL !  0 ONCE-MORE !  0 HURT ! 0 GAIN ! ;
+  HUSH  SAID-LINES 100 0 FILL  0 MIDDLE-TILL !  SAVED SAVED> !  0 RUNNING !  1.0 NOW !  0 OVER? !  0 NEXT-LEVEL !  0 ONCE-MORE !  0 HURT ! 0 GOLDEN ! ;
 : FILE-OF  ( z -- ) MAP-FILE S" maps/" +Z SWAP DUP ZLEN +Z S" .bsp" +Z DROP ;      \ MAP-FILE for this level
 : START-LEVEL ( -- ) \ the one that LEVEL-NAME names
   LEVEL-NAME FILE-OF
@@ -66,13 +66,13 @@ VARIABLE CHOICE   VARIABLE TAP-X   VARIABLE TAP-Y   \ a finger came down here, i
 
 \ --- how fast it is ---
 VARIABLE FRAMES   VARIABLE SINCE-WHEN         \ pictures, and since when
-VARIABLE THINKING  VARIABLE DRAWING  VARIABLE SHOWING        \ ticks spent
+VARIABLE THINKING  VARIABLE DRAWING  VARIABLE SHOWING  VARIABLE SOUNDING        \ ticks spent
 : TIMED    ( xt variable -- ) TICKS >R SWAP EXECUTE TICKS R> - SWAP +! ;
 : .TENTHS  ( n -- ) A U/MOD 0 U.R ." ." 0 U.R SPACE ;
 : .MSECS   ( variable -- ) DUP @ FRAMES @ 1 MAX U/MOD NIP HZ 2710 / U/MOD NIP .TENTHS 0 SWAP ! ;
 : .RATE    \ since the last time
   CR DECIMAL FRAMES @ 2710 *  TICKS SINCE-WHEN @ - HZ 3E8 / U/MOD NIP 1 MAX U/MOD NIP .TENTHS
-  ." pictures a second; ms each: think " THINKING .MSECS ." draw " DRAWING .MSECS ." show " SHOWING .MSECS
+  ." pictures a second; ms each: think " THINKING .MSECS ." draw " DRAWING .MSECS ." show " SHOWING .MSECS ." sound " SOUNDING .MSECS
   ." ; at " EYE V@ ROT F>S . SWAP F>S . F>S .
   HEX 0 FRAMES !  TICKS SINCE-WHEN ! ;
 
@@ -95,14 +95,14 @@ VARIABLE PLAYER-WANTS                    \ a number for .IMPULSE
 
 \ --- fingers: the left half is a stick, from where the finger goes down; the right one
 \ turns the eye as far as the finger moves. One that goes down in the corner at the bottom
-\ right also fires, and above it jumps ---
+\ right also jumps, and above it fires ---
 18 TABLE WERE                            \ for each of 2 fingers: where it was, FX FY, or 0; 1 + what it does
 VARIABLE STICK-X  VARIABLE STICK-Y       \ floats, -1.0 to 1.0 or more
 : FX       ( finger -- x ) 3 + W@ 10000 OR ;     \ as the phone is held, + 10000: never 0
 : FY       ( finger -- y ) 1+ W@ ;       \ from the bottom
 : LOOK-BY  ( dx dy -- ) \ pixels
   S>F F# 0.15 F* ANGLES +F!  NEGATE S>F F# 0.15 F* ANGLES 4 + +F! ;
-: BUTTON-AT ( x y -- 1+act | 0 ) SWAP 10640 < IF DROP 0 EXIT THEN 190 U/MOD NIP DUP 0= IF DROP 8 ELSE 1 = 7 AND THEN ;
+: BUTTON-AT ( x y -- 1+act | 0 ) SWAP 10640 < IF DROP 0 EXIT THEN 190 U/MOD NIP DUP 0= IF DROP 7 ELSE 1 = 8 AND THEN ;
 : GOES-DOWN ( x y -- 1+act | 0 ) \ the corner above on the right opens the menu; a gun in the bar is taken
   2DUP 2* 9 / F0 SWAP - TAP-Y !  10000 - 2* 9 / 35 - TAP-X !
   MENU? @ IF 2DROP 100 CHOICE ! 0 EXIT THEN

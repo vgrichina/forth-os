@@ -1,0 +1,20 @@
+\ quakesound.fth: a speaker for tests: takes the pieces of sound64.fth at its speed, keeps the last ones.
+HEX
+400000 CONSTANT HEARD-MOST               \ bytes, where the phone has the ring of the ADSP
+ORIGIN C0000000 AND 15000000 OR CONSTANT HEARD-RAM   HEARD-RAM PHYS CONSTANT HEARD-AT
+705 HEARD-RAM 2 BLOCKS  CODE SEE-IT D5033F9F D508871F D5033F9F D5033FDF ;  SEE-IT
+VARIABLE HEARD#   VARIABLE PIECES-SEEN   VARIABLE GAPS   VARIABLE BEGAN   VARIABLE HAS-SPEAKER  -1 HAS-SPEAKER !
+: FAKE-ON   HAS-SPEAKER @ DUP SOUND-LIVE ! ;
+: FAKE-PCM  ( rate channels -- ok? ) PCM-CH ! PCM-RATE !  0 QUEUED ! 0 PLAYED ! 0 HEARD# ! TICKS BEGAN !  -1 DUP PCM-LIVE ! ;
+: PIECE-TIME ( -- ticks ) HZ 3E8 / 2E * ;        \ 46 ms are 400 samples; a piece of 200 is half
+: FAKE-LEFT ( -- n ) \ each takes its time
+  BEGIN PLAYED @ QUEUED @ < TICKS BEGAN @ - PIECE-TIME 2 / U< 0= AND WHILE
+    1 PLAYED +!  PIECE-TIME 2 / BEGAN +! REPEAT
+  QUEUED @ PLAYED @ - ;
+: FAKE-PIECE ( a u -- )
+  QUEUED @ PLAYED @ = IF 1 GAPS +! TICKS BEGAN ! THEN
+  HEARD# @ OVER + HEARD-MOST > IF 0 HEARD# ! THEN
+  DUP >R HEARD-AT HEARD# @ + SWAP MOVE R> HEARD# +!  1 QUEUED +!  1 PIECES-SEEN +! ;
+: INSTEAD  ( xt xt' -- ) 2DUP ! 4 + 0 SWAP ! DROP ;        \ of a word made of cells
+' FAKE-ON ' SOUND-ON INSTEAD   ' FAKE-PCM ' PCM-ON INSTEAD
+' FAKE-LEFT ' PCM-LEFT INSTEAD   ' FAKE-PIECE ' PCM-PIECE INSTEAD

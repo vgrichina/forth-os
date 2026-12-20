@@ -21,11 +21,11 @@ VECTOR WALL                              \ the last upright one
 : BOUNCE-OFF ( speed normal bounce to -- ) \ bounce 1.0: along it, 1.5: partly back
   >R >R 2DUP V. R> F* FNEGATE ROT R@ V*+
   R> 3 FOR DUP @ FABS F# 0.1 F< IF 0 OVER ! THEN 4 + NEXT DROP ;
-: FITS?    ( n -- f ) \ does what BOUNCE-OFF made of wall n go into no other one?
+: FREE-OF?    ( n -- f ) \ does what BOUNCE-OFF made of wall n go into no other one?
   #WALLS @ FOR R@ 1- OVER = 0= IF NEW-SPEED R@ 1- C * WALLS + V. F0< IF R> 2DROP 0 EXIT THEN THEN NEXT DROP -1 ;
 : A-WALL   ( -- f ) \ finds one to go along
   0 BEGIN DUP #WALLS @ < WHILE
-    OLD-SPEED OVER C * WALLS + 1.0 NEW-SPEED BOUNCE-OFF  DUP FITS? IF DROP -1 EXIT THEN 1+ REPEAT DROP 0 ;
+    OLD-SPEED OVER C * WALLS + 1.0 NEW-SPEED BOUNCE-OFF  DUP FREE-OF? IF DROP -1 EXIT THEN 1+ REPEAT DROP 0 ;
 : STOPS    ( n -- -1 ) BLOCKED-BY ! MOVER @ .VELOCITY HALT -1 ;
 : A-BUMP   ( -- done? )
   MOVER @ .VELOCITY DUP STILL? IF DROP -1 EXIT THEN
@@ -142,7 +142,7 @@ VECTOR LOOKS-TO
   DUP F# 100 FMAX FRAME-TIME @ F* MET R.PART @ 1.0 F= IF F# 8 ELSE F# 4 THEN F*
   PLAYER .VELOCITY ROT ROT SLOWER ;
 : WANTS    ( angles -- ) \ to WISH, not yet of length 1
-  ANGLE-VECTORS  AHEAD GO-AHEAD @ WISH V*  ASIDE GO-ASIDE @ WISH DUP V*+ ;
+  ANGLE-VECTORS  FORWARD GO-AHEAD @ WISH V*  ASIDE GO-ASIDE @ WISH DUP V*+ ;
 : WISH!    ( -- ) WISH VUNIT F# 320 FMIN WISHED ! ;
 : SWIMMING ( -- )
   PLAYER .V-ANGLE WANTS
@@ -202,7 +202,7 @@ VECTOR NUDGE   CREATE NUDGES RAW 2 0 0 2 FE 0 0 FE 2 2 FE 2 2 FE FE FE ;
     HERE-AT WENT F# 4 F> IF NIP EXIT THEN DROP
     HERE-AT PLAYER .ORIGIN V>V 1+ REPEAT DROP  PLAYER .VELOCITY HALT 7 ;
 : GRATES   ( -- ) \ going against a wall slows
-  PLAYER .V-ANGLE ANGLE-VECTORS  WALL AHEAD V. F# 0.5 F+ DUP F0< 0= IF DROP EXIT THEN 1.0 F+
+  PLAYER .V-ANGLE ANGLE-VECTORS  WALL FORWARD V. F# 0.5 F+ DUP F0< 0= IF DROP EXIT THEN 1.0 F+
   WALL DUP PLAYER .VELOCITY V. FNEGATE PLAYER .VELOCITY NUDGE V*+
   NUDGE @ OVER F* PLAYER .VELOCITY !  NUDGE 4 + @ F* PLAYER .VELOCITY 4 + ! ;
 : WALK-MOVE ( -- ) \ if a wall is in the way: up a step of 12, ahead, and down again

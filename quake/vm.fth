@@ -14,10 +14,10 @@ PROGS 34 + @ 4 * CONSTANT /GLOBALS
 /GLOBALS TABLE G                         \ the globals
 
 \ --- globals that both sides know: 4 result, 10 8 parameters of 3 cells ---
-G 4 + CONSTANT RESULT
+G 4 + CONSTANT OUTCOME
 : PARAM    ( n -- a ) 0C * G + 10 + ;
 : P@       ( n -- x ) PARAM @ ;
-: RETURNS  ( x -- ) RESULT ! ;
+: RETURNS  ( x -- ) OUTCOME ! ;
 : GLOBALS:  ( a n "name" -- a' ) OVER CONSTANT 4 * + ;
 : GLOBAL:   ( a "name" -- a' ) 1 GLOBALS: ;
 G 70 + GLOBAL: ME GLOBAL: OTHER GLOBAL: THE-WORLD  GLOBAL: QC-TIME GLOBAL: FRAME-TIME GLOBAL: RETOUCH
@@ -112,7 +112,7 @@ CODE >C 28C102E1 8B000282 8B160283 79C00C42 B822D861 11002016 ;
 : TRUTH    ( s flag -- s' ) 1.0 AND G >C ;
 : V=       ( a b -- f ) 3 FOR OVER @ OVER @ F= 0= IF 2DROP R> DROP 0 EXIT THEN 4 + SWAP 4 + NEXT 2DROP -1 ;
 : BRANCH     ( s part -- s' ) OVER + SW@ 8 * + ;
-: OP-RETURN A-AT RESULT V>V DROP RETURN ;
+: OP-RETURN A-AT OUTCOME V>V DROP RETURN ;
 : OP-*F    G ARGS F* G >C ;
 : OP-*V    AB V. G >C ;
 : OP-F*V   AB SWAP @ 2 PICK C-AT V* 8 + ;

@@ -3,7 +3,7 @@ HEX
 VECTOR EYE                               \ where it is
 VECTOR ANGLES                            \ degrees: down, to the left, tilted
 VECTOR V-AHEAD  VECTOR V-RIGHT  VECTOR V-UP      \ its directions
-VECTOR AHEAD  VECTOR ASIDE  VECTOR ALOFT         \ those of the last ANGLE-VECTORS
+VECTOR FORWARD  VECTOR ASIDE  VECTOR ALOFT         \ those of the last ANGLE-VECTORS
 VARIABLE NOW                             \ the time in the level, seconds
 VARIABLE STEP-TIME                       \ how long this picture takes
 F# 0.75 CONSTANT ZOOM-X                  \ 1 / tan of half the angle of view; high as wide
@@ -14,7 +14,7 @@ VARIABLE SP'  VARIABLE CP'  VARIABLE SY'  VARIABLE CY'  VARIABLE SR'  VARIABLE C
 : TURN     ( degrees sine cosine -- ) >R >R RADIANS SINCOS R> R> ROT SWAP ! ! ;
 : ANGLE-VECTORS ( angles -- )            \ to AHEAD, ASIDE (right) and ALOFT
   DUP @ SP' CP' TURN  DUP 4 + @ SY' CY' TURN  8 + @ SR' CR' TURN
-  CP' @ CY' @ F*  CP' @ SY' @ F*  SP' @ FNEGATE  AHEAD V!
+  CP' @ CY' @ F*  CP' @ SY' @ F*  SP' @ FNEGATE  FORWARD V!
   CR' @ SY' @ F*  SR' @ SP' @ F* CY' @ F* F-
   SR' @ SP' @ F* SY' @ F* CR' @ CY' @ F* F+ FNEGATE  SR' @ CP' @ F* FNEGATE  ASIDE V!
   CR' @ SP' @ F* CY' @ F* SR' @ SY' @ F* F+
@@ -30,7 +30,7 @@ F# 1.00196 CONSTANT DEPTH-A   F# -8.0078 CONSTANT DEPTH-B     \ z = A w + B
   OVER EYE V. OVER F* FNEGATE R@ 30 + !
   3 FOR OVER R@ 1- 4 * + @ OVER F*  R> R@ SWAP >R  R@ 1- 10 * + ! NEXT R> DROP 2DROP ;
 : VIEW!    ( -- )
-  ANGLES ANGLE-VECTORS  AHEAD V-AHEAD V>V  ASIDE V-RIGHT V>V  ALOFT V-UP V>V
+  ANGLES ANGLE-VECTORS  FORWARD V-AHEAD V>V  ASIDE V-RIGHT V>V  ALOFT V-UP V>V
   V-UP ZOOM-Y 0 ROW!  V-RIGHT ZOOM-X FNEGATE 1 ROW!
   V-AHEAD DEPTH-A 2 ROW!  VIEWED 38 + DUP @ DEPTH-B F+ SWAP !  V-AHEAD 1.0 3 ROW! ;
 

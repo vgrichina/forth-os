@@ -92,11 +92,11 @@ VARIABLE ROW   VARIABLE STYLE
 
 \ --- what QuakeC says: 4 lines above for 3 seconds, and one text in the middle ---
 \ A line comes in pieces, and 0A ends it
-40 4 * TABLE NOTES                       \ for each line: when, how long, the letters
+40 4 * TABLE SAID-LINES                       \ for each line: when, how long, the letters
 VARIABLE NOTES#                          \ the one being written
-: NOTE-AT     ( n -- a ) 3 AND 6 LSHIFT NOTES + ;
+: SAID-AT     ( n -- a ) 3 AND 6 LSHIFT SAID-LINES + ;
 : NOTE-CHAR ( c -- )
-  NOTES# @ NOTE-AT  OVER A = IF NIP NOW @ SWAP ! 1 NOTES# +!  0 NOTES# @ NOTE-AT 2DUP ! 4 + ! EXIT THEN
+  NOTES# @ SAID-AT  OVER A = IF NIP NOW @ SWAP ! 1 NOTES# +!  0 NOTES# @ SAID-AT 2DUP ! 4 + ! EXIT THEN
   4 + DUP @ DUP 38 = IF 2DROP DROP EXIT THEN  OVER 4 + + ROT SWAP C!  1 SWAP +! ;
 100 TABLE MIDDLE-TEXT   VARIABLE MIDDLE-TILL
 : ON-SCREEN ( string middle? -- )
@@ -105,7 +105,7 @@ VARIABLE NOTES#                          \ the one being written
 ' ON-SCREEN ON-TEXT !
 : RECENT?  ( time seconds -- f ) OVER NOW @ SWAP F- F> SWAP NOW @ F> 0= AND ;
 : .NOTES   ( -- )
-  3 FOR NOTES# @ R@ - NOTE-AT DUP @ F# 3 RECENT? OVER @ 0= 0= AND IF
+  3 FOR NOTES# @ R@ - SAID-AT DUP @ F# 3 RECENT? OVER @ 0= 0= AND IF
     0 3 R@ - 8 * 2 PICK 8 + 3 PICK 4 + @ WRITE THEN DROP NEXT ;
 : .LINES   ( y z n -- ) \ in the middle, only the first n letters
   OVER ZLEN MIN OVER + >R                                  ( y a ; end )

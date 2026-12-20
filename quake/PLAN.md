@@ -71,7 +71,21 @@ QUAKE, in this order, each shown working before the next
 2. PVS, sky, water, animated and flickering light, alias models, sprites, particles
 3. QuakeC VM with builtins, server physics, collision hulls: start map, then e1m1 playable
 4. status bar, menu, touch controls and USB keys as in doom/main.fth; level changes, e1m1..e1m8
-No network, demos or savegames. Sound later, through PCM once forth/sound64.fth is proven.
+5. sound: quake/sound.fth, through forth/mix64.fth (tested in QEMU only, not yet heard on the phone)
+No network, demos or savegames.
+
+Sound. PLAY calls SPEAKER, which calls SFX-ON once until the phone restarts; without a speaker, or if the driver gives up, the
+game goes on in silence. SOUNDS runs once a picture after NEXT-SHOWN, with Ctrl-C held back.
+- WAVs are used in their place in the PAK. The first use makes them signed and marks them, so PAK-SUM is right only before that.
+  Two have 16 bits at 22050 Hz and become 8 at 11025. A cue mark makes a loop.
+- Voices 0 to 5: what happens, chosen as in the original (it had 8): a channel that is not 0 takes the entity's own voice again,
+  else the one that ends first, but never the player's for somebody else. Volume by distance, again for each picture; mono.
+- Voice 6: water or wind, from the numbers in the leaf where the eye is. Voice 7: only the loudest kind of torch or machine; the
+  original plays all kinds at once.
+- Drivers: forth/watchdog.fth first (`0 VP !`), then NATIVE-OFF, rpm emmc ext4 files adsp sound64 mix64, NATIVE-ON, gpu: so the
+  stitcher leaves the sound drivers as they were proven. CODE takes no ( ) after the name from a ramdisk: quakebox.js removes them.
+- Memory, physical: PAK 881000..1A53CD3, HUNK to 29F1000, firmware list 3AC0000, ADSP 7400000..8800000, GPU 10000000..14000000,
+  ring of the ADSP 15000000..15400000. Nothing overlaps.
 
 Numbers: the files and QuakeC use IEEE floats, so CODE words for float arithmetic (arm64, and
 x86 where cheap) are right; the stitcher (forth/stitch*.fth) makes ordinary words fast.
@@ -83,3 +97,12 @@ QEMU. Compare QuakeC and collision with the reference where it is cheap.
 Rules of doom/PLAN.md (language) and build/hw/PLAN.md (safety, phone lock, second opinions,
 `0 VP !`, GUARD) hold. Phone lock names: GPU and QUAKE. WIFI and SOUND go first on the phone.
 The Mac's disk has 12 GB left: be frugal. Commit nothing.
+
+## From the commander: phone/quake.fth
+Opens /quake.fth on the disk of phone/build.sh; Quit, the last line of the menu, or Ctrl-C goes back to the panels.
+- Memory, as offsets: the PAK is used where it lies on the disk (DISK, offset 2FF7F000, in one piece), words from 800000,
+  SCRATCH 600000, HUNK 19E0000..2970000. Nothing at 200000..400000, where the panels are. quake/memory.fth has the
+  same four constants for Quake's own image.
+- The words of Quake do not see those of the commander: LATEST goes back to what is older than the disk.
+- What is written into the PAK: the signed samples, once, with a mark in each file; so they survive the next start.
+- test/quakenc.js opens it by finger in QEMU, several times and after the beer, the tracker and Doom.

@@ -23,7 +23,9 @@ const HELP = [': STEPS F# 0.05 STEP-TIME ! FOR GAME-STEP NEXT ;', ": LOOK-NOW ['
     check(await until(() => /Level loaded in \d+ ms/.test(b.c.heard()), 25000), 'quake: the sources load and the game starts') || console.log(b.c.heard().slice(-600));
     await sleep(1000); b.png(`${dir}/shot-menu.png`);
     for (const k of ['\x1b[B', '\x1b[B', '\x1b[C', '\r']) { await b.c.type(k); await sleep(250); } await sleep(500); await stop();        // down, down, right, Enter: e1m1
-    check((await b.line('HEX PAK-SUM U. DECIMAL')).split(/\s+/)[0] === Q.sum().toString(16).toUpperCase(), 'quake: the PAK in memory is the file');
+    // what has been heard is now signed, see quake/sound.fth: take those files out of the comparison
+    const { same, signed, wavs } = Q.pakCheck(b.p.read(parseInt(await b.line('HEX PAK ORIGIN + U. DECIMAL'), 16), Q.PAK_SIZE));
+    check(same, `quake: the PAK in memory is the file, ${signed} sounds made ready`);
     const at = await b.line('LEVEL-NAME DUP ZLEN TYPE SPACE MENU? @ .'); check(/^e1m1 0/.test(at), 'quake: the menu starts e1m1 with keys: ' + at);
     await b.line('HEX'); for (const l of HELP) { const r = await b.line(l); if (!/(^| )ok$/.test(r)) check(false, 'quake: helper ' + r); }
     await b.line('DECIMAL');
@@ -47,7 +49,7 @@ const HELP = [': STEPS F# 0.05 STEP-TIME ! FOR GAME-STEP NEXT ;', ": LOOK-NOW ['
     await b.line('0 MENU? ! 1 THE-SKILL ! S" e1m1" NEW-GAME 3 PLAYER .ITEMS @ F>S OR 2 OR S>F PLAYER .ITEMS ! 1 STEPS'.replace('3 PLAYER', 'PLAYER').replace(' OR 2 OR', ' 2 OR')); await play();
     await tap(240 + 36 * 4.5, 1080 - 36 * 4.5); await sleep(700); await stop();
     const gun = await numbers('PLAYER .WEAPON @ F>S .'); check(gun[0] === 2, 'quake: a tap on a gun in the bar takes it: ' + gun);
-    const say = await b.line('NOTES# @ 1 - NOTE-AT 8 + 23 TYPE'); check(/player entered the game/.test(say), 'quake: messages: ' + say);
+    const say = await b.line('NOTES# @ 1 - SAID-AT 8 + 23 TYPE'); check(/player entered the game/.test(say), 'quake: messages: ' + say);
     for (const m of ['start', ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => 'e1m' + n)]) {
       const r = await b.line(`S" ${m}" NEW-GAME 20 STEPS LOOK-NOW ENTS @ /ENT U/MOD NIP . MONSTERS @ F>S . HUNK> @ . ARENA> @ .`);
       const seen = b.picture(); check(/ ok$/.test(r) && colors(seen) > 100, `quake: ${m} ${r}`);
@@ -79,6 +81,35 @@ const HELP = [': STEPS F# 0.05 STEP-TIME ! FOR GAME-STEP NEXT ;', ": LOOK-NOW ['
       const s = await b.line(`IDLE S" e1m${l}" NEW-GAME ${n} GATE DUP .TOUCH @ SWAP PLAYER PERFORM-AS 200 STEPS 1 SHOOTS IDLE 10 STEPS LEVEL-NAME DUP ZLEN TYPE SPACE OVER? @ .`);
       way.push(s.split(' ').slice(0, 2).join(' ')); }
     check(way.join() === 'e1m2 0,e1m3 0,e1m4 0,e1m5 0,e1m8 0,e1m6 0,e1m7 0,e1m7 2,e1m5 0', 'quake: every exit leads on, the last one to the closing text: ' + way);
+    { // --- sounds: every sample against the files ---
+    await b.line(': WAITED FOR MORE-SOUND 2 MS NEXT ; : QUIET HUSH 8 FOR MORE-SOUND 20 MS NEXT 0 HEARD# ! ; VECTOR FAR-OFF 2 AHEAD !');
+    await b.line(': AWAY ( units -- place ) EYE FAR-OFF V>V S>F FAR-OFF +F! FAR-OFF ;');
+    const heard = async (what, n) => { await b.line('QUIET ' + what); await b.line(`${n / 4 | 0} WAITED`); await b.line(`${n / 4 | 0} WAITED`);
+      const u = parseInt(await b.line('HEX HEARD# @ U. DECIMAL'), 16), d = Buffer.from(b.p.read(0x55000000, u)); return Array.from({ length: u >> 1 }, (_, i) => d.readInt16LE(i * 2)); };
+    const same = (got, from, n, volume) => { let bad = 0; for (let i = 0; i < n; i++) if (got[i] !== from[i >> 1] * volume) bad++; return got.length >= n && !bad; };
+    await b.line('-1 HAS-SPEAKER ! 0 TRIED ! SPEAKER'); const w = wavs;
+    let h = await heard('S" misc/menu2.wav" CLICKS', 1400);
+    check(same(h, w['misc/menu2.wav'], 21000, 256) && !h[21070], 'quake: a sound of the player, every sample');
+    h = await heard('S" weapons/r_exp3.wav" 500 AWAY MAKES-AT', 1000); check(same(h, w['weapons/r_exp3.wav'], 15000, 128), 'quake: half as loud at half of the way');
+    h = await heard('S" weapons/r_exp3.wav" 1001 AWAY MAKES-AT', 300); check(h.length > 2000 && h.every(x => !x), 'quake: nothing from 1000 on');
+    h = await heard('S" weapons/lhit.wav" CLICKS', 1000); check(same(h, w['weapons/lhit.wav'], Math.min(15000, 2 * w['weapons/lhit.wav'].length), 256), 'quake: one with 16 bits');
+    h = await heard('S" doors/doormv1.wav" CLICKS', 3000); const dm = w['doors/doormv1.wav'];
+    check(same(h, Array.from({ length: 25000 }, (_, i) => dm[i < 13795 ? i : 4730 + (i - 4730) % 9065]), 46000, 256), 'quake: the sound of a door goes on from its mark');
+    h = await heard('S" misc/menu2.wav" CLICKS S" weapons/r_exp3.wav" 0 AWAY MAKES-AT S" weapons/sgun1.wav" 0 AWAY MAKES-AT S" player/gib.wav" 0 AWAY MAKES-AT', 800);
+    const cut = x => Math.max(-32768, Math.min(32767, x)); let wrong = 0, most = 0;
+    for (let i = 0; i < 12000; i++) { let x = 0; for (const n of ['player/gib.wav', 'weapons/sgun1.wav', 'weapons/r_exp3.wav', 'misc/menu2.wav']) x = cut(x + (w[n][i >> 1] || 0) * 256); if (h[i] !== x) wrong++; if (Math.abs(x) > 32766) most++; }
+    check(!wrong && most > 0, `quake: four at once, too loud is cut off: ${wrong} wrong, ${most} cut`);
+    // whose voice
+    await b.line(': FROM ( ent channel -- ) S" weapons/r_exp3.wav" 2SWAP 1.0 0 MAKES ; : WHOSE 6 FOR 6 R@ - >HEARD H.ENT @ /ENT / . NEXT ; : THE ( n -- ent ) /ENT * ;');
+    const who = async s => (await numbers(`QUIET ${s} WHOSE`)).join();
+    const v = [await who('PLAYER 1 FROM PLAYER 2 FROM PLAYER 1 FROM 5 THE 0 FROM 5 THE 0 FROM'), await who('PLAYER 1 FROM 2 THE 1 FROM 3 THE 1 FROM 4 THE 1 FROM 5 THE 1 FROM 6 THE 1 FROM 1 WAITED 7 THE 1 FROM 8 THE 1 FROM')];
+    check(/^(\d+),\1,5,5,0,0$/.test(v[0]) && /^(\d+),[2-8],[2-8],/.test(v[1]) && v[1][0] === v[0][0], 'quake: each takes its own voice again, and nobody the player\'s: ' + v.join(' / '));
+    await b.line('3 AHEAD ! S" e1m3" NEW-GAME 0 GAPS ! 0 PIECES-SEEN !'); await b.c.type('GO-ON\r'); await sleep(1500); for (let k = 0; k < 10; k++) { await b.c.type('f'); await sleep(300); } await stop();
+    const g = await numbers('GAPS @ . PIECES-SEEN @ . SPEAKER? @ . 7 >HEARD H.ENT @ 0= .'); check(g[0] <= 1 && g[1] > 120 && g[2] === -1 && g[3] === 0, `quake: sound all the time while it plays, gaps and pieces ${g}`);
+    await b.line(': BROKEN S" the ADSP does not listen" ERROR ; \' PCM-PIECE @ \' PCM-PIECE 4 + @ \' BROKEN \' PCM-PIECE INSTEAD'); await b.c.type('GO-ON\r'); await sleep(700); await stop();
+    const n0 = await numbers('SPEAKER? @ . FRAMES @ .'); check(n0[0] === 0 && n0[1] > 5, 'quake: the driver gives up, the game goes on: ' + n0);
+    await b.line('0 TRIED ! 0 HAS-SPEAKER !'); check(/No sound/.test(await b.line('SPEAKER')), 'quake: no speaker'); await b.c.type('GO-ON\r'); await sleep(700); await stop();
+    const n1 = await numbers('SPEAKER? @ . FRAMES @ .'); check(n1[0] === 0 && n1[1] > 5, 'quake: and the game goes on: ' + n1); }
     const fl = await numbers('S" e1m3" LIFT-OFF 2000 FLOWN EYE CONTENTS . MANY-BEEN .');
     check(fl[0] === -1 && fl[1] > 60, `quake: the flight goes round e1m3, ${fl[1]} places`);
     const bad = await numbers('BAD @ .'); check(bad[0] === 0, 'quake: no fault in all this');

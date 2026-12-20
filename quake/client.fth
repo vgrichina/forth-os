@@ -20,7 +20,7 @@ VECTOR BOLT-WAY
 \ --- mail from QuakeC: numbers as cells. 17 something for a moment, 1E 1F 21 the end of a
 \ level; 20 music, 1B and 1C somebody was killed or a secret found: nothing to do ---
 VARIABLE MAIL>                           \ how much is read
-: RECEIVE  ( -- x ) MAIL> @ 4 * MAIL + @ 1 MAIL> +! ;
+: RECEIVE  ( -- x ) MAIL> @ 4 * POSTBAG + @ 1 MAIL> +! ;
 : PLACE>   ( a -- ) >R RECEIVE RECEIVE RECEIVE R> V! ;
 VECTOR SITE   VECTOR NOWHERE
 VARIABLE OVER?                           \ 1 the level is done, 2 a text too
@@ -31,6 +31,9 @@ VARIABLE ENDED-AT   VARIABLE END-TEXT
 : LIGHT-UP ( -- ) \ an explosion
   0 NEW-LIGHT >R  SITE R@ L.AT V>V  F# 350 R@ L.RADIUS !  NOW @ F# 0.5 F+ R@ L.DIES !  F# 300 R> L.DECAY ! ;
 : CHIPS    ( ink n -- ) SITE NOWHERE 2SWAP SPRAY ;
+: NAIL-HITS ( -- ) \ a clink, or one of three ricochets
+  5 RND IF S" weapons/tink1.wav" ELSE 4 RND DUP 1 = IF DROP S" weapons/ric1.wav" ELSE
+    2 = IF S" weapons/ric2.wav" ELSE S" weapons/ric3.wav" THEN THEN THEN SITE MAKES-AT ;
 : MOMENT   ( kind -- )
   DUP 5 = IF DROP BOLT1 GET-BEAM EXIT THEN  DUP 6 = IF DROP BOLT2 GET-BEAM EXIT THEN
   DUP 9 = IF DROP BOLT3 GET-BEAM EXIT THEN
@@ -38,6 +41,8 @@ VARIABLE ENDED-AT   VARIABLE END-TEXT
   DUP 0 = IF 0 A CHIPS THEN   DUP 1 = IF 0 14 CHIPS THEN   DUP 2 = IF 0 14 CHIPS THEN
   DUP 3 = IF SITE BURST LIGHT-UP THEN   DUP 4 = IF SITE SPLAT THEN
   DUP 7 = IF 14 1E CHIPS THEN   DUP 8 = IF E2 14 CHIPS THEN
+  DUP 2 U< IF NAIL-HITS THEN   DUP 3 5 WITHIN IF S" weapons/r_exp3.wav" SITE MAKES-AT THEN
+  DUP 7 = IF S" wizard/hit.wav" SITE MAKES-AT THEN   DUP 8 = IF S" hknight/hit.wav" SITE MAKES-AT THEN
   DUP A = IF SITE LAVA-SPLASH THEN   B = IF SITE TELEPORT-SPLASH THEN ;
 : IT-ENDS  ( n -- ) OVER? !  NOW @ ENDED-AT ! ;
 : READ-MAIL ( -- )
@@ -52,7 +57,7 @@ VARIABLE ENDED-AT   VARIABLE END-TEXT
 : GLOWS    ( ent -- ) \ .EFFECTS: 2 fires, 4 bright, 8 dim, for this picture
   DUP .EFFECTS @ F>S
   DUP 2 AND IF OVER F# 200 F# 0.1 ENT-LIGHT F# 32 OVER L.LEAST !
-    2 PICK .ANGLES ANGLE-VECTORS  AHEAD F# 18 ROT L.AT DUP V*+  2DUP -3 AND S>F SWAP .EFFECTS ! THEN
+    2 PICK .ANGLES ANGLE-VECTORS  FORWARD F# 18 ROT L.AT DUP V*+  2DUP -3 AND S>F SWAP .EFFECTS ! THEN
   DUP 4 AND IF OVER F# 400 F# 0.001 ENT-LIGHT DROP THEN
   8 AND IF F# 200 F# 0.001 ENT-LIGHT DROP ELSE DROP THEN ;
 CREATE TRAILS RAW 1 0 10 3 40 5 2 1 4 2 20 4 80 6 ;      \ flag of the model, kind of TRAIL
@@ -76,7 +81,7 @@ CREATE TRAILS RAW 1 0 10 3 40 5 2 1 4 2 20 4 80 6 ;      \ flag of the model, ki
 VARIABLE BOB                             \ up and down while walking
 VARIABLE LAST-Z                          \ the eye climbs steps smoothly
 VARIABLE HURT   VARIABLE HURT-INK        \ how red it is, 0 to 150, and which red
-VARIABLE GAIN                            \ how golden
+VARIABLE GOLDEN                            \ how golden
 : BOB!     ( -- ) \ one up and down in 0.6 seconds
   NOW @ F# 0.6 F/ DUP F>S S>F F- F# 6.2831853 F* SINCOS DROP F# 0.7 F* F# 0.3 F+
   PLAYER .VELOCITY DUP @ DUP F* SWAP 4 + @ DUP F* F+ FSQRT F# 0.02 F* F*  F# 4 FMIN F# -7 FMAX BOB ! ;
@@ -113,8 +118,8 @@ CREATE UNIT 1.0 , 0 , 0 , 0 ,  0 , 1.0 , 0 , 0 ,  0 , 0 , 1.0 , 0 ,  0 , 0 , 0 ,
     2DUP F+ F# 0.5 F* F# 10 FMAX F# 3 F* HURT @ F+ F# 150 FMIN HURT !
     2DUP F< IF 2DROP 6464C8 ELSE NIP F0= IF FF ELSE 3232DC THEN THEN HURT-INK !
     0 PLAYER .DMG-TAKE ! 0 PLAYER .DMG-SAVE ! THEN
-  FLASH @ IF 0 FLASH ! F# 50 GAIN ! THEN
-  HURT F# 150 FADES HURT-INK @ OR TINGE   GAIN F# 100 FADES 45BAD7 OR TINGE
+  FLASH @ IF 0 FLASH ! F# 50 GOLDEN ! THEN
+  HURT F# 150 FADES HURT-INK @ OR TINGE   GOLDEN F# 100 FADES 45BAD7 OR TINGE
   PLAYER .ITEMS @ F>S  DUP 400000 AND IF 1EFF0000 TINGE THEN  DUP 200000 AND IF 1400FF00 TINGE THEN
   DUP 80000 AND IF 64646464 TINGE THEN  100000 AND IF 1E00FFFF TINGE THEN ;
 

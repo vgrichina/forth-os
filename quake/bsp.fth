@@ -33,7 +33,6 @@ CONSTANT /SURF
 \ --- textures ---
 : KIND-OF     ( name -- n ) DUP C@ 2A = IF DROP 2 ELSE S" sky" ROT SWAP SAME? 1 AND THEN ;
 : NEW-IMAGE ( w h levels kind -- image ) IMAGE DUP 0= IF S" arena full" FATAL THEN ;
-200000 CONSTANT SCRATCH                  \ 200000 bytes for a moment
 VARIABLE SKY-BACK   VARIABLE SKY-FRONT   \ images, the second with holes
 : HALF-SKY ( from colors image -- ) \ the sky is 2 pictures of 80 x 80, side by side
   >R SWAP 80 FOR DUP R@ 1- 100 * +  SCRATCH R@ 1- 80 * + 80 COPIED NEXT DROP

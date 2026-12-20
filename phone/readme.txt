@@ -9,6 +9,9 @@ forth-os on a Nexus 5X
   tracker.fth   music tracker with a demo song, a tap stops and starts it
   ball.fth      a ball that rolls as you tilt the phone
   cube.fth      drawn by the GPU
+  doom.fth      left half walks, right half fires, buttons at the right edge
+  quake.fth     left half walks, right half turns, jump and fire at the right edge;
+                menu at the top right, with Quit in it
   games         snake and rogue: they need the keyboard
 
 Type any Forth below the panels or, after F10, at the prompt:
