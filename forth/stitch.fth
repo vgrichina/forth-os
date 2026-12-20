@@ -118,6 +118,7 @@ VARIABLE ENTRY                     \ the word
 VARIABLE ROOM0   VARIABLE ROOM>   VARIABLE ROOM-END   0 ROOM-END !
 VARIABLE OWNER   0 OWNER !         \ the first word with code there
 VARIABLE KEPT                      \ where the dictionary goes on
+VARIABLE LONGEST                   \ the end of the first try in MAKE, which may be longer than the second
 : KNOWN?  ( entry -- f ) \ not forgotten?
   LATEST @ BEGIN 2DUP U< WHILE @ REPEAT = ;
 PIECES @ CONSTANT PIECES0
@@ -138,10 +139,10 @@ PIECES @ CONSTANT PIECES0
   FRAME @ IF ENTER, THEN  BODY @ BODY> @ WALK ;
 : MAKE    ( cells -- ) \ from BODY to BODY>; cells: 0 if they will not stay
   ALIGN  MAGIC , ,  HERE START# !
-  1 GENERATE  CALLED @ 0= IF 0 GENERATE THEN  ALIGN ;
+  1 GENERATE  HERE LONGEST !  CALLED @ 0= IF 0 GENERATE THEN  ALIGN ;
 : STITCH  ( cells entry -- )
   ENTRY !  PIECES?  ROOM IF
-    HERE  OVER MAKE  HERE OVER - SWAP DP !  ENTER        \ once to see how long it is
+    HERE  OVER MAKE  LONGEST @ OVER - 3 + SWAP DP !  ENTER        \ once to see how long it is
     MAKE  HERE ROOM> !  KEPT @ DP !
   ELSE MAKE START# @ HERE SYNC THEN  START# @ ENTRY @ 4 + ! ;
 \ --- what stays visible ---
