@@ -439,8 +439,8 @@ gets F1 and runs POINT, which finds the file under TAP-CELL.
 
 `phone/sensors.fth` shows every sensor and the battery until a tap. A sensor that fails only loses its line.
 The gauge (`light.fth`) lends its memory after 1.3 seconds, so the monitor asks and looks again later.
-The magnetism here is not corrected for the phone's own metal; `demos/compass.fth` learns that while it is turned. The torch and the coloured light in `light.fth`
-have only run on the emulator.
+The magnetism here is not corrected for the phone's own metal; `demos/compass.fth` learns that while it is turned. The torch and the
+coloured light in `light.fth` work, seen on the phone.
 
 ### The hardware page
 
