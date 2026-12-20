@@ -56,7 +56,7 @@ CODE STITCHER
   const native = x => x > 63 && at(x) === 5, text = x => native(x) ? source(x) : '';
   const own = x => /\br\b/.test(text(x)) && !J.parse(text(x));   /* moves the return stack */
   J.go = x => native(x) ? word(x).f() : run(x);
-  J.tick = () => { const x = at(0); put(0, 0); run(x); };
+  J.tick = () => { const x = M[BELL]; M[BELL] = 0; run(x); };
 
   /* the cells that can be reached, in order: x, its operand, or where it jumps to */
   const read = start => {
@@ -81,7 +81,8 @@ CODE STITCHER
   const short = (x, outer) => {
     const cells = native(x) ? text(x) ? 0 : at(x - 4) : x;
     if (!cells || outer.includes(cells)) return;
-    const body = expand(cells, [...outer, cells]);
+    let body;
+    try { body = expand(cells, [...outer, cells]); } catch (e) { return; }     /* a text among the cells */
     let deep = 0;
     return body.length < 40 && body.every(n => {
       deep += (n.x === 10) - (n.x === 11);
@@ -130,7 +131,7 @@ CODE STITCHER
       if (i === list.length) break;
       if (l) { V = [...l.V]; Q = [...l.Q]; alive = true; }
       for (const b of blocks.filter(b => b.from === i))
-        out += b.loop ? `B${i}:for(;;){if(M[0]){s=S;J.tick();}\n` : `F${b.to}:{`;
+        out += b.loop ? `B${i}:for(;;){if(M[BELL]){s=S;J.tick();}\n` : `F${b.to}:{`;
       const { x, arg, to } = list[i], jump = () => { meet(to.i); out += to.i > i ? `break F${to.i};` : `continue B${to.i};`; };
       const p = J.parse(ops[x] || text(x));
       if (x === 0) { flush(); out += 'return;'; alive = false; }

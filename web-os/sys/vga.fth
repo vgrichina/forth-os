@@ -3,6 +3,8 @@
 \ with a byte or a cell for each pixel, and the page draws it, see web-os/screen.fth.
 HEX
 NATIVE-ON
+: DIGIT    ( c -- n ) \ gpu.fth's hides that of core.fth, which this is
+  UPC 30 - DUP A U< IF EXIT THEN  7 - DUP A U< IF DROP -1 THEN ;
 CODE CPY    from to cells -- { M.copyWithin(to>>2,from>>2,(from>>2)+cells) } ;
 CODE FILLC  a cells n -- { M.fill(n,a>>2,(a>>2)+cells) } ;
 CREATE FNT 2000 ALLOT                \ the letters, 20 bytes each
@@ -21,7 +23,7 @@ VARIABLE DAC>                        \ the next byte
 : VIEW     ( a width height stride bytes -- ) \ from now on this is shown
   PBYTES ! STRIDE ! HEIGHT ! WIDTH ! PIXELS ! ;
 : PICTURE  ( palette | 0 -- ) COLOURS !  PAL 100 FF000000 FILLC ;
-: TEXT-MODE ( -- ) 0 PIXELS !  INKS ;
+: TEXT-MODE ( -- ) 0 PIXELS !  INKS! ;
 : MODE320  ( -- ) LFB @ 3E80 0 FILLC  PAL PICTURE  LFB @ 140 C8 140 1 VIEW ;
 : SHOW320  ( a -- ) LFB @ 3E80 CPY ;
 : MODE640  ( bits -- )

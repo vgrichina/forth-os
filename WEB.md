@@ -27,14 +27,14 @@ errors, the stitcher, and in a browser the commander with its disk; section 8 sa
       | runs what it is sent.       | <--------------- | VM: t s r ip             |
       | Screen, keys, sound, GPU    |                  | may wait and loop for ever|
       +-------------+---------------+                  +-------------+------------+
-                    |     128 MB of shared memory, the base is 0     |
+                    |     256 MB of shared memory, the base is 0     |
                     +---- keys --> ring      cell 0 --> interrupt ---+
 
 ## 1 The VM
 
 **One SharedArrayBuffer, the same image, the same addresses.** Two views of it: Int32Array for stacks and cells
 that are always aligned, DataView for `@` and `!`, which take any address. An address outside is a RangeError, so a
-CPU fault comes for free; inside the 128 MB nothing is protected.
+CPU fault comes for free; inside the 256 MB nothing is protected.
 
 The VM has the 24 opcodes and, for machine code, what a CPU has: registers `t s r ip`, `at put push pop`, `run(xt)`,
 and `words`, the cache of compiled functions. There are no drivers. The page only runs text that it is sent, so even
@@ -158,18 +158,27 @@ Forth and CODE in web-os/. The bridge stays TELL, shared memory and the interrup
 | text screen | 80 x 25 cells in memory as on the PC; the page draws them 60 times a second | then nc.fth has its screen |
 | framebuffer | the same: the page copies to a canvas | an OffscreenCanvas in the Worker would never show: it waits for the event loop |
 | keyboard | KeyboardEvent.code to PC scancodes, so SCAN works | some keys belong to the browser: Ctrl-W, F5 |
-| touch | pointer events into the cells touch.fth fills | |
-| sound | AudioWorklet reads a ring in shared memory, MIX fills it | starts only after a click |
-| disk | the FAT image in memory; from the first change on the page keeps it in IndexedDB | one page at a time saves. FRESH-DISK gives up the changes. The browser may delete it too. No SAVE of the whole system |
-| GPU | WebGL in the page, calls sent as a list in memory | WebGPU the same way; gpu.fth's Adreno code is of no use |
-| motion | DeviceMotionEvent; iPhones ask first | BEER in a browser |
-| cores | a Worker each on the same memory; JOB! JOB@ CLAIM with Atomics | below |
+| touch, mouse | pointer events into shared cells; a click gives TAP-CELL and F1, as on the phone | |
+| the phone's panel | its 1080 x 1920 x 3 bytes in memory, shown turned: sys/panel.fth | |
+| sound | PCM and MIX write a ring in shared memory, an AudioWorklet plays it: sys/pcm.fth | starts only after a key or click |
+| microphone | getUserMedia, an AudioWorklet writes 16 kHz into a ring: sys/voice.fth | asked for at the red button; goes off with the program |
+| camera | getUserMedia, 640 x 480 into memory: sys/camera.fth | the same; nothing is stored |
+| disk | the FAT image in memory; from the first change on the page keeps it in IndexedDB | one page at a time saves. FRESH-DISK gives up the changes, DOWNLOAD path gives a file to the computer. The browser may delete it too. No SAVE of the whole system |
+| GPU | the words of gpu.fth write a list into memory, the page draws it with WebGL 2: sys/gpu.fth | gpu.fth's Adreno code is of no use |
+| tilt | the mouse: from the middle to a side turns the phone | DeviceMotionEvent would be the real one; iPhones ask first |
+| motor | navigator.vibrate | phones with Chrome only |
+| cores | a Worker each on the same memory; CLAIM and jobs with Atomics: sys/panel.fth | below |
 | network | the page calls fetch | only sites that allow it (CORS); no TCP, so net.fth and TLS of our own need a relay |
-| the real phone | Web Serial in the page: a prompt to usb.fth | Chrome and relatives on a computer only; the user picks the port |
+| the real phone | Web Serial in the page: a prompt to usb.fth | Chrome and relatives on a computer only; the user picks the port. Not done |
 
-**Cores.** The words of cores.fth fit: ON-CORE, DONE?, EVERYWHERE, CLAIM. The file does not, it is full of ARM
-vectors, so its upper half should move to a portable one. New here: each core has its own `words`, so SYNC must
-count, and a core compares the count before each job. Cell 0 is one interrupt for all, so each core needs its own.
+**Cores.** The words of cores.fth: CORE-ON, ON-CORE, DONE?, EVERYWHERE, CLAIM. Each core has its own `words` and empties it
+before each job. Cell 0 is one interrupt for all, so the other cores get none; after an error or Ctrl-C they are ended, and start
+again when somebody wants them. Race: 3.5 times as fast with 4.
+
+**Shape.** The page makes a picture as large as the window allows and never stretches it. Its pixels are square, unless the cell TALL
+says how high they are in percent. That is decided by program, not by mode: our own programs for 320 x 200 (the teapot)
+were drawn for square pixels, as QEMU's window has them. Only the pictures of Doom were made for a 4:3 screen: TALL is 120 there. The
+mouse is measured as a part of the picture that is seen, so it is right in all of them.
 
 ## 7 Good for
 
@@ -190,30 +199,39 @@ code finds a full stack at the next call.
 | 1 into build.sh, test.sh and native.js (random words) | done | JS is tested with every change |
 | 2 text screen, scancodes, service worker for the headers | done | a link to send |
 | 3 disk in memory, fat.fth, init.fth, nc.fth | done | the commander in a page |
-| 4 framebuffer, touch, saved disk | done for the programs of the PC's disk | demos |
-| 5 sound | 80 | tracker, beeps |
-| 6 CODE words of Doom as JS | 250 | Doom in a page |
-| 7 cores | 150 | the ray tracer on all of them |
+| 4 framebuffer, touch, saved disk | done | demos |
+| 5 sound | done | tracker, beeps |
+| 6 the phone's panel, cores, GPU, microphone, camera | done | the phone's demos |
+| 7 CODE words of Doom and Quake as JS | done | the games in a page |
 | 8 Web Serial to the phone | 60 | the phone's prompt in a page |
 | 9 WebAssembly from the stitcher, if needed | 150 | |
 
-The counts of steps 5 to 9 are estimates. Tried so far: Node 24 and Chrome on a Mac. Not tried: Safari, Firefox, phones, any
+The counts of steps 7 to 9 are estimates. Tried so far: Node 24 and Chrome on a Mac. Not tried: Safari, Firefox, phones, any
 real host.
 
 ### Programs
 
 | program | needs | in the page |
 |---|---|---|
-| hello, snake, rogue | text | yes, unchanged |
-| mandel, paint, teapot, orbs; asteroids, cogward, embers | pixels, keys, mouse, machine code | yes, unchanged; their *code.fth files are in web-os/sys |
-| tracker | sound | planned: Web Audio |
-| race, phone's cores | several cores | planned: one core first |
-| cube, ball, beer, compass, vader | GPU; tilt | planned: WebGL; mouse or arrows tilt |
-| phone's ray | cores, touch | planned |
-| voice, camera | microphone, camera | planned, only after the browser's question |
-| doom, quake | their data files | planned, from build/ on this computer only |
+| hello, snake, rogue | text | unchanged |
+| mandel, paint, teapot, orbs; asteroids, cogward, embers | pixels, keys, mouse, machine code | unchanged; their *code.fth files are in web-os/sys |
+| tracker | sound | unchanged |
+| race, cores, ray | several cores, machine code | unchanged, the machine code is in web-os/sys/phocode.fth; a race.fth that starts the cores |
+| cube | GPU | unchanged, it is the end of forth/gpu.fth |
+| beer, compass, ball | GPU; tilt | unchanged; the mouse tilts, a click or key ends them |
+| vader | sound, motor | unchanged |
+| voice | microphone, sound | unchanged but for two lines of text |
+| camera | camera | a small program of its own; 1 2 3: picture, 216 colours, letters |
+| doom, quake | their data files | unchanged, machine code in web-os/doom/js.fth and web-os/quake/js.fth; see below |
 
-Left out, as they are about the phone's hardware: torch, bt, nfc, wifi, rear, nap, hardware, sensors, modem.
+**Doom and Quake** are the sources of doom/ and quake/, as on the PC and the phone. Their levels are not ours and not on the page's disk:
+the page fetches build/doom1.wad and build/quake/pak0.pak from its own server when a game starts, and tools/web.js has them only
+if tools/getwad.sh and tools/getpak.sh have put them there. Without them the game says so and ends. The levels in the PAK begin at odd
+addresses, which the phone reads as any other; our words read whole cells, so web-os/quake.fth first moves each file to a multiple of 4. To publish the page with them
+would mean two things: our code for them is GPL 2, so its source and licence go along, as they do on the disk; and the data are the
+shareware episodes, which may be passed on only as their own licences say. Whoever publishes the page leaves them out until that is settled.
+
+Left out, as they are about the phone's hardware: torch, bt, nfc, wifi, rear, say, nap, hardware, sensors, modem.
 
 ## To decide
 
