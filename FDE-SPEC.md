@@ -9,7 +9,8 @@ Related specs:
 
 **Hard invariants**
 - **Read-only flash:** `emmc.fth` stays strictly read-only. Zero writes to `metadata`, `userdata`, RPMB, or any partition.
-- **No PIN on USB / disk / git:** The PIN is entered locally on the phone touchscreen (or wiped immediately after KDF). Never echo, log, persist, or commit credentials, footers, keys, or userdata bytes.
+- **Dev Mode vs. Sealed Mode:** In **Dev Mode** (default on dev images), the USB Forth REPL (`remote.fth`) stays reachable at all times per `CLAUDE.md` for live probes and debugging, while PIN input stays local-touch (`0 ECHO !`, never echoed over USB or saved to `SAID`). In **Sealed Mode** (`USB-SEAL` / `phone/build.sh secure`), USB is physically disconnected (`DCTL.RunStop = 0`) while unlocked and re-enabling USB forces `FDE-LOCK` first (see [SECURITY-PARITY.md](SECURITY-PARITY.md) §2).
+- **No secrets in git / disk:** Never persist or commit credentials, footers, keys, or userdata bytes.
 - **Fail closed:** Any invalid magic, SMC error, Keymaster error, or bad ext4 superblock wipes all key material and refuses mount.
 
 ---

@@ -23,17 +23,26 @@ Related specs: [CRYPTO-HW.md](CRYPTO-HW.md), [QSEE-SPEC.md](QSEE-SPEC.md), [FDE-
 
 ---
 
-## 2. Track A: Hardening Read-Only Android 8.1 FDE Access
+## 2. Operating Modes: Dev Mode vs. Sealed Mode
+
+To preserve Forth OS's core workflow ([CLAUDE.md](CLAUDE.md): *"Whatever runs, the REPL stays reachable"*) while still offering full Android-parity protection when handling real secrets, runtime security is split into two explicit modes:
+
+| Mode | USB REPL (`remote.fth`) | Hardware Protections Active | Intended Use |
+|---|---|---|---|
+| **Dev Mode** (`0 FDE-SEALED !`, default on dev images) | **Always reachable over USB** (live probing, `FDE-META`, `KM-VERSION`, `SOURCE-OF`, `REPLACE`) | Read-only eMMC, `QSEE-BASE` at `0x16000000` (outside `GPU-VIEW`), `V-WIPE` (`v0..v31`), `WIPE64` scrypt RAM, `'FDE-PET` watchdog feed, local-touch PIN input (`0 ECHO !`, never echoed over USB or logged to `SAID`) | Trusted-host development, live read-only TZ probes, interactive debugging |
+| **Sealed Mode** (`USB-SEAL` or `phone/build.sh secure`) | **Physically disconnected** (`DCTL.RunStop = 0`, `remote.fth`/`pull.fth` locked out); re-enabling USB forces `FDE-LOCK` first | Everything in Dev Mode **plus** USB kill-switch, Wi-Fi/PCIe powered off, shrunk `GPU-VIEW`, SMP disabled during KDF, ARM64 MMU W^X `SEAL`, `STACK-WIPE`, `SAFELY` Ctrl-C guard, 60s idle auto-lock, and DRAM/FB scrub on `BYE`/`OOPS` | Handling real user secrets / untrusted physical environment (Android parity) |
+
+---
+
+## 3. Track A: Hardening Read-Only Android 8.1 FDE Access
 
 Under `CLAUDE.md` constraints (unlocked bootloader, strictly read-only eMMC), offline flash theft is already at Android parity via QSEE Keymaster. Two inherent limits remain: evil-maid `fastboot boot` (unlocked ORANGE) and unthrottled online guesses against stateless Keymaster RSA sign (mitigate by requiring a **strong passphrase / ≥10-digit PIN**, never a 4-digit PIN, on an unlocked handset).
 
-### Mandatory Runtime Guards (Before Using a Real Device PIN)
+### Mandatory Runtime Guards (Dev Mode vs. Sealed Mode)
 
-1. **P0 — Physical USB Lockdown (`usb.fth`, `remote.fth`):**
-   - Add latched `USB-SEAL` before PIN prompt / `FDE-UNLOCK`: clear DWC3 `DCTL.RunStop` (`C704 U@` bit 31), disable endpoints, zero `PLUGGED`/`LINKED`/`OPEN`, disable `remote.fth` `DO-LINE`/`EVALUATE`, wipe `SAID` (4 KB) and USB `DMA` (4 KB).
-   - Refuse `FDE-UNLOCK` while USB is connected (`LINKED @` or `PLUGGED @` nonzero).
-   - Re-enabling USB (`PLUG`) must automatically invoke `FDE-LOCK` + framebuffer wipe first.
-   - Read PIN exclusively from local touchscreen (`touch.fth`), never from USB serial.
+1. **P0 — USB Mode Gate (`usb.fth`, `remote.fth`):**
+   - **Dev Mode (default):** USB REPL stays reachable at all times (`FDE-SEALED = 0`). Local touch PIN entry still sets `0 ECHO !`, suppresses `SAID` capture for PIN keystrokes, and never prints secrets or DEK bytes to USB.
+   - **Sealed Mode (`USB-SEAL`, required before real PIN on untrusted host/cable):** Clear DWC3 `DCTL.RunStop` (`C704 U@` bit 31), disable endpoints, zero `PLUGGED`/`LINKED`/`OPEN`, lock out `remote.fth` `DO-LINE`/`EVALUATE`, wipe `SAID` (4 KB) and USB `DMA` (4 KB), and refuse `FDE-UNLOCK` while USB is connected. Re-enabling USB (`PLUG`) automatically invokes `FDE-LOCK` + framebuffer wipe first.
 
 2. **P0 — Peripheral DMA & SMMU Containment (`gpu.fth`, `pcie.fth`, `qsee.fth`, `smp.fth`):**
    - `QSEE-BASE` is relocated to `0x16000000` (`QSEE-MAP`), outside `GPU-VIEW`.
@@ -58,7 +67,7 @@ Under `CLAUDE.md` constraints (unlocked bootloader, strictly read-only eMMC), of
 
 ---
 
-## 3. Track B: Native Forth OS Hardware-Backed Encrypted Volume (Full Android Parity+)
+## 4. Track B: Native Forth OS Hardware-Backed Encrypted Volume (Full Android Parity+)
 
 To close Track A's two fundamental limits (online brute-force throttling and unauthenticated storage), a native Forth encrypted volume uses all four MSM8992 hardware security pillars:
 
