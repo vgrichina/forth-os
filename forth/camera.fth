@@ -431,7 +431,9 @@ CODE VECTORS-ON D2A00600 D5181040 D5033FDF ;    \ mov x0,#300000; msr cpacr_el1,
 
 \ --- on the screen ---
 ARENA CONSTANT EYE-SHOWN
-VARIABLE EYE-TURN                  \ 1 and 2 turn it over, one way and the other
+\ 1 turns left and right over, 2 up and down. With the phone held sideways, at 1 the front camera is a mirror, and
+\ what the rear one sees is as it is
+VARIABLE EYE-TURN   1 EYE-TURN !
 : EYE-CORNER ( x y -- )            \ each -1 or 1; the sensor's lines run along the long side
   2DUP >R >R  0< 1 AND SWAP 0< 2 AND OR  EYE-TURN @ XOR
   DUP 1 AND FF * SWAP 2 AND 7F80 * OR  0 SWAP  R> 7F * R> 5F * CORNER, ;

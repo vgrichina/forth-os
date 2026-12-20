@@ -122,7 +122,16 @@ function paint(k, faint, mix) {
     const spread = () => { const o = p.read(OUT, OW * OH * 4), l = []; for (let c = 0; c < 3; c++) { let a = 0, q = 0, n = 0; for (let y = 100; y < 300; y++) for (let x = 100; x < 300; x++) { const v = o[(y * OW + x) * 4 + c]; a += v; q += v * v; n++; } l.push(Math.sqrt(q / n - (a / n) ** 2)); } return l; };
     let first; for (let i = 0; i < 16; i++) { p.write(PIC[0], bayer(() => [0, 0, 0].map(() => Math.max(0, Math.round(28 + 3.3 * gauss()))))); await type('54000000 PHYS DUP EYE# FORGET-ALL EYE-SHOWN DEVELOP', 0); if (!i) first = spread(); }
     const last = spread(); check(last.every((x, c) => x < first[c] / 2.5), 'noise in the dark: ' + first.map(x => x.toFixed(1)) + ' of 255 at first, then ' + last.map(x => x.toFixed(1)));
-    const at = p.read(0x56F00000, 72); console.log('      corners', [0, 1, 2, 3, 4, 5].map(i => [0, 1, 8, 9].map(k => k < 2 ? at.readInt8(i * 12 + k) : at[i * 12 + k]).join(',')).join(' '));
+    // what is where on the panel: the corners, y to the right and x up, see CORNER, in gpu.fth, take u and v of the picture
+    const onPanel = (W, H, what) => { const at = p.read(0x56F00000, 72), o = p.read(OUT, W * H * 4), spots = {};
+      for (let i = 0; i < 6; i++) { const [x, y] = [at.readInt8(i * 12), at.readInt8(i * 12 + 1)], [u, v] = [at[i * 12 + 8], at[i * 12 + 9]].map(n => n ? .75 : .25), a = (Math.floor(v * H) * W + Math.floor(u * W)) * 4;
+        const c = [...o.subarray(a, a + 3)], s = Math.max(...c) - Math.min(...c) < 40 ? 'grey' : ['red', 'green', 'blue'][c.indexOf(Math.max(...c))];
+        (spots[(x > 0 ? 'upper' : 'lower') + ' ' + (y > 0 ? 'right' : 'left')] ??= new Set()).add(s); }
+      const got = ['upper left', 'upper right', 'lower left', 'lower right'].map(k => [...spots[k] || []].join('/')).join(' ');
+      check(got === 'red green blue grey', what + ' on the panel, upper left and right, lower left and right: ' + got); };
+    const four = (w, h) => (x, y) => [[300, 60, 60], [60, 300, 60], [60, 60, 300], [300, 300, 300]][(y >= h / 2) * 2 + (x >= w / 2)];   // as the sensor sends it
+    await type('EYE-AFRESH 100 RED-GAIN ! 100 BLUE-GAIN ! 100 DIGITAL !'); p.write(PIC[0], bayer(four(W, H))); await type('54000000 PHYS DUP EYE# FORGET-ALL EYE-SHOWN DEVELOP');
+    onPanel(OW, OH, 'the front camera');
     for (const v of [0x40, 0x8160, 0x20580, 0x40000, 0x60000, 0x200000, 0x5DFE20]) {
       await type('CSI-ON EYE-WAKE ' + v.toString(16).toUpperCase() + ' EYE-LIGHT ! EXPOSE EYE-OFF'); const r = p.read(0x58103500, 12), all = p.read(0x5810380E, 2).readUInt16BE();
       const lines = (r[0] << 16 | r[1] << 8 | r[2]) >> 4, ours = parseInt((await type('DIGITAL @ U.')).split('\n')[1], 16) / 256;
