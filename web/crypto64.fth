@@ -1,5 +1,5 @@
 \ crypto64.fth: machine code for the slow parts of crypto.fth, on ARM. Load it right after that.
-\   FAST ( -- ) all of it that this CPU has; done when this is loaded. PLAIN goes back to Forth
+\   QUICK ( -- ) all of it that this CPU has; done when this is loaded. PLAIN goes back to Forth
 \   CPU-HAS U.  tells what it has: with 1 in bits 12 to 15 SHA-256, with 2 in bits 4 to 7 AES and PMULL.
 \ The arithmetic takes 64 bits at a time and works on every ARMv8. Again nothing depends on secrets but values:
 \ no jumps, no addresses. The vector registers keep what was last in them.
@@ -125,8 +125,8 @@ CODE GHASH-BLOCKS
 : FAST-SHA ( state a n -- ) V-ON K256 SHA-BLOCKS ;
 : FAST-CTR ( schedule a n -- ) V-ON GCM-IV AES-BLOCKS ;
 : FAST-GHASH ( schedule a n -- ) V-ON G-ACC GHASH-BLOCKS ;
-: FAST     ( -- )
+: QUICK    ( -- )
   PLAIN  ['] FAST-M* 'M* !  ['] FAST-M+ 'M+ !  ['] FAST-M- 'M- !  ['] FAST-INV 'M-INV !
   CPU-HAS F000 AND IF ['] FAST-SHA 'BLOCKS256 ! THEN
   CPU-HAS F0 AND DUP IF ['] FAST-CTR 'CTR ! THEN  10 > IF ['] FAST-GHASH 'GHASH ! THEN ;
-FAST
+QUICK

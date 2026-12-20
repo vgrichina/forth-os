@@ -82,8 +82,8 @@ at the side.
 
 | job | with | state |
 |---|---|---|
-| random numbers | the chip's generator (PRNG) | in the device tree, not tried |
-| AES-GCM, SHA-256 | ARM's instructions for it | likely there, to be checked in ID_AA64ISAR0_EL1 |
+| random numbers | the chip's generator (PRNG) | read by `wlan.fth` for WPA2, quality unchecked: `web/random.fth` |
+| AES-GCM, SHA-256 | ARM's instructions for it | used if ID_AA64ISAR0_EL1 says so, to be checked on the phone |
 | X25519, RSA, P-256 | 64 bit multiplication, UMULH | there |
 | finding < and & | NEON, 16 bytes at a time | there |
 | gzip's check sum | CRC32 | used by emmc.fth |
@@ -140,6 +140,10 @@ MIT: ideas only, no code.
 | 9 JavaScript | 3000 and more | a project of its own |
 
 Each step is useful alone and gets its own commit and test.
+
+Done so far, on the emulators: gzip, URLs, HTTP and 6 TCP connections (`web/gzip.fth`, `url.fth`, `http.fth`, loaded after
+`net.fth` in that order, `test/http.js`); the encryption (`web/crypto.fth`, then `crypto64.fth` or `crypto86.fth`, then
+`random.fth` on the phone, `test/crypto.js`).
 
 ## To decide
 

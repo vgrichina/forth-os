@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Test web/crypto.fth against Node's crypto, the examples of the RFCs and Project Wycheproof, whose files it
 // fetches into build/web/wycheproof. Runs QEMU's PC and ARM board, plain Forth and machine code at the same time.
-//   crypto.js [arm|x86] [plain|fast] [hash|x25519|gcm|ec|rsa|speed] [seed=n]     all that is not named is run
+//   crypto.js [arm|x86] [plain|fast] [hash|x25519|gcm|ec|rsa|chip|phone|speed] [seed=n]     all that is not named is run
 // Each run gets a file of cases in memory, and prints a line of hex for each.
 const { spawn, execFileSync } = require('child_process');
 const C = require('crypto'), fs = require('fs');
@@ -18,7 +18,7 @@ const below = n => random(4).readUInt32LE() % n;
 const hex = s => Buffer.from(s.replace(/\s/g, ''), 'hex');
 const dir = '../build/web', cases = {}, skipped = {};
 const FORTH = ['HASH256', 'HASH384', 'HASH512', 'HMAC', 'EXTRACT', 'EXPAND', 'LABEL', 'CURVE', 'BASE', 'SEAL', 'OPEN', 'EC256',
-  'EC384', 'DER256', 'DER384', 'PKCS1', 'PSS', 'STREAM', 'KEEPS', 'NOISE'];
+  'EC384', 'DER256', 'DER384', 'PKCS1', 'PSS', 'STREAM', 'KEEPS', 'NOISE', 'CHIP', 'PHONE'];
 // A case: the word, its texts, and what must come out; want can be a list or a function
 function add(group, op, texts, want, name) {
   (cases[group] ??= []).push({ op: FORTH.indexOf(op), texts: texts.map(t => Buffer.isBuffer(t) ? t : Buffer.from(t)), want: [want].flat(), name: name || op });
@@ -39,6 +39,14 @@ function wycheproof(file, use) {
 // --- hashes ---
 const lengths = [0, 1, 3, 31, 55, 56, 57, 63, 64, 65, 111, 112, 113, 119, 120, 127, 128, 129, 183, 184, 247, 255, 256, 1000, 4099];
 const hmac = (k, m) => C.createHmac('sha256', k).update(m).digest();
+// valid signatures, so that the words that check them go all the way
+const helpers = (() => {
+  const rsa = C.generateKeyPairSync('rsa', { modulusLength: 2048 }), ec = C.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const r = rsa.publicKey.export({ format: 'jwk' }), p = ec.publicKey.export({ format: 'jwk' }), b = s => Buffer.from(s, 'base64url');
+  const m = random(9), hash = C.createHash('sha256').update(m).digest();
+  return [b(r.n), b(r.e), C.sign('sha256', m, { key: rsa.privateKey, padding: C.constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 }), hash,
+    Buffer.concat([Buffer.from([4]), b(p.x), b(p.y)]), hash, C.sign('sha256', m, { key: ec.privateKey, dsaEncoding: 'ieee-p1363' })];
+})();
 for (const n of lengths) {
   const m = random(n);
   for (const b of [256, 384, 512]) add('hash', 'HASH' + b, [m], C.createHash('sha' + b).update(m).digest('hex'));
@@ -46,7 +54,7 @@ for (const n of lengths) {
   const k = random(below(200));
   add('hash', 'HMAC', [k, m], hmac(k, m).toString('hex'));
   // all the words that need a hash, in the middle of a transcript
-  add('hash', 'KEEPS', [m], C.createHash('sha256').update(m).digest('hex'));
+  add('hash', 'KEEPS', [m, ...helpers], C.createHash('sha256').update(m).digest('hex'));
 }
 const expandLabel = (secret, label, context, n) => {
   const l = Buffer.from('tls13 ' + label), info = Buffer.concat([Buffer.from([n >> 8, n & 255, l.length]), l, Buffer.from([context.length]), context]);
@@ -99,6 +107,13 @@ add('hash', 'NOISE', ['', Buffer.alloc(40)], '0'.repeat(80) + NO, 'no source of 
 add('hash', 'NOISE', ['1', Buffer.alloc(37)], '04030201' + [...Array(8)].map((_, i) => (5 + i).toString(16).padStart(2, 0) + "030201").join('') + '0d' + YES, 'a source that works');
 add('hash', 'NOISE', ['2', Buffer.alloc(40)], '0'.repeat(80) + NO, 'one that repeats itself');
 add('hash', 'NOISE', ['3', Buffer.alloc(40)], '0'.repeat(80) + NO, 'one that fails after some');
+
+// 40 bytes from the CPU itself: is it a success, are both halves the same? Run on a PC with RDRAND and without, and on ARM
+cases.chip = [{ op: FORTH.indexOf('CHIP'), texts: [], want: [], name: 'the CPU\'s own random numbers' }];
+
+// random.fth with pretended registers, where all can go wrong: no clock, no number, always the same one; then it
+// works, and then no more. The last part is what it has written to its own registers
+add('phone', 'PHONE', [], '00' + '00' + '00' + '01' + '0100' + '0001' + '1234dddd' + '00000002' + '00002000', 'random.fth');
 
 // --- X25519 ---
 const der = (kind, raw) => Buffer.concat([hex(kind === 'pkcs8' ? '302e020100300506032b656e04220420' : '302a300506032b656e032100'), raw]);
@@ -236,7 +251,7 @@ CREATE KEYS GCM-SIZE ALLOT
 CREATE ZEROS 200 ALLOT  ZEROS 200 ERASE   CREATE ONES 200 ALLOT   ONES 200 FOR FF OVER C! 1+ NEXT DROP  CREATE SUM 20 ALLOT
 : OTHERS \\ everything that could spoil a transcript
   ZEROS 50 ZEROS 5 R HMAC256  ZEROS 5 ONES 20 R HKDF-EXTRACT  ONES S" x" ZEROS 20 R 30 HKDF-LABEL  ONES 99 R SHA256  ONES 99 R SHA384
-  ONES 100 ONES 1 ONES 100 ZEROS 20 100 RSA-PSS? DROP  ZEROS 1+ ONES 20 ONES ONES P256-VERIFY DROP
+  1 T 2 T 3 T 4 T 100 RSA-PSS? 0= IF 21 SERIAL THEN  5 T DROP 6 T 7 T DROP DUP 20 + P256-VERIFY 0= IF 21 SERIAL THEN
   P256 4 + ONES 20 ZEROS ZEROS P384-VERIFY DROP  R ONES ONES X25519 DROP  ONES KEYS GCM-KEY  KEYS ONES ONES 5 R 11 GCM-SEAL ;
 : KEEPS  SHA256-START 0 T 2 / SHA256-ADD OTHERS  R SHA256-COPY OTHERS  HALF SHA256-ADD OTHERS  R SHA256-END R 20 OUT ;
 VARIABLE NOW
@@ -246,6 +261,7 @@ VARIABLE NOW
 CREATE SOURCES ' GOOD# , ' SAME# , ' SHORT# ,
 : NOISE  0 NOW !  0 T IF C@ 31 - 4 * SOURCES + @ ELSE DROP 0 THEN 'RANDOM !
   1 T RANDOM 1 T OUT OUT?  0 'RANDOM ! ;
+: CHIP   R 40 RANDOM OUT?  R R 20 + 20 EQUAL? OUT? ;
 CREATE OPS ${FORTH.map(w => `' ${w} ,`).join(' ')}
 : DO-CASE ( op -- ) SP@ >R  4 * OPS + @ EXECUTE  SP@ 4 - R> = 0= IF 21 SERIAL THEN ;  \\ ! if it leaves something
 : CASES  BEGIN AT @ @ FFFF < WHILE READ DO-CASE D SERIAL A SERIAL REPEAT ;
@@ -258,11 +274,13 @@ const build = cpu => {
   const x86 = cpu === 'x86', out = dir + '/c-' + cpu, f = list => list.split(' ').map(n => n + '.fth');
   execFileSync('sh', ['../tools/hex.sh', x86 ? '../vm/x86.hex' : '../vm/arm64.hex', out + '.vm']);
   fs.writeFileSync(dir + '/native.fth', 'NATIVE-ON\n');
-  fs.writeFileSync(dir + '/cases.fth', TEST);
+  fs.writeFileSync(dir + '/random.fth', PHONE + fs.readFileSync('../web/random.fth', 'utf8')
+    .replace('F9BFF000 PHYS CONSTANT RNG ', '').replace('RNG @ DUP', 'FAKE# DUP'));
+  fs.writeFileSync(dir + '/cases.fth', TEST.replace('CREATE OPS', () => x86 ? ': PHONE ;\nCREATE OPS' : PHONE2 + 'CREATE OPS'));
   const start = 'NATIVE-OFF\n: GO ( -- ) ' + (x86 ? '2000000' : '4A000000') + ' PHYS AT ! ;\nCR ." READY" CR\n';
   fs.writeFileSync(out + '.fth', start);
   execFileSync('node', ['../tools/cross.js', out + '.img', ...f(x86 ? 'core boot x86 lang text pc console guard stitch86 stitch' : 'core boot arm64 lang virt console trap stitch64 stitch'),
-    dir + '/native.fth', '../web/crypto.fth', ...[x86 ? '../web/crypto86.fth' : '../web/crypto64.fth'].filter(p => fs.existsSync(p)), dir + '/cases.fth', out + '.fth', 'start.fth']);
+    dir + '/native.fth', '../web/crypto.fth', ...[x86 ? '../web/crypto86.fth' : '../web/crypto64.fth'].filter(p => fs.existsSync(p)), ...x86 ? [] : [dir + '/random.fth'], dir + '/cases.fth', out + '.fth', 'start.fth']);
   if (!x86) {
     const vm = Buffer.alloc(4096); fs.readFileSync(out + '.vm').copy(vm);
     fs.writeFileSync(out + '.img', Buffer.concat([vm, fs.readFileSync(out + '.img')]));
@@ -271,24 +289,39 @@ const build = cpu => {
 const cell = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
 const pack = list => Buffer.concat([...list.flatMap(c => [cell(c.op), cell(c.texts.length), ...c.texts.flatMap(t => {
   const shift = below(4); return [cell(t.length), cell(shift), Buffer.alloc(shift), t, Buffer.alloc((t.length + 3 & ~3) + 4 - shift - t.length)]; })]), cell(1e9)]);
+const PHONE = `CODE DSB D5033F9F ;
+CREATE GCC 2000 ALLOT  GCC 2000 ERASE   CREATE RNG 200 ALLOT  RNG 200 ERASE   VARIABLE STEP  VARIABLE FAKED
+: FAKE# ( -- n ) STEP @ FAKED +! FAKED @ ;
+`;
+const PHONE2 = `: OUT@ ( a -- ) 4 FOR DUP R@ 1- + C@ DUP 4 RSHIFT NIB NIB NEXT DROP ;
+: CHIP   R 40 RANDOM OUT?  R R 20 + 20 EQUAL? OUT? ;
+: PHONE  12345678 RNG-LFSR !  5 FAKED !  0 STEP !
+  80000000 GCC D04 + !  RNG-ON OUT?   0 GCC D04 + !  RNG-ON OUT?   1 RNG-STATUS !  RNG-ON OUT?
+  3 STEP !  RNG-ON OUT? CHIP   0 STEP !  CHIP   RNG-OFF  RNG-LFSR OUT@ RNG-CONFIG OUT@ GCC 1484 + OUT@ ;
+`;
 const tcg = !!process.env.TCG, own = process.arch === 'arm64' && process.platform === 'darwin' && !tcg;
-const failed = [], times = {};
-function run(cpu, how, group) {
+const failed = [], times = {}, running = new Set();
+process.on('exit', () => running.forEach(q => q.kill('SIGKILL')));       // also after an error
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(1));
+function run(cpu, how, group, old) {
   return new Promise(done => {
-    const x86 = cpu === 'x86', list = cases[group], out = dir + '/c-' + cpu, name = [cpu, how, group].join('-');
+    const x86 = cpu === 'x86', list = group === 'chip' ? [{ ...cases.chip[0], want: [x86 && !old ? YES + NO : NO + YES] }] : cases[group], out = dir + '/c-' + cpu, name = [cpu, how, group].join('-') + (old ? '-old' : '');
     fs.writeFileSync(dir + '/' + name + '.cases', pack(list));
-    const q = spawn(x86 ? 'qemu-system-i386' : 'qemu-system-aarch64', [...x86 ? ['-cpu', 'max', '-kernel', out + '.vm', '-initrd', out + '.img']
+    const q = spawn(x86 ? 'qemu-system-i386' : 'qemu-system-aarch64', [...x86 ? ['-cpu', old ? 'qemu32' : 'max', '-kernel', out + '.vm', '-initrd', out + '.img']
       : ['-M', 'virt', '-m', '256', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53'], '-kernel', out + '.img'],
       '-device', 'loader,file=' + dir + '/' + name + '.cases,addr=' + (x86 ? '0x2000000' : '0x4A000000') + ',force-raw=on',
       '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
     const start = Date.now();
+    q.stdin.on('error', () => {});
+    running.add(q);
     let got = '', began, at = 0, first = 0;
     const timer = setTimeout(() => { got += '\nTIMEOUT'; q.kill(); }, 170000);
     q.stdout.on('data', d => {
       got += d;
+      if (!began && /\? line/.test(got)) { got += '\nNOT COMPILED'; q.kill(); }
       if (!began && got.includes('READY')) {
         began = 2; at = got.length;
-        q.stdin.write(how.toUpperCase() + ' GO ' + (group === 'speed' ? 'SPEED' : 'CASES') + ' ." DO" ." NE"\r');
+        q.stdin.write((how === 'fast' ? 'QUICK' : 'PLAIN') + ' GO ' + (group === 'speed' ? 'SPEED' : 'CASES') + ' ." DO" ." NE"\r');
       }
       if (group === 'speed' && began === 2) {
         const line = got.slice(at);
@@ -300,11 +333,11 @@ function run(cpu, how, group) {
         }
         if (first === null && /\r\n$/.test(got)) { at = got.length; first = 0; }
       }
-      if (began === 2 && got.includes('DONE')) q.stdin.write('BYE\r');
+      if (began === 2 && got.includes('DONE')) { began = 3; q.stdin.write('BYE\r'); }
     });
     q.stderr.on('data', d => got += d);
     q.on('close', () => {
-      clearTimeout(timer);
+      clearTimeout(timer); running.delete(q);
       fs.writeFileSync(dir + '/' + name + '.out', got);
       if (group === 'speed') return done();
       const lines = got.slice(got.indexOf('" NE"\r\n')).split('\r\n').slice(1);
@@ -316,15 +349,22 @@ function run(cpu, how, group) {
     });
   });
 }
+for (const i of [0, 1, 2, 3]) cases['ec' + (i + 1)] = cases.ec.filter((_, n) => n % 4 === i);      // else it takes minutes
 (async () => {
   console.log('seed', seed, own ? "(ARM on this computer's own processor; TCG=1 emulates a Cortex-A53)" : '');
   const jobs = [];
   for (const cpu of of('x86', 'arm')) {
     build(cpu);
-    for (const how of cpu === 'x86' ? ['plain'] : of('plain', 'fast')) for (const g of of('hash', 'x25519', 'gcm', 'ec', 'rsa', 'speed')) jobs.push([cpu, how, g]);
+    for (const how of cpu === 'x86' ? ['plain'] : of('plain', 'fast')) for (const g of of('hash', 'x25519', 'gcm', 'ec', 'rsa', 'chip', 'phone', 'speed')) {
+      if (g === 'phone' && cpu === 'x86') continue;
+      if (g === 'ec') { jobs.push(...['ec1', 'ec2', 'ec3', 'ec4'].map(part => [cpu, how, part])); continue; }
+      jobs.push([cpu, how, g]);
+      if (g === 'chip' && cpu === 'x86') jobs.push([cpu, how, g, true]);
+    }
   }
   const speed = jobs.filter(j => j[2] === 'speed'), rest = jobs.filter(j => j[2] !== 'speed');
-  await Promise.all([1, 2, 3, 4].map(async () => { while (rest.length) await run(...rest.shift()); }));
+  // two at a time, to leave something of the computer
+  await Promise.all([1, 2].map(async () => { while (rest.length) await run(...rest.shift()); }));
   for (const j of speed) await run(...j);            // alone, as others would slow it down
   for (const f of failed) console.log(f);
   for (const [name, list] of Object.entries(times)) console.log(name + ':', list.map(([n, hz, kb]) => n + ' ' + (kb ? Math.round(hz * kb) + ' KB/s' : (1000 / hz).toPrecision(3) + ' ms')).join(', '));

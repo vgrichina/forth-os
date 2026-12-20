@@ -490,8 +490,10 @@ on the emulator, against fake registers made from reading the kernel's source. H
   picture), the GPU enlarges them (6 ms). Two traps: the chip's pattern generator sends on four lanes, the sensor
   on two; and a read on the cameras' bus says it is done before its queue is empty, so the driver waits for that.
   At 838 Mbit/s a wire lines got lost, for seconds at a time, and red and blue changed places below them: it sends at 614.
+  The CSID counts spoilt packets at 8898; such pictures are left out. The averages are at physical 14400000..14800000.
   Which way up it is and how the colours look is still to be judged in light.
 - `new/rear.fth`: the rear camera answers and sends 2052 x 1520 without errors; nobody has seen a picture yet.
+  It uses physical 16000000..17000000, F00000 in it is a page table the VFE cannot reach. The lens motor stays off.
 
 On the disk they are in `new` and `sys`. Nothing of them runs unless it is opened.
 
