@@ -57,7 +57,7 @@ What works there, all of it driven from Forth, written from the source of Linux 
 | Bluetooth | lists what is near, no connections |
 | torch, coloured light, battery, heat | yes |
 | CPU cores | the four small ones; the two big ones stay off |
-| cameras | the front one live; the rear one answers, no picture seen yet |
+| cameras | both live; nobody has judged the rear one's picture yet |
 | NFC | the chip answers, no card read yet |
 | modem | starts, only to listen; nothing useful yet |
 

@@ -77,7 +77,9 @@ function paint(k, faint) {
     await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
     await sleep(3000);
     for (const g of GATES) p.put(0xFD8C0000 + g, 0x80000000);
-    let s = await type('INCLUDE fakecam.fth'); check(/ok\n/.test(s), 'the fake hardware loads ' + (/ok\n/.test(s) ? '' : s));
+    let s = await type('INCLUDE sys/write.fth'); check(/ok\n/.test(s), 'the system\'s words for files load, as on the phone');   // one of them once hid the AT> of gpu.fth
+    const CORE = parseInt((await type('HEX 0 ORIGIN + U.')).split('\n')[1], 16), core = () => p.read(CORE, 0x90).toString('hex'), whole = core();
+    s = await type('INCLUDE fakecam.fth'); check(/ok\n/.test(s), 'the fake hardware loads ' + (/ok\n/.test(s) ? '' : s));
     s = await type('INCLUDE cam.fth'); if (!check(/ok\n/.test(s), 'camera.fth loads ' + (/ok\n/.test(s) ? '' : s))) throw Error('stop');
     p.write(0x58100000 + 0x300A, Buffer.from([0x56, 0x90])); p.put(NOTES, 0);
     const stack = (await type('.S')).trim().split(" ").length;
@@ -129,6 +131,7 @@ function paint(k, faint) {
       check(!l.slice(from).some(n => n[1] >= 0 && n[0] <= 2), what + ': then nothing behind it is touched'); p.put(NOTES, 0); await type('0 BAD-GATE !'); }
     s = await type('.S'); check(s.trim().split(' ').length === stack, 'the stack is as before ' + s.trim());
     s = await type('EYE-ID?'); check(/5690/.test(s), 'and it works again');
+    check(core() === whole, 'the first words of the dictionary are as before');
   } catch (e) { console.log(e.stack); failed = 1; } finally { c.stop(); await sleep(50); p.stop(); }
   process.exit(failed);
 })();

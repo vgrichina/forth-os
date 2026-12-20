@@ -42,7 +42,7 @@ VARIABLE HINT  2 HINT !     \ no free cluster below this
 20 BUFFER ENT
 VARIABLE LEN                \ of the name in NAME
 VARIABLE SUM
-VARIABLE AT>                \ where entries go
+VARIABLE ENTRY>                \ where entries go
 : ALIAS
   0 LEN @ FOR 21 * NAME LEN @ R@ - + C@ UPC + NEXT
   8 FOR DUP F AND DUP A < IF 30 ELSE 37 THEN + ENT R@ + 1- C! 4 RSHIFT NEXT
@@ -56,15 +56,15 @@ VARIABLE AT>                \ where entries go
 : UCHAR   ( i -- utf16 ) \ the name, a 0, then FFFF
   LEN @ - DUP 0< IF LEN @ + NAME + C@ ELSE IF FFFF ELSE 0 THEN THEN ;
 : LONG,   ( sequence -- )
-  DUP AT> @ C!  3F AND 1- D *
-  D FOR D R@ - 2DUP + UCHAR SWAP UCS AT> @ + W! NEXT DROP
-  F AT> @ B + W!  SUM @ AT> @ D + C!  0 AT> @ 1A + W!  20 AT> +! ;
+  DUP ENTRY> @ C!  3F AND 1- D *
+  D FOR D R@ - 2DUP + UCHAR SWAP UCS ENTRY> @ + W! NEXT DROP
+  F ENTRY> @ B + W!  SUM @ ENTRY> @ D + C!  0 ENTRY> @ 1A + W!  20 ENTRY> +! ;
 : PARTS   ( -- n ) LEN @ C + D / ;
 : RESERVE \ find room for the entries at the end
-  BUF BEGIN DUP C@ WHILE 20 + REPEAT DUP AT> !
+  BUF BEGIN DUP C@ WHILE 20 + REPEAT DUP ENTRY> !
   PARTS 1+ 20 * + DIR-END @ > IF GROW THEN ;
 : ENTRY,
-  PARTS DUP 40 OR LONG,  1- FOR R@ LONG, NEXT  ENT AT> @ 20 MOVE ;
+  PARTS DUP 40 OR LONG,  1- FOR R@ LONG, NEXT  ENT ENTRY> @ 20 MOVE ;
 
 \ --- files ---
 : TARGET  ( path u -- name u entry|0 ) \ refuses ROM and directories
