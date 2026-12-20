@@ -83,6 +83,7 @@ VARIABLE HOT                \ drawing the active panel?
 
 \ --- viewer ---
 VARIABLE K                  \ last key
+VARIABLE POINT              \ word for F1, which fingers count as on the phone, or 0
 VARIABLE END                \ of the text at BUF
 : K?      ( c -- f ) K @ = ;
 : TEXTROW ( a y -- a' )
@@ -140,9 +141,11 @@ VARIABLE USERPOS
 : TRY     ( xt -- ) N @ IF CATCH IF PAUSE THEN ELSE DROP THEN ;
 : COMMAND K @ UNGET ! TIB 100 ACCEPT ?DUP IF TIB SWAP 2DUP SAY RUN THEN ;
 : BY      ( key n -- ) SWAP K? AND GO ;
+: F1       POINT @ ?DUP IF EXECUTE THEN ;
 : PANES
   BEGIN
     SHOW CURSOR BEGIN CLOCK INKEY ?DUP UNTIL K !
+    BB K? IF F1 THEN
     C8 -1 BY  D0 1 BY  CB -12 BY  CD 12 BY
     C9 -36 BY  D1 36 BY  C7 -1000 BY  CF 1000 BY
     9 K? IF OTHER THEN

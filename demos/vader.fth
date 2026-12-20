@@ -30,7 +30,7 @@ VARIABLE SENT   VARIABLE INTO
   SENT @ 350 < IF PCM-ROOM? IF
     NOTE-AT INTO !  4 FOR SENT @ NOTE# SING  1 SENT +! NEXT  NOTE-AT 800 PCM
   THEN THEN ;
-5 CONSTANT LAG                     \ steps from PCM to the ear
+0 CONSTANT LAG                     \ steps from PCM to the ear: the microphone hears no difference
 : MARCHING ( -- )
   0 SENT !  TICKS BEGUN !
   BEGIN

@@ -371,20 +371,68 @@ once per boot. Its buffers are at 3A40000 to 3AC0000. Source: Linux's ath10k.
 
 From the same kernel source, Mesa's freedreno (registers of the a4xx) and Google's contexthub.
 
-### Speaker and motor
+### Speaker, microphones and motor
 
-`sound64.fth` plays 16-bit samples: PCM -> audio processor (ADSP) -> SLIMbus -> codec (WCD9330)
--> its amplifier. `adsp.fth` starts the ADSP with the firmware from the phone's own Android
-partition. Load rpm emmc ext4 files adsp sound64, then:
+`sound64.fth` plays 16-bit samples: stream -> COPP -> port 4000 of the audio processor (ADSP) ->
+SLIMbus channel 90 -> codec (WCD9330) -> its amplifier. `adsp.fth` starts the ADSP with the
+firmware from the phone's own Android partition. Load rpm emmc ext4 files adsp sound64, then:
 
     SOUND-ON .  TUNE  SOUND-OFF
     5622 1 PCM-ON .   a u PCM   PCM-END      22050 Hz, mono
 
-The volume is kept far below Android's: LOUD is -16 dB, GAIN 3C (Android: 0 dB and 4). Known bug:
-after two rounds of SOUND-ON and SOUND-OFF the next plays too fast, until a restart.
+PCM copies into a ring of 8 pieces of 800 bytes and waits only when all are full. PCM-END waits until
+all is heard. Things that cost us time:
+
+- The ADSP resets the phone when it reads memory not opened to it: one call to the secure
+  firmware (SMC 200020B for 15000000..15400000, once per boot) does that.
+- The bus says yes to a channel connected to the wrong one of the codec's two addresses. The samples
+  go to the codec's own, not to that of its ports.
+- The interpolator's clock must run before the channel starts; else the port overflows and
+  gives only zeros.
+- The ADSP's message router sends five messages, asks for leave in the fifth and waits for the
+  "go on" (RESUME_TX). Without it the third SOUND-ON got no bus.
+
+Levels. Android plays at 0 dB digital and amplifier gain 04. We stay below: LOUD -10 (hex, -16 dB) and
+GAIN 3C, seven steps under 04; what a step is in dB we do not know. TONE is half of full scale.
+LOUD can not go above 0. SPEAKER-ON writes the stock limits of the amplifier and reads them back
+before it switches on. Nothing louder than LOUD -10, GAIN 3C has been tried.
+
+`mic.fth` hears whether it works: `3 MIC-ON .  1F4 RECORD .  0 1F4 LEVEL . .  370 0 1F4 STRENGTH .
+MIC-OFF`, with the sound on. 1 is the microphone for calls, 3 the one for hands-free. Since the phone
+lies among people, it records 5 seconds at most, only during a test, and gives out only a level and the
+strength at our own tones; MIC-OFF overwrites the samples and checks that the microphone's power
+and clock are off.
+
+What microphone 1 heard at LOUD -10, GAIN 3C, phone on a table, in steps of a sample (silence: 0 to 1):
+
+    Hz         349  415  440  523  659  698  830  880  1047 1319 1397
+    strength     8   23   33   47  101  109  151  165   161  242  197
+
+So the speaker is weak below 600 Hz. From 349 to 440 Hz our triangle waves are heard as much or more
+by their third harmonic (17 to 23, at every note). 6 dB less LOUD gave 6.0 dB less. Microphone 3 hears the speaker about 15 dB
+weaker at 880 Hz.
 
 `buzz.fth` drives the vibration motor through the second power chip: `80 BUZZ`. It follows any
-frequency but is strong only near 226 Hz, and it takes a new one only when it starts.
+frequency but is strong only near 226 Hz, and it takes a new one only when it starts. On the table
+the accelerometer moved by 181 mg at 204 Hz, 825 at 220, 2019 at 225 and 1476 at 228 (still: 18).
+The speaker shakes it hardly at all. The motor reaches half its strength at the same moment as
+a tone is heard that was ordered together with it: in four runs 0 to 2 ms apart.
+
+`mix64.fth` mixes up to 8 sounds for games: SFX-ON, `a u volume channel SFX`, and MORE-SOUND once
+for every picture. Its MIX takes the same voices as the PC's, so `disk/sys/mod.fth` plays through it
+unchanged.
+
+### The commander on the phone
+
+`phone/build.sh` makes `build/nc.img`: all drivers, `fat.fth`, and a FAT16 disk of 64 MB in memory.
+The bootloader has no room for such a disk, so `tools/ramfat.js` cuts off what is unused and splits
+the rest: up to 9 MB come as the ramdisk (at 2A00000), the rest behind the kernel (at 881000).
+`ramdisk.fth` puts both together at 30000000, and answers for the PC's clock chip. The disk has
+`phone/`, with its own sys/init.fth, sys/sound.fth and sys/tap.fth, and from `disk/` what has no
+x86 code. Changes are gone after a restart.
+
+`nctap.fth` turns a finger into a key, TAP-KEY, for programs that have turned ECHO off; the commander
+gets F1 and runs POINT, which finds the file under TAP-CELL.
 
 ## Limits
 

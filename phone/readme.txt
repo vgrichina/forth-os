@@ -1,0 +1,25 @@
+forth-os on a Nexus 5X
+
+  Tap a file to select it, tap it again to open it. The F keys in the bottom
+  line work, too. The volume keys show and hide the keyboard. A long press
+  of the power key restarts the phone into its bootloader.
+
+  beer.fth      a beer: tip the phone and drink
+  vader.fth     the Imperial March, on the speaker and the vibration motor
+  tracker.fth   music tracker with a demo song, a tap stops and starts it
+  ball.fth      a ball that rolls as you tilt the phone
+  cube.fth      drawn by the GPU
+  games         snake and rogue: they need the keyboard
+
+Type any Forth below the panels or, after F10, at the prompt:
+
+  2 3 + .
+  ACCEL . . .              how the phone is held, in 1/1000 g (hex)
+  200 BUZZ                 vibrate
+  SOUND-ON . TUNE          a little tune; SOUND-OFF afterwards
+  SEE SPACES               show a compiled word
+  INCLUDE hello.fth        run a file and keep its words
+  WRITE a.txt any text     create a file
+
+This disk is in memory: what you write is gone after a restart. Android and
+its storage are not touched. In this viewer, a tap leaves.

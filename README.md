@@ -49,6 +49,16 @@ second, and Doom) and Wi-Fi (it joins a WPA2 network and fetches a web page), wr
 the source of Linux and Mesa. DESIGN.md says how to load them. The speaker and the vibration motor
 work, too: `demos/vader.fth` plays a march on either or both.
 
+## The commander on the phone
+
+    ./build.sh
+    phone/build.sh
+    fastboot boot build/nc.img
+
+The same commander as on the PC, with a disk in memory. Tap a file to select it and again to
+open it: a beer, a music tracker, a march, a ball to roll, a cube, snake and rogue. The volume keys
+show the keyboard. What you save is gone after a restart.
+
 ## Beer
 
     ./build.sh

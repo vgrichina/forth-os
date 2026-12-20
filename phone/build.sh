@@ -1,0 +1,30 @@
+#!/bin/sh
+# The commander for the phone: build/nc.img, with a disk of 64 MB in memory. Run ../build.sh first.
+# phone/build.sh fake   has a sound driver that only counts, for the emulator: build/nc-fake.*
+# On the disk: this folder, demos/, the programs of disk/ that run here, and the data of Doom and
+# Quake if it is there. Run the image with: fastboot boot build/nc.img
+set -e
+cd "$(dirname "$0")/../forth"
+G=../build/nc; mkdir -p $G; out=../build/nc; sound="adsp.fth sound64.fth"; mic=mic.fth
+[ "$1" != fake ] || { out=../build/nc-fake; sound=../test/fakesnd.fth; mic=; }
+sed 's/S" DOOM" FIND/S" COMMANDER" FIND/' show.fth > $G/show.fth
+echo NATIVE-ON > $G/native.fth;  echo NATIVE-OFF > $G/forth.fth;  echo PET > $G/pet.fth
+sed -n '/--- a faster FIND/,/^NATIVE-OFF/p' load.fth > $G/fastfind.fth
+sed '/^\\ --- a system saved/,$d' fat.fth > $G/fat.fth                         # no SAVE here
+sed '/^\\ mov edx,ebx; pop eax/,/RELEASE ;/d' ../disk/sys/write.fth > $G/write.fth  # SECTOR! is in ramdisk.fth
+node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.fth text.fth font.fth glass.fth \
+  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth $G/fastfind.fth \
+  watchdog.fth rpm.fth emmc.fth ext4.fth files.fth $G/pet.fth $sound mix64.fth $mic $G/pet.fth \
+  $G/native.fth gpu.fth sensors.fth buzz.fth $G/forth.fth ramdisk.fth $G/fat.fth nctap.fth $G/show.fth
+(dd if=../build/bootvm64 bs=4096 conv=sync 2>/dev/null; cat $G/forth.img) > $G/forth.bin
+cd ..
+
+put() { d=$1; shift; for f; do [ ! -f "$f" ] || files="$files $d/=$f"; done; }
+files="$(ls phone/*.fth) phone/readme.txt disk/hello.fth disk/demo.mod"
+put sys phone/sys/*.fth build/nc/write.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth demos/*.fth
+put games phone/games/*.fth disk/games/snake.fth disk/games/rogue.fth
+put doom phone/doom/*.fth doom/*.fth build/doom1.wad
+put quake phone/quake/*.fth quake/*.fth build/quake/pak0.pak
+node tools/ramfat.js build/nc/rd build/nc/forth.bin $files
+o=build/${out##*/}; mv build/nc/rd $o.rd; mv build/nc/rd.kernel $o.bin
+node tools/bootimg.js $o.bin $o.img $o.rd

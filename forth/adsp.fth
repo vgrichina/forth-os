@@ -6,7 +6,8 @@ HEX
 \ --- the secure world checks the firmware and lets the processor go ---
 \ mov w0,w22; ldp w1,w4,[x23]; ldp w3,w2,[x23,#8]; mov x5,#0; mov x6,#0; 1: smc #0;
 \ cmp x0,#1 (interrupted: again); b.eq 1b; str w0,[x23,#12]!; mov w22,w1
-CODE SMC3 ( a b c kinds function -- error result )
+\ SMC3 ( a b c kinds function -- error result )
+CODE SMC3
   2A1603E0 294012E1 29410AE3 D2800005 D2800006 D4000003 F100041F 54FFFFC0 B800CEE0 2A0103F6 ;
 : FW-CALL  ( a b c kinds command -- ok? ) \ those that the stock kernel makes; a 1: ADSP
   2000200 OR SMC3 2DUP OR IF ." secure: " U. . 0 ELSE 2DROP -1 THEN ;
@@ -23,7 +24,8 @@ CODE FORGET-MAP D5033F9F D508871F D5033F9F D5033FDF ;   \ dsb sy; tlbi vmalle1; 
 : FW-UNMAP FW-AT 15 RSHIFT 8 * 1FF000 + 50 ERASE FORGET-MAP ;    \ then it is not ours
 \ ldr w0,[x23],#4; add x0,x20,x0; 1: cbz w22,2f; strb wzr,[x0],#1; sub w22,w22,#1; b 1b;
 \ 2: ldr w22,[x23],#4
-CODE ZERO ( a u -- ) B84046E0 8B000280 34000096 3800141F 510006D6 17FFFFFD B84046F6 ;
+\ ZERO ( a u -- )
+CODE ZERO B84046E0 8B000280 34000096 3800141F 510006D6 17FFFFFD B84046F6 ;
 
 \ --- the firmware: an ELF file in pieces, adsp.mdt with its headers and adsp.bNN ---
 3AC0000 PHYS CONSTANT MDT          \ uncached; only the secure world reads it
@@ -58,7 +60,8 @@ CREATE FW-NAME S" vendor/firmware/adsp.b00" S,
 \ So, as the stock kernel does for its audio heap, once: 1 the ADSP, 3 to read and write.
 \ mov w0,w22; ldp w1,w5,[x23]; ldp w4,w3,[x23,#8]; ldr w2,[x23,#16]; mov x6,#0; 1: smc #0;
 \ cmp x0,#1; b.eq 1b; str w0,[x23,#16]!; mov w22,w1
-CODE SMC4 ( a b c d kinds function -- error result )
+\ SMC4 ( a b c d kinds function -- error result )
+CODE SMC4
   2A1603E0 294016E1 29410EE4 B94012E2 D2800006 D4000003 F100041F 54FFFFC0 B8010EE0 2A0103F6 ;
 15000000 CONSTANT HEAP             \ physical, 2 blocks of 2 MB; nothing else may be shared
 VARIABLE HEAP-OPEN
@@ -110,7 +113,7 @@ VARIABLE CHAN                      \ the one in use: ours, its, our data, its da
 : CH#      ( -- n ) CHAN @ 10 + @ ;
 : DSP-TELL ( -- ) DSB 100 F900D008 PHYS ! ;
 : DSP-WAIT ( xt -- f ) \ until it gives true, for 2 seconds at most
-  TICKS >R BEGIN DUP EXECUTE IF R> 2DROP -1 EXIT THEN TICKS R@ - HZ 2* U< 0= UNTIL R> 2DROP 0 ;
+  TICKS >R BEGIN PET DUP EXECUTE IF R> 2DROP -1 EXIT THEN TICKS R@ - HZ 2* U< 0= UNTIL R> 2DROP 0 ;
 : CH-WHOLE ( n -- n | -1 ) \ its name appears first, its state and ring only later
   DUP E + SHARED NIP 28 =  OVER 152 + SHARED NIP 0= 0= AND 0= IF DROP -1 THEN ;
 : CH-FIND  ( a u -- n | -1 ) \ in the list of 40 channels

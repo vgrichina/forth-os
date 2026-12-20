@@ -15,11 +15,15 @@ VARIABLE ITS-NODE   VARIABLE BUS-NODE   VARIABLE BUS-PORT
   MAIL 1C + ! MAIL 18 + !  MAIL C + !  MAIL 4 + !  1 MAIL !  1 MAIL 8 + !  0 MAIL 10 + !
   DUP MAIL 14 + !  DUP >R MAIL 20 + SWAP MOVE  MAIL R> 23 + -4 AND CH-SEND ;
 CREATE HELLO 2 , 0 , 0 , 0 , 0 ,
+CREATE MORE  7 , 0 , 0 , 0 , 0 ,
 : ROUTER  ( -- type | 0 ) \ see to the next message, if any
   ROUTER-CH CHAN !  CH-PACKET 0= IF 0 EXIT THEN
   PACKET @ 1 = 0= IF ." router version " PACKET @ U. 0 EXIT THEN
   PACKET 4 + @
   DUP 2 = IF PACKET 8 + @ ITS-NODE !  HELLO 14 2 FFFF ITS-NODE @ FFFF ROUTE THEN
+  PACKET 10 + @ 1 AND IF                  \ it has sent five and wants to hear that it may go on
+    PACKET 18 + @ MORE 4 + !  PACKET 1C + @ MORE 8 + !
+    MORE 14 7 FFFF PACKET 8 + @ FFFF ROUTE THEN
   DUP 4 = IF PACKET 24 + @ 301 = IF PACKET 2C + @ BUS-NODE !  PACKET 30 + @ BUS-PORT ! THEN THEN ;
 : BUS-PORT? ( -- f ) ROUTER DROP BUS-PORT @ ;
 \ A request: 0, number, kind, size, then for each value: type, size, value
@@ -29,7 +33,7 @@ VARIABLE ASKED                     \ number of the request, which the answer rep
 : ANSWER? ( -- f ) ROUTER 1 = IF PACKET 20 + C@ 2 =  PACKET 21 + C@ ASKED @ = AND ELSE 0 THEN ;
 : BUS-ASK ( a u -- ok? )
   OVER 1+ C@ ASKED !  1 4000 BUS-NODE @ BUS-PORT @ ROUTE  ['] ANSWER? DSP-WAIT DUP IF
-    PACKET 27 + C@ 2 = PACKET 2A + W@ 0= AND DUP 0= IF ." bus request refused " THEN AND THEN ;
+    DROP PACKET 27 + C@ 2 = PACKET 2A + W@ 0= AND THEN  DUP 0= IF ." bus request refused " THEN ;
 
 \ --- SLIMbus: messages to it through registers ---
 \ First cell: size, type * 20, code * 100, to * 10000; then from byte 3 on what it is about
@@ -112,13 +116,15 @@ CREATE CDC-FIRST                   \ value * 1000 + register, as the stock drive
 \ --- the bus carries sound: channel 90, from the ADSP to the codec's input 1 (port 10) ---
 90 CONSTANT SL-CH
 : SL-NOW  ( -- ok? ) FF 2 24 SL[ TID, CODEC @ SL, ]SL-OK ;
-: CH-LINK ( -- ok? ) \ 48000 samples of 16 bits a second
+: CH-ON   ( channel -- ok? ) \ 48000 samples of 16 bits a second
+  FF 2 21 SL[ CODEC @ 1F AND SL, 24 SL, 20 SL, 83 SL, TID, SL, ]SL-OK IF SL-NOW ELSE 0 THEN ;
+: CH-OFF  ( channel -- )
+  FF 2 23 SL[ CODEC @ 1F AND 80 OR SL, TID, SL, ]SL-OK DUP IF DROP SL-NOW THEN
+  0= IF ." the channel stays on the bus " THEN ;
+: CH-LINK ( -- ok? )
   1 30 PORTS @ PART!  1 180 PORTS @ PART!  5 40 PORTS @ PART!
   FF 2 2D SL[ CODEC @ SL, 10 SL, SL-CH SL, TID, ]SL-OK 0= IF 0 EXIT THEN
-  FF 2 21 SL[ CODEC @ 1F AND SL, 24 SL, 20 SL, 83 SL, TID, SL-CH SL, ]SL-OK
-  IF SL-NOW ELSE 0 THEN ;
-: CH-UNLINK ( -- ok? )
-  FF 2 23 SL[ CODEC @ 1F AND 80 OR SL, TID, SL-CH SL, ]SL-OK IF SL-NOW ELSE 0 THEN ;
+  SL-CH CH-ON ;
 
 \ --- from that input to the speaker ---
 VARIABLE LOUD  -10 LOUD !          \ dB, digital: never above 0
@@ -148,6 +154,7 @@ VARIABLE SPEAKER-LIVE              \ only what we switched on gets switched off
 VARIABLE WANTED   VARIABLE ANSWERED   VARIABLE RESULT   VARIABLE REPLY
 VARIABLE TOKEN                     \ number of the order, which the answer repeats
 VARIABLE QUEUED   VARIABLE PLAYED   \ pieces of sound given, and taken
+VARIABLE CAUGHT                    \ pieces recorded, see mic.fth
 VARIABLE RING-ID   VARIABLE BAD-PIECES   VARIABLE SILENT
 : A,      ( n -- ) ORDER> @ !  4 ORDER> +! ;
 : AH,     ( n -- ) DUP ORDER> @ C!  8 RSHIFT ORDER> @ 1+ C!  2 ORDER> +! ;
@@ -163,6 +170,7 @@ VARIABLE RING-ID   VARIABLE BAD-PIECES   VARIABLE SILENT
   AUDIO-CH CHAN !  CH-PACKET 0= IF 0 EXIT THEN
   PACKET 10 + @
   DUP 10D99 = 8 GOT@ RING-ID @ = AND IF 1 PLAYED +!  C GOT@ IF 1 BAD-PIECES +! THEN THEN
+  DUP 10D9A = IF 1 CAUGHT +! THEN
   DUP 10C1C = IF -1 SILENT ! THEN
   DUP 110E8 = IF 0 GOT@ WANTED @ = IF 0 4 GOT@ ANSWER THEN THEN
   DUP 10329 = IF 4 GOT@ FFFF AND 0 GOT@ ANSWER THEN
@@ -174,15 +182,24 @@ VARIABLE RING-ID   VARIABLE BAD-PIECES   VARIABLE SILENT
 
 4000 CONSTANT AFE-PORT             \ SLIMbus 0, to the codec
 : AFE[    ( opcode -- ) >R 4 0 R> APR[ ;
-: AFE-ON  ( -- ok? ) \ its channel, 16 bits, 48000
-  100EF AFE[  AFE-PORT AH, 24 AH, 0 A, 0 A, 0 A,  1020C A, 10212 A, 18 AH, 0 AH,
-    1 A, 0 AH, 10 AH, 0 AH, 1 AH, SL-CH A, 0 A, BB80 A, ]APR 0= IF 0 EXIT THEN
-  100E5 AFE[ AFE-PORT AH, 0 AH, ]APR ;
-: AFE-OFF ( -- ok? ) 100E6 AFE[ AFE-PORT AH, 0 AH, ]APR ;
+: AFE-ON  ( channel port -- ok? ) \ 16 bits, 48000
+  >R 100EF AFE[  R@ AH, 24 AH, 0 A, 0 A, 0 A,  1020C A, 10212 A, 18 AH, 0 AH,
+    1 A, 0 AH, 10 AH, 0 AH, 1 AH, A, 0 A, BB80 A, ]APR 0= IF R> DROP 0 EXIT THEN
+  100E5 AFE[ R> AH, 0 AH, ]APR ;
+: AFE-OFF ( port -- ) 100E6 AFE[ AH, 0 AH, ]APR DROP ;
+\ Between a port and a stream the ADSP wants a COPP; ours does nothing to the sound
+: COPP-ON ( 1:out|2:in port -- it | -1 )
+  DUP >R 8 SWAP 10326 APR[ 0 AH, AH, R> AH, FFFF AH, 10312 A, 1 AH, 10 AH, BB80 A, 3 A, 0 A, ]APR
+  IF REPLY @ ELSE -1 THEN ;
+: COPP-OFF ( it -- ) DUP 0< IF DROP ELSE 8 SWAP 10327 APR[ ]APR DROP THEN ;
+: MAP     ( a u -- it | 0 ) \ lets it use our memory; physical, uncached
+  7 0 10D92 APR[ 3 AH, 1 AH, 0 A, SWAP A, 0 A, A, ]APR IF REPLY @ ELSE 0 THEN ;
+: UNMAP   ( it -- ) ?DUP IF 7 0 10D94 APR[ A, ]APR DROP THEN ;
 
 \ --- samples: a ring of pieces in uncached memory, played in turn ---
 HEAP CONSTANT RING                 \ physical; the ADSP may read nothing else of ours
 800 CONSTANT PIECE#   8 CONSTANT PIECES-MAX
+VARIABLE SOUND-LIVE                \ the way to the speaker is open
 VARIABLE COPP  -1 COPP !           \ where it goes: what the ADSP has open for us, if anything
 VARIABLE STREAM   VARIABLE PCM-LIVE   VARIABLE PCM-RATE   VARIABLE PCM-CH
 : ASM[    ( opcode -- ) >R 7 101 R> APR[ ;     \ session 1, stream 1
@@ -191,13 +208,7 @@ VARIABLE STREAM   VARIABLE PCM-LIVE   VARIABLE PCM-RATE   VARIABLE PCM-CH
   PCM-LIVE @ IF 0 PCM-LIVE !  0 SILENT !  10BDB ASM[ ]SEND
     ['] PCM-DONE? DSP-WAIT 0= IF ." no end of sound " THEN THEN
   STREAM @ IF 0 STREAM !  10BCD ASM[ ]APR DROP THEN
-  RING-ID @ IF 7 0 10D94 APR[ RING-ID @ A, ]APR DROP  0 RING-ID ! THEN
-  COPP @ 0< 0= IF 8 COPP @ 10327 APR[ ]APR DROP  -1 COPP ! THEN ;
-: COPP-ON ( -- ok? ) \ to the port, with nothing in between
-  8 AFE-PORT 10326 APR[ 0 AH, 1 AH, AFE-PORT AH, FFFF AH, 10312 A, 1 AH, 10 AH, BB80 A, 3 A, 0 A, ]APR
-  DUP IF REPLY @ COPP ! THEN ;
-: RING-ON ( -- ok? ) 7 0 10D92 APR[ 3 AH, 1 AH, 0 A, RING A, 0 A, 4000 A, ]APR
-  IF REPLY @ DUP RING-ID ! 0= 0= ELSE 0 THEN ;
+  RING-ID @ UNMAP  0 RING-ID !  COPP @ COPP-OFF  -1 COPP ! ;
 : STREAM-ON ( -- ok? )
   10DB3 ASM[ 0 A, 0 AH, 10 AH, 10C68 A, 10DA5 A, ]APR DUP STREAM ! 0= IF 0 EXIT THEN
   8 0 10325 APR[ 0 A, 1 A, 1 AH, 1 AH, COPP @ AH, 0 AH, ]APR 0= IF 0 EXIT THEN
@@ -205,8 +216,10 @@ VARIABLE STREAM   VARIABLE PCM-LIVE   VARIABLE PCM-RATE   VARIABLE PCM-CH
     PCM-CH @ 1 = IF 3 ELSE 201 THEN A, 0 A, ]APR 0= IF 0 EXIT THEN
   10DAA ASM[ 0 A, 0 A, 0 A, ]APR ;
 : PCM-ON  ( rate channels -- ok? ) \ 16 bits, signed
-  PCM-CH ! PCM-RATE !  PCM-END  0 QUEUED ! 0 PLAYED ! 0 BAD-PIECES !
-  COPP-ON IF RING-ON IF STREAM-ON IF -1 DUP PCM-LIVE ! EXIT THEN THEN THEN  PCM-END 0 ;
+  PCM-CH ! PCM-RATE !  SOUND-LIVE @ 0= IF ." SOUND-ON first " 0 EXIT THEN
+  PCM-END  0 QUEUED ! 0 PLAYED ! 0 BAD-PIECES !
+  1 AFE-PORT COPP-ON COPP !  RING 4000 MAP RING-ID !
+  COPP @ 0< 0= RING-ID @ 0= 0= AND IF STREAM-ON IF -1 DUP PCM-LIVE ! EXIT THEN THEN  PCM-END 0 ;
 : PCM-LEFT ( -- n ) BEGIN AUDIO-GET 0= UNTIL  QUEUED @ PLAYED @ - ;  \ pieces not yet taken
 : PCM-ROOM? ( -- f ) PCM-LEFT PIECES-MAX < ;
 : PCM-PIECE ( a u -- ) \ at most PIECE#
@@ -220,15 +233,14 @@ VARIABLE STREAM   VARIABLE PCM-LIVE   VARIABLE PCM-RATE   VARIABLE PCM-CH
   REPEAT 2DROP ;
 
 \ --- all of it ---
-VARIABLE SOUND-LIVE
 : SOUND-ON ( -- ok? )
   SOUND-LIVE @ IF -1 EXIT THEN
   DSP-ON 0= IF ." no ADSP " 0 EXIT THEN
   BUS-ON 0= IF 0 EXIT THEN  CDC-ON 0= IF 0 EXIT THEN  CDC-CLOCK
-  AFE-ON 0= IF 0 EXIT THEN
-  CH-LINK 0= IF ." no channel on the bus " 0 EXIT THEN
+  SL-CH AFE-PORT AFE-ON 0= IF 0 EXIT THEN
+  CH-LINK 0= IF ." no channel on the bus " AFE-PORT AFE-OFF 0 EXIT THEN
   SPEAKER-ON  -1 DUP SOUND-LIVE ! ;
-: SOUND-OFF ( -- ) PCM-END SPEAKER-OFF CH-UNLINK DROP AFE-OFF DROP 0 SOUND-LIVE ! ;
+: SOUND-OFF ( -- ) PCM-END SPEAKER-OFF  0 SOUND-LIVE ! SL-CH CH-OFF  AFE-PORT AFE-OFF ;
 
 \ --- a tune: triangle waves ---
 VARIABLE WAVE   VARIABLE STEP#
