@@ -32,7 +32,11 @@ VARIABLE P  200000 P !
 : GO      ( n -- ) \ move the selection, scroll to keep it visible
   CUR @ + N @ 1- MIN 0 MAX CUR !
   TOP @ CUR @ MIN CUR @ 35 - MAX TOP ! ;
-: REFRESH 2 FOR CUR @ READDIR GO OTHER NEXT ;   \ files may have changed
+60 BUFFER PICKED
+: REFRESH \ files may have changed: stay on the same name, or else the same place
+  0 DIRTY !  2 FOR
+    N @ IF THIS 1+ PICKED 5F MOVE THEN  CUR @ READDIR GO
+    N @ FOR R@ 1- REC @ 1+ PICKED 5F SAME? IF R@ 1- CUR ! THEN NEXT  0 GO  OTHER NEXT ;
 : CHDIR   ( rec -- ) \ then select the directory we came from
   DIR @ SWAP
   DUP C@ 1 = IF PATH Z + BEGIN 1- DUP C@ 5C = UNTIL 0 SWAP C!
@@ -122,7 +126,7 @@ VARIABLE USERPOS
 
 \ --- actions ---
 : DIR?    ( -- f ) THIS C@ 3 < ;
-: LOAD    ( -- a u ) DIR @ WD !  THIS 1+ Z WANT# ! WANT !  THIS ENTRY FETCH ;   \ as FOUND does
+: LOAD    ( -- a u ) DIR @ WD !  THIS 1+ Z LOOKUP FETCH ;   \ it may have been written since READDIR
 : OPEN
   DIR? IF THIS CHDIR EXIT THEN
   THIS 1+ Z + 4 - S" .fth" SAME? IF
@@ -138,13 +142,13 @@ VARIABLE USERPOS
   TIB 100 ACCEPT DUP TO# !  IF TIB ELSE OTHER DIR @ OTHER THEN TO !  -1 ;
 : COPY-TO S" Copy " ASK IF COPY REFRESH THEN ;
 : MOVE-TO S" Move " ASK IF RENMOV REFRESH THEN ;
-: TRY     ( xt -- ) N @ IF CATCH IF PAUSE THEN ELSE DROP THEN ;
+: TRY     ( xt -- ) N @ IF CATCH IF PAUSE REFRESH THEN ELSE DROP THEN ;
 : COMMAND K @ UNGET ! TIB 100 ACCEPT ?DUP IF TIB SWAP 2DUP SAY RUN THEN ;
 : BY      ( key n -- ) SWAP K? AND GO ;
 : F1       POINT @ ?DUP IF EXECUTE THEN ;
 : PANES
   BEGIN
-    SHOW CURSOR BEGIN CLOCK INKEY ?DUP UNTIL K !
+    SHOW CURSOR BEGIN CLOCK  DIRTY @ IF REFRESH SHOW CURSOR THEN  INKEY ?DUP UNTIL K !
     BB K? IF F1 THEN
     C8 -1 BY  D0 1 BY  CB -12 BY  CD 12 BY
     C9 -36 BY  D1 36 BY  C7 -1000 BY  CF 1000 BY

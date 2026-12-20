@@ -27,6 +27,12 @@ const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'nc64', what); f
       await type('WRITE a.txt hi there\r'); await type(' ');
       check(/a\.txt/.test(screen()), 'WRITE makes a file');
       await type('HEX 2 3 + . SP@ S0 = .\r'); check(/5 -1/.test(screen()), 'Forth below the panels'); await type(' ');
+      // written over USB while the panels are up: Enter runs what is there now, and stays on its file
+      const usb = async s => { await type('\x1c'); const r = await type(s + '\r'); await type('0 CONSOLE !\r'); return r; };
+      await usb(': GO-TO ( a u -- ) N @ FOR 2DUP R@ 1- REC @ 1+ Z ROT OVER = IF SAME? IF R@ 1- CUR ! THEN ELSE 2DROP DROP THEN NEXT 2DROP ;');
+      await usb('S" hello.fth" GO-TO'); await usb('S" 41 1 + ." S" hello.fth" WRITE-FILE  S" 8 ." S" aaa.fth" WRITE-FILE');
+      check(/aaa\.fth/.test(screen()), 'a file from USB shows up'); await type('\r');
+      check(/>hello\.fth *\n42 /.test(screen()), 'Enter runs the file as it is now'); await type(' ');
       await type('INCLUDE tracker.fth\r'); await sleep(5000);
       check(/MOD TRACKER/.test(screen()) && /SONG/.test(screen()), 'the tracker plays'); await type('\x1b'); await type(' ');
       check(/10Quit/.test(screen()), 'and ends');

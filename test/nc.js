@@ -123,6 +123,16 @@ const groups = {
     await step('spc f6', 'Move ');
     await step('esc f10 ' + typed('include hi.fth') + ' ret', 'Hello from a file!');
   },
+  async changing(step) {             // files written while the commander shows their folder; F1 runs a word of ours there
+    const text = s => [...s].map(c => ({ '"': 'shift-apostrophe', "'": 'apostrophe', ':': 'shift-semicolon', ';': 'semicolon', '!': 'shift-1' })[c] || typed(c)).join(' ');
+    await step('down down down down down ' + text('write aaa.fth 1 .') + ' ret', 'Press any key');
+    await step('spc ret', 'C:\\>hello.fth', 'Hello from a file!', 'Press any key');       // not the file now in its place
+    await step('spc ' + text(': w s" 41 1 + ." s" hello.fth" write-file s" 8 ." s" abc.fth" write-file ;') + ' ret spc ' + text("' w point !") + ' ret', 'Press any key');
+    await step('spc f1', '║abc.fth', '10Quit');
+    await step('ret', '42 ', 'Press any key');
+    await step('spc ' + text(': v s" 51 1 + ." s" hello.fth" write-file 0 dirty ! ;') + ' ret spc ' + text("' v point !") + ' ret', 'Press any key');
+    await step('spc f1 ret', '52 ', 'Press any key');                                    // also before the panel knows
+  },
   async breaking(step) {
     await step('f10 shift-semicolon ' + typed(' spin begin again ') + ' semicolon ret', ' ok');
     await step(typed('spin') + ' ret wait1 ctrl-c', '^C');

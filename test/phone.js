@@ -104,9 +104,9 @@ function computer(p) {
     await finish(last, length ? 4 : 3, last ? undefined : Buffer.alloc(0));
     return got;
   };
-  let heard = '';
-  (async () => { while (!off) if (pending[3]) heard += await finish(3, 1); else await sleep(1); })().catch(e => check(false, e.message));
-  return { log, control, event, heard: () => heard, stop: () => { off = true; },
+  let heard = '', deaf = false;
+  (async () => { while (!off) if (pending[3] && !deaf) heard += await finish(3, 1); else await sleep(1); })().catch(e => check(false, e.message));
+  return { log, control, event, heard: () => heard, stop: () => { off = true; }, deaf: yes => { deaf = yes; },
     type: async s => { heard = ''; await finish(2, 1, Buffer.from(s)); },
     running: () => until(() => p.get(reg(0xC704)) >>> 31) };
 }

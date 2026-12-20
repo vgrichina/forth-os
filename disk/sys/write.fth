@@ -36,7 +36,8 @@ VARIABLE HINT  2 HINT !     \ no free cluster below this
   WD @ ?DUP 0= IF ROOTC @ THEN  ?DUP 0= IF S" DIRECTORY FULL" ERROR THEN
   BEGIN DUP LINK DUP LIVE? WHILE NIP REPEAT DROP  1 ALLOC SWAP LINK!
   DIR-END @ CLUS# @ 200 * ERASE ;
-: SAVE-DIR WD @ BUF CHAIN! ;
+VARIABLE DIRTY              \ a directory has changed: the commander looks again
+: SAVE-DIR WD @ BUF CHAIN!  1 DIRTY ! ;
 
 \ --- new entries: a long name, plus a hash of it as the 8.3 name ---
 20 BUFFER ENT
