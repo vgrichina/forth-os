@@ -461,7 +461,7 @@ on the emulator, against fake registers made from reading the kernel's source. H
 
 On the disk they are in `new` and `sys`. Nothing of them runs unless it is opened.
 
-USB host waits until the core is stable and there is a safe mode to boot and recover.
+USB host waits until the core is stable and there is a safe mode to boot and recover: see SAFE-MODE.md.
 
 A program's words are forgotten when it ends, but a radio chip starts only once. So `phone/sys/reside.fth`
 keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to
