@@ -45,12 +45,14 @@ CREATE ELF 34 100 + ALLOT  ELF 134 ERASE
 1 D400000 0 0 8000000 5 ELF,      \ two empty ones
 1 D400000 0 0 8000000 6 ELF,
 VARIABLE MISSING  -1 MISSING !
+VARIABLE SLOW  0 SLOW !            \ ms that each piece takes; below 0: and no word of ours runs meanwhile
 VARIABLE F-P  VARIABLE F-U  VARIABLE F-AT  VARIABLE F-MAX  VARIABLE F-LAST
 : PATTERN  ( a u c -- ) ROT ROT FOR 2DUP C! 1+ NEXT 2DROP ;
 : FAKE-FILE ( path u a max -- n | -1 )
   F-MAX ! F-AT ! F-U ! F-P !  F-P @ F-U @ + 1- C@ F-LAST !
   F-LAST @ 74 = IF ELF F-AT @ 134 COPY 134 EXIT THEN                       \ ..mdt
   F-U @ 13 = IF F-AT @ 1000 A5 PATTERN 1000 EXIT THEN                    \ mba.b00
+  SLOW @ DUP 0< IF 0 SLOW ! 1 HOLD +! NEGATE MS -1 HOLD +! ELSE ?DUP IF MS THEN THEN
   F-LAST @ 30 - MISSING @ = IF -1 EXIT THEN
   F-AT @ F-MAX @ F-LAST @ PATTERN F-MAX @ ;
 
@@ -65,7 +67,7 @@ VARIABLE #RPM  CREATE RPMS 400 ALLOT  VARIABLE NO-RPM  -1 NO-RPM !
 
 INCLUDE modem.fth
 INCLUDE modemqmi.fth
-' FAKE-FILE READ-FILE !
+' FAKE-FILE M-READER !
 
 \ --- registers, the ROM and the loader ---
 VARIABLE PHASE                     \ 0 off, 1 ROM, 2 loader, 3 list taken, 4 the modem runs
@@ -199,7 +201,7 @@ CREATE F-NOTE 14 ALLOT
 \ Questions to its services. Each answer repeats number and message
 : F-ANSWER[ ( error -- ) F-IN 21 + W@ F-IN 23 + W@ 2 Q[  DUP IF 10 LSHIFT 1 OR THEN 2 4 VALUE, ;
 \ OLD: 1 mode and SIM only by the older channel, and that only after it was asked for; 2 it
-\ refuses to open it; 3 both services come once it has met our service for the data engine
+\ refuses to open it; 4 so, but not any more once it has met our service; 3 both services come once it has met our service for the data engine
 VARIABLE OLD  VARIABLE F-PORT  VARIABLE F-BY-OLD  VARIABLE F-IPA  VARIABLE F-CLIENTS
 CREATE F-CH2 14 ALLOT   200 BUFFER F-MUX
 : MAKE-OLD ( -- ) \ its channel appears
@@ -228,9 +230,9 @@ CREATE F-CH2 14 ALLOT   200 BUFFER F-MUX
     0 F-ANSWER[ ]F-ANSWER  DUP 22 = IF F-LOC @ 4 OR F-LOC ! F-SATS THEN  23 = IF F-LOC @ 8 OR F-LOC ! THEN EXIT THEN
   OVER 72F = IF NIP 20 = F-IN 24 + 1+ W@ 17 = AND F-IN 27 + C@ 10 = AND F-IN 28 + W@ 14 = AND F-IN 2A + C@ 1 = AND F-IN 2B + C@ A = AND
       F-IN 2C + S" DATA5_CNTL" SAME AND  F-IN 36 + @ 4 = AND F-IN 3A + @ 1 = AND NOT-OK
-    OLD @ 1 = IF 0 F-ANSWER[ ]F-ANSWER F-PORT @ 0= IF 1 F-PORT ! MAKE-OLD THEN ELSE 30 F-ANSWER[ ]F-ANSWER THEN EXIT THEN
+    OLD @ 1 =  OLD @ 4 = F-IPA @ 0= 0= AND OR IF 0 F-ANSWER[ ]F-ANSWER F-PORT @ 0= IF 1 F-PORT ! MAKE-OLD THEN ELSE 30 F-ANSWER[ ]F-ANSWER THEN EXIT THEN
   OVER 70B = IF NIP 2F = IF 0 F-ANSWER[ 10 1 Q, A 2 Q, 0 8 Q, 1 1 Q, F-SIM @ 1 Q, ]F-ANSWER ELSE 1 F-ODD +! THEN EXIT THEN
-  OVER 703 = IF NIP 4F = IF 0 F-ANSWER[ 14 1 Q, 6 2 Q, C4 1 Q, F6 1 Q, FFA1 2 Q, 64 2 Q, ]F-ANSWER ELSE 1 F-ODD +! THEN EXIT THEN
+  OVER 703 = IF NIP DUP 24 = IF DROP 0 F-ANSWER[ 1 1 Q, 6 2 Q, 0 1 Q, 2 1 Q, 2 1 Q, 0 1 Q, 1 1 Q, 8 1 Q, ]F-ANSWER EXIT THEN  4F = IF 0 F-ANSWER[ 14 1 Q, 6 2 Q, C4 1 Q, F6 1 Q, FFA1 2 Q, 64 2 Q, ]F-ANSWER ELSE 1 F-ODD +! THEN EXIT THEN
   2DROP 1 F-ODD +! ;
 \ It asks for too much: FLOOD 1 pieces of 1.5 MB, 10 in one wish; 2 all files, 8 wishes
 \ at a time, without end; 3 begins a letter and then sends it a byte at a time
@@ -309,7 +311,7 @@ VARIABLE HANG                      \ ms that the program hangs, so that nothing 
   0 8000418 PHYS !  8000000 8000100 PHYS !  1 8000000 PHYS !  FF 8010004 PHYS !  1 8010000 PHYS ! DSB ;
 REAL-TIMER
 : FRESH    ( -- ) \ as after a restart of the phone
-  0 FLOOD ! 0 BUSY ! 0 PHASE ! 0 STARTED ! 0 IN-PART ! 0 #RPM ! -1 NO-RPM ! 0 WRONG ! 0 #NOT-OK ! -1 MISSING ! 0 NOISY ! 0 BAD-ROM ! 0 BAD-SIGN ! 0 STINGY ! 0 HELD !
+  1 TAKE-WRITES ! 0 SLOW ! 0 CARD ! 0 FLOOD ! 0 BUSY ! 0 PHASE ! 0 STARTED ! 0 IN-PART ! 0 #RPM ! -1 NO-RPM ! 0 WRONG ! 0 #NOT-OK ! -1 MISSING ! 0 NOISY ! 0 BAD-ROM ! 0 BAD-SIGN ! 0 STINGY ! 0 M-HELD !
   MBOX 20 ERASE  1 GCC 1680 + !  0 GCC 284 + ! 8 GCC 1484 + !  0 M-STATE !  0 Q6 30 + !  4 Q6 14 + ! 0 Q6 20 + !
   F-CH 14 ERASE  0 F-STEP ! 0 F-WAITS ! 0 F-HELLO ! 0 F-FILES ! 0 F-GO-ON ! 0 OLD ! 0 F-PORT ! 0 F-BY-OLD ! 0 F-IPA ! 0 F-CLIENTS ! F-CH2 14 ERASE 0 F-ODD ! 0 F-LOC ! 0 F-ONLINE !
   0 STUBBORN ! 0 SILENT ! 0 F-SIM ! 1 F-MODE ! 0 WITH-SCRIPT ! 0 F-OUT ! 0 F-N ! 0 HANG ! 0 MAY-LISTEN ! 1 SIM-OUT !  MAKE-SM ;
@@ -327,7 +329,7 @@ REAL-TIMER
   RPMS C + @ 6 = RPMS 3C + @ F4240 = AND S" power: the right voltages" CHECK
   FRESH 1 NO-RPM ! POWER-TEST #RPM @ 1 = M-STATE @ 0= AND S" power: stops when the RPM refuses" CHECK ;
 : T-LOADER FRESH LOADER-TEST ALL-OFF? S" loader: all off again" CHECK WRONG @ 0= S" loader: nothing too early" CHECK
-  HELD @ 0= S" loader: gives its memory back" CHECK
+  M-HELD @ 0= S" loader: gives its memory back" CHECK
   FRESH 1 STINGY ! LOADER-TEST ['] LOADER-TEST CATCH 0= 0= S" loader: not twice if it keeps it" CHECK ALL-OFF? S" loader: all off" CHECK
   FRESH 1 BAD-ROM ! LOADER-TEST ALL-OFF? S" loader: also when the ROM refuses" CHECK ;
 : T-COPY FRESH COPY-TEST CLEAN? S" copy: gone afterwards" CHECK
@@ -346,14 +348,47 @@ REAL-TIMER
   FRESH 3 OLD ! MODEM-TEST F-IPA @ 3 = IPA-ASKED @ 2 = AND S" refused: our data service is offered, says yes to 20 only" CHECK AFTER
   FRESH 2 OLD ! 1388 MOST-MS ! ['] MODEM-TEST CATCH 0= 0= S" neither helps: off" CHECK
   RESET-AT @ RELEASED @ - >MS 1388 U< S" within the limit" CHECK AFTER ;
+\ only looking: nothing is ever set, whichever way it goes
+VARIABLE S-N  VARIABLE S-A  VARIABLE S-U
+: STEP?    ( n a u -- f ) \ was this noted?
+  S-U ! S-A ! S-N !  STEP-LIST #STEPS @ FOR
+    DUP 4 + @ S-N @ =  OVER C + @ S-U @ = AND IF DUP 8 + @ S-A @ S-U @ SAME IF DROP R> DROP -1 EXIT THEN THEN
+  10 + NEXT DROP 0 ;
+: LOOKS    ( error? a u -- ) \ run it; its first bytes are the same, nothing was set, all is off
+  >R >R >R  F-MODE @ >R  ['] MODEM-LOOK CATCH 0= 0=  F-MODE @ R> = F-ONLINE @ 0= AND F-ODD @ 0= AND S" nothing is set" CHECK
+  CORE-SAME? S" the first bytes are the same" CHECK  R> = R> R> CHECK  #STEPS @ S" steps are noted" CHECK AFTER ;
+: T-LOOK
+  FRESH 0 GCC 1680 + !  1 OLD ! 0 S" look: mode, SIM and network by the older channel" LOOKS
+  1 S" its mode: 1 radio off, 0 on" STEP? 1 S" its mode at the end" STEP? AND S" look: the mode" CHECK
+  0 S" SIM: 0 none, 1 a card, 2 error" STEP? 0 S" registered: 0 no, 1 yes, 2 searching" STEP? AND 1 S" radios in use" STEP? AND S" look: SIM and network" CHECK
+  F-IPA @ 0= S" look: nothing more was tried" CHECK
+  ['] MODEM-LOOK CATCH 0= 0= M-STATE @ 0= AND S" look: not twice" CHECK
+  FRESH 0 S" look: by the router alone" LOOKS
+  FRESH 1 OLD ! 0 F-MODE ! -1 S" look: its radio is on: off at once" LOOKS  UIM? 0= 0 S" places for a SIM" STEP? 0= AND DROP
+  MS-UP DROP RESET-AT @ RELEASED @ - >MS DUP .D 7D0 U< S" look: within 2 s" CHECK
+  FRESH 1 OLD ! 1 F-SIM ! -1 S" look: a SIM: off at once" LOOKS
+  FRESH 4 OLD ! 0 S" look: refused, but not after the data engine's service" LOOKS  30 S" its answer: 0 yes, FFFF none" STEP? S" look: the refusal is noted" CHECK ;
+: T-LOOK2
+  FRESH 3 OLD ! 0 S" look: by the data engine's service" LOOKS  IPA-ASKED @ 2 = S" look: what it asked there" CHECK
+  FRESH 1388 MOST-MS ! 2 OLD ! -1 S" look: nothing helps: off" LOOKS  RESET-AT @ RELEASED @ - >MS DUP .D 1388 U< S" within the limit" CHECK
+  FRESH 0 TAKE-WRITES ! 1 WITH-SCRIPT ! -1 S" look: it wants to write" LOOKS
+  #WRITTEN @ 0= 1 S" wants to write a file, not answered" STEP? AND S" look: not a byte, no answer" CHECK ;
 \ 2 seconds at most, whatever it does
-: IN-TIME  ( a u -- ) RELEASED @ RESET-AT @ SWAP - >MS DUP .D ." ms " 7D0 U< ROT ROT CHECK ;
+: IN-TIME  ( a u -- ) RELEASED @ RESET-AT @ SWAP - >MS DUP .D ." ms " MOST-MS @ U< ROT ROT CHECK ;
 : T-TIME   ( flood hang a u -- ) >R >R  FRESH 1 SILENT ! 7D0 MOST-MS !  HANG ! FLOOD !
   ['] MODEM-TEST CATCH 0= 0= S" it ends with an error" CHECK  R> R> IN-TIME  1388 MOST-MS ! AFTER ;
 : T-BIG    1 0 S" wishes for 24 MB each: off in time" T-TIME ;
 : T-MANY   2 0 S" wishes for all files without end: off in time" T-TIME ;
 : T-DRIP   3 0 S" a letter that comes a byte at a time: off in time" T-TIME ;
 : T-HANG   0 FA0 S" our program hangs: the modem is off in time" T-TIME ;
+\ The limit of the phone, 8 seconds, with all that can go wrong
+: T-EIGHT  ( flood hang slow a u -- ) >R >R  FRESH 1F40 MOST-MS !  1 SILENT !  SLOW ! HANG ! FLOOD !
+  ['] MODEM-LOOK CATCH 0= 0= S" 8 s: it ends with an error" CHECK  STRUCK IF ." the second guard " THEN  R> R> IN-TIME  1388 MOST-MS ! AFTER ;
+: T-8DRIP  3 0 0 S" 8 s: a letter without end" T-EIGHT ;
+: T-8HANG  0 2710 0 S" 8 s: our program hangs" T-EIGHT ;
+: T-8SLOW  0 0 BB8 S" 8 s: the pieces load slowly" T-EIGHT ;
+: T-8STUCK 0 0 -2328 S" 8 s: a piece never ends" T-EIGHT ;
+: T-LOST   FRESH 1F40 MOST-MS ! 1 OLD ! MODEM-LOOK ;
 : T-SIGN FRESH 1 BAD-SIGN ! ['] MODEM-TEST CATCH 0= 0= S" a refused list: off" CHECK AFTER
   FRESH 2 BAD-SIGN ! ['] MODEM-TEST CATCH 0= 0= S" a refused piece: off" CHECK AFTER
   FRESH 4 MISSING ! ['] MODEM-TEST CATCH 0= 0= S" a missing piece: off" CHECK PHASE @ 4 < S" and not started" CHECK AFTER ;

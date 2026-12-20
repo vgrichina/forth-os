@@ -67,40 +67,40 @@ VARIABLE C-FROM   VARIABLE C-SIZE  \ first sector; bytes
 : COPY-TEST ( -- ) M-MAP COPIES-IN IF .COPIES ELSE ." not read twice the same " THEN M-FORGET ;
 
 \ --- its firmware: an ELF file in pieces, like the ADSP's ---
-VARIABLE READ-FILE  ' LOAD-FILE READ-FILE !                       \ a test has its own
+VARIABLE M-READER  ' LOAD-FILE M-READER !                       \ a test has its own
 CREATE M-NAME S" modem/image/modem.b00" S,
 : M-PATH   ( i -- a u ) A U/MOD 30 + M-NAME 13 + C! 30 + M-NAME 14 + C! M-NAME 15 ;
 VARIABLE LIST#                     \ bytes of modem.mdt
 : M-PIECE  ( i -- a ) 20 * M-LIST 1C + @ + M-LIST + ;  \ kind, -, -, address, in file, size, flags
 : M-PIECES ( -- n ) M-LIST 2C + W@ ;
 : M-REAL?  ( piece -- f ) DUP LOADED? SWAP 14 + @ 0= 0= AND ;     \ some are empty
-VARIABLE LOWEST   VARIABLE FOUND
+VARIABLE M-LOW   VARIABLE M-FOUND
 : M-NEXT   ( from -- i | -1 ) \ the lowest piece from this address on
-  -1 LOWEST !  -1 FOUND !  M-PIECES FOR
+  -1 M-LOW !  -1 M-FOUND !  M-PIECES FOR
     R@ 1- M-PIECE DUP M-REAL? IF C + @         ( from address )
-      2DUP 1+ U< OVER LOWEST @ U< AND IF DUP LOWEST ! R@ 1- FOUND ! THEN THEN DROP
-  NEXT DROP FOUND @ ;
+      2DUP 1+ U< OVER M-LOW @ U< AND IF DUP M-LOW ! R@ 1- M-FOUND ! THEN THEN DROP
+  NEXT DROP M-FOUND @ ;
 : M-END    ( i -- address ) M-PIECE DUP C + @ SWAP 14 + @ + ;
 VARIABLE M-BASE                    \ the address it was linked for: 7000000; it may lie elsewhere
 : M-PLACE  ( i -- physical ) \ it must lie in the modem's memory and not be short
   M-PIECE >R  R@ C + @ M-BASE @ -  DUP R@ 14 + @ MDM-MOST FITS?
   0 R@ 10 + @ R> 14 + @ FITS? AND 0= IF S" a piece outside its memory" ERROR THEN  MDM-AT + ;
-VARIABLE EACH                      \ ( i -- )
-: PIECES   ( xt -- ) \ for each to be loaded, in order of address; all, and none over another
-  EACH !  0 M-PIECES FOR R@ 1- M-PIECE M-REAL? - NEXT  0    ( left from )
-  BEGIN M-NEXT DUP 0< 0= WHILE DUP >R EACH @ EXECUTE  1- R> M-END REPEAT DROP
+VARIABLE M-EACH                      \ ( i -- )
+: M-ALL   ( xt -- ) \ for each to be loaded, in order of address; all, and none over another
+  M-EACH !  0 M-PIECES FOR R@ 1- M-PIECE M-REAL? - NEXT  0    ( left from )
+  BEGIN M-NEXT DUP 0< 0= WHILE DUP >R M-EACH @ EXECUTE  1- R> M-END REPEAT DROP
   IF S" pieces overlap" ERROR THEN ;
 : M-READ-LIST ( -- )
-  S" modem/image/modem.mdt" M-LIST 80000 READ-FILE @ EXECUTE DUP LIST# !
+  S" modem/image/modem.mdt" M-LIST 80000 M-READER @ EXECUTE DUP LIST# !
   34 <  M-LIST @ 464C457F = 0= OR  M-PIECES 1- 40 U< 0= OR
   IF S" no list of the modem's pieces" ERROR THEN
   M-LIST 1C + @ M-PIECES 20 * LIST# @ FITS? 0= IF S" the list is short" ERROR THEN
-  0 M-NEXT 0< IF S" no pieces" ERROR THEN  LOWEST @ M-BASE ! ;
+  0 M-NEXT 0< IF S" no pieces" ERROR THEN  M-LOW @ M-BASE ! ;
 VARIABLE P-TO   VARIABLE P-IS
 : M-LOAD   ( i -- ) \ what is not in the file is 0
   DUP M-PLACE PHYS P-TO !  DUP M-PIECE P-IS !  PET
   P-IS @ 10 + @ IF
-    M-PATH P-TO @ P-IS @ 10 + @ READ-FILE @ EXECUTE
+    M-PATH P-TO @ P-IS @ 10 + @ M-READER @ EXECUTE
     P-IS @ 10 + @ = 0= IF S" a piece of the modem is missing" ERROR THEN
   ELSE DROP THEN
   P-TO @ P-IS @ 10 + @ +  P-IS @ 14 + @ P-IS @ 10 + @ -  M-ZERO ;
@@ -110,7 +110,7 @@ VARIABLE TOTAL
   10 + @ DUP U. ?DUP IF SWAP M-PATH FILE-SIZE = IF ." ok" ELSE ." WRONG SIZE" THEN ELSE DROP THEN CR ;
 : .MODEM-FILES ( -- )
   M-MAP M-READ-LIST  0 TOTAL !  ." list " LIST# @ U. ." loader " S" modem/image/mba.b00" FILE-SIZE U. CR
-  ." piece address size in-file" CR  ['] .PIECE PIECES  ." together " TOTAL @ U. ." all fit" CR ;
+  ." piece address size in-file" CR  ['] .PIECE M-ALL  ." together " TOTAL @ U. ." all fit" CR ;
 
 \ --- rails and clocks ---
 FC880000 PHYS CONSTANT Q6          \ the switches of the modem's processor
@@ -121,14 +121,14 @@ FD485000 PHYS CONSTANT M-PORTS     \ its three ways to the memory bus
 : M-WAIT   ( xt ms -- f ) \ until it gives true
   HZ 3E8 / * TICKS + >R
   BEGIN PET DUP EXECUTE IF R> 2DROP -1 EXIT THEN TICKS R@ - 0< 0= UNTIL R> 2DROP 0 ;
-: CORNER   ( id -- ok? ) \ the highest, as the stock kernel asks while the modem starts
+: M-CORNER   ( id -- ok? ) \ the highest, as the stock kernel asks while the modem starts
   SMPA SWAP RPM[ 1 SWEN' RPM, 6 [ 4CHARS corn ] LITERAL RPM, ]RPM ;
 : M-RAIL   ( -- ok? ) \ S7, the modem's own: 1 V, 100 mA
   SMPA 7 RPM[ 1 SWEN' RPM, F4240 [ 4CHARS uv ] LITERAL RPM, 64 [ 4CHARS ma ] LITERAL RPM, ]RPM ;
 : M-BUS    ( 0|1 -- ok? ) [ 4CHARS mcfg ] LITERAL 0 RPM[ [ 4CHARS Enab ] LITERAL RPM, ]RPM ;
 : M-DATA   ( kHz -- ok? ) [ 4CHARS ipa ] LITERAL 0 RATE ;  \ the engine for data: the modem sets it up
 VARIABLE M-STATE  0 M-STATE !      \ 0 off, 1 rail, 2 clocks, 3 processor, 4 its own program
-VARIABLE HELD  0 HELD !            \ the loader has locked its memory: a write there may hang us
+VARIABLE M-HELD  0 M-HELD !            \ the loader has locked its memory: a write there may hang us
 VARIABLE RELEASED   VARIABLE RESET-AT      \ ticks: its processor ran from here to there
 
 \ --- the limit: from its release to its reset at most MOST-MS ---
@@ -145,7 +145,7 @@ LAST-AT 18 ERASE
 \ isb; ldr w2,[x1,#12]; str w2,[x1,#16]; ldr w2,[x0]; cbz w2,1f; mrs x1,cntvct_el0; sub w2,w1,w2;
 \ tbnz w2,#31,1f; str wzr,[x0]; str w1,[x0,#4]; ldr w2,[x0,#16]; mov w1,#1; str w1,[x2]; dsb sy;
 \ 1: ldr w25,[x0,#20]; mov w27,#1; ldr x2,[sp,#16]; ldp x0,x1,[sp],#32; eret
-CODE STRIKE A9BE07E0 F9000BE2 180002C0 29410801 D51BE302 D5033FDF B9400C22 B9001022 B9400002 34000142 D53BE041 4B020022
+CODE M-STRIKE A9BE07E0 F9000BE2 180002C0 29410801 D51BE302 D5033FDF B9400C22 B9001022 B9400002 34000142 D53BE041 4B020022
   37F800E2 B900001F B9000401 B9401002 52800021 B9000041 D5033F9F B9401419 5280003B F9400BE2 A8C207E0 D69F03E0 00000000 ;
 : ON-TIMER ( xt -- ) DI 5 HANDLE VECTORS DUP 800 + SYNC 1 COUNTDOWN EI ;
 VARIABLE TICK-WAS  0 TICK-WAS !    \ what DETOUR called before, or 0: no guards
@@ -160,17 +160,17 @@ VARIABLE TICK#
   TICK-WAS @ 0= IF
     0 LAST-AT !  0 LAST-AT 4 + !  ['] TIMER 30 + @ LAST-AT 8 + !  HZ C8 / LAST-AT C + !
     GCC 1680 + ORIGIN + LAST-AT 10 + !  ['] DETOUR 4 + ORIGIN + LAST-AT 14 + !
-    LAST-AT ORIGIN + ['] STRIKE 64 + !
-    ['] DETOUR 14 + @ TICK-WAS !  0 TICK# !  ['] GUARD-TICK ['] DETOUR 14 + !  ['] STRIKE ON-TIMER THEN
+    LAST-AT ORIGIN + ['] M-STRIKE 64 + !
+    ['] DETOUR 14 + @ TICK-WAS !  0 TICK# !  ['] GUARD-TICK ['] DETOUR 14 + !  ['] M-STRIKE ON-TIMER THEN
   DUP HZ 14 / - 1 OR LAST-AT !  HZ 1 RSHIFT - 1 OR STOP-AT ! ;
 : STRUCK   ( -- ticks | 0 ) LAST-AT 4 + @ ;
 : NO-GUARDS ( -- ) \ only when the modem is in reset
   0 STOP-AT !  TICK-WAS @ IF
     0 LAST-AT !  ['] TIMER ON-TIMER  TICK-WAS @ ['] DETOUR 14 + !  0 TICK-WAS ! THEN ;
 VARIABLE RUNNING   VARIABLE RAN
-: CALM     ( -- ) RUNNING @ CATCH RAN !  0 STOP-AT ! ;
+: M-CALM     ( -- ) RUNNING @ CATCH RAN !  0 STOP-AT ! ;
 : GUARDED-CATCH ( xt -- error ) \ outside of it the first guard never strikes
-  RUNNING !  ['] CALM CATCH ?DUP IF RAN ! THEN  RAN @ ;
+  RUNNING !  ['] M-CALM CATCH ?DUP IF RAN ! THEN  RAN @ ;
 VARIABLE AXI-WAS   VARIABLE DATA-ON  0 DATA-ON !
 VARIABLE VOTES                     \ clock bits that we added
 : VOTE     ( bits -- ) DUP GCC 1484 + @ -1 XOR AND VOTES +!  GCC 1484 + BITS-ON ;
@@ -179,7 +179,7 @@ VARIABLE VOTES                     \ clock bits that we added
 : M-RESET  ( 0|1 -- ) GCC 1680 + ! DSB 1 MS ;
 : M-POWER  ( -- ok? )
   M-STATE @ IF 0 EXIT THEN  0 VOTES !
-  2 CORNER DUP IF DROP 1 CORNER THEN DUP IF DROP 1B7740 LDOA C REG-ON THEN
+  2 M-CORNER DUP IF DROP 1 M-CORNER THEN DUP IF DROP 1B7740 LDOA C REG-ON THEN
   DUP IF DROP M-RAIL THEN  0= IF 0 EXIT THEN  1 M-STATE !
   0 M-RESET  1 M-BUS 0= IF 0 EXIT THEN  2 M-STATE !
   GCC 284 + @ 1 AND AXI-WAS !  1 GCC 284 + BITS-ON ['] AXI-ON? A M-WAIT 0= IF 0 EXIT THEN
@@ -192,8 +192,8 @@ VARIABLE H-PORT
   ." mailbox " 0 BEGIN DUP 20 < WHILE DUP MBOX + @ U. 4 + REPEAT DROP ;
 \ As the stock kernel after a start that failed: the loader gives its memory back, and says 6
 : FREED?   ( -- f ) MBOX C + @ DUP 6 = SWAP 0< OR ;
-: GIVE-BACK ( -- ) FFFFDEAD MBOX 8 + ! DSB ['] FREED? 64 M-WAIT DROP  MBOX C + @ 6 = 0= HELD !
-  HELD @ IF ." it keeps its memory: " .MBOX THEN ;
+: GIVE-BACK ( -- ) FFFFDEAD MBOX 8 + ! DSB ['] FREED? 64 M-WAIT DROP  MBOX C + @ 6 = 0= M-HELD !
+  M-HELD @ IF ." it keeps its memory: " .MBOX THEN ;
 : M-QUIET  ( -- ) M-STATE @ 3 = IF GIVE-BACK THEN  M-STATE @ 2 > IF 180 HALT 200 HALT 280 HALT THEN ;
 \ The rails S1, S2 and L12 stay as they are: others hang on them too
 : M-OFF    ( -- )
@@ -229,13 +229,13 @@ VARIABLE PWR
 : MBA-SAYS ( -- n ) MBOX C + @ ;
 : MBA-IN   ( -- ) \ the loader to its place, which is then no longer ours to look at
   M-STATE @ IF S" the modem is on" ERROR THEN
-  HELD @ IF S" the loader kept its memory: restart the phone" ERROR THEN
+  M-HELD @ IF S" the loader kept its memory: restart the phone" ERROR THEN
   M-MAP  709 MBA-AT 1 BLOCKS FORGET-MAP  MBA-AT PHYS 100000 ZERO40
-  S" modem/image/mba.b00" MBA-AT PHYS 100000 READ-FILE @ EXECUTE
+  S" modem/image/mba.b00" MBA-AT PHYS 100000 M-READER @ EXECUTE
   400 < IF S" no loader" ERROR THEN  DSB MBA-AT 1 M-UNMAP ;
 : LOADER   ( -- ok? ) \ the power must be on
   MBOX 8 + @ IF ." a command is waiting " 0 EXIT THEN
-  MBA-AT MBOX ! DSB  3 M-STATE !  1 HELD !  TICKS RELEASED !  MOST-MS @ GUARDS  Q6-ON 0= IF ." processor clock " 0 EXIT THEN
+  MBA-AT MBOX ! DSB  3 M-STATE !  1 M-HELD !  TICKS RELEASED !  MOST-MS @ GUARDS  Q6-ON 0= IF ." processor clock " 0 EXIT THEN
   TICKS  ['] ROM-SAYS 3E8 M-WAIT DROP  ROM-SAYS 1 = 0= IF DROP ." ROM " .MBOX 0 EXIT THEN
   ['] MBA-SAYS 3E8 M-WAIT DROP  TICKS SWAP - HZ 3E8 / / ." loader up after " . ." ms "
   MBA-SAYS 1- 2 U< DUP 0= IF .MBOX THEN ;

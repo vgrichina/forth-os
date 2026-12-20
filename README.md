@@ -59,7 +59,7 @@ What works there, all of it driven from Forth, written from the source of Linux 
 | CPU cores | the four small ones; the two big ones stay off |
 | cameras | both live, without noise; still dark and pale in a dim room |
 | NFC | notices cards; reads nothing from them |
-| modem | starts, only to listen; nothing useful yet |
+| modem | starts for some seconds and tells its state and that there is no SIM; sends nothing, no GPS yet |
 
 Drivers load one by one and may fail without taking the prompt along: see [SAFE-MODE.md](SAFE-MODE.md).
 

@@ -2,6 +2,8 @@
 \ It asks for its files, which it gets from copies in RAM, and it offers services, of which
 \ we ask: 2 its operating mode, 10 the GPS receiver, B the SIM, 3 the networks in the air.
 \     MODEM-TEST                     start, ask for the mode, low power, is there a SIM, off
+\     MODEM-LOOK                     only reads: which way leads to its mode, SIM and network
+\                                    service; sets no mode, and is off at once if the radio is on
 \     n SATELLITES                   for n seconds, in low power
 \ Both want 1 SIM-OUT ! first: SIM taken out, phone in a metal box for the first start.
 \     n CELLS                        see below: a decision of its own
@@ -16,9 +18,16 @@ VARIABLE BEGUN                     \ when the last piece was announced: from the
 : .D       ( n -- ) BASE @ SWAP DECIMAL . BASE ! ;
 : >MS      ( ticks -- ms ) HZ 3E8 / / ;
 : MS-UP    ( -- ms ) TICKS BEGUN @ - >MS ;
-VARIABLE BY  0 BY !                \ ms after the start by which all must be answered, or 0
-: TIME-LEFT ( -- ms ) BY @ MS-UP - 0 MAX ;
-: PATIENCE ( -- ms ) BY @ IF TIME-LEFT 7D0 MIN ELSE 7D0 THEN ;
+\ What happened when: ms, a number, a text
+40 CONSTANT MOST-STEPS   MOST-STEPS 10 * BUFFER STEP-LIST   VARIABLE #STEPS  0 #STEPS !
+: M-STEP   ( n a u -- )
+  #STEPS @ MOST-STEPS < 0= IF 2DROP DROP EXIT THEN
+  #STEPS @ 10 * STEP-LIST + >R  R@ C + !  R@ 8 + !  R@ 4 + !  MS-UP R> !  1 #STEPS +! ;
+: .STEPS   ( -- ) \ in ms after its program began
+  STEP-LIST #STEPS @ FOR DUP @ .D ." ms " DUP 8 + @ OVER C + @ TYPE ." : " DUP 4 + @ U. CR 10 + NEXT DROP ;
+VARIABLE M-BY  0 M-BY !                \ ms after the start by which all must be answered, or 0
+: TIME-LEFT ( -- ms ) M-BY @ MS-UP - 0 MAX ;
+: PATIENCE ( -- ms ) M-BY @ IF TIME-LEFT 7D0 MIN ELSE 7D0 THEN ;
 : WITH-MODEM ( xt -- ) \ the ADSP's settings are back afterwards, also after an error
   WAITS @ >R  PATIENCE HZ 3E8 / * WAITS !  CHAN @ >R PART-AT @ >R CH-KIND @ >R BELL @ >R  0 CH-KIND !  1000 BELL !  IN-PART @ PART-AT !  MODEM-CH CHAN !
   CATCH  R> BELL ! R> CH-KIND ! R> PART-AT ! R> CHAN ! R> WAITS ! THROW ;
@@ -124,8 +133,9 @@ VARIABLE V#
 \ --- its files ---
 \ Each answer is an error, 0 none, 1 no, 2 not understood, and perhaps a value of type 10.
 \ It reads and writes in units of 200 between a copy and OPEN-AT; nothing else is touched
-VARIABLE ANSWER   VARIABLE ANSWER#
+VARIABLE M-ANSWER   VARIABLE ANSWER#
 20 C * BUFFER WISHES               \ the first 20: ms when it came and when it was done, which
+VARIABLE TAKE-WRITES  0 TAKE-WRITES !      \ may it write to our copies in RAM? If not, no answer, only a note
 VARIABLE #ASKED   VARIABLE #REFUSED   VARIABLE #WRITTEN
 : FILE-NAMED ( a u -- i | -1 )
   DUP IF 2DUP 1- + C@ 0= IF 1- THEN THEN            \ perhaps with a 0 at the end
@@ -135,19 +145,19 @@ VARIABLE #ASKED   VARIABLE #REFUSED   VARIABLE #WRITTEN
 : OPEN-FILE ( -- error )
   1 VALUE-OF DUP 0= IF 2DROP 2 EXIT THEN  FILE-NAMED DUP 0< IF DROP 1 EXIT THEN
   DUP COPY# 20 + @ 0= IF DROP 1 EXIT THEN
-  1 OVER COPY# 28 + !  1+ ANSWER ! 4 ANSWER# ! 0 ;
+  1 OVER COPY# 28 + !  1+ M-ANSWER ! 4 ANSWER# ! 0 ;
 : CALLER   ( -- i error ) \ it names a file by the number that it got
   1 CELL-OF 0= IF 2 EXIT THEN  1- DUP 4 U< 0= IF 1 EXIT THEN  DUP COPY# 28 + @ 0= 1 AND ;
 : CLOSE-FILE ( -- error ) CALLER DUP IF NIP EXIT THEN  0 ROT COPY# 28 + ! ;
 : GIVE-ROOM ( -- error )
   2 CELL-OF 0= IF DROP 2 EXIT THEN  OPEN-SIZE 1+ U< 0= IF 1 EXIT THEN
-  OPEN-AT ANSWER ! 8 ANSWER# ! 0 ;
-: FILE-STATE ( -- error ) CALLER NIP DUP 0= IF 0 ANSWER ! 1 ANSWER# ! THEN ;
+  OPEN-AT M-ANSWER ! 8 ANSWER# ! 0 ;
+: FILE-STATE ( -- error ) CALLER NIP DUP 0= IF 0 M-ANSWER ! 1 ANSWER# ! THEN ;
 VARIABLE IO-FILE   VARIABLE IO-WRITES
 : IO-FITS? ( a -- f ) \ first unit, place in memory, units
   DUP @ OVER 8 + @ IO-FILE @ COPY# 20 + @ 9 RSHIFT FITS?  OVER 8 + @ OPEN-SIZE 9 RSHIFT 1+ U< AND
   IF DUP 4 + @ OPEN-AT - SWAP 8 + @ 9 LSHIFT OPEN-SIZE FITS? ELSE DROP 0 THEN ;
-: IO       ( a -- )
+: M-IO       ( a -- )
   DUP @ 9 LSHIFT IO-FILE @ COPY-OF +  OVER 4 + @ PHYS  ROT 8 + @ 9 LSHIFT >R
   IO-WRITES @ IF SWAP R@ #WRITTEN +! THEN  R> M-COPY DSB ;
 : MOVE-FILE ( -- error ) \ first look at all pieces, then move them
@@ -155,7 +165,7 @@ VARIABLE IO-FILE   VARIABLE IO-WRITES
   2 BYTE-OF DUP 2 U< 0= IF DROP 2 EXIT THEN IO-WRITES !
   3 VALUE-OF DUP 0= IF 2DROP 2 EXIT THEN  OVER C@ C * 1+ = 0= IF DROP 2 EXIT THEN
   DUP COUNT FOR DUP IO-FITS? 0= IF R> 2DROP DROP 1 EXIT THEN C + NEXT DROP
-  COUNT FOR DUP IO C + NEXT DROP 0 ;
+  COUNT FOR DUP M-IO C + NEXT DROP 0 ;
 : FILE-ASKED ( message -- error )
   DUP 1 = IF DROP OPEN-FILE EXIT THEN   DUP 2 = IF DROP CLOSE-FILE EXIT THEN
   DUP 3 = IF DROP MOVE-FILE EXIT THEN   DUP 4 = IF DROP GIVE-ROOM EXIT THEN
@@ -163,20 +173,23 @@ VARIABLE IO-FILE   VARIABLE IO-WRITES
 : FILE-WISH ( a u -- ) \ a request; the answer goes back to where it came from
   OVER >R OPENED R> SWAP 0= OVER C@ OR IF DROP EXIT THEN        ( a )
   #ASKED @ 1F MIN C * WISHES + >R  MS-UP R@ !  DUP 3 + W@ R@ 8 + !
-  1 #ASKED +!  0 ANSWER# !  DUP 1+ W@ OVER 3 + W@ 2 Q[  3 + W@ FILE-ASKED  MS-UP R> 4 + !
+  1 #ASKED +!  0 ANSWER# !
+  DUP 3 + W@ 3 =  2 BYTE-OF 1 = AND  TAKE-WRITES @ 0= AND IF
+    DROP R> DROP  1 S" wants to write a file, not answered" M-STEP EXIT THEN
+  DUP 1+ W@ OVER 3 + W@ 2 Q[  3 + W@ FILE-ASKED  MS-UP R> 4 + !
   DUP IF 1 #REFUSED +! 0 ANSWER# ! 10 LSHIFT 1 OR THEN  2 4 VALUE,
-  ANSWER# @ IF ANSWER @ 10 ANSWER# @ VALUE, THEN
+  ANSWER# @ IF M-ANSWER @ 10 ANSWER# @ VALUE, THEN
   ]Q 1 FILES-PORT PACKET 8 + @ PACKET C + @ POST ;
 
 \ --- questions to it ---
-VARIABLE ASKING#   VARIABLE ASKED-OF   VARIABLE ANSWERED   VARIABLE REFUSAL
+VARIABLE ASKING#   VARIABLE ASKED-OF   VARIABLE M-ANSWERED   VARIABLE REFUSAL
 VARIABLE NEWS-TO  0 NEWS-TO !      \ ( message -- ) for what it tells unasked
 : FROM-IT? ( node port -- f ) \ is it from the one that we asked?
   ASKED-OF @ DUP IF >R R@ 8 + @ = SWAP R> 4 + @ = AND ELSE DROP 2DROP 0 THEN ;
-: REPLY    ( a u node port -- )
+: M-REPLY    ( a u node port -- )
   FROM-IT? >R OVER C@ >R OVER >R OPENED R> R> ROT 0= IF 2DROP R> DROP EXIT THEN    ( a kind )
   DUP 4 = IF DROP R> DROP 3 + W@ NEWS-TO @ ?DUP IF EXECUTE ELSE DROP THEN EXIT THEN
-  2 = SWAP 1+ @ ASKING# @ = AND R> AND IF -1 ANSWERED ! THEN ;
+  2 = SWAP 1+ @ ASKING# @ = AND R> AND IF -1 M-ANSWERED ! THEN ;
 
 \ --- a service of ours for the engine for data, "IPA", in name only ---
 \ Stock offers it and the modem registers there. We say yes to that (20) and no to all
@@ -184,7 +197,7 @@ VARIABLE NEWS-TO  0 NEWS-TO !      \ ( message -- ) for what it tells unasked
 VARIABLE IPA-ASKED   VARIABLE IPA-FIRST   VARIABLE IPA-AT   \ how many, the first message, when
 : IPA-WISH ( a u -- )
   OVER >R OPENED R> SWAP 0= OVER C@ OR IF DROP EXIT THEN        ( a )
-  DUP 3 + W@  IPA-ASKED @ 0= IF DUP IPA-FIRST ! MS-UP IPA-AT ! THEN  1 IPA-ASKED +!
+  DUP 3 + W@  IPA-ASKED @ 0= IF DUP IPA-FIRST ! MS-UP IPA-AT ! THEN  1 IPA-ASKED +!  DUP S" asks our service for the data engine" M-STEP
   SWAP 1+ W@ OVER 2 Q[  20 = IF 0 ELSE 10001 THEN 2 4 VALUE,
   ]Q 1 IPA-PORT PACKET 8 + @ PACKET C + @ POST ;
 
@@ -217,53 +230,62 @@ CREATE LIST-WISH 210100 , 0 ,      \ 0, number 1, message 21, size 0: which serv
   5 - PACKET 5 + SWAP OPENED 0= IF EXIT THEN
   PACKET 6 + C@ 1 = PACKET 8 + W@ 21 = AND IF LIST-IN EXIT THEN
   PACKET 6 + C@ 1 = PACKET 8 + W@ 22 = AND 0= IF EXIT THEN
-  2 VALUE-OF 4 = IF @ ELSE DROP 1 THEN ?DUP IF MUX-NO ! EXIT THEN
+  2 VALUE-OF 4 = IF @ ELSE DROP 1 THEN ?DUP IF DUP MUX-NO @ = IF DROP ELSE DUP MUX-NO ! S" gives no client" M-STEP THEN EXIT THEN
   1 VALUE-OF 2 = 0= IF DROP EXIT THEN
-  COUNT DUP 2 = OVER B = OR 0= IF 2DROP EXIT THEN
+  COUNT DUP 2 = OVER B = OR OVER 3 = OR 0= IF 2DROP EXIT THEN
   MUX-NOTE !  C@ MUX-NOTE C + !  -1 MUX-NOTE 8 + !  MUX-NOTE SERVICE+ ;
 : MUX-IN   ( u -- )
   DUP D <  PACKET C@ 1 = 0= OR  OVER 1- PACKET 1+ W@ = 0= OR IF DROP EXIT THEN
   PACKET 4 + C@ 0= IF CLIENT-IN EXIT THEN
   PACKET 4 + C@ ASKED-OF @ DUP IF @ = ELSE 2DROP 0 THEN 0= IF DROP EXIT THEN
-  6 - PACKET 6 + SWAP -1 PACKET 5 + C@ REPLY ;
+  6 - PACKET 6 + SWAP -1 PACKET 5 + C@ M-REPLY ;
 : MUX-TURN ( -- ) \ under WITH-MODEM
   MUX-ON @ 0= IF EXIT THEN  MUX-CH CHAN !
   MUX-MS @ 0= IF
-    S" DATA5_CNTL" CH-FIND 0< IF EXIT THEN  MUX-SEEN @ 0= IF MS-UP MUX-SEEN ! THEN  WAITS @ HZ 4 / MIN WAITS !
-    S" DATA5_CNTL" MUX-CH CH-OPEN 0= IF EXIT THEN  MS-UP MUX-MS ! ." older channel after " MS-UP .D ." ms "
+    S" DATA5_CNTL" CH-FIND 0< IF EXIT THEN  MUX-SEEN @ 0= IF MS-UP MUX-SEEN !  0 S" DATA5_CNTL is there" M-STEP THEN  WAITS @ HZ 4 / MIN WAITS !
+    S" DATA5_CNTL" MUX-CH CH-OPEN 0= IF EXIT THEN  MS-UP MUX-MS !  0 S" DATA5_CNTL is open" M-STEP ." older channel after " MS-UP .D ." ms "
     LIST-WISH 6 0 0 MUX-SEND THEN
-  10 BEGIN DUP IF CH-PACKET DUP IF MUX-IN ANSWERED @ 0= THEN ELSE 0 THEN WHILE 1- REPEAT DROP
-  TICKS MUX-LAST @ - HZ 5 / U< 0= IF TICKS MUX-LAST !  2 CLIENT-FOR  B CLIENT-FOR THEN ;
+  10 BEGIN DUP IF CH-PACKET DUP IF MUX-IN M-ANSWERED @ 0= THEN ELSE 0 THEN WHILE 1- REPEAT DROP
+  TICKS MUX-LAST @ - HZ 5 / U< 0= IF TICKS MUX-LAST !  2 CLIENT-FOR  B CLIENT-FOR  3 CLIENT-FOR THEN ;
 
 \ --- what comes ---
-VARIABLE HEARD                     \ letters so far
-VARIABLE TOLD                      \ has it heard of our file service?
+VARIABLE M-HEARD                     \ letters so far
+VARIABLE M-TOLD                      \ has it heard of our file service?
 : CONTROL  ( type -- )
   DUP 2 = IF DROP PACKET 8 + @ MDM-NODE !  0 0 0 0 2 NOTIFY
-    TOLD @ 0= IF 1 TOLD ! E 1 1 FILES-PORT 4 NOTIFY THEN EXIT THEN
+    M-TOLD @ 0= IF 1 M-TOLD ! E 1 1 FILES-PORT 4 NOTIFY THEN EXIT THEN
+  DUP 5 = PACKET 14 + @ 14 = AND IF DROP  PACKET 24 + @ S" takes back service" M-STEP EXIT THEN
   4 = PACKET 14 + @ 14 = AND IF PACKET 24 + SERVICE+ THEN ;
 : ONE      ( -- f ) \ see to one letter
   CH-PACKET DUP 0= IF EXIT THEN
-  DUP 20 < IF DROP -1 EXIT THEN  1 HEARD +!
+  DUP 20 < IF DROP -1 EXIT THEN  1 M-HEARD +!
   20 - PACKET 14 + @ U< PACKET @ 1 = 0= OR IF -1 EXIT THEN
   PACKET 10 + @ 1 AND IF PACKET 1C + @ PACKET 18 + @   \ it waits for a sign to go on
     SWAP 0 0 7 NOTIFY THEN
   PACKET 4 + @ DUP 1 = 0= IF CONTROL -1 EXIT THEN DROP
   PACKET 20 + PACKET 14 + @  PACKET 1C + @
   DUP FILES-PORT = IF DROP FILE-WISH -1 EXIT THEN  DUP IPA-PORT = IF DROP IPA-WISH -1 EXIT THEN
-  MY-PORT = IF PACKET 8 + @ PACKET C + @ REPLY ELSE 2DROP THEN -1 ;
-VARIABLE LINKED
+  MY-PORT = IF PACKET 8 + @ PACKET C + @ M-REPLY ELSE 2DROP THEN -1 ;
+VARIABLE M-LINKED
 : TALK     ( -- ) \ open the channel when it appears, then see to letters, up to the answer
-  LINKED @ 0= IF
+  M-LINKED @ 0= IF
     IN-PART @ 0= IF MODEM-PART? 0= IF EXIT THEN  IN-PART @ PART-AT ! THEN
     S" IPCRTR" CH-FIND 0< IF EXIT THEN
-    S" IPCRTR" MODEM-CH CH-OPEN 0= IF EXIT THEN  -1 LINKED !  ." channel after " MS-UP .D ." ms " THEN
-  10 BEGIN DUP IF ONE ANSWERED @ 0= AND ELSE 0 THEN WHILE 1- REPEAT DROP ;
+    S" IPCRTR" MODEM-CH CH-OPEN 0= IF EXIT THEN  -1 M-LINKED !  ." channel after " MS-UP .D ." ms " THEN
+  10 BEGIN DUP IF ONE M-ANSWERED @ 0= AND ELSE 0 THEN WHILE 1- REPEAT DROP ;
 
 \ --- how far it got: what changes in some places, with the time; we only read them ---
 \ 0 our state, 1 its state, 2 free room of all, 3 and 4 of us two, 5 a crash note,
 \ 6 its bits above, 7 what waits for us at the interrupt controller: 1000000 its watchdog,
 \ 2000000 a channel, 4000000 its state, 8000000 the second greeting
+\ 8 how many channels it has made; 9 the same controller about the data engine, "IPA": 1000 its
+\ pipes, 2000 itself. Its own registers we leave alone: without its clock a look there hangs us
+: CHANNELS ( -- a ) D MODEM-ITEM DROP ;
+: W-CHANS  ( -- n ) IN-PART @ DUP IF DROP 0 CHANNELS ?DUP IF 40 FOR DUP C@ IF SWAP 1+ SWAP THEN 20 + NEXT DROP THEN THEN ;
+: W-IPA    ( -- n ) GICD 228 + @ 3000 AND ;
+: .CHANNELS ( -- ) \ their names, in the order it made them
+  IN-PART @ IF CHANNELS ?DUP IF ." its channels: " 40 FOR DUP C@ IF
+    DUP 14 FOR DUP C@ DUP 1F > OVER 7F < AND IF EMIT ELSE DROP THEN 1+ NEXT DROP SPACE THEN 20 + NEXT DROP CR THEN THEN ;
 : W-OURS   ( -- n ) 55 SMEM-ITEM DROP @ ;
 : W-ITS    ( -- n ) 55 SMEM-ITEM DROP 4 + @ ;
 : W-ROOM   ( -- n ) SMEM @ C4 + @ ;
@@ -271,51 +293,51 @@ VARIABLE LINKED
 : W-PART2  ( -- n ) IN-PART @ DUP IF 10 + @ THEN ;
 : W-CRASH  ( -- n ) 1A5 SMEM-ITEM NIP ;
 : W-RINGS  ( -- n ) GICD 204 + @ F000000 AND ;
-CREATE WATCHES ' W-OURS , ' W-ITS , ' W-ROOM , ' W-PART , ' W-PART2 , ' W-CRASH , ' ITS-BITS , ' W-RINGS ,
-20 BUFFER WERE   40 CONSTANT MOST-NOTES   MOST-NOTES C * BUFFER NOTES   VARIABLE #NOTES
+CREATE WATCHES ' W-OURS , ' W-ITS , ' W-ROOM , ' W-PART , ' W-PART2 , ' W-CRASH , ' ITS-BITS , ' W-RINGS , ' W-CHANS , ' W-IPA ,
+A CONSTANT #WATCHES   #WATCHES 4 * BUFFER WERE   40 CONSTANT MOST-NOTES   MOST-NOTES C * BUFFER M-NOTES   VARIABLE #NOTES
 \ Its three ways to the memory say when they are idle. For each 100 ms: looks, and how often busy
 280 BUFFER LOOKS                   \ looks and three times busy, 28 times
 VARIABLE HEAP-WAS
-: NOTES-0  ( -- ) 0 #NOTES !  WERE 8 FOR 5A5A5A5A OVER ! 4 + NEXT DROP  LOOKS 280 ERASE  W-ROOM HEAP-WAS ! ;
-: BUSY?    ( -- )
+: NOTES-0  ( -- ) 0 #NOTES !  WERE #WATCHES FOR 5A5A5A5A OVER ! 4 + NEXT DROP  LOOKS 280 ERASE  W-ROOM HEAP-WAS ! ;
+: M-BUSY?    ( -- )
   MS-UP 64 / 27 MIN 10 * LOOKS + 1 OVER +!
   M-PORTS 188 + @ 1 AND 0= 1 AND OVER 4 + +!  M-PORTS 208 + @ 1 AND 0= 1 AND OVER 8 + +!
   M-PORTS 288 + @ 1 AND 0= 1 AND SWAP C + +! ;
-: WATCH    ( -- )
-  SMEM @ 0= IF EXIT THEN  BUSY?
-  8 FOR R@ 1- DUP 4 * WATCHES + @ EXECUTE          ( which value )
+: M-WATCH    ( -- )
+  SMEM @ 0= IF EXIT THEN  M-BUSY?
+  #WATCHES FOR R@ 1- DUP 4 * WATCHES + @ EXECUTE          ( which value )
     OVER 4 * WERE + 2DUP @ = IF 2DROP DROP ELSE
       OVER SWAP !  #NOTES @ MOST-NOTES < IF
-        #NOTES @ C * NOTES + >R  R@ 8 + !  R@ 4 + !  MS-UP R> !  1 #NOTES +!
+        #NOTES @ C * M-NOTES + >R  R@ 8 + !  R@ 4 + !  MS-UP R> !  1 #NOTES +!
       ELSE 2DROP THEN THEN NEXT ;
 : .NOTES   ( -- ) \ numbers only, but the crash note: where in its program it stopped
-  ." ms, which, value:" CR  NOTES #NOTES @ FOR DUP @ .D DUP 4 + @ . DUP 8 + @ U. ."  | " C + NEXT DROP CR
+  ." ms, which, value:" CR  M-NOTES #NOTES @ FOR DUP @ .D DUP 4 + @ . DUP 8 + @ U. ."  | " C + NEXT DROP CR
   ." each 100 ms: looks, ways busy:" CR
   LOOKS 28 FOR DUP @ IF DUP @ U. DUP 4 + @ U. DUP 8 + @ U. DUP C + @ U. ." | " THEN 10 + NEXT DROP CR
   ." new for all:" 1E8 FOR R@ 1- 10 * D0 + SMEM @ + DUP @ SWAP 4 + @ HEAP-WAS @ U< 0= AND IF R@ 1- U. THEN NEXT CR
   IN-PART @ IF ." between us, type and size:" CR PART-AT @ >R IN-PART @ PART-AT ! .SHARED R> PART-AT ! THEN
   1A5 SMEM-ITEM 50 MIN FOR DUP C@ DUP 1F > OVER 7F < AND IF EMIT ELSE DROP THEN 1+ NEXT DROP CR ;
-: SERVE    ( -- ) PET GREET GREET-2 WATCH  ['] TALK WITH-MODEM  ['] MUX-TURN WITH-MODEM ;
+: SERVE    ( -- ) PET GREET GREET-2 M-WATCH  ['] TALK WITH-MODEM  ['] MUX-TURN WITH-MODEM ;
 
 \ --- starting it ---
 VARIABLE STARTED  0 STARTED !      \ once until the phone restarts: the channels do not start again
 VARIABLE ADMITTED                  \ all signatures were good
 : LIST-OK? ( -- f ) MBA-SAYS DUP 3 = SWAP 0< OR ;
 : ADD-UP   ( i -- ) M-PIECE 14 + @ MBOX 18 + @ + MBOX 18 + ! DSB ;
-VARIABLE GUARDED  0 GUARDED !      \ only under MODEM-RUN, which switches off whatever happens
+VARIABLE M-GUARDED  0 M-GUARDED !      \ only under MODEM-RUN, which switches off whatever happens
 : ?SIM-OUT ( -- ) SIM-OUT @ 0= IF S" the SIM out and the metal box first, then 1 SIM-OUT !" ERROR THEN ;
 : START-MODEM ( -- )
-  ?SIM-OUT  GUARDED @ 0= IF S" only with MODEM-RUN" ERROR THEN
+  ?SIM-OUT  M-GUARDED @ 0= IF S" only with MODEM-RUN" ERROR THEN
   STARTED @ IF S" only once until the phone restarts" ERROR THEN
-  0 ADMITTED ! 0 LINKED ! 0 TOLD ! 0 HEARD ! 0 #SERVICES ! 0 #ASKED ! 0 #REFUSED ! 0 #WRITTEN ! 0 ANSWERED !
-  0 MUX-ON ! 0 MUX-MS ! 0 MUX-SEEN ! 0 MUX-LIST C! 0 MUX-LAST ! 0 MUX-N ! 0 MUX-NO ! 0 IPA-ASKED ! 0 IPA-FIRST ! 0 IPA-AT ! 0 ASKED-OF !
+  0 ADMITTED ! 0 M-LINKED ! 0 M-TOLD ! 0 M-HEARD ! 0 #SERVICES ! 0 #ASKED ! 0 #REFUSED ! 0 #WRITTEN ! 0 M-ANSWERED !
+  0 #STEPS ! 0 MUX-ON ! 0 MUX-MS ! 0 MUX-SEEN ! 0 MUX-LIST C! 0 MUX-LAST ! 0 MUX-N ! 0 MUX-NO ! 0 IPA-ASKED ! 0 IPA-FIRST ! 0 IPA-AT ! 0 ASKED-OF !
   GREETING GREETING-2 NOTES-0  MBA-IN M-READ-LIST  M-POWER DUP IF DROP 1 DATA-ON ! 124F8 M-DATA THEN DUP IF DROP LOADER THEN
   0= IF S" no start" ERROR THEN
   0 MBOX 18 + !  OPEN-AT OPEN-SIZE + MBOX 10 + ! DSB  1 MBOX 8 + ! DSB
   ['] LIST-OK? 2710 M-WAIT DROP  MBA-SAYS 3 = 0= IF .MBOX S" the list of pieces is refused" ERROR THEN
-  709 MDM-AT 32 BLOCKS FORGET-MAP  ['] M-LOAD PIECES  DSB MDM-AT 32 M-UNMAP
+  709 MDM-AT 32 BLOCKS FORGET-MAP  ['] M-LOAD M-ALL  DSB MDM-AT 32 M-UNMAP
   1 STARTED !  0 M-NEXT M-PLACE MBOX 14 + ! DSB  2 MBOX 8 + ! DSB
-  ['] ADD-UP PIECES  TICKS BEGUN ! ;
+  ['] ADD-UP M-ALL  TICKS BEGUN ! ;
 \ The mailbox is the loader's: after its 4 we do not look any more
 : ?MODEM   ( -- ) ADMITTED @ IF EXIT THEN  MBA-SAYS DUP 0< IF .MBOX S" a piece is refused" ERROR THEN
   4 = IF 4 M-STATE ! MS-UP 1+ ADMITTED ! ." admitted after " MS-UP .D ." ms " THEN ;
@@ -324,17 +346,17 @@ VARIABLE GUARDED  0 GUARDED !      \ only under MODEM-RUN, which switches off wh
   BEGIN ?MODEM SERVE DUP EXECUTE IF R> 2DROP -1 EXIT THEN TICKS R@ - 0< 0= UNTIL R> 2DROP 0 ;
 
 \ --- asking ---
-VARIABLE TURN
+VARIABLE M-TURN
 : ASK[     ( message -- )
-  TURN @ 1+ FFFF AND TURN !  DUP 10 LSHIFT TURN @ OR ASKING# !  TURN @ SWAP 0 Q[ ;
+  M-TURN @ 1+ FFFF AND M-TURN !  DUP 10 LSHIFT M-TURN @ OR ASKING# !  M-TURN @ SWAP 0 Q[ ;
 : ASK-POST ( -- )
   ASKED-OF @ 4 + @ -1 = IF MUX-CH CHAN !  ]Q ASKED-OF @ @ ASKED-OF @ 8 + @ MUX-SEND EXIT THEN
   ]Q 1 MY-PORT ASKED-OF @ 4 + @ ASKED-OF @ 8 + @ POST ;
-: ANSWERED? ( -- f ) ANSWERED @ ;
+: M-ANSWERED? ( -- f ) M-ANSWERED @ ;
 : ]ASK     ( service -- ok? )
-  0 ANSWERED !  SERVICE DUP ASKED-OF ! DUP 0= IF EXIT THEN DROP
+  0 M-ANSWERED !  SERVICE DUP ASKED-OF ! DUP 0= IF EXIT THEN DROP
   ['] ASK-POST WITH-MODEM
-  ['] ANSWERED? PATIENCE SERVE-FOR 0= IF 0 ASKED-OF ! FFFF REFUSAL ! 0 EXIT THEN
+  ['] M-ANSWERED? PATIENCE SERVE-FOR 0= IF 0 ASKED-OF ! FFFF REFUSAL ! 0 EXIT THEN
   2 VALUE-OF 4 = IF @ ELSE DROP 1 THEN  DUP 10 RSHIFT REFUSAL !  FFFF AND 0= ;
 
 \ --- its operating mode: 0 online, 1 low power: no radio, 2 factory test, 3 offline ---
@@ -344,28 +366,62 @@ VARIABLE TURN
   2E ASK[ 1 1 1 VALUE, 2 ]ASK DROP
   5 FOR MODE? 1 = IF R> DROP -1 EXIT THEN PATIENCE IF 64 MS THEN NEXT 0 ;
 : DMS?     ( -- f ) 2 SERVICE ;
+: UIM?     ( -- f ) B SERVICE ;
 VARIABLE FIRST-MODE
 \ On this phone stock reaches mode and SIM by the older channel, and that channel is only there
 \ after service 2F was asked to open it: message 20 with the channel's name, 4 for "inside the
 \ phone", 1 for the first. Stock names pipes for data as well: we want none. Each step has its
 \ time, so that the log tells which of them helped
 : DPM?     ( -- f ) 2F SERVICE ;
+: DMS/DPM? ( -- f ) DMS? DPM? OR ;
 : OPEN-PORT ( -- ok? )
   20 ASK[ 10 1 Q, 14 2 Q, 1 1 Q, A 1 Q, S" DATA5_CNTL" FOR COUNT 1 Q, NEXT DROP 4 4 Q, 1 4 Q, 2F ]ASK ;
 : DMS-IN   ( ms -- f ) TIME-LEFT MIN 1 MAX ['] DMS? SWAP SERVE-FOR ;
 : OFFER-IPA ( -- ) 31 101 1 IPA-PORT 4 NOTIFY ;
 : OLDER-WAY ( -- )
-  ['] DPM? TIME-LEFT 1 MAX SERVE-FOR 0= IF EXIT THEN  1F4 DMS-IN IF EXIT THEN
+  ['] DMS/DPM? TIME-LEFT 1 MAX SERVE-FOR DROP  DMS? DPM? 0= OR IF EXIT THEN  1F4 DMS-IN IF EXIT THEN
   ." asks for the older channel at " MS-UP .D ." ms: " OPEN-PORT IF ." yes " ELSE ." refused: " REFUSAL @ U. THEN
   1 MUX-ON !  5DC DMS-IN IF EXIT THEN
   ." IPA offered at " MS-UP .D ." ms "  ['] OFFER-IPA WITH-MODEM ;
 : QUIETEN  ( -- ) \ the first thing after the start
-  MOST-MS @ 1F4 - BEGUN @ RELEASED @ - >MS -  1 MAX BY !  OLDER-WAY  TIME-LEFT DMS-IN 0= IF S" it does not offer its mode in time" ERROR THEN
+  MOST-MS @ 1F4 - BEGUN @ RELEASED @ - >MS -  1 MAX M-BY !  OLDER-WAY  TIME-LEFT DMS-IN 0= IF S" it does not offer its mode in time" ERROR THEN
   ." mode service after " MS-UP .D ." ms "  MODE? DUP FIRST-MODE ! ." mode " . ." after " MS-UP .D ." ms "
   FIRST-MODE @ 1 = 0= IF LOW-POWER 0= IF S" it does not go to low power" ERROR THEN
     ." low power after " MS-UP .D ." ms " THEN CR ;
+
+\ --- only looking: how do we get to its mode, its SIM and its network service? ---
+\ Nothing is set: no mode, no network. If it says that its radio is on, or that there is a SIM,
+\ it is switched off at once. Asking service 2F for the channel and naming a service for the
+\ data engine are the only things that are more than a question
+: FIRST-BOOT? ( -- f ) \ has the modem not run since the phone started?
+  SMEM @ 0= IF SMEM-ON 0= IF 0 EXIT THEN THEN
+  55 SMEM-ITEM IF 4 + @ 0= ELSE DROP -1 THEN ;       \ not its reset: after a boot that is 0, as if it ran
+: OPEN-TRY ( -- ) 0 S" we ask 2F to open DATA5_CNTL" M-STEP  OPEN-PORT DROP  REFUSAL @ S" its answer: 0 yes, FFFF none" M-STEP ;
+: FIND-DMS ( -- f )
+  1 MUX-ON !  ['] DMS/DPM? TIME-LEFT 1 MAX SERVE-FOR DROP  DMS? IF -1 EXIT THEN  DPM? 0= IF 0 EXIT THEN
+  1F4 DMS-IN IF -1 EXIT THEN  OPEN-TRY
+  REFUSAL @ IF 1F4 ELSE 7D0 THEN DMS-IN IF -1 EXIT THEN
+  0 S" we name a service for the data engine" M-STEP  ['] OFFER-IPA WITH-MODEM
+  3E8 DMS-IN IF -1 EXIT THEN  MUX-SEEN @ 0= IF OPEN-TRY THEN  TIME-LEFT DMS-IN ;
+: LOOK-MODE ( -- ) \ 0 online, 1 low power, 2 test, 3 offline, 4 to 6 going down, 7 low power that stays
+  MODE? DUP FIRST-MODE ! DUP S" its mode: 1 radio off, 0 on" M-STEP
+  DUP 0< IF DROP REFUSAL @ S" it does not say its mode" M-STEP S" no mode: off" ERROR THEN
+  0= IF S" its radio is on: off" ERROR THEN ;
+VARIABLE CARD
+: LOOK-SIM ( -- ) \ two bytes of the answer, nothing else is looked at
+  ['] UIM? TIME-LEFT 7D0 MIN SERVE-FOR 0= IF 0 S" no SIM service" M-STEP EXIT THEN
+  2F ASK[ B ]ASK 0= IF REFUSAL @ S" no answer about the SIM" M-STEP EXIT THEN
+  10 VALUE-OF 9 > 0= IF DROP 0 S" no SIM state" M-STEP EXIT THEN
+  8 + DUP C@ S" places for a SIM" M-STEP  1+ C@ DUP CARD ! S" SIM: 0 none, 1 a card, 2 error" M-STEP
+  CARD @ 1 = IF S" a SIM: off" ERROR THEN ;
+: NAS?     ( -- f ) 3 SERVICE ;
+: LOOK-NET ( -- ) \ again two bytes: is it registered, how many kinds of radio are in use
+  ['] NAS? TIME-LEFT 7D0 MIN SERVE-FOR 0= IF 0 S" no network service" M-STEP EXIT THEN
+  24 ASK[ 3 ]ASK 0= IF REFUSAL @ S" no answer about the network" M-STEP EXIT THEN
+  1 VALUE-OF 4 > 0= IF DROP 0 S" no network state" M-STEP EXIT THEN
+  DUP C@ S" registered: 0 no, 1 yes, 2 searching" M-STEP  4 + C@ S" radios in use" M-STEP ;
 : NEVER    ( -- f ) 0 ;
-: STAY     ( seconds mode -- ) \ serve it, and look each second whether the mode is what we want
+: M-STAY     ( seconds mode -- ) \ serve it, and look each second whether the mode is what we want
   >R BEGIN DUP WHILE  1388 GUARDS  ['] NEVER 3E8 SERVE-FOR DROP
     MODE? R@ = 0= IF S" the mode has changed" ERROR THEN 1- REPEAT DROP R> DROP ;
 : MODEM-ON ( -- ) \ its files first: without good copies it must not start
@@ -373,20 +429,20 @@ VARIABLE FIRST-MODE
   START-MODEM QUIETEN ;
 : .TRAFFIC ( -- ) \ numbers only
   ." on for " RESET-AT @ RELEASED @ - >MS .D ." ms, its program for " RESET-AT @ BEGUN @ - >MS .D ." ms" STRUCK IF ." , THE SECOND GUARD STRUCK" THEN CR
-  ." states " 55 SMEM-ITEM DROP DUP @ U. 4 + @ U. ." channel " LINKED @ . ." crash note " 1A5 SMEM-ITEM SWAP DROP U.
+  ." states " 55 SMEM-ITEM DROP DUP @ U. 4 + @ U. ." channel " M-LINKED @ . ." crash note " 1A5 SMEM-ITEM SWAP DROP U.
   ." services: " SERVICES #SERVICES @ FOR DUP @ U. ." at " DUP C + @ .D 10 + NEXT DROP CR
   ." ports: " SERVICES #SERVICES @ FOR DUP 8 + @ U. 10 + NEXT DROP CR
   ." older channel seen " MUX-SEEN @ .D ." open " MUX-MS @ .D ." offers " MUX-LIST COUNT FOR COUNT U. NEXT DROP ." refusal " MUX-NO @ U. ." IPA asked " IPA-ASKED @ .D ." first " IPA-FIRST @ U. ." at " IPA-AT @ .D CR
   ." file wishes: " WISHES #ASKED @ 20 MIN FOR DUP @ .D DUP 4 + @ .D DUP 8 + @ U. ." | " C + NEXT DROP CR
-  ." letters " HEARD @ U. ." services " #SERVICES @ U. ." file wishes " #ASKED @ U.
+  ." letters " M-HEARD @ U. ." services " #SERVICES @ U. ." file wishes " #ASKED @ U.
   ." refused " #REFUSED @ U. ." bytes written to RAM " #WRITTEN @ U. CR ;
+: .LOG     ( -- ) .STEPS .TRAFFIC .NOTES .CHANNELS ;       \ can be asked for again
 \ Run it; then, whatever happened: off, look whether the storage is as before, forget all copies
 : MODEM-RUN ( xt -- )
-  0 BY !  1 GUARDED !                \ the guard can strike in the middle of WITH-MODEM: so here again
+  0 M-BY !  1 M-GUARDED !                \ the guard can strike in the middle of WITH-MODEM: so here again
   WAITS @ >R  CHAN @ >R  PART-AT @ >R  CH-KIND @ >R  BELL @ >R
-  GUARDED-CATCH  R> BELL !  R> CH-KIND !  R> PART-AT !  R> CHAN !  R> WAITS !  >R  0 GUARDED !  0 NEWS-TO !  M-SURELY-OFF  MDM-AT 32 M-UNMAP
-  STARTED @ IF CR .TRAFFIC .NOTES .COPIES THEN  ['] M-FORGET CATCH DROP  R> THROW ;
-: UIM?     ( -- f ) B SERVICE ;
+  GUARDED-CATCH  R> BELL !  R> CH-KIND !  R> PART-AT !  R> CHAN !  R> WAITS !  >R  0 M-GUARDED !  0 NEWS-TO !  M-SURELY-OFF  MDM-AT 32 M-UNMAP
+  STARTED @ IF CR .LOG .COPIES THEN  ['] M-FORGET CATCH DROP  R> THROW ;
 : .SIM     ( -- ) \ how many places for a card, and the state of the first: 0 empty, 1 a card, 2 an error
   ['] UIM? TIME-LEFT SERVE-FOR 0= IF ." no SIM service in time" CR EXIT THEN
   2F ASK[ B ]ASK 0= IF ." no answer about the SIM" CR EXIT THEN
@@ -394,10 +450,22 @@ VARIABLE FIRST-MODE
 : FIRST-RUN ( -- ) MODEM-ON .SIM ;
 \ How long the pieces take to load, with the modem off: that time counts above
 : LOAD-TIME ( -- )
-  M-STATE @ HELD @ OR IF S" restart the phone first" ERROR THEN
-  M-MAP M-READ-LIST  709 MDM-AT 32 BLOCKS FORGET-MAP  TICKS ['] M-LOAD PIECES TICKS SWAP - >MS
+  M-STATE @ M-HELD @ OR IF S" restart the phone first" ERROR THEN
+  M-MAP M-READ-LIST  709 MDM-AT 32 BLOCKS FORGET-MAP  TICKS ['] M-LOAD M-ALL TICKS SWAP - >MS
   MDM-AT 32 M-UNMAP  .D ." ms" CR ;
 : MODEM-TEST ( -- ) ['] FIRST-RUN MODEM-RUN ;
+: M-LOOK   ( -- )
+  FIRST-BOOT? 0= IF S" the modem has run already: restart the phone" ERROR THEN
+  ?SIM-OUT  M-MAP COPIES-IN 0= IF S" its partitions were not read twice the same" ERROR THEN
+  START-MODEM  MOST-MS @ 1F4 - BEGUN @ RELEASED @ - >MS -  1 MAX M-BY !
+  FIND-DMS 0= IF S" no mode service in time" ERROR THEN
+  LOOK-MODE LOOK-SIM LOOK-NET  MODE? S" its mode at the end" M-STEP ;
+\ The first bytes of the system, which a stray write to address 0 would hit
+VARIABLE CORE-WAS
+: CORE-SAME? ( -- f ) 0 90 CRC32 CORE-WAS @ = ;
+: LOOK-ONCE ( -- ) ['] M-LOOK MODEM-RUN ;
+: MODEM-LOOK ( -- )
+  0 90 CRC32 CORE-WAS !  ['] LOOK-ONCE CATCH  ." the system's first 90 bytes: " CORE-SAME? .SAME CR  THROW ;
 
 \ --- satellites: strengths only. Never asked: the position ---
 : >INT     ( float -- n ) \ for 0 and up
@@ -423,8 +491,8 @@ VARIABLE STRONGEST
 VARIABLE SECONDS#
 \ If it came up online, the radio was on for a moment: then not here, but back to the user
 : SAT-RUN  ( -- )
-  MODEM-ON  0 BY !  4E20 GUARDS  FIRST-MODE @ 1 = 0= IF S" it started with its radio on: stop and think" ERROR THEN
-  GPS-ON SECONDS# @ 1 STAY  1388 GUARDS GPS-OFF ." strongest " STRONGEST @ .D ." dB" CR ;
+  MODEM-ON  0 M-BY !  4E20 GUARDS  FIRST-MODE @ 1 = 0= IF S" it started with its radio on: stop and think" ERROR THEN
+  GPS-ON SECONDS# @ 1 M-STAY  1388 GUARDS GPS-OFF ." strongest " STRONGEST @ .D ." dB" CR ;
 : SATELLITES ( seconds -- ) SECONDS# ! ['] SAT-RUN MODEM-RUN ;
 
 \ --- the networks in the air: NOT part of the normal path, a decision of its own ---
@@ -445,7 +513,7 @@ VARIABLE MAY-LISTEN  0 MAY-LISTEN !
 : ONLINE   ( -- ) 2E ASK[ 0 1 1 VALUE, 2 ]ASK 0= IF S" it stays in low power" ERROR THEN ;
 : CELLS-RUN ( -- )
   MAY-LISTEN @ 0= IF S" this needs the user's yes, see modemqmi.fth" ERROR THEN  0 MAY-LISTEN !
-  MODEM-ON  0 BY !  4E20 GUARDS  ['] UIM-THERE? 2710 SERVE-FOR 0= IF S" no SIM or network service" ERROR THEN
+  MODEM-ON  0 M-BY !  4E20 GUARDS  ['] UIM-THERE? 2710 SERVE-FOR 0= IF S" no SIM or network service" ERROR THEN
   NO-SIM? 0= IF S" it does not say that the SIM is out" ERROR THEN
   ONLINE  SECONDS# @ BEGIN DUP WHILE  1F40 GUARDS  ['] NEVER 3E8 SERVE-FOR DROP  .SIGNALS
     NO-SIM? 0= IF S" a SIM" ERROR THEN  1- REPEAT DROP  LOW-POWER DROP ;
