@@ -302,7 +302,7 @@ DECIMAL ." #END " SP@ WAS @ = . CR BYE`, disk(), true);
   check(part('BACK') === 'http://disk/web/a.htm\nhttp://disk/web/sub/c.htm\nhttp://disk/b.htm#low', cpu, 'text mode: back, directories, <base>') || console.log(part('BACK'));
   check(/http:\/\/disk\/web\/a.htm/.test(part('GONE')) && /not a page/.test(part('GONE')), cpu, 'text mode: what cannot be opened') || console.log(part('GONE'));
   check(part('TXT').trimEnd() === 'plain <b>text</b> &amp; so\n  on', cpu, 'text mode: plain text') || console.log(part('TXT'));
-  check(part('NET').replace(/ +$/gm, '') === 'http://x.org/old\nfrom afar [1]up\nhttp://x.org/new/i.html\nhttp://x.org/up?q=1\nno answer\nhttp://x.org/new/i.html', cpu, 'text mode: pages from GET') || console.log(part('NET'));
+  check(part('NET').replace(/ +$/gm, '') === 'https://x.org/old\nfrom afar [1]up\nhttp://x.org/new/i.html\nhttp://x.org/up?q=1\nno answer\nhttp://x.org/new/i.html', cpu, 'text mode: pages from GET') || console.log(part('NET'));
   const screens = s.split('\n#SCREEN\n').slice(1).map(x => x.split('\n#')[0].split('\n'));
   const ends = screens.map(l => (l[24] || '').trim().replace(/ +/g, ' '));
   check(screens.length === 6 && /b.htm#low/.test(ends[0]) && /^http:\/\/disk\/web\/b.htm#low/.test(ends[2]) && /Second/.test(ends[3]) && /First & only/.test(ends[4]) && /^http:\/\/disk\/web\/a.htm 19%/.test(ends[5]), cpu, 'text mode: keys') || console.log(screens.map(l => l.join('\n')).join('\n=====\n'), ends);

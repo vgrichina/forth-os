@@ -85,7 +85,10 @@ VARIABLE #LINKS   VARIABLE LINKING   VARIABLE LETTERS
 : BREAK    ( -- ) FLUSH USED @ 1 = IF NEXT-LINE THEN  0 GAPS ! ;
 : MARGIN   ( -- ) BREAK USED @ 0= IF 1 AIR ! THEN ;
 : IN-BY    ( n -- ) INDENT @ + WIDE 2 / MIN INDENT !  USED @ 0= IF INDENT @ COL ! THEN ;
+: APART    ( -- ) \ a link right behind another: their page leaves the gap to its style sheet
+  WORD# @ IF #LINKS @ ?DUP IF 1- A-LINK 4 + @ WORD# @ NEGATE 1- = IF FLUSH 1 GAPS ! THEN THEN THEN ;
 : LINK-ON  ( n -- )
+  APART
   #LINKS @ 2 + A-LINK LINE# @ 2 + LINE-AT < IF FULL THROW THEN
   1 #LINKS +!  #LINKS @ 1- A-LINK  WORD# @ NEGATE 1- OVER !  0 OVER 4 + !  8 + !
   1 LINKING !  0 LETTERS !  B TINT ! ;
@@ -236,11 +239,21 @@ HREF URL-ROOM + CONSTANT BASE-URL   VARIABLE BASE-URL#
 : PLAIN%   ( a u -- a u ) \ %20 is a blank again
   0 HREF# !  OVER + SWAP BEGIN 2DUP > WHILE OVER %CHAR +HREF REPEAT 2DROP HREF HREF# @ ;
 : A-FILE?  ( a u -- f ) CWD @ WD ! ['] FOUND CATCH IF 2DROP 0 THEN 0= 0= ;
+: NO-BLANKS ( a u -- a u ) \ at either end
+  BEGIN DUP IF OVER C@ 21 < ELSE 0 THEN WHILE STEP REPEAT
+  BEGIN DUP IF 2DUP + 1- C@ 21 < ELSE 0 THEN WHILE 1- REPEAT ;
+: NO-STOP  ( a u -- a u ) \ none after the name of a host
+  DUP 3 > IF 2DUP + 1- C@ 2E = IF
+    2DUP WEB? >R OVER R> + >R 2DUP + R> OVER S" /" TO-ANY = IF 1- THEN THEN THEN ;
+: COLON    ( a -- ) DUP S" ;//" SAME? IF 3A SWAP C! ELSE DROP THEN ;
+: COLONS   ( a u -- a u ) \ https;// is what a keyboard makes of it if Shift was forgotten
+  DUP 8 > IF OVER S" http" SAME? IF OVER 4 + COLON OVER 5 + COLON THEN THEN ;
+VARIABLE GUESSED                   \ 0, or the length of the address if https:// was our idea
 : ADDRESS  ( a u -- url u | 0 0 ) \ as typed: http://.., a file, or else the name of a host
-  2DUP WEB? IF URL-PARSE EXIT THEN
+  0 GUESSED !  NO-BLANKS COLONS NO-STOP  2DUP WEB? IF URL-PARSE EXIT THEN
   DUP IF OVER C@ 2F = ELSE 0 THEN IF S" http://disk/" ELSE
     2DUP OVER + S" /?#" TO-ANY >R OVER R> OVER - A-FILE? 'GET @ 0= OR IF S" http://here/" ELSE
-      0 HREF# !  S" http://" FOR COUNT +HREF NEXT DROP  FOR COUNT +HREF NEXT DROP  HREF HREF# @ URL-PARSE EXIT THEN THEN
+      0 HREF# !  S" https://" FOR COUNT +HREF NEXT DROP  FOR COUNT +HREF NEXT DROP  HREF HREF# @ URL-PARSE DUP GUESSED ! EXIT THEN THEN
   2SWAP URL-JOIN ;
 
 : NEW-TEXT ( -- a ) WEB> @ URL-ROOM + 20 + ;              \ where the next page goes
@@ -273,8 +286,14 @@ HREF URL-ROOM + CONSTANT BASE-URL   VARIABLE BASE-URL#
     CANNOT-GO = 0= IF S" it cannot be read" NOTE# ! NOTE ! THEN
     THE-PAGE @ NO-PAGE = IF 0 0 PARSE RENDER-PAGE ELSE SHOW-PAGE THEN 0 EXIT THEN
   SHOW-PAGE TARGET-LINE @ TOP-LINE ! -1 ;
+: NOTE-IS?  ( a u -- f ) DUP NOTE# @ = IF NOTE @ SWAP SAME? ELSE 2DROP 0 THEN ;
+: NOBODY?  ( -- f ) \ https failed before any certificate came, and nothing has led elsewhere
+  NEW-ADDRESS# @ GUESSED @ =  S" no connection" NOTE-IS? S" https: not yet" NOTE-IS? OR AND ;
+: OPEN-TYPED ( a u -- f ) \ a name alone means https, and plain http only if nobody answers there
+  ADDRESS OPEN-URL DUP 0= GUESSED @ 0= 0= AND IF NOBODY? IF DROP
+    S" http://" NEW-ADDRESS 1+ SWAP BYTES>  NEW-ADDRESS 1+ NEW-ADDRESS# @ 1- OPEN-URL THEN THEN ;
 : TO-LINK  ( i -- f ) \ follow it
-  LINK-URL DUP 0= IF 2DROP S" a bad address" NOTE# ! NOTE ! 0 EXIT THEN
+  LINK-URL DUP 0= IF 2DROP 0 NEW-ADDRESS# ! S" a bad address" NOTE# ! NOTE ! 0 EXIT THEN
   U-HASH @ U-END @ < IF                                                 \ a place on this page?
     URL-BUF U-HASH @ OVER -  PAGE-ADDRESS OVER + S" #" TO-ANY PAGE-ADDRESS DROP SWAP OVER -  ( a u b u )
     ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN IF 2DROP URL-HASH AIM-AT RENDER-PAGE TARGET-LINE @ TOP-LINE ! -1 EXIT THEN THEN
@@ -292,7 +311,7 @@ HREF URL-ROOM + CONSTANT BASE-URL   VARIABLE BASE-URL#
 : .PAGE    ( -- ) \ all of it, with [n] before each link
   BASE @ DECIMAL  0 0 BEGIN DUP LINE# @ > 0= WHILE DUP ROT .CELLS SWAP CR 1+ REPEAT 2DROP  BASE ! ;
 : .NOTE    ( f -- ) 0= IF NOTE @ NOTE# @ TYPE CR THEN ;
-: OPEN-PAGE ( a u -- ) ADDRESS OPEN-URL .NOTE ;
+: OPEN-PAGE ( a u -- ) OPEN-TYPED .NOTE ;
 : VISIT    ( n -- ) \ follow the link with this number
   DUP 1- #LINKS @ U< IF 1- TO-LINK .NOTE ELSE DROP THEN ;
 : .LINKS   ( -- ) #LINKS @ FOR #LINKS @ R@ - DUP 1+ . LINK-URL TYPE CR NEXT ;
@@ -313,11 +332,13 @@ VARIABLE ROOM-LEFT
 : TITLE    ( -- ) \ or the address, if it has none
   T title FIRST-OF DUP IF DUP NEXT-OF SWAP BEGIN 1+ 2DUP > WHILE
     DUP TAG-OF T #text = IF DUP ['] PUT-SOME FOR-TEXT THEN REPEAT 2DROP ELSE DROP PAGE-ADDRESS PUTS THEN ;
+: PUT-NOTE ( -- ) \ what went wrong, and where: so a slip in typing is seen
+  NOTE @ NOTE# @ PUTS  NEW-ADDRESS# @ IF S" : " PUTS NEW-ADDRESS NEW-ADDRESS# @ PUTS THEN ;
 : DRAW-PAGE ( -- )
   TALL-PAGE FOR TALL-PAGE R@ -  DUP TOP-LINE @ + DUP LINE# @ > IF DROP DUP WIDE * WIDE 7 ATTR ! BLANKS DROP ELSE
     LINE-AT SWAP WIDE * 2* VGA + COPY-LINE THEN NEXT
   THE-LINK @ 0< 0= IF THE-LINK @ MARK-LINK THEN
-  BOTTOM  NOTE# @ IF NOTE @ NOTE# @ PUTS ELSE THE-LINK @ 0< IF TITLE ELSE THE-LINK @ LINK-URL PUTS THEN THEN
+  BOTTOM  NOTE# @ IF PUT-NOTE ELSE THE-LINK @ 0< IF TITLE ELSE THE-LINK @ LINK-URL PUTS THEN THEN
   7CB POS !  TOP-LINE @ TALL-PAGE + 64 * LINE# @ 1+ / 64 MIN
   DUP 63 > IF 31 ELSE 20 THEN PUT  A U/MOD A MOD 30 + PUT 30 + PUT  25 PUT  7D0 POS ! ;
 : STEP-LINK ( 1 | -1 -- ) \ from the one we are on, if we see it, else from the edge of the screen
@@ -337,7 +358,7 @@ CREATE TYPED-ADDRESS 100 ALLOT
 : WAITING  ( -- ) BOTTOM S" ..." PUTS 7D0 POS ! ;
 : ASK-ADDRESS ( -- )
   BOTTOM S" Address: " PUTS  TYPED-ADDRESS 100 ['] ACCEPT CATCH IF 2DROP 0 THEN
-  ?DUP IF WAITING TYPED-ADDRESS SWAP ADDRESS OPEN-URL DROP THEN ;
+  ?DUP IF WAITING TYPED-ADDRESS SWAP OPEN-TYPED DROP THEN ;
 : BY-KEY   ( c -- leave? )
   0 NOTE# !
   DUP C8 = OVER 6B = OR IF -1 SCROLL-BY THEN       DUP D0 = OVER 6A = OR IF 1 SCROLL-BY THEN
@@ -351,7 +372,7 @@ CREATE TYPED-ADDRESS 100 ALLOT
 : PAGES-LOOP ( -- ) 0 F CRTC 8 E CRTC BEGIN DRAW-PAGE A-KEY BY-KEY UNTIL ;
 : BROWSE-TEXT ( -- )
   HAVE-PAGE RENDER-PAGE  ATTR @ ECHO @  0 ECHO !  ['] PAGES-LOOP CATCH  SWAP ECHO ! SWAP ATTR ! PAGE 0 POS ! THROW ;
-: BROWSE   ( a u -- ) ADDRESS OPEN-URL DROP BROWSE-TEXT ;
+: BROWSE   ( a u -- ) OPEN-TYPED DROP BROWSE-TEXT ;
 \ http.fth's GET for 'GET; also after it is loaded later
 : PLAIN?   ( mime u -- f ) DUP 0= IF NIP EXIT THEN  DUP 15 = IF 2DROP 0 EXIT THEN   \ application/xhtml+xml
   9 = IF S" text/html" SAME? 0= ELSE DROP -1 THEN ;
