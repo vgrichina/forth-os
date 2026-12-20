@@ -45,3 +45,7 @@ cd ../forth
 sh ../tools/hex.sh ../vm/arm32.hex ../build/bootvm32
 node ../tools/cross.js ../build/forth32.img core.fth boot.fth arm32.fth lang.fth virt32.fth neon32.fth font.fth console.fth trap32.fth stitch32.fth stitch.fth start.fth
 (dd if=../build/bootvm32 bs=4096 conv=sync 2>/dev/null; cat ../build/forth32.img) > ../build/virt32.img
+
+# Malbec, CPU0, no Linux
+node ../tools/cross.js ../build/malbec32.img core.fth boot.fth arm32.fth lang.fth malbec32.fth console.fth trap32.fth stitch32.fth stitch.fth start.fth
+(dd if=../build/bootvm32 bs=4096 conv=sync 2>/dev/null; cat ../build/malbec32.img) > ../build/malbec.img
