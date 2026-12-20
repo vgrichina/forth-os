@@ -1,4 +1,4 @@
-\ net.fth: the internet, small: ARP, DHCP, ping, UDP, names, one TCP connection as a client.
+\ net.fth: the internet, small: ARP, DHCP, ping, UDP, names, six TCP connections as a client.
 \ Needs wpa.fth (BE@ BYTES>) and a driver with DATA[ T, T,, T,S MAC, ]DATA TX-AT OUR-MAC
 \ ON-PACKET WLAN-DO: wlan.fth. An address is one number: C0A80001 is 192.168.0.1.
 HEX
@@ -112,41 +112,84 @@ VARIABLE NAME-AT                                    \ where the length of the pa
     NAME-SERVER @ 35 UDP[ 1 T,, 100 T,, 1 T,, 0 T,, 0 T4, 2DUP LABELS, 1 T,, 1 T,, ]UDP
     ['] UDP? 7D0 SOON? IF 2DROP R> DROP ANSWER-IP EXIT THEN NEXT 2DROP 0 ;
 
-\ --- TCP: one connection that we open. We send a piece and wait until it has arrived ---
-VARIABLE TCP-STATE                                \ 0 closed, 1 asked, 2 open, 3 they are done
-VARIABLE TCP-IP   VARIABLE TCP-PORT   VARIABLE TCP-OURS
-VARIABLE TCP-SEQ   VARIABLE TCP-SEEN              \ number of our next byte; they have all before
-VARIABLE TCP-ACK   VARIABLE ACK-DUE               \ number of their next one
-4000 CONSTANT TCP-ROOM   CREATE TCP-BUF TCP-ROOM ALLOT   VARIABLE TCP#
+\ --- TCP: up to 6 connections that we open. These words work on the one that TCP-USE chose.
+\ We send a piece and wait until it has arrived. What comes goes to its place in a ring at once, also
+\ if something before it is missing: the byte with number n is at n AND TCP-ROOM - 1 ---
+6 CONSTANT #TCP   10000 CONSTANT TCP-ROOM         \ a power of two; 45 packets, and the chip's ring takes 63
+CREATE TCP-RINGS #TCP TCP-ROOM * ALLOT
+CREATE TCBS #TCP 1+ 60 * ALLOT   TCBS #TCP 1+ 60 * BLANK     \ one more, to refuse what nobody wants
+VARIABLE TCB                                      \ the one in use:
+: TCP-USE  ( i -- ) 60 * TCBS + TCB ! ;   0 TCP-USE
+: TCP-STATE TCB @ ;                               \ 0 closed, 1 asked, 2 open, 3 they are done
+: TCP-IP   TCB @ 4 + ;     : TCP-PORT TCB @ 8 + ;    : TCP-OURS TCB @ C + ;
+: TCP-SEQ  TCB @ 10 + ;    : TCP-SEEN TCB @ 14 + ;   \ number of our next byte; they have all before
+: TCP-ACK  TCB @ 18 + ;    : ACK-DUE  TCB @ 1C + ;   \ number of their next one; how often to say so
+: TCP#     TCB @ 20 + ;    : TCP-EDGE TCB @ 24 + ;   \ bytes to read; up to where we let them send
+: TCP-FIN  TCB @ 28 + ;    : TCP-FIN? TCB @ 2C + ;   \ where they end, once they said so
+: TCP-LATER TCB @ 30 + ;                          \ 4 pieces that came too early: first number, end
+: TCP-OUT  TCB @ 50 + ;                          \ number of the next byte to read
+: TCP-RING TCB @ TCBS - 60 / TCP-ROOM * TCP-RINGS + ;
+: RING-RUN ( seq n -- a n ) \ where they are in the ring, as many as lie together
+  SWAP TCP-ROOM 1- AND SWAP OVER TCP-ROOM SWAP - MIN SWAP TCP-RING + SWAP ;
+: >RING    ( a seq n -- )
+  BEGIN DUP WHILE 2DUP RING-RUN >R >R ROT DUP R> R@ BYTES> R@ + ROT R@ + ROT R> - REPEAT 2DROP DROP ;
+: RING>    ( a seq n -- )
+  BEGIN DUP WHILE 2DUP RING-RUN >R >R ROT R> OVER R@ BYTES> R@ + ROT R@ + ROT R> - REPEAT 2DROP DROP ;
+: TCP-FREE ( -- n ) TCP-ROOM TCP# @ - FFFF MIN ;
 : TCP[     ( flags -- )
   TCP-IP @ 6 IP[ TCP-OURS @ T,, TCP-PORT @ T,, TCP-SEQ @ T4, TCP-ACK @ T4,
-  5000 + T,, TCP-ROOM TCP# @ - T,, 0 T4, 0 ACK-DUE ! ;
+  5000 + T,, TCP-FREE DUP T,, TCP-ACK @ + TCP-EDGE !  0 T4, 0 ACK-DUE ! ;
 : ]TCP     ( -- ) 10 SUM! ]IP ;
-VARIABLE SEG   VARIABLE SEG#
+VARIABLE SEG   VARIABLE SEG#   VARIABLE FROM-SEQ   VARIABLE TO-SEQ
 : TCP-FLAGS ( -- n ) SEG @ D + C@ ;
-: TCP-DATA ( a n -- ) \ in order only; the rest they send again
-  SEG @ 4 + BE@ TCP-ACK @ = 0= IF 2DROP TCP-FLAGS 3 AND SEG# @ 14 > OR IF -1 ACK-DUE ! THEN EXIT THEN
-  DUP IF -1 ACK-DUE ! THEN
-  DUP TCP-ROOM TCP# @ - > IF 2DROP EXIT THEN
-  >R TCP-BUF TCP# @ + R@ BYTES>  R@ TCP# +!  R> TCP-ACK +!
-  TCP-FLAGS 1 AND IF 1 TCP-ACK +! -1 ACK-DUE ! 3 TCP-STATE ! THEN ;
+: TAKEN    ( seq -- ) \ now we have all before that
+  TCP-ACK @ - DUP 0 > IF DUP TCP# +! TCP-ACK +! 1 ACK-DUE ! ELSE DROP THEN ;
+: LATER!   ( -- ) \ FROM-SEQ to TO-SEQ came too early: a longer piece, a new one, or they send it again
+  TCP-LATER 4 FOR
+    DUP @ OVER 4 + @ = IF FROM-SEQ @ OVER ! FROM-SEQ @ OVER 4 + ! THEN
+    DUP @ TO-SEQ @ - 0 >  OVER 4 + @ FROM-SEQ @ - 0< OR 0= IF
+      FROM-SEQ @ OVER @ - 0< IF FROM-SEQ @ OVER ! THEN
+      TO-SEQ @ OVER 4 + @ - 0 > IF TO-SEQ @ OVER 4 + ! THEN R> 2DROP EXIT THEN
+  8 + NEXT DROP ;
+: GATHER   ( -- ) \ the early ones that fit now
+  4 FOR TCP-LATER 4 FOR DUP @ OVER 4 + @ = 0= IF DUP @ TCP-ACK @ - 0 > 0= IF
+    DUP 4 + @ TAKEN  DUP 8 BLANK THEN THEN 8 + NEXT DROP NEXT ;
+: TCP-DATA ( a n -- )
+  SEG @ 4 + BE@ FROM-SEQ !
+  DUP TCP-FLAGS 3 AND OR FROM-SEQ @ TCP-ACK @ = 0= OR IF 1 ACK-DUE +! THEN
+  TCP-FLAGS 1 AND IF DUP FROM-SEQ @ + TCP-FIN ! 1 TCP-FIN? ! THEN
+  TCP-ACK @ FROM-SEQ @ - 0 MAX OVER MIN  DUP FROM-SEQ +!  DUP >R - SWAP R> + SWAP    \ the start we have
+  TCP-OUT @ TCP-ROOM + FROM-SEQ @ - 0 MAX MIN                               \ no room for the end
+  DUP IF DUP FROM-SEQ @ + TO-SEQ !  FROM-SEQ @ SWAP >RING
+    FROM-SEQ @ TCP-ACK @ = IF TO-SEQ @ TAKEN ELSE LATER! THEN GATHER ELSE 2DROP THEN
+  TCP-FIN? @ TCP-FIN @ TCP-ACK @ = AND TCP-STATE @ 2 = AND IF 1 TCP-ACK +! 1 ACK-DUE ! 3 TCP-STATE ! THEN ;
+: SEG-IN   ( -- ) \ SEG is for the connection in use
+  SEG @ 8 + BE@                                   ( what they have )
+  TCP-STATE @ 1 = IF TCP-SEQ @ 1+ = TCP-FLAGS 10 AND AND 0= IF EXIT THEN
+    TCP-FLAGS 4 AND IF 0 TCP-STATE ! EXIT THEN
+    TCP-FLAGS 2 AND IF SEG @ 4 + BE@ 1+ DUP TCP-ACK ! TCP-OUT ! 1 TCP-SEQ +! TCP-SEQ @ TCP-SEEN ! 2 TCP-STATE ! 1 ACK-DUE ! THEN EXIT THEN
+  TCP-FLAGS 4 AND IF DROP SEG @ 4 + BE@ TCP-ACK @ - TCP-ROOM U< IF 0 TCP-STATE ! THEN EXIT THEN
+  TCP-FLAGS 10 AND OVER TCP-SEEN @ 1+ TCP-SEQ @ 1+ WITHIN AND IF TCP-SEEN ! ELSE DROP THEN
+  SEG @ C + C@ 4 RSHIFT 4 *  SEG# @ 2DUP > IF 2DROP EXIT THEN  OVER - SWAP SEG @ + SWAP TCP-DATA ;
+: FOR-IT?  ( -- f )
+  TCP-STATE @ IF SEG @ BE2@ TCP-PORT @ =  SEG @ 2 + BE2@ TCP-OURS @ = AND  FROM-IP @ TCP-IP @ = AND ELSE 0 THEN ;
+: HALVES   ( n -- n ) DUP FFFF AND SWAP 10 RSHIFT + ;
 : TCP-IN   ( a n -- )
   DUP 14 < IF 2DROP EXIT THEN  2DUP SEG# ! SEG !
-  OVER BE2@ TCP-PORT @ = FROM-IP @ TCP-IP @ = AND SEG @ 2 + BE2@ TCP-OURS @ = AND TCP-STATE @ AND
-  0= IF 2DROP EXIT THEN
-  2DUP DUP 6 + FROM-IP @ DUP FFFF AND SWAP 10 RSHIFT + + OUR-IP @ DUP FFFF AND SWAP 10 RSHIFT + + ROT ROT SUM+ FOLDED
-  IF 2DROP EXIT THEN                              \ damaged
-  TCP-FLAGS 4 AND IF 2DROP 0 TCP-STATE ! EXIT THEN
-  TCP-FLAGS 10 AND IF SEG @ 8 + BE@ TCP-SEEN ! THEN
-  TCP-STATE @ 1 = IF 2DROP TCP-FLAGS 12 AND 12 = TCP-SEEN @ TCP-SEQ @ 1+ = AND
-    IF SEG @ 4 + BE@ 1+ TCP-ACK ! 1 TCP-SEQ +! 2 TCP-STATE ! -1 ACK-DUE ! THEN EXIT THEN
-  OVER C + C@ 4 RSHIFT 4 *  2DUP < IF DROP 2DROP EXIT THEN  DUP >R - SWAP R> + SWAP TCP-DATA ;
-: TCP-DO   ( -- ) WLAN-DO ACK-DUE @ TCP-STATE @ AND IF 10 TCP[ ]TCP THEN ;
+  DUP 6 + FROM-IP @ HALVES + OUR-IP @ HALVES + ROT ROT SUM+ FOLDED IF EXIT THEN     \ damaged
+  TCB @ #TCP FOR R@ 1- TCP-USE FOR-IT? IF SEG-IN TCB ! R> DROP EXIT THEN NEXT
+  #TCP TCP-USE  TCP-FLAGS 14 AND 10 = IF  FROM-IP @ TCP-IP !  SEG @ BE2@ TCP-PORT !  SEG @ 2 + BE2@ TCP-OURS !
+    SEG @ 8 + BE@ TCP-SEQ !  1 ACK-DUE ! THEN TCB ! ;
+: TCP-DO   ( -- ) \ takes what has come, answers on all connections
+  WLAN-DO  TCB @ #TCP 1+ FOR R@ 1- TCP-USE  ACK-DUE @ ?DUP IF
+    R@ #TCP > IF DROP 4 TCP[ ]TCP ELSE TCP-STATE @ IF 5 MIN FOR 10 TCP[ ]TCP NEXT ELSE DROP 0 ACK-DUE ! THEN THEN
+  THEN NEXT TCB ! ;
 : ARRIVED? ( -- f ) TCP-DO TCP-SEEN @ TCP-SEQ @ = TCP-STATE @ 0= OR ;
 : OPENED?  ( -- f ) TCP-STATE @ 1 = 0= ;
+VARIABLE PORT#   TICKS PORT# !
 : TCP-OPEN ( ip port -- ok? )
-  TCP-PORT ! TCP-IP !  TICKS 7 * TCP-SEQ !  0 TCP-ACK ! 0 TCP# !  C000 TICKS 3FFF AND + TCP-OURS !
-  1 TCP-STATE !
+  TCB @ 60 BLANK  TCP-PORT ! TCP-IP !  TICKS 7 * DUP TCP-SEQ ! TCP-SEEN !
+  1 PORT# +!  C000 PORT# @ 3FFF AND + TCP-OURS !  1 TCP-STATE !
   4 FOR 1002 TCP[ 20405B4 T4, ]TCP ['] OPENED? 3E8 SOON? IF R> DROP TCP-DO TCP-STATE @ 2 = EXIT THEN
   NEXT 0 TCP-STATE ! 0 ;
 : PIECE-OUT ( a n flags -- ok? ) \ until they say they have it
@@ -157,13 +200,30 @@ VARIABLE SEG   VARIABLE SEG#
     OVER OVER 1 AND + NEGATE TCP-SEQ +!
   NEXT DROP 2DROP 0 TCP-STATE ! 0 ;
 : TCP-SEND ( a n -- ok? )
+  TCP-STATE @ 2 < IF 2DROP 0 EXIT THEN
   BEGIN DUP WHILE 2DUP 500 MIN DUP >R 18 PIECE-OUT 0= IF R> DROP 2DROP 0 EXIT THEN
     R@ - SWAP R> + SWAP REPEAT 2DROP -1 ;
 : GOT?     ( -- f ) TCP-DO TCP# @ TCP-STATE @ 2 = 0= OR ;
-: TCP-READ ( a max -- n ) \ 0: no more comes
-  ['] GOT? 2710 SOON? DROP  TCP# @ MIN >R  TCP-BUF SWAP R@ BYTES>
-  TCP-BUF R@ + TCP-BUF TCP# @ R@ - DUP TCP# ! BYTES>  R> ;
+: TCP-TAKE ( a max -- n ) \ what is here
+  TCP# @ MIN DUP >R  TCP-OUT @ SWAP RING>  R@ TCP-OUT +!  R@ NEGATE TCP# +!
+  TCP-ACK @ TCP-FREE + TCP-EDGE @ - TCP-ROOM 4 / > IF 1 ACK-DUE ! THEN R> ;   \ they may send again
+: TCP-READ ( a max -- n ) ['] GOT? 2710 SOON? DROP TCP-TAKE ;   \ 0: no more comes
+VARIABLE TIME-LIMIT   7530 TIME-LIMIT !
+: TCP-GET  ( a max -- n ) \ 0: they are done. -1: broken, or silent for TIME-LIMIT ms
+  ['] GOT? TIME-LIMIT @ SOON? DROP TCP# @ IF TCP-TAKE ELSE 2DROP TCP-STATE @ 3 = 0= THEN ;
 : TCP-CLOSE ( -- ) TCP-STATE @ IF 0 0 11 PIECE-OUT DROP 0 TCP-STATE ! THEN ;
+: TCP-HANG-UP ( -- ) \ at once, also while they send
+  TCP-STATE @ 3 = IF TCP-CLOSE ELSE TCP-STATE @ 1 > IF 14 TCP[ ]TCP THEN 0 TCP-STATE ! THEN ;
+VARIABLE DOTS
+: DOTTED   ( a n -- ip | 0 ) \ 192.168.0.1
+  0 DOTS !  0 0 2SWAP FOR                         ( ip part a )
+    COUNT DUP 2E = IF DROP >R SWAP 8 LSHIFT OR 0 R> 1 DOTS +!
+    ELSE 30 - DUP A U< 0= IF R> 2DROP 2DROP DROP 0 EXIT THEN  SWAP >R SWAP A * +
+      DUP FF > IF R> 2DROP R> 2DROP 0 EXIT THEN R> THEN NEXT
+  DROP SWAP 8 LSHIFT OR DOTS @ 3 = AND ;
+: TCP-DIAL ( name n port -- ok? )
+  >R 2DUP DOTTED ?DUP IF NIP NIP ELSE RESOLVE THEN
+  DUP IF R> TCP-OPEN ELSE R> DROP THEN ;
 
 \ --- all that comes in ---
 : IP-IN    ( a n -- )
