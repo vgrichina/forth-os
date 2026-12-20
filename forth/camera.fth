@@ -1,4 +1,4 @@
-\ camera.fth: the front camera of a Nexus 5X, an OV5693, here with 1280 x 960 pixels 30 times
+\ camera.fth: the front camera of a Nexus 5X, an OV5693, here with 1280 x 960 pixels 29 times
 \ a second. Needs rpm.fth and gpu.fth; load it after NATIVE-ON. What to type:
 \     CAMERA      live on the screen until a key or a tap
 \     EYE-ID?     the sensor's number: 5690
@@ -76,9 +76,12 @@ VARIABLE CCI-SAID
 : CCI-RESET ( -- )
   7FFF7FF7 C04 CCI!  F73F3F7 4 CCI!  1000000 CC0C COMES S" the camera's bus" ?EYE
   CCI-CLEAR  CCI-TIMES SET-LIST ;
-VARIABLE CCI-Q
+VARIABLE CCI-Q   500 CCI-Q !
 : CCI,      ( command -- ) CCI-Q @ 10 + CCI! ;
-: CCI[      ( queue -- ) 100 * 500 + CCI-Q !  361 CCI,  6 CCI, ;   \ who; nobody else in between
+\ A read says it is done before its queue is empty. Who then adds the next one gets an error (200000) at the
+\ next write, so wait
+: CCI[      ( queue -- )
+  -1 CCI-Q @ C004 + GOES S" the camera's queue" ?EYE  100 * 500 + CCI-Q !  361 CCI,  6 CCI, ;   \ who; nobody else in between
 : ]CCI      ( answer start -- )    \ the bit that says it is done; the bit that starts it
   7 CCI,  CCI-Q @ 500 = IF 108 CCI, THEN
   CCI-Q @ C004 + CAM@ CCI-Q @ CCI!  8 CCI!
@@ -124,8 +127,8 @@ CREATE EYE-SETUP
   4D03F5 , 4D040C , 4D05CC , 48370A , 500320 , 501300 , 584201 , 58432B , 584401 ,
   584592 , 584601 , 58478F , 584801 , 58490C , 5E100C , 382000 , 38211E , 504114 ,
 
-\ then ours: of the middle 2560 x 1920 each two by two make one. 2688 ticks of 168 MHz a line and
-\ 2078 lines are 30 a second
+\ then ours: of the middle 2560 x 1920 each two by two make one. 2688 ticks of 160 MHz a line and
+\ 2078 lines are 28.7 a second, as measured
   380000 , 380120 , 380200 , 380312 , 38040A , 380520 , 380607 , 380792 , 380805 ,
   380900 , 380A03 , 380BC0 , 380C0A , 380D80 , 380E08 , 380F1E , 381000 , 381100 ,
   381200 , 381300 , 381431 , 381531 , 382001 , 382101 , 0 ,
@@ -236,7 +239,7 @@ VARIABLE BLUES   VARIABLE GREENS   VARIABLE REDS
   3C FOR 40 FOR  DUP C@ BLUES +!  DUP 1+ C@ GREENS +!  DUP EYE-LINE + 1+ C@ REDS +!  19 + NEXT
   EYE-LINE F * + NEXT DROP
   BLUES @ F00 / BLUES !  GREENS @ F00 / GREENS !  REDS @ F00 / REDS ! ;
-10 CONSTANT BLACK                  \ what no light gives
+4 CONSTANT BLACK                   \ what no light gives: 10 of 10 bits, see 4009, without the lowest two
 \ Colors: a byte to a byte, through a curve as screens want it, with more or less blue and red so
 \ that all is grey on average. TONES has a cell for each blue, each red, each sum of two greens.
 1000 BUFFER TONES

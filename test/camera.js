@@ -22,7 +22,7 @@ function bayer(color) {
 // what DEVELOP should make of it, written the long way round
 function model(b, gains) {
   const at = (x, y) => b[y * LINE + (x >> 2) * 5 + (x & 3)], out = Buffer.alloc(W * (H - 1) * 4);
-  const tone = (n, g) => Math.floor(Math.sqrt(Math.min(255, Math.max(0, n - 16) * g >> 8) * 255));
+  const tone = (n, g) => Math.floor(Math.sqrt(Math.min(255, Math.max(0, n - 4) * g >> 8) * 255));
   for (let y = 0, i = 0; y < H - 1; y++) for (let x = 0; x < W; x++) {
     const four = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]; let r, bl, g = 0;
     for (const [u, v] of four) { const n = u < W ? at(u, v) : 0; if (u & 1 && v & 1) r = n; else if (!(u & 1) && !(v & 1)) bl = n; else g += n; }
@@ -76,7 +76,7 @@ function model(b, gains) {
     check(p.get(0xFDA4C020) === 0x543FC000, 'the VFE is told where its table is');
     check([0, 1, 2, 3].every(i => p.get(0x543FC000 + (0x540 + i) * 4) === ((0x540 + i) << 20 | 0x30C02) >>> 0) && p.read(0x543FC000, 0x4000).filter(x => x).length <= 16, 'the table shows the VFE 4 MB');
     // a live picture: grey things in warm light
-    const scene = bayer((x, y) => { const l = 0.3 + 0.7 * ((x >> 5 ^ y >> 5) & 1); return [16 + 150 * l, 16 + 100 * l, 16 + 50 * l].map(Math.round); });
+    const scene = bayer((x, y) => { const l = 0.3 + 0.7 * ((x >> 5 ^ y >> 5) & 1); return [4 + 150 * l, 4 + 100 * l, 4 + 50 * l].map(Math.round); });
     for (const a of PIC) p.write(a, scene);
     s = await type('GLANCE'); console.log('     ', s.trim().replace(/\n/g, ' | ')); judge('GLANCE');
     await type('0 SHOWN ! '); p.put(NOTES, 0); s = await type('CAMERA');
