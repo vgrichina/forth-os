@@ -108,6 +108,7 @@ function computer(p) {
   (async () => { while (!off) if (pending[3] && !deaf) heard += await finish(3, 1); else await sleep(1); })().catch(e => check(false, e.message));
   return { log, control, event, heard: () => heard, stop: () => { off = true; }, deaf: yes => { deaf = yes; },
     type: async s => { heard = ''; await finish(2, 1, Buffer.from(s)); },
+    send: b => finish(2, 1, b),          // and heard goes on
     running: () => until(() => p.get(reg(0xC704)) >>> 31) };
 }
 

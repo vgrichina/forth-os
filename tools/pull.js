@@ -7,7 +7,7 @@
 // must be the file's. -q: do not print the SHA-256. Nothing of the contents is ever printed.
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto = require('crypto');
 const { execFileSync, spawnSync } = require('child_process');
-const PORT = '/dev/cu.usbmodemFORTH1', LOCK = path.join(__dirname, '../build/phone.lock');
+const { PORT, LOCK, holder, take } = require('./port.js');
 const args = process.argv.slice(2), name = args.shift();
 let seconds = 240, quiet = false;
 while (/^-/.test(args[0])) { const o = args.shift(); if (o === '-t') seconds = +args.shift(); if (o === '-q') quiet = true; }
@@ -15,7 +15,6 @@ const [partition, file] = args;
 const die = (code, text) => { console.error(text); process.exit(code); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 if (!file || !/^\w+$/.test(partition)) die(1, 'pull.js NAME [-t seconds] [-q] partition file');
-const holder = () => { try { return fs.readFileSync(LOCK, 'utf8').split('\n')[0]; } catch { return null; } };
 if (holder() !== name) die(1, 'reserve the phone first: phone.js lock ' + name);
 const touch = () => fs.writeFileSync(LOCK, name + '\n' + Date.now());
 if (spawnSync('lsof', ['-t', PORT], { encoding: 'utf8' }).stdout.trim()) die(1, 'another program has the port open');
@@ -50,6 +49,7 @@ async function ask(line, limit) {
 const hex = n => n.toString(16).toUpperCase(), PIECE = 256, mb = n => (n / 1e6).toFixed(1) + ' MB';
 
 (async () => {
+  await take(name);
   await ask('HEX');
   const [sectors, start] = (await ask(`S" ${partition}" PARTITION U. U.`, 20)).trim().split(/\s+/).map(x => parseInt(x, 16));
   if (!sectors) die(1, 'no such partition');

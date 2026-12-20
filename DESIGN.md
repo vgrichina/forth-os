@@ -50,6 +50,7 @@ else is Forth.
     tools/claude.js    host end of claude.fth
     tools/getwad.sh    fetches the shareware WAD
     tools/get.js       fetches files from the phone's disk over USB, as send.js puts them there
+    tools/port.js      the phone's USB line, locked for one of these tools at a time
     tools/disk.js      copies files into disk.img while the box is off
     tools/ramdisk.js   the WAD and doom/ in one file
     tools/bootimg.js   wraps the Nexus 5X test as an Android boot image
@@ -525,6 +526,10 @@ REPLACE makes an old word do what a new one does, for all its callers, except wh
 copied a short word into them: then replace the caller. A word made while a program runs goes when that
 ends, so do not replace a word of the system with it. `TYPE-IN text` types at the program instead;
 `0 CONSOLE !` sends it all that is typed, until Ctrl-\. Ctrl-C ends the program, as ever.
+
+The tools put character 1 before a line and a sum of it behind, as a comment. A line whose sum is wrong, or a
+file that `USB-TAKE` did not get whole, is not evaluated: everything up to a pause of half a second is
+ignored, then comes BAD. Plain typed lines need no sum.
 
 ### The source of every word
 

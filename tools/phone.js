@@ -8,18 +8,16 @@
 //       stops at the first error (exit 1) or silence of so many seconds (exit 2)
 const fs = require('fs'), path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const PORT = '/dev/cu.usbmodemFORTH1', LOCK = path.join(__dirname, '../build/phone.lock');
+const { PORT, LOCK, TEST, holder, take, frame } = require('./port.js');
 const [cmd, name, ...args] = process.argv.slice(2);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const die = (code, text) => { console.error(text); process.exit(code); };
-const holder = () => { try { const [n, t] = fs.readFileSync(LOCK, 'utf8').split('\n');
-  return Date.now() - t < 20 * 60e3 ? n : null; } catch { return null; } };
 const touch = () => fs.writeFileSync(LOCK, name + '\n' + Date.now());
 const fastboot = (...a) => spawnSync('fastboot', a, { encoding: 'utf8', timeout: 60000 });
 const waiting = () => fastboot('devices').stdout.includes('fastboot');
 
 // Programs that hold the port, such as screen in tmux, would eat the answers
-const users = () => spawnSync('lsof', ['-t', PORT], { encoding: 'utf8' }).stdout.trim();
+const users = () => TEST ? '' : spawnSync('lsof', ['-t', PORT], { encoding: 'utf8' }).stdout.trim();
 
 async function talk(lines, limit) {
   if (users()) die(1, 'another program has the port open (tmux forth-phone?): ' + users());
@@ -36,7 +34,7 @@ async function talk(lines, limit) {
   await sleep(300); process.stdout.write(read());
   for (const line of lines) {
     if (line.length > 250) die(1, 'line too long: ' + line);
-    write(line + '\r');
+    write(frame(line));                             // it runs only if it arrives whole, see port.js
     let got = '', last = Date.now();
     for (;;) {
       const s = read();
@@ -70,7 +68,7 @@ async function talk(lines, limit) {
   }
   if (!name || holder() !== name) die(1, `reserve it first: phone.js lock ${name || 'NAME'} (now: ${holder() || 'free'})`);
   if (cmd === 'unlock') return fs.unlinkSync(LOCK);
-  touch();
+  touch(); await take(name);
   if (cmd === 'run') {
     let limit = 10; if (args[0] === '-t') { limit = +args[1]; args.splice(0, 2); }
     const lines = args.flatMap(a => fs.existsSync(a) ? fs.readFileSync(a, 'latin1').split(/\r?\n/).filter(l => l.trim()) : [a]);

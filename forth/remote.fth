@@ -21,12 +21,28 @@ VARIABLE TYPED#   VARIABLE NESTED
 : TYPED-AT ( -- a ) NESTED @ 100 * TYPED-IN + ;
 \ A definition over several lines needs what BEGIN, IF and FOR left on the stack in the line before
 CREATE OPEN-ENDS 20 4 * ALLOT   VARIABLE OPEN-ENDS#
+\ A line or a file that did not arrive whole: nothing of it runs, nor what follows, up to a pause
+: USB-BYTE  ( ticks -- c | -1 ) \ straight from the USB buffer, if one comes in that time
+  TICKS SWAP BEGIN POLL 1 STAY ! TAKEN @ GOT @ < 0= WHILE
+    2DUP TICKS ROT - U< IF 2DROP -1 EXIT THEN REPEAT  2DROP  2 BUF TAKEN @ + C@  1 TAKEN +! ;
+: USB-IGNORE ( -- ) BEGIN HZ 1 RSHIFT USB-BYTE 0< UNTIL  0 ASKING !  S" BAD, ignored" ERROR ;
+: USB-TAKE  ( a n sum -- ) \ n bytes to a; # says that the next 64 may come
+  >R 1 ASKING !  23 EMIT  0 SWAP FOR                             ( a sum )
+    HZ 2* USB-BYTE DUP 0< IF USB-IGNORE THEN
+    SWAP DUP 5 LSHIFT + OVER +  >R OVER C! 1+ R>  R@ 1- 3F AND 0= IF 23 EMIT THEN
+  NEXT NIP  0 ASKING !  R> = 0= IF USB-IGNORE THEN ;
+\ From tools/port.js: character 1, the text, a blank, \ and a blank, and 4 letters A..P for the sum of the text
+: WHOLE-LINE ( a u -- )
+  DUP IF OVER C@ 1 = IF  8 - 0 MAX SWAP 1+ SWAP
+    2DUP 0 SWAP FOR DUP 5 LSHIFT + OVER C@ + SWAP 1+ SWAP NEXT FFFF AND SWAP    ( a u sum end )
+    3 +  0 SWAP 4 FOR COUNT 41 - ROT 4 LSHIFT + SWAP NEXT DROP
+    = 0= IF USB-IGNORE THEN THEN THEN  EVALUATE ;
 : DO-LINE   ( -- )
   0 0 0 0 0 0 0 0  BASE @ >R  STATE @ >R  TALKING @ >R  SP@ >R
   UNDONE @ IF OPEN-ENDS# @ FOR OPEN-ENDS# @ R@ - 4 * OPEN-ENDS + @ NEXT THEN
   1 TALKING !  RADIX @ BASE !  UNDONE @ STATE !  NATIVE-ON  CR
   TYPED-AT TYPED# @  0 TYPED# !  1 NESTED +!
-  ['] EVALUATE CATCH 0= IF STATE @ IF ."  .." ELSE ."  ok" THEN CR THEN
+  ['] WHOLE-LINE CATCH 0= IF STATE @ IF ."  .." ELSE ."  ok" THEN CR THEN
   -1 NESTED +!  NATIVE-OFF  STATE @ UNDONE !  BASE @ RADIX !
   STATE @ IF R@ SP@ - 4 / 1- 0 MAX 20 MIN DUP OPEN-ENDS# ! FOR R@ 1- 4 * OPEN-ENDS + ! NEXT THEN
   R> SP!  R> TALKING !  R> STATE !  R> BASE !  2DROP 2DROP 2DROP 2DROP ;
@@ -37,6 +53,7 @@ CREATE OPEN-ENDS 20 4 * ALLOT   VARIABLE OPEN-ENDS#
   DUP D = OVER A = OR IF DROP DO-LINE 0 EXIT THEN
   DUP 8 = OVER 7F = OR IF
     DROP TYPED# @ IF -1 TYPED# +!  8 SERIAL 20 SERIAL 8 SERIAL THEN 0 EXIT THEN
+  DUP 1 = IF TYPED-AT C! 1 TYPED# ! 0 EXIT THEN                  \ a new line, see WHOLE-LINE
   DUP 20 7F WITHIN TYPED# @ FF < AND IF
     DUP SERIAL  TYPED-AT TYPED# @ + C!  1 TYPED# +!  0 EXIT THEN
   DROP 0 ;

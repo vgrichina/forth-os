@@ -2,7 +2,7 @@
 // The system keeps the source of its words, see forth/source.fth: on the PC, on the phone, and on the
 // phone in safe mode. After: ./build.sh; phone/build.sh fake; phone/build.sh safe fake
 const { execFileSync, spawn } = require('child_process');
-const fs = require('fs'), { phone, computer, sleep, until } = require('./phone.js'), { get } = require('../tools/get.js');
+const fs = require('fs'), { phone, computer, sleep, until } = require('./phone.js'), { get } = require('../tools/get.js'), { frame } = require('../tools/port.js');
 let failed = 0;
 const clean = s => s.replace(/\r/g, '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
 const done = /( ok| \.\.|\?( line \w+ ?)?|CPU fault[^\n]*)\n$/;
@@ -25,6 +25,8 @@ async function nexus(name, kind) {
   const line = async (s, ms = 8000) => { await c.type(s + '\r'); await until(() => done.test(clean(c.heard()).slice(s.length + 1)), ms); return clean(c.heard()).slice(s.length + 1); };
   return { line, p, c, stop: async () => { c.stop(); await sleep(50); p.stop(); } };
 }
+// what get.js wants: a way to send a line, and what came since the last time
+const port = ({ c }) => { let n = 0; return [s => { n = 0; return c.type(frame(s)); }, () => { const h = c.heard().slice(n); n += h.length; return h; }]; };
 const checker = name => (ok, what, got) => { console.log(ok ? 'ok  ' : 'FAIL', 'source', name, what); if (!ok) { failed = 1; if (got !== undefined) console.log(JSON.stringify(got)); } };
 const all = async (line, text) => { let s; for (const l of text.split('\n')) s = await line(l); return s; };
 
@@ -113,10 +115,10 @@ const machines = {
   },
   async phone(check) {
     const m = await nexus('source', 'nc-fake');
-    const tool = async f => (await get(f, s => m.c.type(s), () => m.c.heard())).toString('latin1');
+    const tool = async f => (await get(f, ...port(m))).toString('latin1');
     try {
       await typed(m, check); await files(m, check, 'disk/sys/see.fth', tool);
-      const b = await get('/demo.mod', s => m.c.type(s), () => m.c.heard()); check(b.equals(fs.readFileSync('disk/demo.mod')), `get.js: ${b.length} bytes that are no text`);
+      const b = await get('/demo.mod', ...port(m)); check(b.equals(fs.readFileSync('disk/demo.mod')), `get.js: ${b.length} bytes that are no text`);
       check(await tool('/none').then(() => 0, e => /no such file/.test(e.message)), 'and no file');
       const s = await m.line('CHANGES'); check(!s.includes('GIVE'), 'its words are not in CHANGES', s);
     } finally { await m.stop(); }
