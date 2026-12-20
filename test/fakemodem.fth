@@ -129,6 +129,13 @@ VARIABLE F-CONFIRM                 \ ask for a sign to go on
   F-LETTER 1C + ! 1 F-LETTER 18 + ! F-LETTER C + ! F-LETTER 4 + !  1 F-LETTER ! 0 F-LETTER 8 + !
   F-CONFIRM @ F-LETTER 10 + ! 0 F-CONFIRM !
   DUP F-LETTER 14 + !  DUP >R F-LETTER 20 + SWAP MOVE  F-LETTER R> 23 + -4 AND CH-SEND ;
+\ Under FLOOD copies are as slow as bytes between such memories were on the phone, 652 ms for 1 MB
+VARIABLE FLOOD
+: PHONE-SLOW ( u -- ) FLOOD @ IF 640 / MS ELSE DROP THEN ;
+: SLOW-MOVE ( from to u -- ) DUP >R FOR OVER C@ OVER C! 1+ SWAP 1+ SWAP NEXT 2DROP R> PHONE-SLOW ;
+' SLOW-MOVE ' MOVE REPLACE
+: SLOW-COPY ( from to u -- ) DUP >R COPY R> PHONE-SLOW ;
+' SLOW-COPY ' COPY40 REPLACE
 VARIABLE F-STEP  VARIABLE F-WAITS  VARIABLE F-TXN  VARIABLE F-HELLO  VARIABLE F-FILES  VARIABLE F-GO-ON
 VARIABLE F-MODE  VARIABLE STUBBORN  VARIABLE SILENT  VARIABLE F-SIM  VARIABLE F-LOC  VARIABLE F-ONLINE  VARIABLE F-ODD
 : RES      ( -- n ) F-IN 2A + @ ;  \ 0, or 1 and the error in the upper half
@@ -211,12 +218,26 @@ CREATE F-NOTE 14 ALLOT
   OVER 70B = IF NIP 2F = IF 0 F-ANSWER[ 10 1 Q, A 2 Q, 0 8 Q, 1 1 Q, F-SIM @ 1 Q, ]F-ANSWER ELSE 1 F-ODD +! THEN EXIT THEN
   OVER 703 = IF NIP 4F = IF 0 F-ANSWER[ 14 1 Q, 6 2 Q, C4 1 Q, F6 1 Q, FFA1 2 Q, 64 2 Q, ]F-ANSWER ELSE 1 F-ODD +! THEN EXIT THEN
   2DROP 1 F-ODD +! ;
+\ It asks for too much: FLOOD 1 pieces of 1.5 MB, 10 in one wish; 2 all files, 8 wishes
+\ at a time, without end; 3 begins a letter and then sends it a byte at a time
+VARIABLE F-OUT  VARIABLE F-N  VARIABLE DRIP-AT  VARIABLE F-UNITS
+: F-NAME   ( n -- a u ) COPY# COUNT ;
+: F-PIECES ( units writes file pieces -- )
+  DUP >R ROT ROT IO[ F-UNITS ! R> FOR 0 0 ROOM F-UNITS @ IO, NEXT ]F-ASK ;
+: F-FLOOD  ( -- )
+  F-OUT @ FLOOD @ 1 = IF 1 ELSE 8 THEN < 0= IF EXIT THEN  1 F-OUT +!  1 F-N +!
+  F-N @ 5 < IF F-N @ 1- F-NAME OPEN, EXIT THEN
+  FLOOD @ 1 = IF C00 1 1 10 ELSE F-N @ 3 AND 3 = IF 100 ELSE C00 THEN F-N @ 1 AND F-N @ 3 AND 1+ 4 THEN F-PIECES ;
+: F-DRIP   ( -- ) \ 400 bytes are promised, one comes every 100 ms
+  TICKS DRIP-AT @ - HZ A / U< IF EXIT THEN  TICKS DRIP-AT !
+  CH-US 10 + @ CH> !  F-N @ 0= IF 1 F-N ! 400 CH-HEAD ! CH-HEAD 14 CH-PUT ELSE F-NOTE 1 CH-PUT THEN
+  DSB CH> @ CH-US 10 + ! ;
 : F-HEARS  ( -- )
   F-IN 4 + @ DUP 2 = IF DROP 1 F-HELLO ! EXIT THEN
   DUP 4 = IF DROP F-IN 24 + @ E = F-IN 28 + @ 1 = AND F-IN 2C + @ 1 = AND F-IN 30 + @ FILES-PORT = AND NOT-OK 1 F-FILES ! EXIT THEN
   DUP 7 = IF DROP F-IN 24 + @ 1 = F-IN 28 + @ FILES-PORT = AND F-GO-ON ! EXIT THEN
   1 = 0= IF 1 F-ODD +! EXIT THEN
-  F-IN 1C + @ DUP 700 = IF DROP
+  F-IN 1C + @ DUP 700 = IF DROP  FLOOD @ IF -1 F-OUT +! EXIT THEN
     F-IN 21 + W@ F-TXN @ = F-WAITS @ AND NOT-OK  0 F-WAITS !
     F-STEP @ 1- 8 * SCRIPT + 4 + @ ?DUP IF EXECUTE ELSE 0 NOT-OK THEN EXIT THEN  F-ASKED ;
 VARIABLE WITH-SCRIPT
@@ -225,9 +246,11 @@ VARIABLE WITH-SCRIPT
   F-CH CHAN !  CH-US @ 1 = IF CH-IT @ IF 2 CH-US ! THEN EXIT THEN
   CH-IT @ 2 = 0= IF EXIT THEN
   F-OPEN @ 0= IF 1 F-OPEN ! F-NOTE 14 ERASE 2 F-NOTE ! F-NOTE 14 2 FFFF FFFF F-POST EXIT THEN
+  FLOOD @ 3 = F-FILES @ AND IF F-DRIP EXIT THEN
   PACKET KEPT 1000 COPY  CH-PACKET  PACKET F-IN 1000 COPY  KEPT PACKET 1000 COPY
   IF F-HEARS EXIT THEN
-  F-HELLO @ F-FILES @ AND F-WAITS @ 0= AND 0= IF EXIT THEN
+  F-HELLO @ F-FILES @ AND F-WAITS @ 0= FLOOD @ 0= 0= OR AND 0= IF EXIT THEN
+  FLOOD @ IF F-FLOOD EXIT THEN
   WITH-SCRIPT @ F-STEP @ STEPS < AND IF F-STEP @ 1 F-STEP +! 8 * SCRIPT + @ EXECUTE EXIT THEN
   F-STEP @ 100 < IF 100 F-STEP !  10 710 F-SERVICE  SILENT @ 0= IF 2 702 F-SERVICE THEN  B 70B F-SERVICE  3 703 F-SERVICE THEN ;
 VARIABLE BUSY  0 BUSY !
@@ -235,13 +258,24 @@ VARIABLE BUSY  0 BUSY !
   LOADERS  PHASE @ 4 = IF
     F-CH @ 0= IF MAKE-CH THEN
     CHAN @ >R BELL @ >R  0 BELL !  F-TURN  R> BELL ! R> CHAN ! THEN ;
-: FAKE-STEP ( -- ) BUSY @ IF EXIT THEN  1 BUSY ! F-ALL 0 BUSY ! ;
+VARIABLE HANG                      \ ms that the program hangs, so that nothing else runs
+: FAKE-STEP ( -- ) \ in one go, as it stands for other machines
+  BUSY @ IF EXIT THEN  1 HOLD +! 1 BUSY !  F-ALL
+  PHASE @ 4 = IF HANG @ 0 HANG ! MS THEN  0 BUSY !  -1 HOLD +! ;
 ' FAKE-STEP STEP !
+
+\ --- the timer's interrupt: the fake phone has none, its controller is plain memory. But the
+\ emulator has one, at 8000000 and 8010000, with the timer as 1B ---
+: REAL-TIMER ( -- )
+  401 1FE000 ! 600000 1FE004 ! FORGET-MAP
+  8010000 ['] TIMER 30 + !  DI ['] TIMER 5 HANDLE  VECTORS DUP 800 + SYNC  1 COUNTDOWN EI
+  0 8000418 PHYS !  8000000 8000100 PHYS !  1 8000000 PHYS !  FF 8010004 PHYS !  1 8010000 PHYS ! DSB ;
+REAL-TIMER
 : FRESH    ( -- ) \ as after a restart of the phone
-  0 BUSY ! 0 PHASE ! 0 STARTED ! 0 IN-PART ! 0 #RPM ! -1 NO-RPM ! 0 WRONG ! 0 #NOT-OK ! -1 MISSING ! 0 NOISY ! 0 BAD-ROM ! 0 BAD-SIGN ! 0 STINGY ! 0 HELD !
+  0 FLOOD ! 0 BUSY ! 0 PHASE ! 0 STARTED ! 0 IN-PART ! 0 #RPM ! -1 NO-RPM ! 0 WRONG ! 0 #NOT-OK ! -1 MISSING ! 0 NOISY ! 0 BAD-ROM ! 0 BAD-SIGN ! 0 STINGY ! 0 HELD !
   MBOX 20 ERASE  1 GCC 1680 + !  0 GCC 284 + ! 8 GCC 1484 + !  0 M-STATE !  0 Q6 30 + !  4 Q6 14 + ! 0 Q6 20 + !
   F-CH 14 ERASE  0 F-STEP ! 0 F-WAITS ! 0 F-HELLO ! 0 F-FILES ! 0 F-GO-ON ! 0 F-ODD ! 0 F-LOC ! 0 F-ONLINE !
-  0 STUBBORN ! 0 SILENT ! 0 F-SIM ! 1 F-MODE ! 0 WITH-SCRIPT ! 0 MAY-LISTEN ! 1 SIM-OUT !  MAKE-SM ;
+  0 STUBBORN ! 0 SILENT ! 0 F-SIM ! 1 F-MODE ! 0 WITH-SCRIPT ! 0 F-OUT ! 0 F-N ! 0 HANG ! 0 MAY-LISTEN ! 1 SIM-OUT !  MAKE-SM ;
 : ALL-OFF? ( -- f ) \ in reset, clocks as before, its rail off
   GCC 1680 + @ 1 =  GCC 284 + @ 0= AND  GCC 1484 + @ 8 = AND  M-STATE @ 0= AND
   #RPM @ 1- SMPA 7 0 RPM? AND  DATA-ON @ 0= AND ;
@@ -269,6 +303,14 @@ VARIABLE BUSY  0 BUSY !
 : T-LOUD FRESH 0 F-MODE ! MODEM-TEST FIRST-MODE @ 0= F-MODE @ 1 = AND S" online at the start: low power at once" CHECK AFTER ;
 : T-STUBBORN FRESH 0 F-MODE ! 1 STUBBORN ! ['] MODEM-TEST CATCH 0= 0= S" it refuses low power: off" CHECK AFTER ;
 : T-SILENT FRESH 1 SILENT ! 7D0 MOST-MS ! ['] MODEM-TEST CATCH 0= 0= S" no mode in time: off" CHECK  RESET-AT @ RELEASED @ - >MS 7D0 U< S" within the limit" CHECK  1388 MOST-MS ! AFTER ;
+\ 2 seconds at most, whatever it does
+: IN-TIME  ( a u -- ) RELEASED @ RESET-AT @ SWAP - >MS DUP .D ." ms " 7D0 U< ROT ROT CHECK ;
+: T-TIME   ( flood hang a u -- ) >R >R  FRESH 1 SILENT ! 7D0 MOST-MS !  HANG ! FLOOD !
+  ['] MODEM-TEST CATCH 0= 0= S" it ends with an error" CHECK  R> R> IN-TIME  1388 MOST-MS ! AFTER ;
+: T-BIG    1 0 S" wishes for 24 MB each: off in time" T-TIME ;
+: T-MANY   2 0 S" wishes for all files without end: off in time" T-TIME ;
+: T-DRIP   3 0 S" a letter that comes a byte at a time: off in time" T-TIME ;
+: T-HANG   0 FA0 S" our program hangs: the modem is off in time" T-TIME ;
 : T-SIGN FRESH 1 BAD-SIGN ! ['] MODEM-TEST CATCH 0= 0= S" a refused list: off" CHECK AFTER
   FRESH 2 BAD-SIGN ! ['] MODEM-TEST CATCH 0= 0= S" a refused piece: off" CHECK AFTER
   FRESH 4 MISSING ! ['] MODEM-TEST CATCH 0= 0= S" a missing piece: off" CHECK PHASE @ 4 < S" and not started" CHECK AFTER ;

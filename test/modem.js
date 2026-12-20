@@ -7,7 +7,8 @@ const { execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
 let failed = 0;
 const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'modem', what); failed |= !ok; return ok; };
-const ALL = ['T-POWER', 'T-LOADER', 'T-COPY', 'T-FILES', 'T-LOUD', 'T-STUBBORN', 'T-SIGN', 'T-WILD', 'T-GUARDS', 'T-GPS', 'T-CELLS', 'T-SILENT'];
+const ALL = ['T-POWER', 'T-LOADER', 'T-COPY', 'T-FILES', 'T-LOUD', 'T-STUBBORN', 'T-SIGN', 'T-WILD', 'T-GUARDS', 'T-GPS', 'T-CELLS', 'T-SILENT',
+  'T-BIG', 'T-MANY', 'T-DRIP', 'T-HANG'];
 (async () => {
   fs.copyFileSync('test/fakemodem.fth', 'build/fakemdm.fth');   // 8.3 names
   execFileSync('node', ['tools/ramfat.js', 'build/modem-test.rd', 'build/nc/forth.bin', 'phone/readme.txt',

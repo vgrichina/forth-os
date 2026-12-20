@@ -94,12 +94,12 @@ CREATE NOTICE 14 ALLOT             \ what the routers tell each other
 
 \ --- the services that it offers ---
 40 CONSTANT MOST-SERVICES
-MOST-SERVICES C * BUFFER SERVICES  VARIABLE #SERVICES     \ number, node, port
+MOST-SERVICES 10 * BUFFER SERVICES  VARIABLE #SERVICES     \ number, node, port, ms
 : SERVICE  ( number -- a | 0 )
-  SERVICES #SERVICES @ FOR 2DUP @ = IF NIP R> DROP EXIT THEN C + NEXT 2DROP 0 ;
+  SERVICES #SERVICES @ FOR 2DUP @ = IF NIP R> DROP EXIT THEN 10 + NEXT 2DROP 0 ;
 : SERVICE+ ( a -- ) \ number, instance, node, port
   #SERVICES @ MOST-SERVICES < OVER @ SERVICE 0= AND 0= IF DROP EXIT THEN
-  #SERVICES @ C * SERVICES + >R  DUP @ R@ !  DUP 8 + @ R@ 4 + !  C + @ R> 8 + !  1 #SERVICES +! ;
+  #SERVICES @ 10 * SERVICES + >R  MS-UP R@ C + !  DUP @ R@ !  DUP 8 + @ R@ 4 + !  C + @ R> 8 + !  1 #SERVICES +! ;
 
 \ --- messages, "QMI": kind, number 2, message 2, size 2, then values: type, size 2, value ---
 100 BUFFER Q-OUT   VARIABLE Q>
@@ -125,6 +125,7 @@ VARIABLE V#
 \ Each answer is an error, 0 none, 1 no, 2 not understood, and perhaps a value of type 10.
 \ It reads and writes in units of 200 between a copy and OPEN-AT; nothing else is touched
 VARIABLE ANSWER   VARIABLE ANSWER#
+20 C * BUFFER WISHES               \ the first 20: ms when it came and when it was done, which
 VARIABLE #ASKED   VARIABLE #REFUSED   VARIABLE #WRITTEN
 : FILE-NAMED ( a u -- i | -1 )
   DUP IF 2DUP 1- + C@ 0= IF 1- THEN THEN            \ perhaps with a 0 at the end
@@ -148,7 +149,7 @@ VARIABLE IO-FILE   VARIABLE IO-WRITES
   IF DUP 4 + @ OPEN-AT - SWAP 8 + @ 9 LSHIFT OPEN-SIZE FITS? ELSE DROP 0 THEN ;
 : IO       ( a -- )
   DUP @ 9 LSHIFT IO-FILE @ COPY-OF +  OVER 4 + @ PHYS  ROT 8 + @ 9 LSHIFT >R
-  IO-WRITES @ IF SWAP R@ #WRITTEN +! THEN  R> MOVE DSB ;
+  IO-WRITES @ IF SWAP R@ #WRITTEN +! THEN  R> M-COPY DSB ;
 : MOVE-FILE ( -- error ) \ first look at all pieces, then move them
   CALLER DUP IF NIP EXIT THEN DROP IO-FILE !
   2 BYTE-OF DUP 2 U< 0= IF DROP 2 EXIT THEN IO-WRITES !
@@ -161,7 +162,8 @@ VARIABLE IO-FILE   VARIABLE IO-WRITES
   5 = IF FILE-STATE ELSE 2 THEN ;
 : FILE-WISH ( a u -- ) \ a request; the answer goes back to where it came from
   OVER >R OPENED R> SWAP 0= OVER C@ OR IF DROP EXIT THEN        ( a )
-  1 #ASKED +!  0 ANSWER# !  DUP 1+ W@ OVER 3 + W@ 2 Q[  3 + W@ FILE-ASKED
+  #ASKED @ 1F MIN C * WISHES + >R  MS-UP R@ !  DUP 3 + W@ R@ 8 + !
+  1 #ASKED +!  0 ANSWER# !  DUP 1+ W@ OVER 3 + W@ 2 Q[  3 + W@ FILE-ASKED  MS-UP R> 4 + !
   DUP IF 1 #REFUSED +! 0 ANSWER# ! 10 LSHIFT 1 OR THEN  2 4 VALUE,
   ANSWER# @ IF ANSWER @ 10 ANSWER# @ VALUE, THEN
   ]Q 1 FILES-PORT PACKET 8 + @ PACKET C + @ POST ;
@@ -275,8 +277,7 @@ VARIABLE TURN
   2 VALUE-OF 4 = IF @ ELSE DROP 1 THEN  DUP 10 RSHIFT REFUSAL !  FFFF AND 0= ;
 
 \ --- its operating mode: 0 online, 1 low power: no radio, 2 factory test, 3 offline ---
-\ All from its release to its reset in 5 seconds, 400 ms of them for switching it off
-VARIABLE MOST-MS  1388 MOST-MS !
+\ All from its release to its reset in MOST-MS, 500 ms of them for switching it off: modem.fth
 : MODE?    ( -- mode | -1 ) 2D ASK[ 2 ]ASK IF 1 BYTE-OF ELSE -1 THEN ;
 : LOW-POWER ( -- ok? ) \ set it, and believe only what it then says itself
   2E ASK[ 1 1 1 VALUE, 2 ]ASK DROP
@@ -284,26 +285,27 @@ VARIABLE MOST-MS  1388 MOST-MS !
 : DMS?     ( -- f ) 2 SERVICE ;
 VARIABLE FIRST-MODE
 : QUIETEN  ( -- ) \ the first thing after the start
-  MOST-MS @ 190 - BEGUN @ RELEASED @ - >MS -  1 MAX BY !  ['] DMS? TIME-LEFT SERVE-FOR 0= IF S" it does not offer its mode in time" ERROR THEN
+  MOST-MS @ 1F4 - BEGUN @ RELEASED @ - >MS -  1 MAX BY !  ['] DMS? TIME-LEFT SERVE-FOR 0= IF S" it does not offer its mode in time" ERROR THEN
   ." mode service after " MS-UP .D ." ms "  MODE? DUP FIRST-MODE ! ." mode " . ." after " MS-UP .D ." ms "
   FIRST-MODE @ 1 = 0= IF LOW-POWER 0= IF S" it does not go to low power" ERROR THEN
     ." low power after " MS-UP .D ." ms " THEN CR ;
 : NEVER    ( -- f ) 0 ;
 : STAY     ( seconds mode -- ) \ serve it, and look each second whether the mode is what we want
-  >R BEGIN DUP WHILE ['] NEVER 3E8 SERVE-FOR DROP
+  >R BEGIN DUP WHILE  1388 GUARDS  ['] NEVER 3E8 SERVE-FOR DROP
     MODE? R@ = 0= IF S" the mode has changed" ERROR THEN 1- REPEAT DROP R> DROP ;
 : MODEM-ON ( -- ) \ its files first: without good copies it must not start
   ?SIM-OUT  M-MAP COPIES-IN 0= IF S" its partitions were not read twice the same" ERROR THEN
   START-MODEM QUIETEN ;
 : .TRAFFIC ( -- ) \ numbers only
-  ." on for " RESET-AT @ RELEASED @ - >MS .D ." ms, its program for " RESET-AT @ BEGUN @ - >MS .D ." ms" CR
+  ." on for " RESET-AT @ RELEASED @ - >MS .D ." ms, its program for " RESET-AT @ BEGUN @ - >MS .D ." ms" STRUCK IF ." , THE SECOND GUARD STRUCK" THEN CR
   ." states " 55 SMEM-ITEM DROP DUP @ U. 4 + @ U. ." channel " LINKED @ . ." crash note " 1A5 SMEM-ITEM SWAP DROP U.
-  ." services: " SERVICES #SERVICES @ FOR DUP @ U. C + NEXT DROP CR
+  ." services: " SERVICES #SERVICES @ FOR DUP @ U. ." at " DUP C + @ .D 10 + NEXT DROP CR
+  ." file wishes: " WISHES #ASKED @ 20 MIN FOR DUP @ .D DUP 4 + @ .D DUP 8 + @ U. ." | " C + NEXT DROP CR
   ." letters " HEARD @ U. ." services " #SERVICES @ U. ." file wishes " #ASKED @ U.
   ." refused " #REFUSED @ U. ." bytes written to RAM " #WRITTEN @ U. CR ;
 \ Run it; then, whatever happened: off, look whether the storage is as before, forget all copies
 : MODEM-RUN ( xt -- )
-  0 BY !  1 GUARDED !  CATCH >R  0 GUARDED !  0 NEWS-TO !  M-SURELY-OFF  MDM-AT 32 M-UNMAP
+  0 BY !  1 GUARDED !  GUARDED-CATCH >R  0 GUARDED !  0 NEWS-TO !  M-SURELY-OFF  MDM-AT 32 M-UNMAP
   STARTED @ IF CR .TRAFFIC .NOTES .COPIES THEN  ['] M-FORGET CATCH DROP  R> THROW ;
 : UIM?     ( -- f ) B SERVICE ;
 : .SIM     ( -- ) \ how many places for a card, and the state of the first: 0 empty, 1 a card, 2 an error
@@ -342,8 +344,8 @@ VARIABLE STRONGEST
 VARIABLE SECONDS#
 \ If it came up online, the radio was on for a moment: then not here, but back to the user
 : SAT-RUN  ( -- )
-  MODEM-ON  0 BY !  FIRST-MODE @ 1 = 0= IF S" it started with its radio on: stop and think" ERROR THEN
-  GPS-ON SECONDS# @ 1 STAY GPS-OFF ." strongest " STRONGEST @ .D ." dB" CR ;
+  MODEM-ON  0 BY !  4E20 GUARDS  FIRST-MODE @ 1 = 0= IF S" it started with its radio on: stop and think" ERROR THEN
+  GPS-ON SECONDS# @ 1 STAY  1388 GUARDS GPS-OFF ." strongest " STRONGEST @ .D ." dB" CR ;
 : SATELLITES ( seconds -- ) SECONDS# ! ['] SAT-RUN MODEM-RUN ;
 
 \ --- the networks in the air: NOT part of the normal path, a decision of its own ---
@@ -364,8 +366,8 @@ VARIABLE MAY-LISTEN  0 MAY-LISTEN !
 : ONLINE   ( -- ) 2E ASK[ 0 1 1 VALUE, 2 ]ASK 0= IF S" it stays in low power" ERROR THEN ;
 : CELLS-RUN ( -- )
   MAY-LISTEN @ 0= IF S" this needs the user's yes, see modemqmi.fth" ERROR THEN  0 MAY-LISTEN !
-  MODEM-ON  0 BY !  ['] UIM-THERE? 2710 SERVE-FOR 0= IF S" no SIM or network service" ERROR THEN
+  MODEM-ON  0 BY !  4E20 GUARDS  ['] UIM-THERE? 2710 SERVE-FOR 0= IF S" no SIM or network service" ERROR THEN
   NO-SIM? 0= IF S" it does not say that the SIM is out" ERROR THEN
-  ONLINE  SECONDS# @ BEGIN DUP WHILE ['] NEVER 3E8 SERVE-FOR DROP  .SIGNALS
+  ONLINE  SECONDS# @ BEGIN DUP WHILE  1F40 GUARDS  ['] NEVER 3E8 SERVE-FOR DROP  .SIGNALS
     NO-SIM? 0= IF S" a SIM" ERROR THEN  1- REPEAT DROP  LOW-POWER DROP ;
 : CELLS    ( seconds -- ) SECONDS# ! ['] CELLS-RUN MODEM-RUN ;

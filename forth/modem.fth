@@ -26,8 +26,15 @@ COPY-AT 800000 + CONSTANT SPARE
 \ ldr w0,[x23],#4; add x0,x20,x0; 1: cbz w22,2f; 4 times stp xzr,xzr,[x0],#16;
 \ sub w22,w22,#64; b 1b; 2: ldr w22,[x23],#4   ( a u -- ) u in steps of 40
 CODE ZERO40 B84046E0 8B000280 340000F6 A8817C1F A8817C1F A8817C1F A8817C1F 510102D6 17FFFFFA B84046F6 ;
-: M-ZERO   ( a u -- ) DUP 3F AND >R -40 AND 2DUP ZERO40 + R> ZERO ;
+\ In steps, as the clock is only looked at between words
+: M-ZERO   ( a u -- )
+  BEGIN DUP 10000 > WHILE OVER 10000 ZERO40 10000 - SWAP 10000 + SWAP REPEAT  DUP 3F AND >R -40 AND 2DUP ZERO40 + R> ZERO ;
 : M-FORGET ( -- ) M-MAP COPY-AT A00000 M-ZERO OPEN-AT PHYS OPEN-SIZE M-ZERO ;
+
+\ as COPY of emmc.fth, whose name the commander takes: ( from to u -- )
+CODE COPY40 28C102E1 8B000280 8B010281 710102D6 54000143 A8C10C02 A8C11404 A8C11C06 A8C12408 A8810C22 A8811424 A8811C26 A8812428 17FFFFF6 310102D6 540000A0 38401402 38001422 710006D6 17FFFFFC B84046F6 ;
+: M-COPY   ( from to u -- )
+  BEGIN DUP 4000 > WHILE >R 2DUP 4000 COPY40 4000 + SWAP 4000 + SWAP R> 4000 - REPEAT COPY40 ;
 
 \ --- its four partitions, in RAM; the storage is only ever read ---
 : NAME,    ( -- ) PARSE-NAME DUP C, DUP >R S, F R> - FOR 0 C, NEXT ;
@@ -123,6 +130,47 @@ FD485000 PHYS CONSTANT M-PORTS     \ its three ways to the memory bus
 VARIABLE M-STATE  0 M-STATE !      \ 0 off, 1 rail, 2 clocks, 3 processor, 4 its own program
 VARIABLE HELD  0 HELD !            \ the loader has locked its memory: a write there may hang us
 VARIABLE RELEASED   VARIABLE RESET-AT      \ ticks: its processor ran from here to there
+
+\ --- the limit: from its release to its reset at most MOST-MS ---
+\ Two guards, each looks every 5 ms. The first is kind: when 500 ms are left it gives an error
+\ between any two words, as Ctrl-C does, and then M-OFF has time for all it does. The second
+\ is in the timer's interrupt and needs no words at all: 50 ms before the end it
+\ puts the modem into reset itself, also if the program hangs. Not if the bus itself hangs
+VARIABLE MOST-MS  1388 MOST-MS !
+VARIABLE STOP-AT  0 STOP-AT !      \ ticks, or 0: no first guard
+CREATE LAST-AT 18 ALLOT            \ ticks or 0; 4 when it struck; 8 GICC, C period, 10 reset, 14 DETOUR
+LAST-AT 18 ERASE
+\ as TIMER of trap.fth, then: is the time over? then note when, 1 to the reset
+\ stp x0,x1,[sp,#-32]!; str x2,[sp,#16]; ldr w0,LAST-AT; ldp w1,w2,[x0,#8]; msr cntv_tval_el0,x2;
+\ isb; ldr w2,[x1,#12]; str w2,[x1,#16]; ldr w2,[x0]; cbz w2,1f; mrs x1,cntvct_el0; sub w2,w1,w2;
+\ tbnz w2,#31,1f; str wzr,[x0]; str w1,[x0,#4]; ldr w2,[x0,#16]; mov w1,#1; str w1,[x2]; dsb sy;
+\ 1: ldr w25,[x0,#20]; mov w27,#1; ldr x2,[sp,#16]; ldp x0,x1,[sp],#32; eret
+CODE STRIKE A9BE07E0 F9000BE2 180002C0 29410801 D51BE302 D5033FDF B9400C22 B9001022 B9400002 34000142 D53BE041 4B020022
+  37F800E2 B900001F B9000401 B9401002 52800021 B9000041 D5033F9F B9401419 5280003B F9400BE2 A8C207E0 D69F03E0 00000000 ;
+: ON-TIMER ( xt -- ) DI 5 HANDLE VECTORS DUP 800 + SYNC 1 COUNTDOWN EI ;
+VARIABLE TICK-WAS  0 TICK-WAS !    \ what DETOUR called before, or 0: no guards
+VARIABLE TICK#
+: ?STOP    ( -- ) \ once; not in the middle of input or of what must not break
+  STOP-AT @ DUP IF TICKS - 0<  HOLD @ ASKING @ OR 0= AND THEN
+  IF 0 STOP-AT !  S" out of time" ERROR THEN ;
+: GUARD-TICK ( -- ) \ the others are still called 18 times a second
+  1 TICK# +!  TICK# @ A > IF 0 TICK# ! TICK-WAS @ EXECUTE THEN  ?STOP ;
+: GUARDS   ( ms -- ) \ from now on; again: from then on
+  0 STOP-AT !  HZ 3E8 / * TICKS +                    ( end )
+  TICK-WAS @ 0= IF
+    0 LAST-AT !  0 LAST-AT 4 + !  ['] TIMER 30 + @ LAST-AT 8 + !  HZ C8 / LAST-AT C + !
+    GCC 1680 + ORIGIN + LAST-AT 10 + !  ['] DETOUR 4 + ORIGIN + LAST-AT 14 + !
+    LAST-AT ORIGIN + ['] STRIKE 64 + !
+    ['] DETOUR 14 + @ TICK-WAS !  0 TICK# !  ['] GUARD-TICK ['] DETOUR 14 + !  ['] STRIKE ON-TIMER THEN
+  DUP HZ 14 / - 1 OR LAST-AT !  HZ 1 RSHIFT - 1 OR STOP-AT ! ;
+: STRUCK   ( -- ticks | 0 ) LAST-AT 4 + @ ;
+: NO-GUARDS ( -- ) \ only when the modem is in reset
+  0 STOP-AT !  TICK-WAS @ IF
+    0 LAST-AT !  ['] TIMER ON-TIMER  TICK-WAS @ ['] DETOUR 14 + !  0 TICK-WAS ! THEN ;
+VARIABLE RUNNING   VARIABLE RAN
+: CALM     ( -- ) RUNNING @ CATCH RAN !  0 STOP-AT ! ;
+: GUARDED-CATCH ( xt -- error ) \ outside of it the first guard never strikes
+  RUNNING !  ['] CALM CATCH ?DUP IF RAN ! THEN  RAN @ ;
 VARIABLE AXI-WAS   VARIABLE DATA-ON  0 DATA-ON !
 VARIABLE VOTES                     \ clock bits that we added
 : VOTE     ( bits -- ) DUP GCC 1484 + @ -1 XOR AND VOTES +!  GCC 1484 + BITS-ON ;
@@ -149,8 +197,8 @@ VARIABLE H-PORT
 : M-QUIET  ( -- ) M-STATE @ 3 = IF GIVE-BACK THEN  M-STATE @ 2 > IF 180 HALT 200 HALT 280 HALT THEN ;
 \ The rails S1, S2 and L12 stay as they are: others hang on them too
 : M-OFF    ( -- )
-  M-STATE @ 0= IF EXIT THEN
-  ['] M-QUIET CATCH  1 M-RESET TICKS RESET-AT !  THROW        \ the reset comes even after Ctrl-C
+  0 STOP-AT !  M-STATE @ 0= IF EXIT THEN
+  ['] M-QUIET CATCH  1 M-RESET  STRUCK ?DUP 0= IF TICKS THEN RESET-AT !  NO-GUARDS  THROW        \ the reset comes even after Ctrl-C
   M-STATE @ 1 > IF VOTES @ GCC 1484 + BITS-OFF  AXI-WAS @ 0= IF 1 GCC 284 + BITS-OFF THEN
     0 M-BUS DROP  DATA-ON @ IF 0 M-DATA DROP 0 DATA-ON ! THEN THEN
   SMPA 7 REG-OFF IF 0 M-STATE ! THEN ;
@@ -159,7 +207,7 @@ VARIABLE H-PORT
   GCC 1680 + @ 1 AND IF ." in reset, " THEN
   M-STATE @ IF ." BUT NOT ALL OFF: restart the phone" ELSE ." all off" THEN CR ;
 : M-TRY    ( xt -- ) \ run it; whatever happens, all is off afterwards
-  CATCH  M-SURELY-OFF  THROW ;
+  GUARDED-CATCH  M-SURELY-OFF  THROW ;
 : POWER-ONLY ( -- ) M-POWER IF ." power ok " .MBOX ELSE ." no power, step " M-STATE @ . THEN ;
 : POWER-TEST ( -- ) ['] POWER-ONLY M-TRY ;
 
@@ -187,7 +235,7 @@ VARIABLE PWR
   400 < IF S" no loader" ERROR THEN  DSB MBA-AT 1 M-UNMAP ;
 : LOADER   ( -- ok? ) \ the power must be on
   MBOX 8 + @ IF ." a command is waiting " 0 EXIT THEN
-  MBA-AT MBOX ! DSB  3 M-STATE !  1 HELD !  TICKS RELEASED !  Q6-ON 0= IF ." processor clock " 0 EXIT THEN
+  MBA-AT MBOX ! DSB  3 M-STATE !  1 HELD !  TICKS RELEASED !  MOST-MS @ GUARDS  Q6-ON 0= IF ." processor clock " 0 EXIT THEN
   TICKS  ['] ROM-SAYS 3E8 M-WAIT DROP  ROM-SAYS 1 = 0= IF DROP ." ROM " .MBOX 0 EXIT THEN
   ['] MBA-SAYS 3E8 M-WAIT DROP  TICKS SWAP - HZ 3E8 / / ." loader up after " . ." ms "
   MBA-SAYS 1- 2 U< DUP 0= IF .MBOX THEN ;
