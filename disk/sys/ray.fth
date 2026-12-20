@@ -13,73 +13,10 @@
 \   y FLOOR   TILES           TILES makes every other tile this material
 \   degrees radius POLAR ( -- x z )   for loops
 \   RENDER                    draw it; a key stops or leaves
-\ Needs QEMU's standard VGA, an FPU, and write.fth for P!
-HEX
-\ --- floats: 32 bits, in ordinary cells ---
-CODE FINIT DBE3 ;
-CODE S>F   53 DB0424 D91C24 5B ;
-CODE F>S   53 D90424 DB1C24 5B ;            \ rounds to nearest
-CODE F+    53 D9442404 D80424 5B D91C24 5B ;
-CODE F-    53 D9442404 D82424 5B D91C24 5B ;
-CODE F*    53 D9442404 D80C24 5B D91C24 5B ;
-CODE F/    53 D9442404 D83424 5B D91C24 5B ;
-CODE FSQRT 53 D90424 D9FA D91C24 5B ;
-CODE FSIN  53 D90424 D9FE D91C24 5B ;
-CODE FCOS  53 D90424 D9FF D91C24 5B ;
-CODE FNEG  81F300000080 ;
-
-\ --- vectors: addresses of 3 floats ---
-\ DOT ( a b -- f )
-CODE DOT
-  58 D90407 D80C1F D9440704 D84C1F04 DEC1 D9440708 D84C1F08 DEC1
-  53 D91C24 5B ;
-\ V+* ( a b f dst -- ) dst = a + b*f
-CODE V+*
-  D90424 58 5A 58
-  D90417 D8C9 D80407 D91C1F  D9441704 D8C9 D8440704 D95C1F04
-  D9441708 D8C9 D8440708 D95C1F08 DDD8 5B ;
-\ V*V ( a b dst -- ) each part by its own;  V! ( from to -- )
-CODE V*V
-  5A 58 D90407 D80C17 D91C1F  D9440704 D84C1704 D95C1F04
-  D9440708 D84C1708 D95C1F08 5B ;
-CODE V!  
-  58 8B1407 89141F 8B540704 89541F04 8B540708 89541F08 5B ;
-\ UNIT ( a -- ) makes the length 1
-CODE UNIT
-  D9041F D8C8 D9441F04 D8C8 DEC1 D9441F08 D8C8 DEC1 D9FA D9E8 DEF1
-  D9041F D8C9 D91C1F D9441F04 D8C9 D95C1F04 D9441F08 D8C9 D95C1F08 DDD8 5B ;
-
-\ --- nearest hit ---
-\ Ray: 0 origin, 12 direction (length 1), 24 nearest distance, 28 object.
-\ Objects are 64 bytes: 28 kind (0 sphere, 1 box, 2 floor), 32 material,
-\ sphere: 0 centre, 12 radius squared; box: 0 low corner, 16 high corner.
-\ Positive floats compare like integers. All three: ( objects count ray -- )
-CODE BALLS
-  5A 58 56 01FB 8D3407 83EC04
-  85D2 0F8484000000
-  D906 D823 D94604 D86304 D94608 D86308
-  D9C0 D84B14 D9C2 D84B10 DEC1 D9C3 D84B0C DEC1
-  D9CB D8C8 D9CA D8C8 DEC2 D8C8 DEC1 D8660C
-  D9C1 D8C8 DEE1 D91424 F644240380 7533
-  D9FA D9C1 D8E1 D91C24 8B0424 3D6F12833A 7D11
-  D9C1 D8C1 D91C24 8B0424 3D6F12833A 7C0F
-  3B4318 7D0A 894318 89F0 29F8 89431C
-  DDD8 DDD8 83C640 4A E974FFFFFF
-  83C404 5E 5B ;
-CODE SLABS
-  5A 58 56 51 01FB 8D3407
-  85D2 0F8465000000
-  B903000000 D94318 686F12833A D90424 58
-  D906 D823 D8730C D94610 D823 D8730C
-  DBF1 7302 D9C9 DBF3 DBC3 DDDB DBF1 DAC1 DDD9
-  83C604 83C304 E2D7
-  83EB0C DBF1 7317 50 D91424 58 3D6F12833A 7E0B
-  894318 8D46F4 29F8 89431C
-  DDD8 DDD8 83C634 4A E993FFFFFF
-  59 5E 5B ;
-CODE FILL  58 5A 51 57 8D3C17 89C1 89D8 F3AB 5F 59 5B ;  \ ( a cells n -- )
-CODE PW@   89DA 66ED 0FB7D8 ;
-DECIMAL
+\ Needs QEMU's standard VGA and an FPU. The machine code is in raycode.fth
+INCLUDE /sys/vga.fth
+\ Floats have 32 bits, in ordinary cells; vectors are addresses of 3 floats
+INCLUDE /sys/raycode.fth
 
 \ --- numbers with a point: caught where an unknown word would be an error ---
 VARIABLE FN   VARIABLE FS   VARIABLE FD   VARIABLE FG   VARIABLE OLDERR
@@ -265,41 +202,14 @@ VECTOR AHEAD   VECTOR ASIDE   VECTOR ABOVE
   AHEAD ASIDE R> D. V+*  D. ABOVE R> D. V+*  D. UNIT
   TRACE C. LEVEL 16 LSHIFT C. 4 + LEVEL 8 LSHIFT OR C. 8 + LEVEL OR ;
 
-\ --- display: QEMU's 32 bit mode, placed clear of the text screen's font ---
-CREATE REGS 64 ALLOT
-VARIABLE PIXELS                  \ 0 until the card is found
-: VBE!    ( n reg -- ) 462 PW! 463 PW! ;
-: FIND-VGA
-  32 FOR
-    R@ 1- 11 LSHIFT -2147483648 OR DUP 3320 P! 3324 P@ 286331444 = IF
-      16 + 3320 P! 3324 P@ -16 AND PHYS 327680 + PIXELS !
-    ELSE DROP THEN
-  NEXT
-  PIXELS @ 0= IF S" NEEDS THE QEMU STANDARD VGA" ERROR THEN ;
-VARIABLE PORT   VARIABLE KEPT
-: KEEP-REGS ( n port a -- ) \ index port, with the data port after it
-  KEPT ! PORT !  FOR
-    R@ 1- PORT @ PC!  PORT @ 1+ PC@ KEPT @ R@ + 1- C!
-  NEXT ;
-: PUT-REGS ( n port a -- )
-  KEPT ! PORT !  DUP FOR
-    DUP R@ - DUP PORT @ PC!  KEPT @ + C@ PORT @ 1+ PC!
-  NEXT DROP ;
-: GRAPHICS
-  FIND-VGA
-  5 964 REGS KEEP-REGS  9 974 REGS 8 + KEEP-REGS  25 980 REGS 20 + KEEP-REGS
-  0 4 VBE!  640 1 VBE!  480 2 VBE!  32 3 VBE!
-  193 4 VBE!  0 8 VBE!  128 9 VBE!          \ on, linear, memory kept
-  PIXELS @ 307200 1052688 FILL ;
-: TEXT
-  0 4 VBE!  17 980 PC! REGS 37 + C@ 127 AND 981 PC!
-  5 964 REGS PUT-REGS  9 974 REGS 8 + PUT-REGS  25 980 REGS 20 + PUT-REGS ;
-: PIXEL   ( x y -- a ) 640 * + 4 * PIXELS @ + ;
+\ --- display ---
+: GRAPHICS 32 MODE640  LFB @ 307200 1052688 FILLC ;
+: PIXEL   ( x y -- a ) 640 * + 4 * LFB @ + ;
 
 \ --- drawing: coarse squares, then finer, then smooth the edges ---
 VARIABLE PX   VARIABLE PY   VARIABLE SQ   VARIABLE STOP?
 : SQUARE  ( rgb -- )
-  SQ @ FOR PX @ PY @ R@ 1- + PIXEL OVER SQ @ SWAP FILL NEXT DROP ;
+  SQ @ FOR PX @ PY @ R@ 1- + PIXEL OVER SQ @ SWAP FILLC NEXT DROP ;
 : KNOWN?  ( -- f ) \ drawn by the pass before
   PX @ PY @ OR  SQ @ 2* 1- AND 0=  SQ @ 16 < AND ;
 : PASS    ( square -- )
@@ -336,8 +246,8 @@ VARIABLE RB   VARIABLE GG        \ sums of red and blue, of green
     1 PY +!  INKEY STOP? !
   REPEAT ;
 : PAINTING 16 PASS 8 PASS 4 PASS 2 PASS 1 PASS SMOOTH ;
-: PICTURE PAINTING STOP? @ 0= IF BEGIN INKEY UNTIL THEN ;
+: PICTURE GRAPHICS PAINTING STOP? @ 0= IF BEGIN INKEY UNTIL THEN ;
 : RENDER
   -FLOATS FINIT AIM 0 STOP? !
-  GRAPHICS ['] PICTURE CATCH TEXT THROW ;
+  NEED-VGA ['] PICTURE SCREENED ;
 -FLOATS

@@ -1,6 +1,7 @@
 \ cogward.fth: COGWARD, a first-person shooter in 320x200 graphics or text.
 \ You are the night warden of a clock tower full of rogue wind-ups. Find 3
 \ gears on each floor, then open the striped lift. Tab switches mode. Written by Claude in the box.
+INCLUDE /sys/vga.fth
 DECIMAL
 VARIABLE SEED  PIT 1+ SEED !
 : RND ( -- n ) SEED @ 1103515245 * 12345 + DUP SEED ! 16 RSHIFT ;
@@ -218,9 +219,7 @@ VARIABLE HP VARIABLE AMMO VARIABLE GEARS VARIABLE LVL VARIABLE KILLS
 VARIABLE DONE VARIABLE COOL VARIABLE HURT VARIABLE SNDT
 VARIABLE MSGA VARIABLE MSGU VARIABLE MSGT
 : MSG! ( a u -- ) MSGU ! MSGA ! 60 MSGT ! ;
-: TONE ( div frames -- ) SNDT ! 182 67 PC! DUP 66 PC! 8 RSHIFT 66 PC!
-  97 PC@ 3 OR 97 PC! ;
-: HUSH 97 PC@ 252 AND 97 PC! ;
+: TONE ( div frames -- ) SNDT ! SPEAKER ;
 : PROJECT O.X @ PX @ - O.Y @ PY @ -
   2DUP SA @ * SWAP CA @ * + 256 / O.Z !
   CA @ * SWAP SA @ * - 256 / O.L ! ;
@@ -322,8 +321,7 @@ INCLUDE /games/coggfx.fth
 \ --- game ---
 VARIABLE GMODE  1 GMODE !       \ 1 = graphics, 0 = the same in text characters
 VARIABLE INGFX  \ the screen is not in its normal mode
-VARIABLE TABBED VARIABLE LAST
-: PACE BEGIN LAST @ PIT - 65535 AND 23000 > STALE @ OR UNTIL PIT LAST ! ;
+VARIABLE TABBED
 : COUNTERS COOL @ IF -1 COOL +! THEN HURT @ IF -1 HURT +! THEN
   SNDT @ IF -1 SNDT +! SNDT @ 0= IF HUSH THEN THEN 1 TICK +! ;
 : LEAVE-MODE INGFX @ IF TEXT-MODE 0 INGFX ! THEN ;
@@ -331,9 +329,8 @@ VARIABLE TABBED VARIABLE LAST
 : ?TAB 15 HELD 0= 0= DUP TABBED @ 0= AND IF
   LEAVE-MODE GMODE @ 0= GMODE ! ENTER-MODE THEN TABBED ! ;
 : SIM THINK-ALL COUNTERS HP @ 1 < IF 2 DONE ! THEN ;
-: DRAW GMODE @ IF GDRAW ELSE TDRAW THEN PACE ;
+: DRAW GMODE @ IF GDRAW ELSE TDRAW THEN 23000 PACE ;
 : FRESH 100 HP ! 30 AMMO ! 0 KILLS ! 0 MSGT ! KD 128 ERASE ;
-VARIABLE OLDE
 : CENTER ( a u y -- ) OVER 80 SWAP - 2 / SWAP AT PUTS ;
 : GETKEY 0 23 AT 0 SHIFT ! 0 CTRL ! KEY ;
 : WAITKEY 400 MS BEGIN INKEY 0= UNTIL GETKEY DROP ;
@@ -362,7 +359,6 @@ VARIABLE OLDE
 : PLAY TITLE FRESH 1 STAGE DONE @ 1 = IF 2 STAGE THEN
   DONE @ 1 = IF S" The lift opens on a quiet street. You made it out!" 10 ENDING THEN
   DONE @ 2 = IF S" The wind-ups got you. The clock ticks on." 12 ENDING THEN ;
-: COGWARD ECHO @ OLDE ! 0 ECHO ! SAVE-TEXT MAKE-TEXTURES MAKE-CELLS
-  ['] PLAY CATCH HUSH LEAVE-MODE
-  0 SHIFT ! 0 CTRL ! 7 ATTR ! PAGE OLDE @ ECHO ! THROW ;
+: COGWARD MAKE-TEXTURES MAKE-CELLS TONES  ['] PLAY SHOWING ;
+1 15 18 57 S" Esc Tab Use Fire" PAD
 COGWARD

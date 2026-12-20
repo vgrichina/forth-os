@@ -14,6 +14,8 @@ at what it did, change it, go on. Do not write all the code first and then load 
   while a game runs, see forth/remote.fth. No program may take the serial line for its own keys.
 - Change a running program in place: set its variables, and swap its words with `REPLACE`. Do not
   restart it for that.
+- A name may have been used again by a later file (LOOK, BUF): then new code gets the later one, without
+  a warning. Check this first when loaded code behaves oddly.
 - When something goes wrong, look at it there before you build a copy to reproduce it.
 - What works at the prompt then goes into the source files, with a test.
 

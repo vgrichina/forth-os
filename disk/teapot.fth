@@ -1,10 +1,9 @@
 \ teapot.fth: the Utah teapot, in 320x200 VGA graphics or in text mode.
 \ Tab switches between the two, arrows steer, Space pauses, Esc quits.
-\ A z-buffered cloud of points; the per-point loop is x86 code.
+\ A z-buffered cloud of points; the per-point loop is in sys/potcode.fth.
+INCLUDE /sys/vga.fth
+INCLUDE /sys/potcode.fth
 HEX
-CODE SAR10 C1FB0A ;                  \ n / 1024, rounding down
-CODE SAR12 C1FB0C ;                  \ n / 4096
-CODE W! 58 6689043B 5B ;
 C00000 CONSTANT BUF                  \ scratch: 320x200 cells, depth*256+shade
 BUF 40000 + CONSTANT PTS             \ then points: x y z nx ny nz
 DECIMAL
@@ -135,96 +134,21 @@ VARIABLE WR  VARIABLE WU  VARIABLE WD
   TILT @ SIN NEGATE  MD 3!
   -500 600 -620 ML AIM  -278 333 -900 MH AIM ;
 
-\ --- CLOUD ( points count mx -- ) draws every point into BUF ---
-: HX    \ lay down hex bytes up to ;
-  BEGIN PARSE-NAME OVER C@ 59 = 0= WHILE
-    BEGIN DUP WHILE OVER 2 NUMBER 0= IF DROP ERROR-HOOK THEN C, STEP STEP
-    REPEAT 2DROP
-  REPEAT 2DROP ;
-: FAR,  ( -- a ) HERE 0 , ;
-: LAND  ( a -- ) HERE OVER - 4 - SWAP ! ;
-HEX
-: CELL, ( p m -- ) \ edx = [esi+p] * [ebx+m]; eax += edx
-  8B C, 56 C, SWAP C,  0F C, AF C, 53 C, C,  01 C, D0 C, ;
-: DOT,  ( p m -- ) \ eax = (vector at esi+p . row at ebx+m) / 4096
-  31 C, C0 C,  2DUP CELL,  4 + SWAP 4 + SWAP 2DUP CELL,
-  4 + SWAP 4 + SWAP CELL,  C1 C, F8 C, 0C C, ;
-\ esi = point, ebx = mx, edi = BUF, ebp = count, ecx = depth from the eye
-HEADER CLOUD ' NATIVE ,
-  HX 58 5A 56 57 51 55 01FB 8D343A 89C5 8B7B3C ;
-  HERE
-  C 18 DOT,  HX 3DFA000000 0F8F ; FAR,            \ faces away: skip
-  0 18 DOT,  HX 05F82A0000 89C1 ;                 \ depth + 11000
-  0 0 DOT,   HX 69C0E4010000 69D1A0000000 01D0 99 F7F9 3D3F010000 0F83 ; FAR,
-             HX 894348 ;                          \ column
-  0 C DOT,   HX 69C01CFEFFFF 6BD160 01D0 99 F7F9 3DC7000000 0F83 ; FAR,
-  HX 69C040010000 034348 8D1487 C1E108 ;
-  HX 3B0A 7219 3B4A04 7214 3B8A00050000 720C                                    3B8A04050000 0F83 ; FAR,
-  HX 895348 ;
-  C 24 DOT,  HX 85C0 7902 31C0 69C0A9000000 C1F80A 83C016 50 ;  \ diffuse
-  C 30 DOT,  HX 2D34030000 7902 31C0 0FAFC0 69C098000000 C1F810 ; \ highlight
-  HX 5A 01D0 3DFF000000 7E05 B8FF000000 01C8 8B5348
-     3B02 7302 8902  3B4204 7303 894204
-     3B8200050000 7306 898200050000  3B8204050000 7306 898204050000 ;
-  LAND LAND LAND LAND
-  HX 83C618 4D 0F85 ; HERE 4 + - ,
-  HX 5D 59 5F 5E 5B FFE1 ; ALIGN
-\ ( a n x -- ) store x in n cells
-CODE FILL 58 5A 57 51 8D3C17 89C1 89D8 F3AB 59 5F 5B ;
-\ ( buf a -- ) low bytes of 64000 cells to the graphics screen
-CODE BLIT 5A 56 57 51 8D3417 8D3C1F B9803E0000
-  8A660C 8A4608 C1E010 8A6604 8A06 AB 83C610 49 75EB 59 5F 5E 5B ;
-A0000 PHYS CONSTANT GRAPH
-
-\ --- VGA registers: misc, 5 sequencer, 25 CRTC, 9 graphics, 21 attribute ---
-CREATE GREGS HX 63  03010F000E
-  5F4F508254 80BF1F0041 0000000000 009C8E8F28 4096B9A3FF
-  0000000000 40050FFF  0001020304 0506070809 0A0B0C0D0E 0F41000F0000 ;
-CREATE TREGS 40 ALLOT                \ the text mode we came from
-CREATE FONT 2000 ALLOT
-CREATE COLORS 300 ALLOT
-: FLIP  3DA PC@ DROP ;
-: GET   ( a n port -- a+n ) SWAP 0 SWAP FOR ( a port i )
-    2DUP SWAP PC!  >R 2DUP 1+ PC@ SWAP C! SWAP 1+ SWAP R> 1+ NEXT 2DROP ;
-: SET   ( a n port -- a+n ) SWAP 0 SWAP FOR
-    2DUP SWAP PC!  >R OVER C@ OVER 1+ PC! SWAP 1+ SWAP R> 1+ NEXT 2DROP ;
-: REGS@ ( a -- )
-  3CC PC@ OVER C! 1+  5 3C4 GET  19 3D4 GET  9 3CE GET
-  15 FOR FLIP 15 R@ - 3C0 PC! 3C1 PC@ OVER C! 1+ NEXT DROP
-  FLIP 20 3C0 PC! ;
-: REGS! ( a -- )
-  11 3D4 PC! 3D5 PC@ 7F AND 3D5 PC!
-  COUNT 3C2 PC!  5 3C4 SET  19 3D4 SET  9 3CE SET
-  FLIP 15 FOR 15 R@ - 3C0 PC! COUNT 3C0 PC! NEXT DROP
-  20 3C0 PC! ;
-: SEQ!  ( v i -- ) 3C4 PC! 3C5 PC! ;
-: GC!   ( v i -- ) 3CE PC! 3CF PC! ;
-: PLANE2 4 2 SEQ! 7 4 SEQ! 2 4 GC! 0 5 GC! 4 6 GC! ;  \ where the font is
-: SAVE-TEXT
-  TREGS REGS@  PLANE2 GRAPH FONT 2000 MOVE  TREGS REGS!
-  0 3C7 PC! COLORS 300 FOR 3C9 PC@ OVER C! 1+ NEXT DROP ;
-: TEXT-MODE
-  TREGS REGS!  PLANE2 FONT GRAPH 2000 MOVE  TREGS REGS!
-  0 3C8 PC! COLORS 300 FOR COUNT 3C9 PC! NEXT DROP  7 ATTR ! PAGE ;
-DECIMAL
-
 \ --- copper: shade 1..255 ---
-: OUT   ( n -- ) 63 MIN 969 PC! ;
+: OUT   ( n -- ) 63 MIN DAC, ;
 : COPPER ( i -- ) DUP IF
     DUP 20 * 64 U/ 4 + OUT  DUP DUP * 1150 U/ OUT
     DUP DUP * 255 U/ * 1350 U/ OUT
   ELSE DROP 2 OUT 3 OUT 9 OUT THEN ;
-: DAC   ( i -- reg ) DUP 6 = IF DROP 20 ELSE DUP 7 > IF 48 + THEN THEN ;
 VARIABLE GFX
 : SHOW-GFX  1 GFX !
-  GREGS REGS!  GRAPH 16000 0 FILL
-  0 968 PC!  256 FOR 256 R@ - COPPER NEXT ;
+  MODE320  0 DAC  256 FOR 256 R@ - COPPER NEXT ;
 : SHOW-TEXT 0 GFX !
-  TEXT-MODE  15 ATTR !
+  TEXT-MODE  7 ATTR ! PAGE  15 ATTR !
   0 24 AT ."  Tab: graphics   arrows: spin and tilt   space: pause   Esc: quit"
   32 10 CRTC                                         \ no cursor
-  FLIP 48 960 PC! TREGS 56 + C@ 247 AND 960 PC!      \ no blinking
-  16 FOR R@ 1- DUP DAC 968 PC! 17 * COPPER NEXT ;
+  BRIGHT
+  16 FOR R@ 1- DUP INK 17 * COPPER NEXT ;
 : SHADE ( a -- 0..15 ) C@ 241 * SAR12 ;
 : BLOCKS \ every 4th pixel as half blocks, 80x48
   VGA BUF 5120 + 24 FOR 80 FOR
@@ -233,10 +157,9 @@ VARIABLE GFX
     NEXT 8960 + NEXT 2DROP ;
 
 \ --- the show ---
-: RENDER VIEW BUF 64000 2147483392 FILL  PTS PT> @ PTS - 24 U/ MX CLOUD ;
-: DRAW  RENDER GFX @ IF BUF GRAPH BLIT ELSE BLOCKS THEN ;
-VARIABLE PAUSED  VARIABLE LAST
-: PACE BEGIN LAST @ PIT - 65535 AND 39000 > STALE @ OR UNTIL PIT LAST ! ;
+: RENDER VIEW BUF 64000 2147483392 FILLC  PTS PT> @ PTS - 24 U/ MX CLOUD ;
+: DRAW  RENDER GFX @ IF BUF SHOW-BUF ELSE BLOCKS THEN ;
+VARIABLE PAUSED
 : STEER ( c -- )
   DUP 203 = IF -2 SPEED +! THEN  DUP 205 = IF 2 SPEED +! THEN
   DUP 200 = IF TILT @ 12 + 256 MIN TILT ! THEN
@@ -244,13 +167,14 @@ VARIABLE PAUSED  VARIABLE LAST
   DUP 9 = IF GFX @ IF SHOW-TEXT ELSE SHOW-GFX THEN THEN
   32 = IF PAUSED @ 0= PAUSED ! THEN ;
 : SHOW  SHOW-GFX
-  BEGIN DRAW PACE  PAUSED @ 0= IF SPEED @ SPIN +! THEN
+  BEGIN DRAW 39000 PACE  PAUSED @ 0= IF SPEED @ SPIN +! THEN
     INKEY DUP 27 = 0= WHILE STEER REPEAT DROP ;
 : INIT  BUILD  BUF 2097152 + MX 60 + !
   60 SPIN ! 80 TILT ! 6 SPEED ! 0 PAUSED ! ;
 : TEAPOT
   7 ATTR ! PAGE ." Making the teapot..." CR
   ." Tab: text or graphics   arrows: spin and tilt   space: pause   Esc: quit"
-  INIT SAVE-TEXT ['] SHOW CATCH TEXT-MODE THROW ;
+  INIT ['] SHOW SHOWING ;
 
+1 15 0 57 S" Esc Tab     Stop" PAD
 TEAPOT

@@ -8,6 +8,7 @@ forth-os on a Nexus 5X
   vader.fth     the Imperial March, on the speaker and the vibration motor
   tracker.fth   music tracker with a demo song, a tap stops and starts it
   ball.fth      a ball that rolls as you tilt the phone
+  compass.fth   a compass: turn it in a figure of eight first, so it learns
   sensors.fth   all the phone feels: tilt, magnetism, height, light, battery
   cube.fth      drawn by the GPU
   doom.fth      left half walks, right half fires, buttons at the right edge

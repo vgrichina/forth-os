@@ -1,0 +1,1 @@
+../../disk/games/asteroids.fth
