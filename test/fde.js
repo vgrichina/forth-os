@@ -331,6 +331,17 @@ VARIABLE MK-LST-HIT   0 MK-LST-HIT !
 CREATE GK-HND 31 C, 48 C, 4B C, 47 C,
 : TEST-GK-OK  ( -- st len b0 ) 0 11 22 GK-HND 4 S" 8026" GK-TOK GK-VERIFY GK-TOK C@ ;
 : TEST-GK-BAD ( -- st len )    0 11 22 GK-HND 4 S" 0000" GK-TOK GK-VERIFY ;
+VARIABLE T-CLK   1000 T-CLK !
+: MOCK-CLK ( -- t ) T-CLK @ ;
+' MOCK-CLK 'FDE-NOW !   10 FDE-HZ !
+VARIABLE T-WIFI  0 T-WIFI !
+: MOCK-WIFI ( -- f ) T-WIFI @ ;
+' MOCK-WIFI 'FDE-WIFI? !
+: TEST-PIN-UI ( -- ok? wiped? )
+  PIN-WIPE  0 PIN-DONE !
+  38 PIN-PUSH 30 PIN-PUSH 39 PIN-PUSH 8 PIN-PUSH 32 PIN-PUSH 36 PIN-PUSH D PIN-PUSH
+  PIN-DONE @ 1 =  PIN# @ 4 = AND  PIN-BUF S" 8026" DROP 4 EQUAL? AND
+  PIN-WIPE  0 PIN-BUF 40 ANY-NZ 0= ;
 NATIVE-OFF
 `;
 
@@ -341,7 +352,7 @@ fs.writeFileSync(out + 'c.fth', 'NATIVE-OFF\n' + qseeMock);
 execFileSync('node', ['../tools/cross.js', out + 'forth',
   ...'core.fth boot.fth arm64.fth lang.fth virt.fth console.fth trap.fth stitch64.fth stitch.fth'.split(' '),
   out + 'a.fth', 'ext4.fth', out + 'b.fth', '../web/crypto.fth', '../web/crypto64.fth',
-  'fdecryp.fth', 'qsee.fth', 'fde.fth', out + 'c.fth', 'start.fth'],
+  'fdecryp.fth', 'qsee.fth', 'fde.fth', 'fdepin.fth', out + 'c.fth', 'start.fth'],
   { stdio: 'inherit' });
 const vm = Buffer.alloc(4096); fs.readFileSync('../build/bootvm64').copy(vm);
 fs.writeFileSync(out + 'img', Buffer.concat([vm, fs.readFileSync(out + 'forth')]));
@@ -397,6 +408,13 @@ q.stdout.on('data', d => got += d); q.stderr.on('data', d => process.stderr.writ
   // Lock must restore DRIVE and wipe all keys
   await say('FDE-LOCK CHECK-WIPED .', '-1', 'FDE-LOCK wipes all key material');
   await say('EXT-MOUNT .', '0', 'userdata unreadable after FDE-LOCK');
+
+  // Track A hardening: PIN pad editing/wipe, idle auto-lock timeout, and Wi-Fi PCIe DMA guard in Sealed Mode
+  await say('TEST-PIN-UI . .', '-1 -1', 'fdepin.fth handles backspace/enter and wipes PIN-BUF');
+  await say('A FDE-TIMEOUT !  1000 T-CLK !  S" 8026" FDE-UNLOCK .  FDE-OPEN @ .', '-1 -1', 'unlock with 10s idle timeout active');
+  await say('1064 T-CLK !  FDE-TICK  FDE-OPEN @ .', '-1', 'still unlocked before timeout (6.25s < 10s)');
+  await say('10A0 T-CLK !  FDE-TICK  FDE-OPEN @ .  CHECK-WIPED .', '0 -1', 'idle timeout auto-locks and wipes all keys (10s >= 10s)');
+  await say('1 T-WIFI !  -1 FDE-SEALED !  S" 8026" FDE-UNLOCK .  0 FDE-SEALED !  0 T-WIFI !', '0', 'Sealed Mode refuses unlock while Wi-Fi PCIe DMA is active');
 
   q.kill();
   process.exit(failed);

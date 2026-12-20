@@ -18,6 +18,12 @@ VARIABLE FDE-START  0 FDE-START !          \ userdata first sector
 VARIABLE FDE-LEN    0 FDE-LEN !            \ userdata sector count
 VARIABLE FDE-OPEN   0 FDE-OPEN !           \ -1 when unlocked
 VARIABLE FDE-READY  0 FDE-READY !          \ -1 after QSEE + listeners + scratch initialized
+VARIABLE FDE-SEALED 0 FDE-SEALED !         \ 0 = Dev Mode (USB REPL always on); -1 = Sealed Mode
+VARIABLE FDE-TIMEOUT 0 FDE-TIMEOUT !       \ idle auto-lock seconds (0 = disabled in Dev Mode; 300s in Sealed)
+VARIABLE FDE-LAST   0 FDE-LAST !           \ last activity tick
+VARIABLE 'FDE-NOW   0 'FDE-NOW !           \ clock xt ( -- ticks ), auto-wired to TICKS
+VARIABLE FDE-HZ     0 FDE-HZ !             \ ticks per second, auto-wired to HZ
+VARIABLE 'FDE-WIFI? 0 'FDE-WIFI? !         \ optional Wi-Fi PCIe DMA active check ( -- active? )
 VARIABLE KM-VER-API 0 KM-VER-API !         \ packed (api_maj<<8 | api_min)
 VARIABLE KM-VER-TA  0 KM-VER-TA !          \ packed (ta_maj<<8 | ta_min)
 
@@ -87,13 +93,42 @@ CODE FDE-TLBI D5033F9F D508871F D5033F9F D5033FDF ;
   ." km_blob=" FTR-BLOB# U. CR
   FDE-FTR A00 WIPE ;
 
+: FDE-NOW ( -- t ) 'FDE-NOW @ ?DUP IF EXECUTE ELSE 0 THEN ;
+: FDE-TOUCH ( -- ) FDE-NOW FDE-LAST ! ;
+: FDE-EXPIRED? ( -- f )
+  FDE-OPEN @ 0=  FDE-TIMEOUT @ 0= OR  'FDE-NOW @ 0= OR  FDE-HZ @ 0= OR IF 0 EXIT THEN
+  FDE-NOW FDE-LAST @ -  FDE-HZ @ /  FDE-TIMEOUT @ U< 0= ;
+: FDE-TICK ( -- ) FDE-EXPIRED? IF FDE-LOCK THEN ;
+
+: FDE-WIFI-ON? ( -- f )
+  'FDE-WIFI? @ ?DUP IF EXECUTE EXIT THEN
+  S" DISK" FIND ?DUP IF 4 + @ EXECUTE 40 + @ 0= 0= EXIT THEN 0 ;
+
+: USB-SEAL-NOOP ( ev -- 0 ) DROP 0 ;
+: USB-SEAL ( -- )
+  S" CONSOLE" FIND ?DUP IF 4 + @ EXECUTE 0 SWAP ! THEN
+  S" TO-FORTH" FIND  S" REPLACE" FIND  OVER AND IF
+    4 + @ >R  4 + @  ['] USB-SEAL-NOOP SWAP R> EXECUTE
+  ELSE 2DROP THEN ;
+
+\ Opt-in Sealed Mode (Dev Mode keeps USB REPL always on by default)
+: FDE-SEAL ( -- )
+  -1 FDE-SEALED !  FDE-TIMEOUT @ 0= IF 12C FDE-TIMEOUT ! THEN  USB-SEAL ;
+
+: FDE-BYE ( -- )
+  FDE-LOCK
+  S" QSEE-LISTEN-OFF" FIND ?DUP IF 4 + @ EXECUTE THEN
+  FDE-UNMAP  BYE ;
+
 \ --- Read-only AES-128-CBC-ESSIV:SHA256 block adapter for DRIVE ---
 VARIABLE FD-SEC   VARIABLE FD-DST   VARIABLE FD-LEFT
 : FDE-DRIVE ( sector a u -- )
   FD-LEFT ! FD-DST ! FD-SEC !
   FD-SEC @ FDE-START @ U<  FD-SEC @ FDE-START @ FDE-LEN @ + U< 0= OR IF
     FD-SEC @ FD-DST @ FD-LEFT @ FDE-RAW @ EXECUTE EXIT THEN
+  FDE-TICK
   FDE-OPEN @ 0= IF S" volume locked" ERROR THEN
+  FDE-TOUCH
   FD-LEFT @ 10000000 U< 0= IF S" bad length" ERROR THEN
   FD-SEC @ FDE-START @ -  FD-LEFT @ 1FF + 9 RSHIFT +  FDE-LEN @ SWAP U< IF
     S" beyond userdata" ERROR THEN
@@ -154,19 +189,28 @@ VARIABLE FU-N   VARIABLE FU-R   VARIABLE FU-P
   KM-SET-VER IF 0 EXIT THEN
   'QSEE-LST-ON @ ?DUP IF EXECUTE 0= IF 0 EXIT THEN THEN
   'FDE-PET @ 0= IF S" PET" FIND ?DUP IF 4 + @ 'FDE-PET ! THEN THEN
+  'FDE-NOW @ 0= IF S" TICKS" FIND ?DUP IF 4 + @ 'FDE-NOW ! THEN THEN
+  FDE-HZ @ 0= IF S" HZ" FIND ?DUP IF 4 + @ EXECUTE FDE-HZ ! THEN THEN
   FDE-WORK @ 0= IF FDE-MAP THEN
   -1 FDE-READY !  -1 ;
 
 : FDE-STATUS ( -- )
+  FDE-TICK
   ." FDE ready=" FDE-READY @ . ." open=" FDE-OPEN @ .
   ." cpu=" CPU-HAS U. ." km_app=" KM-APP @ U.
   ." api=" KM-VER-API @ 8 RSHIFT U. ." ." KM-VER-API @ FF AND U.
   ." ta=" KM-VER-TA @ 8 RSHIFT U. ." ." KM-VER-TA @ FF AND U. CR
   ." userdata=" FDE-START @ U. ." +" FDE-LEN @ U.
-  ."  qsee_buf=" QSEE-BASE @ QSEE-PHYS U. ."  mode=dev-usb-repl" CR ;
+  ."  qsee_buf=" QSEE-BASE @ QSEE-PHYS U.
+  ."  timeout=" FDE-TIMEOUT @ U.
+  ."  mode=" FDE-SEALED @ IF ." sealed" ELSE ." dev-usb-repl" THEN CR ;
 
 : FDE-UNLOCK ( pin u -- ok? )
   FDE-LOCK
+  FDE-WIFI-ON? IF
+    FDE-SEALED @ IF 2DROP 0 EXIT THEN
+    ." Warning: Wi-Fi PCIe DMA active without SMMU" CR
+  THEN
   FDE-READY @ 0= IF FDE-INIT 0= IF 2DROP 0 EXIT THEN THEN
   DRIVE @ FDE-RAW !
   FDE-READ-FTR 0= IF 2DROP FDE-LOCK 0 EXIT THEN
@@ -174,5 +218,5 @@ VARIABLE FU-N   VARIABLE FU-R   VARIABLE FU-P
   FDE-LEN ! FDE-START !
   ['] FDE-TRY CATCH IF 2DROP FDE-LOCK 0 EXIT THEN
   FDE-FTR A00 WIPE
-  IF -1 FDE-OPEN !  ['] FDE-DRIVE DRIVE !  -1
+  IF -1 FDE-OPEN !  FDE-TOUCH  ['] FDE-DRIVE DRIVE !  -1
   ELSE FDE-LOCK 0 THEN ;
