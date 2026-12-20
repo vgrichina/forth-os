@@ -38,7 +38,7 @@ CREATE TINTS FFFF00 , FF2828 , 28FF28 , 3C8CFF ,       \ red green blue, for cor
 : TIMED    ( helpers -- ms )
   HELPERS !  0 NEXT-COLUMN !  TICKS  ['] DRAW-COLUMNS EVERYWHERE  TICKS SWAP - HZ 3E8 / /  SEND ;
 VARIABLE ALONE                       \ ms for one core
-CREATE TINT-NAMES E C, C C, A C, 9 C,
+CREATE TINT-NAMES 0E C, 0C C, 0A C, 9 C,  \ 0C, as a program may have a word C
 : .TIME    ( ms helpers -- )
   DUP 14 * 17 AT  TINT-NAMES OVER + C@ ATTR !  1+ . ." : " DUP . ." ms "
   ALONE @ 64 * SWAP / 64 U/MOD 0 U.R ." ." A U/MOD 0 U.R 0 U.R ."  x" 7 ATTR ! ;

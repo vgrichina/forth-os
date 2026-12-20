@@ -32,7 +32,7 @@ CREATE CORE-STACKS 5040 ALLOT        \ 1000 each: 900 data, 600 return, 100 for 
 \ 200 a fault: note it and go to park; self: which core am I; park: up, no job, tell all;
 \ 280 an interrupt, only ever our signal: stop, or wait while all pause, or go on;
 \ 2D4 idle: wait for a job; go: forget old translations and code, empty stacks, run it;
-\ 344 entry, from the firmware: to EL1, floating point, vectors, MMU and caches as on the
+\ 344 entry, from the firmware: to EL1, floating point (usual rounding), vectors, MMU and caches as on the
 \ first core, interrupt 1 on, park. It must not touch memory that only a cache knows yet
 CREATE CORE-CODE                     \ data, as CODE typed at the console must fit in one line
   D5385203 , D5386004 , 14000008 , D538C001 , D53800A2 , 53083C40 , 12001C42 , 0B000840 , 8B001829 , D65F03C0 ,
@@ -47,8 +47,8 @@ CREATE CORE-CODE                     \ data, as CODE typed at the console must f
   D5034FDF , D5384241 , F100203F , 54000121 , D2B00001 , D51C1101 , D51CE07F , D28078A1 , D51C4001 , 10000061 ,
   D51C4021 , D69F03E0 , D50041BF , 52810001 , 72A61A01 , D5181001 , D2A00600 , D5181040 , 10FFE3A1 , D518C001 ,
   B9400420 , D5182000 , D29FE000 , F2A00880 , D518A200 , 5286A400 , 72A01000 , D5182040 , D508871F , D508751F ,
-  D5033F9F , D5033FDF , D5381000 , 528200A2 , AA020000 , D5181000 , D5033FDF , 97FFFF8D , B9400825 , 52800046 ,
-  B90100A6 , 396000A7 , B9001927 , B9400C25 , 52801FE6 , B90004A6 , 52800026 , B90000A6 , 17FFFF8D ,
+  D5033F9F , D5033FDF , D51B441F , D5381000 , 528200A2 , AA020000 , D5181000 , D5033FDF , 97FFFF8C , B9400825 , 52800046 ,
+  B90100A6 , 396000A7 , B9001927 , B9400C25 , 52801FE6 , B90004A6 , 52800026 , B90000A6 , 17FFFF8C ,
 HERE CORE-CODE - CONSTANT CODE-SIZE
 344 CONSTANT ENTRY-AT
 CODE JOB-DONE D538C001 9108E021 D61F0020 ;      \ mrs x1,vbar_el1; add x1,x1,#park; br x1

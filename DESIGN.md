@@ -460,6 +460,10 @@ fault ends only the job, heat pauses jobs, TICK stops jobs whose words are gone.
 its job. The firmware takes only 32-bit secure calls. The big cores need a supply of their own: `smp.fth` refuses
 them unless BIG-TOO is set. Test: `node test/cores.js`.
 
+Cores 1 to 3 run on the phone: 1.1 us to wake one, 4.0 times as fast with 4 cores (`new/cores.fth`, `new/ray.fth`). At 55
+degrees jobs pause until 48; meanwhile ON-CORE does the job on core 0. A job that uses floating point allows it first, see
+FP-ON in `new/ray.fth`: on core 0 it may be off.
+
 ### The modem
 
 `modem.fth` and `modemqmi.fth`, loaded by hand, only to listen: there are no words for texts, calls, data or
@@ -473,7 +477,7 @@ services. Its mode has not been read yet. Two guards end it in time, also in a l
 
 ### Not tried on the phone yet
 
-`nap.fth` (light off, CPU asleep) and starting a core with `smp.fth` have only run
+`nap.fth` (light off, CPU asleep) has only run
 on the emulator, against fake registers made from reading the kernel's source. Half way:
 
 - `bt.fth`: the chip starts, takes its firmware and says 4.2; no scan yet.
