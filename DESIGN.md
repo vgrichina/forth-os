@@ -507,6 +507,9 @@ on the emulator, against fake registers made from reading the kernel's source. H
   At 838 Mbit/s a wire lines got lost, for seconds at a time, and red and blue changed places below them: it sends at 614.
   The CSID counts spoilt packets at 8898; such pictures are left out. The averages are at physical 14400000..14800000.
   Which way up it is and how the colours look is still to be judged in light.
+- `photo.fth`: makes many pictures of either camera one, see PHOTO.md: each new one is moved onto the average of the earlier ones and counts
+  only where they agree within noise. While a camera runs, physical 12800000 to 14000000 of the GPU's memory is cached for the CPU; afterwards
+  it is uncached again. Tested on QEMU with made pictures, not yet on the phone.
 - `new/rear.fth`: the rear camera answers and runs at 30 pictures a second without errors. In a dim room both are darker and paler than under Android.
   It uses physical 16000000..17000000, F00000 in it is a page table the VFE cannot reach. The lens motor stays off.
 

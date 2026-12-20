@@ -1,7 +1,7 @@
 \ For camera.js: plays the camera's registers, the RPM, the secure firmware and the GPU, and notes
 \ every access at 58000000 (n, then three cells each), for camera.js to check the order.
 HEX
-705 58000000 2 BLOCKS  705 56000000 8 BLOCKS  DSB 1 MS
+705 58000000 2 BLOCKS  705 56000000 10 BLOCKS  DSB 1 MS
 58000000 PHYS CONSTANT NOTES
 58100000 PHYS CONSTANT WORLD         \ the sensor's registers, a byte each
 FDA00000 PHYS CONSTANT SIM
@@ -66,7 +66,7 @@ VARIABLE FIFO#N  20 BUFFER FIFO
 : CLEAR ( c -- ) DROP ;   : BACKS DROP ;
 : TEXTURE ( a w h -- ) 10 LSHIFT OR 3 B NOTE DROP ;
 : TRIANGLES ( a n -- ) 4 B NOTE ;
-56F00000 PHYS CONSTANT CORNERS
+56600000 PHYS CONSTANT CORNERS
 VARIABLE SHOWN
 : NEXT-SHOWN ( -- ok? ) SHOWN @ 5 B NOTE 1 SHOWN +! -1 ;
 VARIABLE PRESSED
