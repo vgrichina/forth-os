@@ -125,6 +125,7 @@ parser and a text mode; TLS itself is not finished. Only tested on the emulators
 - [WEB.md](WEB.md): JavaScript as a third platform. `sh web-os/build.sh && node tools/web.js` gives a page with the commander and games.
 - [PHOTO.md](PHOTO.md): better pictures in dim light from several at once, a design.
 - [STORAGE.md](STORAGE.md): models and other large files: download, check, keep; a design.
+- [Nexus 5X storage findings](USERDATA.md) covers Android encryption, the Forth filesystem tests and the remaining compatibility gap.
 - [SPEECH.md](SPEECH.md): listening and speaking with two small networks, a design.
 
 Most of the code was written by Claude, some of it from inside the box.
