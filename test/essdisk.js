@@ -4,13 +4,24 @@ const { execFileSync } = require('child_process');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const file = require('./udext.js')();
-const encrypted = require('../tools/essdisk.js')(fs.readFileSync(file));
-fs.writeFileSync(file, encrypted.image);
-const rd = 'build/essdisk.rd';
+const raw = process.argv.includes('--raw');
+const name = raw ? 'essblock' : 'essdisk';
+let encrypted;
+if (raw) {
+  const secret = file + '.key';
+  require('../tools/essblock.js').create(file, file + '.raw', secret);
+  fs.renameSync(file + '.raw', file);
+  encrypted = { key: fs.readFileSync(secret) };
+  fs.unlinkSync(secret);
+} else {
+  encrypted = require('../tools/essdisk.js')(fs.readFileSync(file));
+  fs.writeFileSync(file, encrypted.image);
+}
+const rd = 'build/' + name + '.rd';
 execFileSync('node', ['tools/ramfat.js', rd, 'build/nc/forth.bin', 'phone/readme.txt',
-  file, 'test/udext.fth', 'web/crypto.fth', 'web/crypto64.fth', 'forth/essdisk.fth', 'sys/=test/essdisk.fth']);
+  file, 'test/udext.fth', 'web/crypto.fth', 'web/crypto64.fth', `forth/${name}.fth`, `sys/=test/${name}.fth`]);
 async function run() {
-  const p = phone('essdisk', rd + '.kernel', rd), c = computer(p);
+  const p = phone(name, rd + '.kernel', rd), c = computer(p);
   try {
     assert.ok(await c.running(), "USB startup");
     await sleep(1000);
@@ -21,7 +32,7 @@ async function run() {
     await c.control(0x21, 0x22, 3, 0, 0);
     await sleep(4000);
     const lines = ['NATIVE-ON INCLUDE crypto.fth INCLUDE crypto64.fth NATIVE-OFF DECIMAL',
-      'INCLUDE udext.fth INCLUDE essdisk.fth INCLUDE sys/essdisk.fth', 'ET-TEST'];
+      `INCLUDE udext.fth INCLUDE ${name}.fth INCLUDE sys/${name}.fth`, 'ET-TEST'];
     for (const line of lines) {
       if (line === 'ET-TEST') {
         // Inject only into the emulator. No key in the disk or test output.
@@ -38,7 +49,7 @@ async function run() {
       console.log(out);
       assert.match(out, / ok\r?\n/);
       if (line === 'ET-TEST') {
-        assert.match(out, /volume checks passed/);
+        assert.match(out, raw ? /dm-crypt match/ : /volume checks passed/);
         assert.match(out, /ext4 verified 9001 bytes/);
       }
     }
