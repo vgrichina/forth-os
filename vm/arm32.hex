@@ -1,0 +1,210 @@
+# A32, SVC or HYP, r2 = DTB. Image at +1000. r8 base, r9 IP, r10 next, lr EXIT.
+# r4 top, r5 data stack, r6 return stack. 16 bytes per opcode.
+E24F8008  # adr r8, start
+E2888A01  # add r8,r8,#4096
+F10C00C0  # cpsid if
+E10F0000  # mrs r0,cpsr
+E200001F  # and r0,r0,#31
+E350001A  # cmp r0,#26
+1A000006  # bne svc
+E3A00000  # mov r0,#0
+EE810F11  # mcr p15,4,r0,c1,c1,0
+E3A000D3  # mov r0,#0xd3
+E16FF000  # msr spsr_cxsf,r0
+E28F0004  # adr r0,svc
+E12EF300  # msr elr_hyp,r0
+E160006E  # eret
+EE110F10  # svc: mrc p15,0,r0,c1,c0,0
+E3C00007  # bic r0,r0,#7
+E3C00A03  # bic r0,r0,#0x3000
+EE010F10  # mcr p15,0,r0,c1,c0,0
+EE070F15  # mcr p15,0,r0,c7,c5,0
+F57FF04F  # dsb
+F57FF06F  # isb
+E5980000  # ldr r0,[r8]
+E59F102C  # ldr r1,magic
+E1500001  # cmp r0,r1
+1AFFFFFE  # 1: bne 1b
+E3A00004  # mov r0,#4
+E5880018  # str r0,[r8,#24]
+E588201C  # str r2,[r8,#28]
+E5989004  # ldr r9,[r8,#4]
+E3A04000  # mov r4,#0
+E288580F  # add r5,r8,#0xf0000
+E2886601  # add r6,r8,#0x100000
+E28FE078  # adr lr,ops
+E28FA044  # adr r10,next
+E12FFF1A  # bx r10
+48545246  # magic: .word 0x48545246
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+00000000  # .word 0
+E7980009  # next: ldr r0,[r8,r9]
+E2899004  # add r9,r9,#4
+E3500040  # dispatch: cmp r0,#64
+308EF200  # addlo pc,lr,r0,lsl #4
+E5269004  # str r9,[r6,#-4]!
+E1A09000  # mov r9,r0
+E12FFF1A  # bx r10
+03E04000  # equal: mvneq r4,#0
+E12FFF1A  # bx r10
+12899004  # skip: addne r9,r9,#4
+E12FFF1A  # bx r10
+00000000  # .word 0
+
+# EXIT
+E4969004  # ops: ldr r9,[r6],#4
+E12FFF1A  # bx r10
+00000000  # .word 0
+00000000  # .word 0
+
+# LIT
+E5254004  # str r4,[r5,#-4]!
+E7984009  # ldr r4,[r8,r9]
+E2899004  # add r9,r9,#4
+E12FFF1A  # bx r10
+
+# BRANCH
+E7989009  # ldr r9,[r8,r9]
+E12FFF1A  # bx r10
+00000000  # .word 0
+00000000  # .word 0
+
+# 0BRANCH
+E3540000  # cmp r4,#0
+E4954004  # ldr r4,[r5],#4
+07989009  # ldreq r9,[r8,r9]
+EAFFFFEC  # b skip
+
+# EXECUTE
+E1A00004  # mov r0,r4
+E4954004  # ldr r4,[r5],#4
+EAFFFFE2  # b dispatch
+E12FFF1A  # bx r10
+
+# NATIVE
+E088F009  # add pc,r8,r9
+E12FFF1A  # bx r10
+00000000  # .word 0
+00000000  # .word 0
+
+# DUP
+E5254004  # str r4,[r5,#-4]!
+E12FFF1A  # bx r10
+00000000  # .word 0
+00000000  # .word 0
+
+# DROP
+E4954004  # ldr r4,[r5],#4
+E12FFF1A  # bx r10
+00000000  # .word 0
+00000000  # .word 0
+
+# SWAP
+E5950000  # ldr r0,[r5]
+E5854000  # str r4,[r5]
+E1A04000  # mov r4,r0
+E12FFF1A  # bx r10
+
+# OVER
+E5254004  # str r4,[r5,#-4]!
+E5954004  # ldr r4,[r5,#4]
+E12FFF1A  # bx r10
+00000000  # .word 0
+
+# >R
+E5264004  # str r4,[r6,#-4]!
+E4954004  # ldr r4,[r5],#4
+E12FFF1A  # bx r10
+00000000  # .word 0
+
+# R>
+E5254004  # str r4,[r5,#-4]!
+E4964004  # ldr r4,[r6],#4
+E12FFF1A  # bx r10
+00000000  # .word 0
+
+# R@
+E5254004  # str r4,[r5,#-4]!
+E5964000  # ldr r4,[r6]
+E12FFF1A  # bx r10
+00000000  # .word 0
+
+# +
+E4950004  # ldr r0,[r5],#4
+E0804004  # add r4,r0,r4
+E12FFF1A  # bx r10
+00000000  # .word 0
+
+# -
+E4950004  # ldr r0,[r5],#4
+E0404004  # sub r4,r0,r4
+E12FFF1A  # bx r10
+00000000  # .word 0
+
+# UM*
+E5950000  # ldr r0,[r5]
+E0841490  # umull r1,r4,r0,r4
+E5851000  # str r1,[r5]
+E12FFF1A  # bx r10
+
+# AND
+E4950004  # ldr r0,[r5],#4
+E0004004  # and r4,r0,r4
+E12FFF1A  # bx r10
+00000000  # .word 0
+
+# OR
+E4950004  # ldr r0,[r5],#4
+E1804004  # orr r4,r0,r4
+E12FFF1A  # bx r10
+00000000  # .word 0
+
+# =
+E4950004  # ldr r0,[r5],#4
+E1500004  # cmp r0,r4
+E3A04000  # mov r4,#0
+EAFFFFAE  # b equal
+
+# U<
+E4950004  # ldr r0,[r5],#4
+E1500004  # cmp r0,r4
+E0C44004  # sbc r4,r4,r4
+E12FFF1A  # bx r10
+
+# @
+E7984004  # ldr r4,[r8,r4]
+E12FFF1A  # bx r10
+00000000  # .word 0
+00000000  # .word 0
+
+# !
+E4950004  # ldr r0,[r5],#4
+E7880004  # str r0,[r8,r4]
+E4954004  # ldr r4,[r5],#4
+E12FFF1A  # bx r10
+
+# C@
+E7D84004  # ldrb r4,[r8,r4]
+E12FFF1A  # bx r10
+00000000  # .word 0
+00000000  # .word 0
+
+# C!
+E4950004  # ldr r0,[r5],#4
+E7C80004  # strb r0,[r8,r4]
+E4954004  # ldr r4,[r5],#4
+E12FFF1A  # bx r10
