@@ -1,0 +1,10 @@
+EE110F10 # mrc p15,0,r0,c1,c0,0
+E3C00001 # bic r0,r0,#1
+F57FF04F # dsb sy
+EE010F10 # mcr p15,0,r0,c1,c0,0
+F57FF06F # isb
+EE080F17 # mcr p15,0,r0,c8,c7,0
+EE070FD5 # mcr p15,0,r0,c7,c5,6
+F57FF04F # dsb sy
+F57FF06F # isb
+E12FFF12 # bx r2
