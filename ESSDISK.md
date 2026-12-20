@@ -123,3 +123,52 @@ Linux 6.12.123 dm-crypt in QEMU using aes-cbc-essiv:sha256, a zero 128-bit
 test key, IV offset zero and four consecutive all-zero sectors. The IDE
 test boots twice and checks both neighboring sectors. The ARM test also
 reads a synthetic GPT/ext4 image using a fresh random key.
+
+## GPT disk with one encrypted ext4 partition
+
+Use a standalone ext4 filesystem image as input. The creator generates a new
+disk image and a separate 16-byte key named after the expansion partition GUID.
+
+```sh
+node tools/essgpt.js ext4.img disk.img private-keys
+```
+
+Keep the printed PARTUUID with the trusted configuration for the volume.
+The key file is `private-keys/<lowercase-guid>.key`. Never put the key
+directory on the disk. The input remains plaintext.
+
+The image contains a protective MBR, primary and backup GPTs, a zero-filled
+16 MiB `android_meta` partition and an `android_expand` partition containing
+the raw encrypted filesystem. Its ESSIV numbering starts at zero at the
+beginning of the expansion partition. The type GUIDs follow
+[Android vold](https://android.googlesource.com/platform/system/vold/+/master/model/Disk.cpp).
+The key directory belongs to this tool. Android does not automatically
+register its contents or adopt the image.
+
+### Reading by ID
+
+Load `forth/essgpt.fth` after the phone storage words, `web/crypto.fth`
+and `forth/essblock.fth`. Set DRIVE to the disk reader and call GPT-LOAD
+with the disk's sector count. Use the following words with trusted images.
+
+- `EG-META?` and `EG-EXPAND?` take a valid GPT entry address and check its
+  partition type, independent of its label.
+- `EG-BY-ID ( guid u provider body -- )` selects a partition by its 36-character
+  GUID without the PARTUUID= prefix. `EG-WITH ( slot provider body -- )`
+  uses a zero-based GPT slot.
+- The provider is a Forth execution token with stack effect
+  `( guid u dst -- ok? )`. Match the lowercase GUID against trusted keys.
+  Copy exactly 16 bytes into dst on success. Return false for an unknown ID.
+  The application supplies this provider and owns any source key buffers.
+- The body is a stack-neutral execution token. It can use FILE-SIZE,
+  LOAD-FILE and FILES with label, PARTUUID= or UUID= paths. Only reads inside
+  the selected span are decrypted. The original drive is restored and the
+  working key cleared on normal return or THROW.
+
+A missing or unsuitable partition throws -760, unavailable key -761,
+invalid ext superblock geometry or magic -762, and a busy reader -763.
+The superblock check can catch mistakes. It cannot authenticate the key,
+GPT or contents. Only one raw volume can be open at a time.
+
+Run `node test/gpt.js --encrypted` for the synthetic disk and key-provider
+example. It uses the Node Forth runtime, Node 22+ and mke2fs.

@@ -34,12 +34,13 @@ function transfer(fd, buf, offset, write) {
   }
 }
 
-function create(input, output, secret) {
+function create(input, output, secret, layout) {
   const src = fs.openSync(input, 'r');
   const key = crypto.randomBytes(16);
   let dst;
   try {
     const count = size(src);
+    const { offset, finish } = layout ? layout(count) : { offset: 0 };
     dst = fs.openSync(output, 'wx', 0o600);
     fs.writeFileSync(secret, key, { flag: 'wx', mode: 0o600 });
     const chunk = Buffer.alloc(1024 * 1024);
@@ -47,8 +48,9 @@ function create(input, output, secret) {
       const part = chunk.subarray(0, (count - i) * 512);
       transfer(src, part, i * 512, false);
       transform(key, i, part, true);
-      transfer(dst, part, i * 512, true);
+      transfer(dst, part, offset + i * 512, true);
     }
+    if (finish) finish(dst);
     fs.fsyncSync(dst);
   } finally {
     key.fill(0);
