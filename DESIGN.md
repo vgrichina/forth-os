@@ -441,6 +441,14 @@ The gauge (`light.fth`) lends its memory after 1.3 seconds, so the monitor asks 
 The magnetism here is not corrected for the phone's own metal; `demos/compass.fth` learns that while it is turned. The torch and the coloured light in `light.fth`
 have only run on the emulator.
 
+### The hardware page
+
+`phone/hardware.fth` is a table, a line for each part: what we know, and two buttons with a driver and a
+command each. A button loads its driver at 2C00000, seeing only words older than the disk, runs the
+command, shows the start of what it printed, and forgets the driver. So an error only turns a line red.
+`n WANTED !` at the prompt presses button n. BACKLIGHT! in `light.fth` sets the brightness, 20 to FFF;
+LOUDER in `louder.fth` the volume, in dB, for all programs, never above the 16 dB below full we tested.
+
 ### Not tried on the phone yet
 
 These have only run on the emulator, against fake registers made from reading the kernel's source:

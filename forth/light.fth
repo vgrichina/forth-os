@@ -102,3 +102,15 @@ VARIABLE GAUGE-AT   VARIABLE GAUGE-CELL
   BATTERY-FULL BATTERY-VOLTS BATTERY-AMPS BATTERY-HEAT DECIMAL
   ." battery " >R ROT . ." % "  SWAP . ." mV " . ." mA "
   R> DUP 0< IF 2D EMIT ABS THEN A /MOD 0 U.R ." ." 0 U.R ."  C" CR HEX ;
+
+\ --- the display's light ---
+\ 1 to FFF, as in Android; the bootloader leaves 666. Two strings of LEDs. After qpnp-wled.c:
+\ the new value counts once the sync bits were up.
+: BACKLIGHT  ( -- n ) 3D957 PMI@ 3D958 PMI@ F AND 8 LSHIFT OR ;
+: BACKLIGHT! ( n -- ) \ never so dark that nobody finds the way back
+  20 MAX FFF MIN
+  2 FOR DUP FF AND 3D947 R@ 10 * + PMI!  DUP 8 RSHIFT 3D948 R@ 10 * + PMI! NEXT DROP
+  7 3D947 PMI!  0 3D947 PMI! ;
+: BRIGHTER  ( up? -- ) \ a step, and how bright of what there is
+  BACKLIGHT SWAP IF 7 * 5 / 2 + ELSE 5 * 7 / THEN BACKLIGHT!
+  BACKLIGHT 64 * FFF / DECIMAL . ." %" HEX ;
