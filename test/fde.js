@@ -1,0 +1,372 @@
+#!/usr/bin/env node
+// test/fde.js: end-to-end ARM64 QEMU test of forth/fdecryp.fth + forth/qsee.fth + forth/fde.fth
+// against a synthetic Android 8.1 FDE disk (metadata crypt_mnt_ftr + aes-cbc-essiv:sha256 ext4 userdata)
+// and a wire-accurate Keymaster 1 QTI TA mock hooked into 'QSEE-SMC. Run ./build.sh first.
+const { spawn, execFileSync } = require('child_process');
+const crypto = require('crypto'), fs = require('fs');
+const { crc32 } = require('zlib');
+process.chdir(__dirname + '/../forth');
+const out = '../build/fde-', sleep = ms => new Promise(r => setTimeout(r, ms));
+const own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
+fs.mkdirSync('../build', { recursive: true });
+
+// 1. Build a minimal valid 4 KiB-block ext4 image (1 MiB = 256 blocks) containing /secret.bin (9001 bytes)
+function makeExt4(payload) {
+  const BS = 4096, BLOCKS = 256;
+  const img = Buffer.alloc(BLOCKS * BS);
+  // Superblock at offset 1024
+  const sb = img.subarray(1024, 2048);
+  sb.writeUInt32LE(32, 0x00);        // s_inodes_count
+  sb.writeUInt32LE(BLOCKS, 0x04);    // s_blocks_count_lo
+  sb.writeUInt32LE(0, 0x14);         // s_first_data_block (0 for 4K blocks)
+  sb.writeUInt32LE(2, 0x18);         // s_log_block_size (4096)
+  sb.writeUInt32LE(BLOCKS, 0x20);    // s_blocks_per_group
+  sb.writeUInt32LE(32, 0x28);        // s_inodes_per_group
+  sb.writeUInt16LE(0xEF53, 0x38);    // s_magic
+  sb.writeUInt16LE(256, 0x58);       // s_inode_size
+  sb.writeUInt32LE(0x42, 0x60);      // s_feature_incompat: FILETYPE(2) | EXTENTS(0x40)
+
+  // Block group descriptor 0 at block 1 (offset 4096): inode table at block 2
+  const bg = img.subarray(BS, BS + 32);
+  bg.writeUInt32LE(2, 8);            // bg_inode_table_lo = block 2
+
+  // Helper to write an extent-backed inode (1-based inode number) in block 2
+  function writeInode(ino, mode, size, startBlock, blockCount) {
+    const off = 2 * BS + (ino - 1) * 256;
+    const n = img.subarray(off, off + 256);
+    n.writeUInt16LE(mode, 0x00);
+    n.writeUInt32LE(size, 0x04);
+    n.writeUInt32LE(0x80000, 0x20);  // EXT4_EXTENTS_FL
+    // Extent header at +0x28 (12 bytes) + 1 leaf extent at +0x34 (12 bytes)
+    n.writeUInt16LE(0xF30A, 0x28);   // eh_magic
+    n.writeUInt16LE(1, 0x2A);        // eh_entries
+    n.writeUInt16LE(4, 0x2C);        // eh_max
+    n.writeUInt16LE(0, 0x2E);        // eh_depth = 0 (leaf)
+    n.writeUInt32LE(0, 0x34);        // ee_block = 0
+    n.writeUInt16LE(blockCount, 0x38); // ee_len
+    n.writeUInt16LE(0, 0x3A);        // ee_start_hi
+    n.writeUInt32LE(startBlock, 0x3C); // ee_start_lo
+  }
+
+  // Inode 2 = root directory (block 4), Inode 12 = /secret.bin (blocks 5..7)
+  writeInode(2, 0x41ED, BS, 4, 1);
+  const fileBlocks = Math.ceil(payload.length / BS);
+  writeInode(12, 0x81A4, payload.length, 5, fileBlocks);
+
+  // Root directory block 4: single entry "secret.bin" -> inode 12
+  const dir = img.subarray(4 * BS, 5 * BS);
+  const name = Buffer.from('secret.bin');
+  dir.writeUInt32LE(12, 0);          // inode
+  dir.writeUInt16LE(BS, 4);          // rec_len (rest of block)
+  dir.writeUInt8(name.length, 6);    // name_len
+  dir.writeUInt8(1, 7);              // file_type = EXT4_FT_REG_FILE (1)
+  name.copy(dir, 8);
+
+  // File contents at block 5
+  payload.copy(img, 5 * BS);
+  return img;
+}
+
+// 2. Reference Android 8.1 FDE encryption (KDF_SCRYPT_KEYMASTER = 5, aes-cbc-essiv:sha256)
+function essivEncrypt(dek, sector, plain) {
+  const h = crypto.createHash('sha256').update(dek).digest();
+  const sblk = Buffer.alloc(16);
+  sblk.writeBigUInt64LE(BigInt(sector), 0);
+  const eiv = crypto.createCipheriv('aes-256-ecb', h, null).setAutoPadding(false);
+  const iv = Buffer.concat([eiv.update(sblk), eiv.final()]);
+  const c = crypto.createCipheriv('aes-128-cbc', dek, iv).setAutoPadding(false);
+  return Buffer.concat([c.update(plain), c.final()]);
+}
+
+// Deterministic mock Keymaster TA sign: 8 blocks of HMAC-SHA256(hwKey, blob || toSign || i) = 256 bytes
+function mockKmSign(hwKey, blob, toSign) {
+  const chunks = [];
+  for (let i = 0; i < 8; i++) {
+    const m = crypto.createHmac('sha256', hwKey);
+    m.update(blob); m.update(toSign); m.update(Buffer.from([i]));
+    chunks.push(m.digest());
+  }
+  return Buffer.concat(chunks);
+}
+
+const PIN = '8026';
+const hwKey = Buffer.from('102132435465768798a9bacbdcedfe0f', 'hex');
+const kmBlob = Buffer.from('KM1-MOCK-KEYBLOB-NEXUS5X-BULLHEAD-0123456789ABCDEF');
+const salt = Buffer.from('a1b2c3d4e5f60718293a4b5c6d7e8f90', 'hex');
+const dek = Buffer.from('00112233445566778899aabbccddeeff', 'hex');
+const N_F = 10, R_F = 3, P_F = 1; // N=1024, r=8, p=2 (fast in QEMU; N=32768 already verified in fde-crypto.js)
+const N = 1 << N_F, r = 1 << R_F, p = 1 << P_F;
+
+// scrypt #1 -> pad (0x00 || ik1[32] || 0x00*223) -> mock KM sign -> scrypt #2 -> encrypt DEK
+const ik1 = crypto.scryptSync(PIN, salt, 32, { N, r, p, maxmem: 64 << 20 });
+const toSign = Buffer.alloc(256);
+ik1.copy(toSign, 1);
+const sig = mockKmSign(hwKey, kmBlob, toSign);
+const ik2 = crypto.scryptSync(sig, salt, 32, { N, r, p, maxmem: 64 << 20 });
+const kek = ik2.subarray(0, 16), iv = ik2.subarray(16, 32);
+const encDek = Buffer.concat([
+  crypto.createCipheriv('aes-128-cbc', kek, iv).setAutoPadding(false).update(dek),
+]);
+
+// Build payload & encrypted ext4 userdata
+const payload = Buffer.alloc(9001);
+for (let i = 0; i < payload.length; i++) payload[i] = (i * 37 + 11) & 255;
+const plainExt4 = makeExt4(payload);
+const encExt4 = Buffer.alloc(plainExt4.length);
+for (let s = 0; s < plainExt4.length / 512; s++) {
+  essivEncrypt(dek, s, plainExt4.subarray(s * 512, (s + 1) * 512)).copy(encExt4, s * 512);
+}
+
+// Build AOSP 8.1 struct crypt_mnt_ftr
+const ftr = Buffer.alloc(0xA00);
+ftr.writeUInt32LE(0xD0B5B1C4, 0x000);
+ftr.writeUInt16LE(1, 0x004);
+ftr.writeUInt16LE(3, 0x006);
+ftr.writeUInt32LE(0x90C, 0x008);
+ftr.writeUInt32LE(0, 0x00C);          // flags
+ftr.writeUInt32LE(16, 0x010);        // keysize
+ftr.writeBigUInt64LE(BigInt(encExt4.length / 512), 0x018);
+ftr.writeUInt32LE(0, 0x020);         // failed_decrypt_count
+ftr.write('aes-cbc-essiv:sha256', 0x024);
+encDek.copy(ftr, 0x068);
+salt.copy(ftr, 0x098);
+ftr.writeUInt8(5, 0x0BC);            // KDF_SCRYPT_KEYMASTER = 5
+ftr.writeUInt8(N_F, 0x0BD);
+ftr.writeUInt8(R_F, 0x0BE);
+ftr.writeUInt8(P_F, 0x0BF);
+kmBlob.copy(ftr, 0x0E8);
+ftr.writeUInt32LE(kmBlob.length, 0x8E8);
+
+// Build disk image: GPT (0..63), metadata (64..79), userdata (80..80+2047)
+const META_SEC = 64, DATA_SEC = 80, DATA_LEN = encExt4.length / 512;
+const disk = Buffer.alloc((DATA_SEC + DATA_LEN) * 512);
+const hdr = disk.subarray(512, 512 + 92);
+const ents = disk.subarray(1024, 1024 + 16384);
+function addPart(idx, first, last, name) {
+  const e = ents.subarray(idx * 128, (idx + 1) * 128);
+  e[0] = e[16] = idx + 1;
+  e.writeUInt32LE(first, 32);
+  e.writeUInt32LE(last, 40);
+  e.write(name, 56, 'utf16le');
+}
+addPart(0, META_SEC, META_SEC + 15, 'metadata');
+addPart(1, DATA_SEC, DATA_SEC + DATA_LEN - 1, 'userdata');
+hdr.write('EFI PART');
+hdr.writeUInt32LE(0x10000, 8);
+hdr.writeUInt32LE(92, 12);
+hdr.writeUInt32LE(1, 24);
+hdr.writeUInt32LE(2, 72);
+hdr.writeUInt32LE(128, 80);
+hdr.writeUInt32LE(128, 84);
+hdr.writeUInt32LE(crc32(ents), 88);
+hdr.writeUInt32LE(crc32(hdr), 16);
+ftr.copy(disk, META_SEC * 512);
+encExt4.copy(disk, DATA_SEC * 512);
+fs.writeFileSync(out + 'disk.img', disk);
+
+// 3. Forth test harness: RAM-backed drive + wire-accurate Keymaster 1 TA mock for 'QSEE-SMC
+const hexBytes = (name, b) => `CREATE ${name} ` + [...b].map(x => x.toString(16).toUpperCase() + ' C,').join(' ') + '\n';
+const wantHash = crypto.createHash('sha256').update(payload).digest('hex').toUpperCase();
+
+const mock = `HEX
+NATIVE-ON
+44000000 PHYS CONSTANT DISK-RAM
+: RAM-READ ( sector a u -- ) >R SWAP 9 LSHIFT DISK-RAM + SWAP R> MOVE ;
+VARIABLE DRIVE  ' RAM-READ DRIVE !
+: DRIVE-READ DRIVE @ EXECUTE ;
+\\ Minimal GPT PARTITION ( a u -- first sectors ), matches emmc.fth
+200 BUFFER P-SEC
+: P-MATCH ( name u entry -- f )
+  SWAP FOR OVER R@ 1- + C@ OVER 38 + R@ 1- 2* + W@ = 0= IF 2DROP R> DROP 0 EXIT THEN NEXT
+  NIP 38 + OVER 2* + W@ 0= ;
+: PARTITION ( a u -- first sectors )
+  2 0 BEGIN DUP 20 < WHILE
+    OVER 2 + P-SEC 200 DRIVE-READ
+    4 0 BEGIN DUP 4 < WHILE
+      DUP 7 LSHIFT P-SEC +
+      DUP 20 + @ IF 4DUP DROP ROT ROT P-MATCH IF
+        DUP 20 + @ SWAP 28 + @ OVER - 1+ >R >R 2DROP 2DROP 2DROP R> R> EXIT
+      THEN ELSE DROP THEN
+    1+ REPEAT DROP
+  1+ REPEAT 2DROP 2DROP 0 0 ;
+NATIVE-OFF
+`;
+
+// Wait: avoid 4DUP (not in forth-os) — keep PARTITION super simple with variables!
+const mockClean = `HEX
+NATIVE-ON
+44000000 PHYS CONSTANT DISK-RAM
+: RAM-READ ( sector a u -- ) >R SWAP 9 LSHIFT DISK-RAM + SWAP R> MOVE ;
+VARIABLE DRIVE  ' RAM-READ DRIVE !
+: DRIVE-READ DRIVE @ EXECUTE ;
+VARIABLE PN-A  VARIABLE PN-U  VARIABLE PN-E
+200 BUFFER P-SEC
+: P-MATCH ( entry -- f )
+  PN-E !
+  PN-U @ 0 BEGIN 2DUP > WHILE
+    DUP 2* PN-E @ 38 + + W@  OVER PN-A @ + C@ = 0= IF 2DROP 0 EXIT THEN
+  1+ REPEAT 2DROP  PN-E @ 38 + PN-U @ 2* + W@ 0= ;
+: PARTITION ( a u -- first sectors )
+  PN-U ! PN-A !
+  20 0 BEGIN 2DUP > WHILE
+    DUP 2 + P-SEC 200 DRIVE-READ
+    4 0 BEGIN 2DUP > WHILE
+      DUP 7 LSHIFT P-SEC +  DUP 20 + @ IF
+        DUP P-MATCH IF DUP 20 + @ SWAP 28 + @ OVER - 1+ >R >R 2DROP 2DROP R> R> EXIT THEN
+      THEN DROP
+    1+ REPEAT 2DROP
+  1+ REPEAT 2DROP 0 0 ;
+NATIVE-OFF
+`;
+
+const qseeMock = `HEX
+NATIVE-ON
+${hexBytes('HW-KEY', hwKey)}
+B000 BUFFER QSEE-TEST-RAM
+QSEE-TEST-RAM QSEE-BASE !
+2000000 FDE-WORK !
+
+\\ Wire-accurate Keymaster 1 QTI TA mock for 'QSEE-SMC ( a b c d kinds fn res -- err )
+VARIABLE MK-BLOB#  100 BUFFER MK-BLOB
+VARIABLE MK-IN#    200 BUFFER MK-IN
+VARIABLE MK-A  VARIABLE MK-B  VARIABLE MK-C  VARIABLE MK-D  VARIABLE MK-K  VARIABLE MK-FN  VARIABLE MK-RES
+VARIABLE MK-REQ  VARIABLE MK-RLEN  VARIABLE MK-RSP  VARIABLE MK-RSLEN
+CREATE MK-IDX 1 ALLOT
+
+: MK-OK ( r1 r2 r3 -- err ) MK-RES @ C + !  MK-RES @ 8 + !  MK-RES @ 4 + !  0 MK-RES @ !  0 ;
+: MK-FAIL ( code -- err ) -1 0 0 MK-OK DROP ;
+
+: MK-TA-CMD ( -- ok? )
+  MK-REQ @ @
+  DUP 200 = IF DROP                                    \\ KEYMASTER_GET_VERSION
+    0 MK-RSP @ !  1 MK-RSP @ 4 + !  1 MK-RSP @ 8 + !  1 MK-RSP @ C + !  0 MK-RSP @ 10 + ! -1 EXIT THEN
+  DUP 207 = IF DROP                                    \\ KEYMASTER_SET_VERSION
+    MK-REQ @ 4 + @ 100 = 0= IF -1 MK-RSP @ ! -1 EXIT THEN
+    0 MK-RSP @ ! -1 EXIT THEN
+  DUP 10F = IF DROP                                    \\ KEYMASTER_BEGIN
+    MK-REQ @ 4 + @ 2 = 0= IF -2 MK-RSP @ ! -1 EXIT THEN       \\ KM_PURPOSE_SIGN
+    MK-REQ @ 8 + @ 18 = 0= IF -3 MK-RSP @ ! -1 EXIT THEN
+    MK-REQ @ C + @ DUP 100 U< 0= IF DROP -4 MK-RSP @ ! -1 EXIT THEN
+    DUP MK-BLOB# !  MK-REQ @ 18 + MK-BLOB ROT BYTES
+    MK-REQ @ 14 + @ 2 = 0= IF -5 MK-RSP @ ! -1 EXIT THEN      \\ 2 params
+    MK-REQ @ 10 + @ MK-REQ @ +
+    DUP @ 20000005 = OVER 4 + @ 0= AND                        \\ KM_TAG_DIGEST = NONE
+    OVER C + @ 20000006 = AND SWAP 10 + @ 1 = AND 0= IF -6 MK-RSP @ ! -1 EXIT THEN
+    0 MK-RSP @ !  0 MK-RSP @ 8 + !  0 MK-RSP @ C + !
+    CAFEBABE MK-RSP @ 10 + !  12345678 MK-RSP @ 14 + !  1 MK-RSP @ 18 + !  -1 EXIT THEN
+  DUP 111 = IF DROP                                    \\ KEYMASTER_UPDATE
+    MK-REQ @ 4 + @ CAFEBABE =  MK-REQ @ 8 + @ 12345678 = AND 0= IF -7 MK-RSP @ ! -1 EXIT THEN
+    MK-RSP @ 8 + @ 14 = 0= IF -8 MK-RSP @ ! -1 EXIT THEN      \\ verify pre-filled rsp+8 = 0x14
+    MK-REQ @ 18 + @ DUP 201 U< 0= IF DROP -9 MK-RSP @ ! -1 EXIT THEN
+    DUP MK-IN# !  MK-REQ @ 14 + @ MK-REQ @ + MK-IN ROT BYTES
+    0 MK-RSP @ !  MK-IN# @ MK-RSP @ 10 + !  -1 EXIT THEN
+  DUP 112 = IF DROP                                    \\ KEYMASTER_FINISH
+    MK-REQ @ 4 + @ CAFEBABE =  MK-REQ @ 8 + @ 12345678 = AND 0= IF -A MK-RSP @ ! -1 EXIT THEN
+    MK-RSP @ 8 + @ 10 = 0= IF -B MK-RSP @ ! -1 EXIT THEN      \\ verify pre-filled rsp+8 = 0x10
+    0 MK-RSP @ !  10 MK-RSP @ 8 + !  100 MK-RSP @ C + !
+    8 0 BEGIN 2DUP > WHILE
+      DUP MK-IDX C!
+      HW-KEY 10 MAC[ MK-BLOB MK-BLOB# @ HASH MK-IN MK-IN# @ HASH MK-IDX 1 HASH
+      DUP 5 LSHIFT MK-RSP @ 10 + + ]MAC
+    1+ REPEAT 2DROP -1 EXIT THEN
+  DUP 113 = IF DROP 0 MK-RSP @ ! -1 EXIT THEN          \\ KEYMASTER_ABORT
+  DROP -10 MK-RSP @ ! -1 ;
+
+: MOCK-QSEE-SMC ( a b c d kinds fn res -- err )
+  MK-RES ! MK-FN ! MK-K ! MK-D ! MK-C ! MK-B ! MK-A !
+  MK-FN @ 32000103 = IF                                \\ TZ_OS_APP_LOOKUP_ID
+    MK-K @ 22 = 0= IF -1 MK-FAIL EXIT THEN
+    MK-B @ 9 =  MK-A @ PHYS S" keymaster" DROP 9 EQUAL? AND IF 42 EE01 0 MK-OK EXIT THEN
+    -1 0 0 MK-OK EXIT THEN
+  MK-FN @ 30000101 = IF                                \\ TZ_APP_QSAPP_SEND_DATA_ID
+    MK-K @ 885 = 0= IF -2 MK-FAIL EXIT THEN
+    MK-A @ 42 = 0= IF -3 MK-FAIL EXIT THEN
+    MK-B @ PHYS MK-REQ !  MK-C @ MK-RLEN !
+    MK-D @ PHYS DUP @ PHYS MK-RSP !  4 + @ MK-RSLEN !
+    MK-TA-CMD IF 0 0 0 MK-OK ELSE -4 MK-FAIL THEN EXIT THEN
+  -5 MK-FAIL ;
+
+' MOCK-QSEE-SMC 'QSEE-SMC !
+
+4000 BUFFER READ-BUF
+1000 BUFFER DIR-BUF
+20 BUFFER HASH-BUF
+: .HEX ( a u -- ) FOR COUNT DUP 4 RSHIFT 9 OVER < IF 7 + THEN 30 + EMIT F AND 9 OVER < IF 7 + THEN 30 + EMIT NEXT DROP ;
+: EXT-MOUNT ( -- ok? ) S" userdata" PARTITION VOL# ! VOL ! -1 META# ! EXT? ;
+: READ-SECRET ( -- )
+  EXT-MOUNT 0= IF -1 . EXIT THEN
+  2 EXT-OPEN  0 EXT-RUN DROP DIR-BUF 1000 VOL-READ
+  DIR-BUF EXT-ENTRY 0= IF -2 . EXIT THEN DROP
+  FILE-NAME# @ A =  FILE-NAME @ S" secret.bin" DROP A EQUAL? AND 0= IF -3 . EXIT THEN
+  ID @ EXT-OPEN  SIZE @ DUP .
+  0 EXT-RUN DROP READ-BUF SIZE @ VOL-READ
+  READ-BUF SIZE @ HASH-BUF SHA256  HASH-BUF 20 .HEX ;
+: ANY-NZ ( acc a u -- acc' ) FOR DUP C@ ROT OR SWAP 1+ NEXT DROP ;
+: CHECK-WIPED ( -- f )
+  0  FDE-ESSIV ESSIV-SIZE ANY-NZ  FDE-FTR A00 ANY-NZ  0= ;
+NATIVE-OFF
+`;
+
+fs.writeFileSync(out + 'a.fth', '0 VP !\n' + mockClean);
+fs.writeFileSync(out + 'b.fth', 'NATIVE-ON\n');
+fs.writeFileSync(out + 'c.fth', 'NATIVE-OFF\n' + qseeMock);
+
+execFileSync('node', ['../tools/cross.js', out + 'forth',
+  ...'core.fth boot.fth arm64.fth lang.fth virt.fth console.fth trap.fth stitch64.fth stitch.fth'.split(' '),
+  out + 'a.fth', 'ext4.fth', out + 'b.fth', '../web/crypto.fth', '../web/crypto64.fth',
+  'fdecryp.fth', 'qsee.fth', 'fde.fth', out + 'c.fth', 'start.fth'],
+  { stdio: 'inherit' });
+const vm = Buffer.alloc(4096); fs.readFileSync('../build/bootvm64').copy(vm);
+fs.writeFileSync(out + 'img', Buffer.concat([vm, fs.readFileSync(out + 'forth')]));
+
+const q = spawn('qemu-system-aarch64', ['-M', 'virt,gic-version=2', '-m', '256',
+  ...(own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53', '-accel', 'tcg']),
+  '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio',
+  '-kernel', out + 'img',
+  '-device', `loader,file=${out}disk.img,addr=0x44000000,force-raw=on`], { timeout: 120000 });
+let got = '', failed = 0;
+q.stdout.on('data', d => got += d); q.stderr.on('data', d => process.stderr.write(d));
+
+(async () => {
+  for (const end = Date.now() + 5000; Date.now() < end && !got.includes('\n'); await sleep(30));
+  await sleep(200);
+  if (got.includes('?') || !got.includes('\n')) console.log('BOOT:', JSON.stringify(got));
+  else console.log('BOOT ok:', JSON.stringify(got.slice(0, 120)));
+  const say = async (line, check, label) => {
+    const n = got.length, t0 = Date.now();
+    q.stdin.write(line + '\r');
+    for (const end = Date.now() + 8000; Date.now() < end && !/ ok\r\n|\?\r\n|\^C|fault/.test(got.slice(n + line.length)); await sleep(10));
+    await sleep(15);
+    const r = got.slice(n).replace(/\r/g, '').replace(line, '').replace(/ ok\n$/, '').trim();
+    const ok = check === null ? true : check instanceof RegExp ? check.test(r) : r === check;
+    failed |= !ok;
+    if (label || !ok) console.log(ok ? 'ok  ' : 'FAIL', `fde: ${label || line} (${Date.now() - t0} ms)` + (ok ? '' : `\n  got:  ${r}\n  want: ${check}`));
+    return r;
+  };
+
+  await say('HEX', '');
+  await say('FDE-META', /FDE v1 \.3 size=90C.*cipher=aes-cbc-essiv:sha256.*kdf=5 N=1<<A r=1<<3 p=1<<1 km_blob=32/s, 'FDE-META parses metadata header');
+  await say('CHECK-WIPED .', '-1', 'FDE-META wipes footer after print');
+  await say('KM-OPEN . KM-APP @ .', '-1 42', 'QSEE-LOOKUP finds keymaster TA');
+  await say('KM-VERSION . . . . .', '0 1 1 1 0', 'KEYMASTER_GET_VERSION wire protocol');
+  await say('KM-SET-VER .', '0', 'KEYMASTER_SET_VERSION wire protocol');
+
+  // Before unlock: userdata is ciphertext, ext4 must fail
+  await say('EXT-MOUNT .', '0', 'locked userdata rejected by ext4');
+
+  // Wrong PIN must fail and leave everything wiped & locked
+  await say('S" 0000" FDE-UNLOCK .', '0', 'wrong PIN rejected');
+  await say('CHECK-WIPED .', '-1', 'keys wiped after wrong PIN');
+  await say('EXT-MOUNT .', '0', 'userdata still locked after wrong PIN');
+
+  // Right PIN must unlock via scrypt #1 -> QSEE Keymaster TA -> scrypt #2 -> DEK unwrap -> ext4 superblock verify
+  await say('S" 8026" FDE-UNLOCK .', '-1', 'correct PIN unlocks FDE volume');
+  await say('READ-SECRET', `2329 ${wantHash}`, 'ext4 reads 9001-byte /secret.bin byte-for-byte');
+
+  // Lock must restore DRIVE and wipe all keys
+  await say('FDE-LOCK CHECK-WIPED .', '-1', 'FDE-LOCK wipes all key material');
+  await say('EXT-MOUNT .', '0', 'userdata unreadable after FDE-LOCK');
+
+  q.kill();
+  process.exit(failed);
+})();
