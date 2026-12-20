@@ -194,11 +194,15 @@ VARIABLE WEB#
 
 \ --- all of it: WIFI asks which network and its password, on the phone's own keyboard ---
 CREATE PASSWORD 40 ALLOT
-VARIABLE UP?                                      \ it can be started only once per boot
+VARIABLE UP?
 : WIFI-UP  ( -- ok? ) \ the chip, with the firmware of the phone's Android
-  UP? @ IF WLAN-LEAVE -1 EXIT THEN
+  UP? @ IF WELL? IF WLAN-LEAVE -1 EXIT THEN THEN  0 JOINING !
   ANDROID-PARTS 0= IF 0 EXIT THEN  RPM-ON 0= IF 0 EXIT THEN
   WIFI-BOOT IF WLAN-ON ELSE 0 THEN  DUP UP? ! ;
+: ONLINE?  ( -- f ) \ if we had an address: still there? If not, joins again with the same key
+  OUR-IP @ 0= IF 0 EXIT THEN
+  JOINING @ IF WELL? IF GATEWAY @ PING 0< 0= IF -1 EXIT THEN THEN THEN
+  WIFI-UP 0= IF 0 EXIT THEN  2 FOR WLAN-AGAIN 0= IF R> DROP NET-ON EXIT THEN NEXT 0 ;
 : ASK      ( a max -- n ) \ typed, but neither shown nor sent over USB
   OVER + OVER >R BEGIN KEY DUP D = OVER A = OR 0= WHILE               ( a end c )
     DUP 8 = OVER 7F = OR IF DROP OVER R@ SWAP U< IF SWAP 1- SWAP 8 EMIT SPACE 8 EMIT THEN

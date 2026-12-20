@@ -367,8 +367,10 @@ number and a password, and gets an address. The password shows as stars and neve
 pcie.fth turns the port on; wifi.fth starts the chip with the firmware of the installed Android
 and scans; wlan.fth joins; wpa.fth has the key arithmetic; net.fth has ARP, DHCP, ping, DNS and
 one TCP connection, as a client. The chip encrypts, the four messages about keys are ours.
-Limits: open networks, or WPA2 with a password and AES; rates up to 54 Mbit/s; the chip starts
-once per boot. Its buffers are at 3A40000 to 3AC0000. Source: Linux's ath10k.
+Limits: open networks, or WPA2 with a password and AES; rates up to 54 Mbit/s; the link to
+the chip comes up once per boot, the chip itself can be started again. While joined, call WLAN-DO often, also
+while waiting for a key: else the access point drops us within 30 seconds and the firmware crashes within a
+minute. /wifi.fth leaves the network when it ends, and joins again at its next start. Its buffers are at 3A40000 to 3AC0000. Source: Linux's ath10k.
 
 From the same kernel source, Mesa's freedreno (registers of the a4xx) and Google's contexthub.
 
@@ -466,7 +468,7 @@ On the disk they are in `new` and `sys`. Nothing of them runs unless it is opene
 
 USB host waits until the core is stable and there is a safe mode to boot and recover: see SAFE-MODE.md.
 
-A program's words are forgotten when it ends, but a radio chip starts only once. So `phone/sys/reside.fth`
+A program's words are forgotten when it ends, but a radio chip goes on, and takes seconds to start. So `phone/sys/reside.fth`
 keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to
 physical 14000000..14400000.
 

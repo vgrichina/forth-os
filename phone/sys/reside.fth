@@ -1,5 +1,5 @@
 \ reside.fth: keeps the words of a driver when the program that loaded it ends. The commander
-\ forgets a program's words, but a radio chip can be started only once per boot, and goes on
+\ forgets a program's words, but a radio chip takes long to start, and goes on
 \ writing to memory. There are houses of 1 MB each from 2A00000, above Quake and below the
 \ screen. House 0 is Wi-Fi's, 1 Bluetooth's. Who lives there is noted in the first sector of the
 \ disk: that is in memory, too, and fresh after each boot.

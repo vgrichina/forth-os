@@ -131,8 +131,8 @@ VARIABLE CHIP-VERSION
 : BMI-DATA ( a n -- ) ROUND4 >R 0 OUT-BUF BMI# @ + R@ 4 / CELLS> R> BMI# +! ;
 : RUN-IT   ( n address -- result ) 4 BMI[ BMI, BMI, ]BMI? 4 = IF @ ELSE DROP -1 THEN ;
 
-: WIFI-CHIP ( -- ok? ) \ power, link, reset, and a first talk
-  PCIE-ON 0= IF 0 EXIT THEN  WAKE 0= IF 0 EXIT THEN
+: WIFI-CHIP ( -- ok? ) \ power and link, only once per boot; reset, and a first talk
+  PCIE-STEP @ 5 < IF PCIE-ON 0= IF 0 EXIT THEN THEN  WAKE 0= IF 0 EXIT THEN
   RESET-CHIP 0= IF 0 EXIT THEN  CONFIGURE 0= IF 0 EXIT THEN  TARGET? ;
 
 \ --- its firmware ---

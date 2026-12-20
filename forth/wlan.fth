@@ -190,6 +190,7 @@ VARIABLE JOINED
 
 : WLAN-DO  ( -- ) \ whatever has come; call it often
   TAKE-ALL  EAPOL# @ IF ANSWER-KEYS 0 EAPOL# ! THEN ;
+: WELL?    ( -- f ) 3A028 WL @ 3 AND 2 = ;        \ 1: its firmware crashed, as when nobody takes its messages
 : WLAN-ON  ( -- ok? ) \ after WIFI-BOOT, once; it hears nothing before HTT-ON
   ['] JOIN-FRAME ON-FRAME !  ['] EAPOL-IN ON-EAPOL !
   HTT-ON CHANNELS! AND STATION AND
@@ -200,15 +201,17 @@ VARIABLE JOINED
   BSSID C0 TX[ 300 T,, ]MANAGE 32 MS TAKE-ALL
   5007 CMD[ 5E TAG[ 0 W, ]TAG ]CMD  5006 CMD[ 5D TAG[ 0 W, ]TAG 5002 AWAITED ! ]CMD 2DROP 3E8 HEAR-IT DROP
   6002 CMD[ 62 TAG[ 0 W, BSSID, ]TAG ]CMD DROP  0 JOINING !  0 KEYED ! 0 JOINED ! ;
-: WLAN-JOIN ( password n entry -- why ) \ 0 is success
-  WLAN-LEAVE  DUP JOINING !  BSSID 2 CELLS>  BSSID 4 + DUP @ FFFF AND SWAP !
-  ?SAFE IF ?SAFE 2 AND 0= IF 2DROP 9 EXIT THEN
-    JOINING @ 14 + JOINING @ 10 + @ PMK! OUR-RSN! SNONCE! ELSE 2DROP THEN
+CREATE LAST-NET 40 ALLOT                          \ entry of the one we joined last
+: WLAN-AGAIN ( -- why ) \ joins that, with the key in PMK; 0 is success
+  WLAN-LEAVE  LAST-NET DUP JOINING !  BSSID 2 CELLS>  BSSID 4 + DUP @ FFFF AND SWAP !
+  ?SAFE IF ?SAFE 2 AND 0= IF 9 EXIT THEN OUR-RSN! SNONCE! THEN
   0 KEYED ! 0 JOINED ! 0 EAPOL# ! -1 THROWN !
   TUNE-IN 0= IF 1 EXIT THEN  WITH-IT 0= IF 2 EXIT THEN
   SAY-AUTH 0= IF 3 EXIT THEN  SAY-ASSOC 0= IF 4 EXIT THEN
   ASSOCIATED 0= IF 5 EXIT THEN  ?SAFE 0= IF -1 JOINED ! 0 EXIT THEN
   1388 FOR WLAN-DO JOINED @ IF R> DROP 0 EXIT THEN 1 MS NEXT 6 ;
+: WLAN-JOIN ( password n entry -- why )
+  DUP LAST-NET 10 CELLS>  34 + @ 2 AND IF LAST-NET 14 + LAST-NET 10 + @ PMK! ELSE 2DROP THEN  WLAN-AGAIN ;
 
 \ --- from the phone's own storage: the firmware of the installed Android. Needs files.fth ---
 1000000 CONSTANT WIFI-FILES                       \ where they go, 100000 each
