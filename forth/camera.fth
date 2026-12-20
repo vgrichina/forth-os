@@ -83,7 +83,7 @@ VARIABLE CCI-Q
   7 CCI,  CCI-Q @ 500 = IF 108 CCI, THEN
   CCI-Q @ C004 + CAM@ CCI-Q @ CCI!  8 CCI!
   CCI-FAILS OR CC0C COMES  CCI-CLEAR  CCI-SAID @ CCI-FAILS AND 0= AND
-  DUP 0= IF CCI-RESET THEN S" The sensor does not answer" ?EYE ;
+  DUP 0= IF CCI-SAID @ CCI-RESET CCI-SAID ! THEN S" The sensor does not answer" ?EYE ;
 : >CCI      ( register command -- n ) OVER FF AND 10 LSHIFT OR SWAP FF00 AND OR ;
 : EYE@      ( register -- c )
   1 CCI[  2B >CCI CCI,  1A CCI,  1000 8 ]CCI
@@ -104,7 +104,8 @@ VARIABLE CCI-Q
   0 EYE-LIVES  1 F EYE-PIN  0 13 EYE-PIN  0 14 EYE-PIN
   0 EYE-LOADS DROP  LDOA E REG-OFF DROP  LDOA A REG-OFF DROP  LDOA 1D REG-OFF DROP ;
 : EYE-ID    ( -- n ) 300A EYE@ 8 LSHIFT 300B EYE@ OR ;
-\ Register * 100 + value, to a 0. First what its maker gave to Linux
+\ Register * 100 + value, to a 0. Linux writes 1 to 103, a reset, before; pin 68 does that here.
+\ First what its maker gave to Linux
 CREATE EYE-SETUP
   3016F0 , 3017F0 , 3018F0 , 302201 , 302844 , 309802 , 309919 , 309A02 , 309B01 ,
   309C00 , 30A0D2 , 30A201 , 30B200 , 30B383 , 30B403 , 30B504 , 30B601 , 308001 ,
@@ -135,7 +136,7 @@ VARIABLE EYE-LIGHT   4000 EYE-LIGHT !  \ lines that a pixel collects light, time
   R@ 4 LSHIFT FF AND 3502 EYE!  R@ 4 RSHIFT FF AND 3501 EYE!  R> C RSHIFT 3500 EYE! ;
 : EYE-START ( pattern -- )         \ 0 the world, 80 bars
   EYE-ID 5690 = S" This is no OV5693" ?EYE
-  1 103 EYE!  A MS  EYE-SETUP BEGIN DUP @ WHILE DUP @ DUP FF AND SWAP 8 RSHIFT EYE! 4 + REPEAT DROP
+  EYE-SETUP BEGIN DUP @ WHILE DUP @ DUP FF AND SWAP 8 RSHIFT EYE! 4 + REPEAT DROP
   5E00 EYE!  EXPOSE  10 EYE-LIT+  1 100 EYE! ;
 
 \ --- the way to memory ---
@@ -202,8 +203,10 @@ CREATE VFE-SETUP LIST[
   A06436 88A0 CAM!  FFFFFEFF A248 CAM!  PHY-REST SET-LIST
   80000000 10028 CAM!  100 1002C CAM!  7FFFFFFF 10030 CAM!  FEFFFEFF 10034 CAM!  1 10024 CAM!
   1 102C0 CAM!  100 1003C COMES DROP  0 102C0 CAM! ;
-CREATE GENERATOR LIST[             \ in the CSID: lines of bytes that count up
-  FE7FE000 88A4 , ,  EYE-LINE 10 LSHIFT EYE-LINES OR 88AC , ,  2B 88B0 , ,  0 88B4 , ,  A06437 88A0 , ,  ]LIST
+\ In the CSID: lines of bytes that count up. They come on four lanes whatever we have: with two, every other
+\ byte is lost, the packets' heads too, so no line and no picture ever ends and the VFE writes on and on
+CREATE GENERATOR LIST[
+  32103 8804 , ,  FE7FE000 88A4 , ,  EYE-LINE 10 LSHIFT EYE-LINES OR 88AC , ,  2B 88B0 , ,  0 88B4 , ,  A06437 88A0 , ,  ]LIST
 
 \ --- all on, all off ---
 -1 CONSTANT INSIDE                 \ instead of a sensor's pattern

@@ -44,7 +44,8 @@ VARIABLE FIFO#N  20 BUFFER FIFO
   2DROP ;
 : FLOWS? ( -- f )
   NO-PICTURE @ 0=  A248 SIM + @ FFFFFDFF = AND
-  88A0 SIM + @ A06437 =  WORLD 100 + C@ 1 = B544 SIM + @ F = AND  OR AND ;
+  88A0 SIM + @ A06437 = 8804 SIM + @ 32103 = AND      \ the generator has four lanes, the sensor two
+  WORLD 100 + C@ 1 = B544 SIM + @ F = AND 8804 SIM + @ 43201 = AND  OR AND ;
 : CAM@ ( offset -- n )
   DUP 10038 = IF FLOWS? IF 100 10038 SIM+ THEN THEN
   DUP 10268 = IF DUP SIM + DUP @ 1 XOR SWAP ! THEN

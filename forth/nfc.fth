@@ -46,8 +46,8 @@ CREATE NFC-HEAD 4 ALLOT   CREATE NFC-KEPT 20 ALLOT
   NFC-KEPT NFC-KEEP OVER + ROT        ( to end n )
   FOR R@ 1 = NFC-BYTE@  >R 2DUP < IF OVER R> SWAP C! ELSE R> DROP THEN  SWAP 1+ SWAP NEXT
   2DROP NFC-STOP ;
-: NFC-WAIT ( ms -- news? )
-  FOR NFC-IRQ NFC-WIRE IF R> DROP -1 EXIT THEN 1 MS NEXT 0 ;
+: NFC-WAIT ( ms -- news? ) \ the wire stays high for a moment after the last news was read
+  FOR NFC-IRQ NFC-WIRE 1 MS NFC-IRQ NFC-WIRE AND IF R> DROP -1 EXIT THEN NEXT 0 ;
 : NFC-ASK  ( packet -- status )   \ 0: done. A packet here starts with its size
   DUP COUNT NFC-SEND 1+
   8 FOR 3E8 NFC-WAIT IF NFC-GET THEN

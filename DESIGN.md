@@ -451,13 +451,14 @@ LOUDER in `louder.fth` the volume, in dB, for all programs, never above the 16 d
 
 ### Not tried on the phone yet
 
-`nap.fth` (light off, CPU asleep), `heat.fth`, `cores.fth` and `smp.fth` (the other five cores) have only run
+`nap.fth` (light off, CPU asleep), `cores.fth` and `smp.fth` (the other five cores) have only run
 on the emulator, against fake registers made from reading the kernel's source. Half way:
 
 - `bt.fth`: the chip starts, takes its firmware and says 4.2; no scan yet.
-- `nfc.fth`: the chip answers and looks for tags; none was read yet.
-- `camera.fth`: the sensor says who it is, and the chip's own pattern reaches memory, but the writer does not
-  see where a picture ends. It runs on until the SMMU stops it at the end of its 4 MB.
+- `nfc.fth`: the chip answers and looks for tags to the end; none was read yet.
+- `camera.fth`: the sensor says who it is, and the chip's own pattern arrives in memory whole, picture by
+  picture (RAMP? 176FFF). That generator sends on four lanes, the sensor on two. Setting up the sensor still
+  fails at a write, so no picture from it has been seen.
 
 On the disk they are in `new` and `sys`. Nothing of them runs unless it is opened.
 
