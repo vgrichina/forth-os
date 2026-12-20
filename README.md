@@ -122,6 +122,7 @@ parser and a text mode; TLS itself is not finished. Only tested on the emulators
 - [DESIGN.md](DESIGN.md) explains how it all works, file by file.
 - [SAFE-MODE.md](SAFE-MODE.md): starting and recovering when a driver fails.
 - [BROWSER.md](BROWSER.md): the browser and HTTPS.
+- [WEB.md](WEB.md): JavaScript as a third platform: `node test/js.js` builds it, `node vm/js.js build/js.img` gives a prompt.
 - [SPEECH.md](SPEECH.md): listening and speaking with two small networks, a design.
 
 Most of the code was written by Claude, some of it from inside the box.

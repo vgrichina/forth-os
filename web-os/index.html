@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<!-- Forth in a page. Everything else is in vm/js.js and, as Forth source, in js.img: node test/js.js builds it -->
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'unsafe-inline'">
+<title>forth-os</title>
+<style>
+  body { background: #000; color: #ccc; font: 16px/1.2 monospace }
+  pre::after { content: '\2588' }
+</style>
+<pre>No Forth yet. If this stays: the server has to send the headers
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+and build/js.img must be there.</pre>
+<script src="../vm/js.js" data-image="../build/js.img"></script>
