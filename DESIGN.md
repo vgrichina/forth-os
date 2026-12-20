@@ -434,6 +434,13 @@ x86 code. Changes are gone after a restart.
 `nctap.fth` turns a finger into a key, TAP-KEY, for programs that have turned ECHO off; the commander
 gets F1 and runs POINT, which finds the file under TAP-CELL.
 
+### The sensor monitor
+
+`phone/sensors.fth` shows every sensor and the battery until a tap. A sensor that fails only loses its line.
+The gauge (`light.fth`) lends its memory after 1.3 seconds, so the monitor asks and looks again later.
+The magnetism is not corrected for the phone's own metal. The torch and the coloured light in `light.fth`
+have only run on the emulator.
+
 ### Forth while programs run
 
 `remote.fth` evaluates each line typed over USB whenever the running program asks for input, and answers

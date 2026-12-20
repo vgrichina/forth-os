@@ -8,11 +8,17 @@ forth-os on a Nexus 5X
   vader.fth     the Imperial March, on the speaker and the vibration motor
   tracker.fth   music tracker with a demo song, a tap stops and starts it
   ball.fth      a ball that rolls as you tilt the phone
+  sensors.fth   all the phone feels: tilt, magnetism, height, light, battery
   cube.fth      drawn by the GPU
   doom.fth      left half walks, right half fires, buttons at the right edge
   quake.fth     left half walks, right half turns, jump and fire at the right edge;
                 menu at the top right, with Quit in it
-  games         snake and rogue: they need the keyboard
+  games         cogward, asteroid and embers: the left half is a stick for the arrow
+                keys, the right half fires, keys at the right edge. Snake and
+                rogue need the keyboard
+  teapot.fth    the same stick turns it; mandel.fth: the stick moves
+  paint.fth     draw with a finger
+  orbs.fth      a ray tracer at work
 
 Type any Forth below the panels or, after F10, at the prompt:
 

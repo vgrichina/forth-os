@@ -6,7 +6,8 @@ The running system is the place to work, on the PC and on the phone. Try a word 
 at what it did, change it, go on. Do not write all the code first and then load an image to see.
 
 - Load changed files into the running system: over USB on the phone, over serial or the disk on the
-  PC. A restart throws away its state, and somebody may be using it.
+  PC. A restart throws away its state, and somebody may be using it. For the phone:
+  `node tools/send.js forth/x.fth=/sys/x.fth` sends files, `node tools/look.js` shows its text screen.
 - Boot a new image only when the boot system itself changes (the VM, core.fth, the boot text, the
   memory map, drivers that cannot be loaded again), after a hang, or to test the image as such.
 - Whatever runs, the REPL stays reachable. On the phone a line typed over USB goes to Forth also

@@ -21,7 +21,7 @@ cd ..
 
 put() { d=$1; shift; for f; do [ ! -f "$f" ] || files="$files $d/=$f"; done; }
 files="$(ls phone/*.fth) phone/readme.txt disk/hello.fth disk/demo.mod disk/teapot.fth disk/mandel.fth disk/paint.fth disk/orbs.fth"
-put sys phone/sys/*.fth build/nc/write.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
+put sys phone/sys/*.fth forth/light.fth build/nc/write.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
 put games phone/games/*.fth disk/games/snake.fth disk/games/rogue.fth disk/games/cogward.fth disk/games/coggfx.fth disk/games/embers.fth
 put doom phone/doom/*.fth $(ls doom/*.fth | grep -v -e /doom.fth -e x86 -e pc.fth) forth/gpudoom.fth build/doom1.wad   # not the PC's part
 put quake phone/quake/*.fth quake/*.fth build/quake/pak0.pak
