@@ -349,6 +349,26 @@ ext4 and FAT partitions by name, so that drivers can use the firmware of the ins
 
     S" vendor/firmware/a420_pm4.fw" 1000000 100000 LOAD-FILE .     bytes read, or -1
 
+A path can also start with `PARTUUID=` and the GPT partition GUID, or `UUID=` and
+the ext4 filesystem UUID. Use the canonical 8-4-4-4-12 hex spelling, in either case.
+These selectors survive a label change or a change of partition slot. Filesystem UUID
+lookup probes partition superblocks and rejects duplicate matches.
+
+    DISK-GUID TYPE CR
+    S" vendor" EXT4-UUID TYPE CR
+    S" PARTUUID=00112233-4455-6677-8899-aabbccddeeff/media/sample/data.bin" FILE-SIZE .
+
+`GPT-COUNT` counts slots. `GPT-ENTRY` takes a zero-based slot and returns its entry
+address or zero for an unused or missing slot. Pass a valid entry to `PART-TYPE`,
+`PART-GUID` or `PART-SPAN`. Copy identifier text before asking for another ID.
+Entries remain valid until the next table read.
+
+With a known drive size, call `GPT-LOAD ( sectors -- ok? )` to validate the primary
+table and try the backup on validation failure. Ordinary path lookup loads the
+primary table on demand. Reload when replacing media behind the same drive word.
+The reader accepts 512-byte sectors, up to 128 entries of 128 bytes and 32-bit
+sector addresses. Run `node test/gpt.js` with Node 22+ and mke2fs on PATH.
+
 tools/pull.js copies partitions to the computer, with a checksum for each piece. FAT32, 64-bit
 ext4 and files in very many pieces are untested.
 

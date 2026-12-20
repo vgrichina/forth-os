@@ -1,5 +1,5 @@
 \ emmc.fth: Nexus 5X: the flash storage, for reading only. An eMMC chip on Qualcomm's
-\ version of a standard SD host controller (SDHCI). Then partitions by name.
+\ version of a standard SD host controller (SDHCI). Then GPT partitions by label or GUID.
 \ All commands go through MMC, which knows no command that writes or erases.
 HEX
 LATEST @                           \ all from here to MMC-READ gets hidden: names are short
@@ -124,35 +124,115 @@ VARIABLE DRIVE  ' MMC-READ DRIVE ! \ a test puts its own word here
 CODE CRC-ON 28C102E1 8B010281 710022D6 54000083 F8408422 9AC24C00 17FFFFFC 310022D6 540000A0 38401422 1AC24000 710006D6 17FFFFFC 2A0003F6 ;
 : CRC32   ( a u -- n ) >R >R -1 R> R> CRC-ON -1 XOR ;
 
-\ --- partitions: a GPT ---
+\ Canonical UUID text, valid until the next conversion. GPT stores the first
+\ three fields little endian. Filesystem UUIDs already have display order.
+24 BUFFER UUID-TEXT
+: UUID-HEX ( n -- c ) F AND DUP A < IF 30 ELSE 61 A - THEN + ;
+: UUID-STRING ( bytes gpt? -- a u )
+  >R UUID-TEXT 0 BEGIN DUP 10 < WHILE           ( bytes out i )
+    DUP 4 = OVER 6 = OR OVER 8 = OR OVER A = OR IF
+      SWAP 2D OVER C! 1+ SWAP THEN
+    DUP R@ IF DUP 4 < IF 3 XOR ELSE DUP 8 < IF 1 XOR THEN THEN THEN
+    >R >R OVER R> SWAP R> + C@                   ( bytes out i byte )
+    SWAP >R OVER >R DUP 4 RSHIFT UUID-HEX R@ C!
+    UUID-HEX R> 1+ C! 2 + R> 1+
+  REPEAT DROP 2DROP R> DROP UUID-TEXT 24 ;
+: ID-PREFIX? ( a u prefix n -- f )
+  >R SWAP R@ 24 + = IF R> SAME? ELSE R> DROP 2DROP 0 THEN ;
+: ID-ZERO? ( a -- f ) 0 4 FOR OVER @ OR SWAP 4 + SWAP NEXT NIP 0= ;
+
+\ --- partitions: 512-byte sectors and 128-byte entries ---
+VARIABLE #PARTS 0 #PARTS !
 LATEST @
-200 BUFFER GPT                     \ its header
-4000 BUFFER ENTRIES                \ 80 each: kinds, first sector 20, last 28, name 38
-VARIABLE #PARTS  0 #PARTS !
-: GPT?    ( -- f ) \ read it, and check both sums
-  1 GPT 200 DRIVE-READ
-  GPT @ 20494645 = GPT 54 + @ 80 = AND GPT 50 + @ 81 < AND 0= IF 0 EXIT THEN
-  GPT 48 + @ ENTRIES 4000 DRIVE-READ
-  GPT 10 + @ 0 GPT 10 + !  GPT DUP C + @ CRC32 OVER GPT 10 + !  =
-  ENTRIES GPT 50 + @ 80 * CRC32 GPT 58 + @ = AND ;
+200 BUFFER GPT
+4000 BUFFER ENTRIES
+VARIABLE GPT-DRIVE
+: ENTRY ( i -- entry ) 80 * ENTRIES + ;
+: USED? ( entry -- f ) ID-ZERO? 0= ;
+: SPAN ( entry -- sector sectors ) DUP 20 + @ SWAP 28 + @ OVER - 1+ ;
+: VALID-PART? ( entry -- f )
+  DUP USED? 0= IF DROP -1 EXIT THEN
+  DUP 10 + ID-ZERO? OVER 24 + @ OR OVER 2C + @ OR IF DROP 0 EXIT THEN
+  DUP 20 + @ SWAP 28 + @
+  OVER GPT 28 + @ U< OVER GPT 30 + @ SWAP U< OR >R SWAP U< R> OR 0= ;
+: DISTINCT? ( a b -- f ) \ no overlapping extents or repeated unique IDs
+  DUP USED? 0= IF 2DROP -1 EXIT THEN
+  OVER 20 + @ OVER 28 + @ SWAP U<
+  >R OVER 28 + @ OVER 20 + @ U< R> OR 0= IF 2DROP 0 EXIT THEN
+  10 + SWAP 10 + 4 FOR 2DUP @ SWAP @ = 0= IF R> DROP 2DROP -1 EXIT THEN
+    4 + SWAP 4 + SWAP NEXT 2DROP 0 ;
+: VALID-TABLE? ( -- f )
+  GPT 50 + @ 0 BEGIN 2DUP > WHILE
+    DUP ENTRY VALID-PART? 0= IF 2DROP 0 EXIT THEN
+    DUP ENTRY USED? IF
+      DUP ENTRY OVER FOR DUP R@ 1- ENTRY DISTINCT? 0= IF
+        R> DROP DROP 2DROP 0 EXIT THEN NEXT DROP
+    THEN 1+ REPEAT 2DROP -1 ;
+: GPT-HEADER? ( -- f )
+  GPT @ 20494645 = GPT 4 + @ 54524150 = AND
+  GPT 8 + @ 10000 = AND GPT C + @ 5C 201 WITHIN AND
+  GPT 14 + @ 0= AND GPT 54 + @ 80 = AND GPT 50 + @ 1 81 WITHIN AND
+  0= IF 0 EXIT THEN
+  GPT 10 + @ 0 GPT 10 + ! GPT GPT C + @ CRC32 OVER GPT 10 + ! = ;
+: GPT-LAYOUT? ( -- f ) \ reject LBAs outside the drive interface before any table read
+  GPT 1C + @ GPT 24 + @ OR GPT 2C + @ OR GPT 34 + @ OR GPT 4C + @ OR IF 0 EXIT THEN
+  GPT 38 + ID-ZERO? IF 0 EXIT THEN
+  GPT 30 + @ GPT 28 + @ U< IF 0 EXIT THEN
+  GPT 28 + @ 22 U< IF 0 EXIT THEN
+  GPT 18 + @ 1 = IF GPT 20 + @ ELSE GPT 18 + @ THEN
+  DUP GPT 30 + @ U< SWAP GPT 30 + @ - 21 U< OR IF 0 EXIT THEN
+  GPT 50 + @ 3 + 2 RSHIFT >R
+  GPT 18 + @ 1 = IF
+    GPT 48 + @ 2 U< IF R> DROP 0 EXIT THEN
+    GPT 48 + @ GPT 28 + @ U< GPT 28 + @ GPT 48 + @ - R@ U< 0= AND
+  ELSE
+    GPT 20 + @ 1 =
+    GPT 30 + @ GPT 48 + @ U< AND GPT 48 + @ GPT 18 + @ U< AND
+    GPT 18 + @ GPT 48 + @ - R@ U< 0= AND
+  THEN R> DROP ;
+: GPT-AT ( lba last-or-zero -- f )
+  >R DUP GPT 200 DRIVE-READ
+  GPT-HEADER? SWAP GPT 18 + @ = AND GPT-LAYOUT? AND
+  R> ?DUP IF GPT 18 + @ 1 = IF GPT 20 + @ ELSE GPT 18 + @ THEN = AND THEN
+  0= IF 0 EXIT THEN
+  GPT 48 + @ ENTRIES GPT 50 + @ 80 * DRIVE-READ
+  ENTRIES GPT 50 + @ 80 * CRC32 GPT 58 + @ = 0= IF 0 EXIT THEN
+  VALID-TABLE? DUP IF DRIVE @ GPT-DRIVE ! GPT 50 + @ #PARTS ! THEN ;
+: ?GPT ( -- )
+  DRIVE @ GPT-DRIVE @ = #PARTS @ 0= 0= AND IF EXIT THEN
+  0 #PARTS ! 1 0 GPT-AT 0= IF S" GPT" ERROR THEN ;
 24 BUFFER LABEL
 : LABEL-OF ( entry -- a u ) \ its name, from UTF-16
   38 + LABEL 24 FOR OVER W@ OVER C! 1+ SWAP 2 + SWAP NEXT 2DROP
   LABEL 0 BEGIN DUP 24 < IF 2DUP + C@ ELSE 0 THEN WHILE 1+ REPEAT ;
-: ENTRY   ( i -- entry ) 80 * ENTRIES + ;
-: SPAN    ( entry -- sector sectors ) DUP 20 + @ SWAP 28 + @ OVER - 1+ ;
-: ?GPT    #PARTS @ 0= IF GPT? 0= IF S" GPT" ERROR THEN GPT 50 + @ #PARTS ! THEN ;
 : NAMED-SO? ( a u entry -- a u f )
   LABEL-OF >R OVER R> = IF >R 2DUP R> SWAP SAME? ELSE DROP 0 THEN ;
+: GPT-LOAD ( sectors -- ok? ) \ trusted device length allows fallback to the last sector
+  0 #PARTS ! DUP 4 U< IF DROP 0 EXIT THEN
+  1- 1 OVER GPT-AT IF DROP -1 ELSE DUP GPT-AT THEN ;
+: GPT-COUNT ( -- n ) ?GPT #PARTS @ ;
+: DISK-GUID ( -- a u ) ?GPT GPT 38 + -1 UUID-STRING ;
+: GPT-ENTRY ( index -- entry | 0 ) \ zero based, valid until the next GPT read
+  ?GPT DUP #PARTS @ U< IF ENTRY DUP USED? IF EXIT THEN THEN DROP 0 ;
+: PART-SPAN ( entry -- first count ) SPAN ;
+: PART-TYPE ( entry -- a u ) -1 UUID-STRING ;
+: PART-GUID ( entry -- a u ) 10 + -1 UUID-STRING ;
 : PARTITIONS ( -- ) \ names, first sectors, sizes in KB
   ?GPT #PARTS @ 0 BEGIN 2DUP > WHILE
-    DUP ENTRY DUP 20 + @ IF
+    DUP ENTRY DUP USED? IF
       OVER 1+ 3 U.R SPACE DUP SPAN 1 RSHIFT SWAP A U.R SPACE A U.R ."  KB  "
       DUP LABEL-OF TYPE CR
     THEN DROP 1+
   REPEAT 2DROP ;
 : PARTITION ( a u -- sector sectors | 0 0 )
-  ?GPT #PARTS @ BEGIN ?DUP WHILE
-    1- >R R@ ENTRY NAMED-SO? IF 2DROP R> ENTRY SPAN EXIT THEN R>
+  ?GPT 2DUP S" PARTUUID=" ID-PREFIX? IF
+    DROP 9 + #PARTS @ FOR
+      R@ 1- ENTRY DUP USED? IF
+        2DUP PART-GUID SAME? IF NIP R> DROP SPAN EXIT THEN
+      THEN DROP
+    NEXT DROP 0 0 EXIT
+  THEN
+  #PARTS @ BEGIN ?DUP WHILE
+    1- >R R@ ENTRY USED? IF R@ ENTRY NAMED-SO? IF 2DROP R> ENTRY SPAN EXIT THEN THEN R>
   REPEAT 2DROP 0 0 ;
-S" PARTITIONS" FIND !
+S" GPT-LOAD" FIND !

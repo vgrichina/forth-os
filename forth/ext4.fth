@@ -6,7 +6,8 @@ LATEST @ CONSTANT BEFORE-EXT4      \ files.fth hides all from here on, except a 
 \ --- a volume: a partition of the drive ---
 VARIABLE VOL   VARIABLE VOL#       \ first sector, sectors
 : VOL-READ ( sector a u -- ) \ u bytes of the volume
-  >R OVER R@ 1FF + 9 RSHIFT + VOL# @ SWAP U< IF S" beyond the partition" ERROR THEN
+  >R OVER VOL# @ SWAP U< IF S" beyond the partition" ERROR THEN
+  OVER VOL# @ SWAP - R@ 9 RSHIFT R@ 1FF AND IF 1+ THEN U< IF S" beyond the partition" ERROR THEN
   SWAP VOL @ + SWAP R> DRIVE-READ ;
 1000 BUFFER META                   \ the last piece of the volume's own tables
 VARIABLE META#                     \ its sector, or -1

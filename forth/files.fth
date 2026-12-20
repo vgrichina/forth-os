@@ -80,9 +80,26 @@ VARIABLE LOOK-A   VARIABLE LOOK-U
   KIND @ 4 = 0= IF 2DROP 0 EXIT THEN
   LOOK-U ! LOOK-A !  0 HIT !  ['] HIT? EACH-FILE
   HIT 4 + @ ID !  HIT 8 + @ KIND !  HIT C + @ SIZE !  HIT @ DUP IF OPEN-ENTRY THEN ;
+\ Probe only the ext superblock. Do not disturb the active volume or META cache.
+400 BUFFER UUID-SUPER
+: EXT-ID ( first count -- a u | 0 0 )
+  4 U< IF DROP 0 0 EXIT THEN
+  2 + UUID-SUPER 400 DRIVE-READ
+  UUID-SUPER 38 + W@ EF53 = IF UUID-SUPER 68 + DUP ID-ZERO? 0= IF
+    0 UUID-STRING EXIT THEN DROP THEN 0 0 ;
+VARIABLE UUID-HIT
+: FIND-EXT ( a -- first count | 0 0 ) \ reject ambiguous cloned filesystems
+  0 UUID-HIT ! GPT-COUNT FOR R@ 1- GPT-ENTRY ?DUP IF
+    DUP PART-SPAN EXT-ID DUP IF
+      >R >R OVER R> R> SAME? IF
+        UUID-HIT @ IF R> DROP 2DROP 0 0 EXIT THEN DUP UUID-HIT !
+      THEN
+    ELSE 2DROP THEN DROP
+  THEN NEXT DROP UUID-HIT @ ?DUP IF PART-SPAN ELSE 0 0 THEN ;
 : VOLUME  ( a u -- f ) \ a partition; Android calls modem firmware
   2DUP S" firmware" ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN IF 2DROP S" modem" THEN
-  PARTITION DUP 0= IF NIP EXIT THEN  VOL# ! VOL !  -1 META# !
+  2DUP S" UUID=" ID-PREFIX? IF DROP 5 + FIND-EXT ELSE PARTITION THEN
+  DUP 0= IF NIP EXIT THEN  VOL# ! VOL !  -1 META# !
   EXT? DUP EXT ! IF -1 ELSE FAT? THEN DUP IF OPEN-ROOT THEN ;
 : SPLIT   ( path u -- rest u name u ) \ at the first slash
   BEGIN DUP IF OVER C@ 2F = ELSE 0 THEN WHILE STEP REPEAT
@@ -121,6 +138,7 @@ VARIABLE DEEPER
 ' .TREE DEEPER !
 
 \ --- for everybody ---
+: EXT4-UUID ( label-or-partuuid u -- a u | 0 0 ) PARTITION EXT-ID ;
 : FILE-SIZE ( path u -- n | -1 ) \ -1: there is no such file
   0 LINKS !  OPEN-PATH KIND @ 8 = AND IF SIZE @ ELSE -1 THEN ;
 : LOAD-FILE ( path u a max -- n | -1 ) \ -1: no such file, or longer than max
@@ -132,4 +150,4 @@ VARIABLE DEEPER
   0 LINKS !  0 UPTO# !  OPEN-PATH IF ['] .ENTRY EACH-FILE ELSE ." none" CR THEN ;
 : ALL-FILES ( path u -- ) \ and those in its directories
   0 LINKS !  0 UPTO# !  OPEN-PATH IF ['] .TREE EACH-FILE ELSE ." none" CR THEN ;
-BEFORE-EXT4 S" FILE-SIZE" FIND !
+BEFORE-EXT4 S" EXT4-UUID" FIND !
