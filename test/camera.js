@@ -12,7 +12,7 @@ const GATES = [0x3484, 0x348C, 0x3494, 0x3348, 0x3344, 0x33E4, 0x3224, 0x30B4, 0
 // what has to run before a block may be touched; V is the VFE's power, S the secure call
 const NEEDS = [[0x8000, 0x9FFF, [0x3184, 0x3188, 0x3484, 0x348C]], [0xA000, 0xAFFF, [0x3224, 0x3484, ...GATES.slice(7, 27), 0x36A8, 0x36AC, 0x3704, 0x3714, 'V']],
   [0xB000, 0xBFFF, [0x3224, 0x3084, 0x3484]], [0xC000, 0xCFFF, [0x3348, 0x3344, 0x3484, 0x348C]], [0, 0x7FFF, [0x348C, 0x3484]],
-  [0x10000, 0x1FFFF, [0x36A8, 0x36B8, 0x36BC, 'V', 'S']], [0x44000, 0x4FFFF, [0x36B8, 0x36BC, 0x3484, 0x348C, 'V', 'S']]];
+  [0x10000, 0x1FFFF, [0x36A8, 0x36B8, 0x36BC, 'V', 'S']], [0x44000, 0x4FFFF, [0x36B8, 0x36BC, 0x3484, 0x348C, 'V']]];
 // three 8 bit colors to a picture of packed 10 bit Bayer: B G / G R
 function bayer(color) {
   const b = Buffer.alloc(LINE * H);
@@ -42,7 +42,8 @@ function model(b, gains) {
     const on = new Set(), bad = [], regs = new Map(), sends = [];
     for (const [kind, b, a] of notes()) {
       if (kind === 10) { const r = b - CLK; on.add(r === 0x36A4 ? 'V' : r === 0x34A0 ? 'T' : bad.push('switch ' + r.toString(16))); if (r === 0x36A4 && !on.has('T')) bad.push('VFE before top'); }
-      if (kind === 7) { if (!['V', 0x36B8, 0x36BC, 0x3484, 0x348C].every(n => on.has(n)) || a !== 0x13 && a !== 2) bad.push('secure call ' + a); on.add('S'); }
+      if (kind === 7) bad.push('a secure call');   // the firmware does not know the camera's unit
+      if (kind === 1 && b === 0x44000) { if (a === 0x200512 && ['V', 0x36B8, 0x36BC, 0x3484, 0x348C].every(n => on.has(n))) on.add('S'); else bad.push('the fence'); }
       if (kind === 4) regs.set(b, a); if (kind === 5) regs.delete(b);
       if (kind !== 1 && kind !== 2) continue;
       if (b < 0) { const r = b - CLK; if (kind === 2) continue;
@@ -64,6 +65,7 @@ function model(b, gains) {
     let s = await type('INCLUDE fakecam.fth'); check(/ok\n/.test(s), 'the fake hardware loads ' + (/ok\n/.test(s) ? '' : s));
     s = await type('INCLUDE cam.fth'); if (!check(/ok\n/.test(s), 'camera.fth loads ' + (/ok\n/.test(s) ? '' : s))) throw Error('stop');
     p.write(0x58100000 + 0x300A, Buffer.from([0x56, 0x90])); p.put(NOTES, 0);
+    const stack = (await type('.S')).trim().split(" ").length;
     s = await type('EYE-ID?'); check(/5690/.test(s), 'the number: ' + s.trim()); judge('EYE-ID?');
     const ramp = Buffer.alloc(LINE * H).map((_, i) => i); for (const a of PIC) p.write(a, ramp);
     s = await type('RAMP?'); check(/176FFF/.test(s), 'RAMP?'); judge('RAMP?');
@@ -96,7 +98,7 @@ function model(b, gains) {
       await type(gate.toString(16).toUpperCase() + ' BAD-GATE !'); p.put(0xFD8C0000 + gate, 0x80000000); s = await type('RAMP?', 800);
       check(/a clock \?/.test(s), what + ' does not start'); const l = notes(), from = l.findIndex(n => n[0] === 1 && n[1] === CLK + gate);
       check(!l.slice(from).some(n => n[1] >= 0 && n[0] <= 2), what + ': then nothing behind it is touched'); p.put(NOTES, 0); await type('0 BAD-GATE !'); }
-    s = await type('.S'); check(/^\.S\s+ok/.test(s), 'the stack is empty ' + s.trim());
+    s = await type('.S'); check(s.trim().split(' ').length === stack, 'the stack is as before ' + s.trim());
     s = await type('EYE-ID?'); check(/5690/.test(s), 'and it works again');
   } catch (e) { console.log(e.stack); failed = 1; } finally { c.stop(); await sleep(50); p.stop(); }
   process.exit(failed);

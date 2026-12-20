@@ -451,10 +451,17 @@ LOUDER in `louder.fth` the volume, in dB, for all programs, never above the 16 d
 
 ### Not tried on the phone yet
 
-These have only run on the emulator, against fake registers made from reading the kernel's source:
-`nfc.fth` (kind of a tag nearby), `camera.fth` (front camera, live picture), `bt.fth` (low energy scan),
-`nap.fth` (light off, CPU asleep), `heat.fth`, `cores.fth`, `smp.fth` (the other five cores). On the disk
-they are in `new` and `sys`. Nothing of them runs unless it is opened.
+`nap.fth` (light off, CPU asleep), `heat.fth`, `cores.fth` and `smp.fth` (the other five cores) have only run
+on the emulator, against fake registers made from reading the kernel's source. Half way:
+
+- `bt.fth`: the chip starts, takes its firmware and says 4.2; no scan yet.
+- `nfc.fth`: the chip answers and looks for tags; none was read yet.
+- `camera.fth`: the sensor says who it is, and the chip's own pattern reaches memory, but the writer does not
+  see where a picture ends. It runs on until the SMMU stops it at the end of its 4 MB.
+
+On the disk they are in `new` and `sys`. Nothing of them runs unless it is opened.
+
+USB host waits until the core is stable and there is a safe mode to boot and recover.
 
 A program's words are forgotten when it ends, but a radio chip starts only once. So `phone/sys/reside.fth`
 keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to

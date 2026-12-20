@@ -139,10 +139,13 @@ VARIABLE EYE-LIGHT   4000 EYE-LIGHT !  \ lines that a pixel collects light, time
   5E00 EYE!  EXPOSE  10 EYE-LIT+  1 100 EYE! ;
 
 \ --- the way to memory ---
-\ The VFE reaches memory through a unit (SMMU) that the secure firmware sets up, as the GPU does.
-\ It is number 13 and forgets all without power. Then its context 0: one table of 1 MB entries,
-\ for our 4 MB and nothing else.
+\ The VFE reaches memory through a unit (SMMU) that forgets all without power, and then lets all pass.
+\ The secure firmware sets up the GPU's, but does not know this one (number 13) here. So we do it, as the
+\ stock kernel does for the units that the firmware leaves to it: streams 0 and 1 go to context 0, any
+\ other is an error. The context has one table of 1 MB entries, for our 4 MB and nothing else.
 CREATE EYE-SMMU LIST[
+  0 44068 , ,  0 44070 , ,  80000000 44800 , ,  80000001 44804 , ,  0 44808 , ,  0 4480C , ,
+  0 44C00 , ,  0 44C04 , ,  101A203 45000 , ,
   3 46000 , ,  FFFFF 4604C , ,  1555 46060 , ,  0 46514 , ,  4 46540 , ,  4 4656C , ,  2400 460AC , ,
   8040 4615C , ,  2400 4620C , ,  8012 462BC , ,  0 46314 , ,  0 46394 , ,  12 46414 , ,  5A 46494 , ,
   0 46008 , ,  0 4600C , ,  0 46010 , ,  0 46014 , ,
@@ -152,13 +155,13 @@ CREATE EYE-SMMU LIST[
 \ dsb sy; ldr w22,[x23],#4   ( a u -- ) the CPU forgets what it knows of it
 CODE FORGET-ALL B84046E1 8B010281 D50B7E21 91010021 710102D6 54FFFFA8 D5033F9F B84046F6 ;
 : EYE-VIEW  ( -- )
-  GIVE S" The firmware's memory" ?EYE
   705 EYE-RAM 2 BLOCKS DSB 1 MS    \ cached, or the CPU would read too slowly
   EYE-RAM 3FC000 + PHYS  DUP 4000 ERASE
   EYE-RAM 14 RSHIFT 4 FOR 2DUP R@ 1- + DUP 14 LSHIFT 30C02 OR ROT ROT 4 * + ! NEXT DROP
   4000 FORGET-ALL
-  0 0 13 2 2 SECURE S" The secure firmware" ?EYE
-  EYE-SMMU SET-LIST  1 4C7F4 GOES S" the camera's SMMU" ?EYE  1043 4C000 CAM! ;
+  EYE-SMMU SET-LIST  1 44074 GOES  44800 CAM@ 80000000 = AND  45000 CAM@ 101A203 = AND
+  1 4C7F4 GOES AND S" the camera's SMMU" ?EYE
+  1043 4C000 CAM!  200512 44000 CAM! ;          \ from now on it checks
 
 \ PHY: two lanes of data and the clock, each a block of 40, the pieces off and on again
 CREATE PHY-SETUP LIST[

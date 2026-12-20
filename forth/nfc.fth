@@ -38,7 +38,8 @@ HEX
 CREATE NFC-HEAD 4 ALLOT   CREATE NFC-KEPT 20 ALLOT
 : NFC-KEEP ( -- n ) \ 4 bytes about a tag: no number is in there. None of what a tag says
   NFC-HEAD C@ DUP 60 AND 60 = IF DROP 4 ELSE E0 AND 40 = IF 20 ELSE 0 THEN THEN ;
-: NFC-LISTEN ( -- ) 51 NFC-START 0= IF NFC-STOP S" the NFC chip went silent" ERROR THEN ;
+: NFC-LISTEN ( -- ) \ it may need a moment between two reads
+  A FOR 51 NFC-START IF R> DROP EXIT THEN NFC-STOP 1 MS NEXT  S" the NFC chip went silent" ERROR ;
 : NFC-GET  ( -- )
   NFC-KEPT 20 ERASE  NFC-LISTEN NFC-HEAD 3 FOR R@ 1 = NFC-BYTE@ OVER C! 1+ NEXT DROP NFC-STOP
   NFC-HEAD 2 + C@ ?DUP 0= IF EXIT THEN  NFC-LISTEN

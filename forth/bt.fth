@@ -122,7 +122,8 @@ VARIABLE BT-STATUS                       \ 0 good; else the chip's reason; -1 no
 : BT-NEWS ( kind -- bits ) \ 2: the command is done. 1: an event of Qualcomm's own came
   DUP FF = IF DROP BT-EVENT BT-OWN 108 MOVE 1 EXIT THEN
   DUP 3E = IF DROP ADVERT 0 EXIT THEN
-  DUP E = IF DROP 3 EV@ 4 EV@ 8 LSHIFT OR BT-ASKED @ = IF 5 EV@ BT-STATUS ! 2 ELSE 0 THEN EXIT THEN
+  DUP E = IF DROP 3 EV@ 4 EV@ 8 LSHIFT OR  BT-ASKED @ OVER 0= IF FC00 < 0= ELSE = DUP THEN
+    SWAP DROP IF 5 EV@ BT-STATUS ! 2 ELSE 0 THEN EXIT THEN
   F = IF 2 EV@ DUP BT-STATUS ! 0= IF 0 ELSE 2 THEN ELSE 0 THEN ;
 : BT-AWAIT    ( bits -- ok? ) \ until all these came
   -1 BT-STATUS !  BEGIN DUP WHILE
