@@ -13,20 +13,35 @@ const GATES = [0x3484, 0x348C, 0x3494, 0x3348, 0x3344, 0x33E4, 0x3224, 0x30B4, 0
 const NEEDS = [[0x8000, 0x9FFF, [0x3184, 0x3188, 0x3484, 0x348C]], [0xA000, 0xAFFF, [0x3224, 0x3484, ...GATES.slice(7, 27), 0x36A8, 0x36AC, 0x3704, 0x3714, 'V']],
   [0xB000, 0xBFFF, [0x3224, 0x3084, 0x3484]], [0xC000, 0xCFFF, [0x3348, 0x3344, 0x3484, 0x348C]], [0, 0x7FFF, [0x348C, 0x3484]],
   [0x10000, 0x1FFFF, [0x36A8, 0x36B8, 0x36BC, 'V', 'S']], [0x44000, 0x4FFFF, [0x36B8, 0x36BC, 0x3484, 0x348C, 'V']]];
-// three 8 bit colors to a picture of packed 10 bit Bayer: B G / G R
+// three 10 bit colors to a picture of packed Bayer: B G / G R
 function bayer(color) {
   const b = Buffer.alloc(LINE * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) b[y * LINE + (x >> 2) * 5 + (x & 3)] = color(x, y)[y & 1 ? (x & 1 ? 0 : 1) : (x & 1 ? 1 : 2)];
-  return b;                             // the lowest bits stay 0
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = color(x, y)[y & 1 ? (x & 1 ? 0 : 1) : (x & 1 ? 1 : 2)], g = y * LINE + (x >> 2) * 5;
+    b[g + (x & 3)] = v >> 2; b[g + 4] |= (v & 3) << (x & 3) * 2; }
+  return b;
 }
-// what DEVELOP should make of it, written the long way round
-function model(b, gains) {
-  const at = (x, y) => b[y * LINE + (x >> 2) * 5 + (x & 3)], out = Buffer.alloc(W * (H - 1) * 4);
-  const tone = (n, g) => Math.floor(Math.sqrt(Math.min(255, Math.max(0, n - 4) * g >> 8) * 255));
-  for (let y = 0, i = 0; y < H - 1; y++) for (let x = 0; x < W; x++) {
-    const four = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]; let r, bl, g = 0;
-    for (const [u, v] of four) { const n = u < W ? at(u, v) : 0; if (u & 1 && v & 1) r = n; else if (!(u & 1) && !(v & 1)) bl = n; else g += n; }
-    out[i++] = tone(r, gains[0]); out[i++] = tone(g >> 1, 256); out[i++] = tone(bl, gains[1]); out[i++] = 255;
+// what DEVELOP should make of it, pixel by pixel, with the rounding of the machine code
+const OW = 1264, OH = 948, clip = n => Math.max(-32768, Math.min(32767, n)), mul = (a, b) => clip(2 * a * b + 32768 >> 16);
+function learn(b, known, kinds) {
+  const out = new Int16Array(W * H);
+  for (let y = 0; y < OH + 3; y++) {
+    const [gain, black, [t0, less], [least]] = kinds[y & 1], d = new Int32Array(W + 8);
+    for (let x = 0; x < W + 2; x++) {      // behind the line's end the machine code sees the next one
+      const v = x < W ? y : y + 1, u = x % W, n = b[v * LINE + (u >> 2) * 5 + (u & 3)] << 2 | b[v * LINE + (u >> 2) * 5 + 4] >> (u & 3) * 2 & 3;
+      const x1 = Math.min(32767, Math.max(0, black[x & 1] - clip(mul(n << 5, gain[x & 1]) * 4))), x2 = mul(x1, x1), x4 = mul(x2, x2), x8 = mul(x4, x4), x16 = mul(x8, x8);
+      let c = 32767 - mul(x1, 13793) - mul(x2, 8826); c = clip(c - known[v * W + u]); d[x + 1] = clip(clip(c - mul(x8, 4535)) - mul(mul(x16, x16), 10990)); }
+    for (let x = 0; x < W; x++) { const old = known[y * W + x], s = clip(clip(d[x] + d[x + 1]) + clip(d[x + 2] + d[x + 3]));
+      const w = Math.max(least, Math.min(32767, Math.max(0, Math.min(32767, Math.abs(s)) - (t0 - mul(old, less))) * 16)); out[y * W + x] = old + mul(w, d[x + 1]); } }
+  return out;
+}
+function paint(k, faint) {
+  const at = (x, y) => k[y * W + x], out = Buffer.alloc(OW * OH * 4), half = (a, b) => a + b >> 1, byte = x => Math.max(0, Math.min(255, x + 64 >> 7));
+  for (let y = 0, i = 0; y < OH; y++) for (let x = 8; x < OW + 8; x++) {
+    const bl = y & 1 ? [y + 3, y + 1] : [y, y + 2], rd = y & 1 ? [y, y + 2] : [y + 3, y + 1], e = x & -2, o = x & 1 ? x : x - 1;  // even and odd columns of the four
+    const sum = (x, l) => half(at(x, l[0]), at(x, l[1])), b4 = half(sum(e, bl), sum(e + 2, bl)), r4 = half(sum(o, rd), sum(o + 2, rd));
+    const g = o => half(half(sum(o, bl), sum(o + 2, bl)), half(sum(e, rd), sum(e + 2, rd))), g2 = half(at(e + 1, bl[1]), at(x + 1 & -2, rd[1]));
+    const full = Math.max(0, clip(g(e - 1) * 2 ** faint)), c = v => byte(clip(mul(clip(v - g(o)), full) + g2));
+    out[i++] = c(r4); out[i++] = byte(g2); out[i++] = c(b4); out[i++] = 255;
   }
   return out;
 }
@@ -69,26 +84,40 @@ function model(b, gains) {
     s = await type('EYE-ID?'); check(/5690/.test(s), 'the number: ' + s.trim()); judge('EYE-ID?');
     const ramp = Buffer.alloc(LINE * H).map((_, i) => i); for (const a of PIC) p.write(a, ramp);
     s = await type('RAMP?'); check(/176FFF/.test(s), 'RAMP?'); judge('RAMP?');
-    const bars = [[255, 255, 255], [255, 255, 0], [0, 255, 255], [0, 255, 0], [255, 0, 255], [255, 0, 0], [0, 0, 255], [0, 0, 0]];
+    const bars = [[1023, 1023, 1023], [1023, 1023, 0], [0, 1023, 1023], [0, 1023, 0], [1023, 0, 1023], [1023, 0, 0], [0, 0, 1023], [0, 0, 0]];
     for (const a of PIC) p.write(a, bayer(x => bars[x / 160 | 0]));
     s = await type('BARS?'); check(/FF FF FF \n0 FF FF \nFF FF 0 \n0 FF 0 \nFF 0 FF \n0 0 FF \nFF 0 0 \n0 0 0/.test(s.replace(/ +/g, ' ')), 'BARS?'); judge('BARS?');
     check(p.read(0x58100000 + 0x5E00, 1)[0] === 0x80 && p.read(0x58100000 + 0x3808, 4).toString('hex') === '050003c0', 'the sensor got its settings');
     check(p.get(0xFDA4C020) === 0x543FC000, 'the VFE is told where its table is');
     check([0, 1, 2, 3].every(i => p.get(0x543FC000 + (0x540 + i) * 4) === ((0x540 + i) << 20 | 0x30C02) >>> 0) && p.read(0x543FC000, 0x4000).filter(x => x).length <= 16, 'the table shows the VFE 4 MB');
     // a live picture: grey things in warm light
-    const scene = bayer((x, y) => { const l = 0.3 + 0.7 * ((x >> 5 ^ y >> 5) & 1); return [4 + 150 * l, 4 + 100 * l, 4 + 50 * l].map(Math.round); });
+    const scene = bayer((x, y) => { const l = 0.3 + 0.7 * ((x >> 5 ^ y >> 5) & 1); return [16 + 600 * l, 16 + 400 * l, 16 + 200 * l].map(Math.round); });
     for (const a of PIC) p.write(a, scene);
     s = await type('GLANCE'); console.log('     ', s.trim().replace(/\n/g, ' | ')); judge('GLANCE');
     await type('0 SHOWN ! '); p.put(NOTES, 0); s = await type('CAMERA');
     const l = notes(), gpu = l.filter(n => n[0] === 11); check(gpu.filter(n => n[1] === 5).length === 32, 'CAMERA shows pictures'); judge('CAMERA');
+    // spoilt pictures are left out, but at least one in 29 is shown
+    for (const [n, out] of [[0, 0], [3, 3], [40, 39]]) {
+      await type(`0 SHOWN ! ${n.toString(16)} SPOILS !`); p.put(NOTES, 0); await type('CAMERA');
+      const l = notes(), came = l.filter(n => n[0] === 2 && n[1] === 0x10268).length, shown = l.filter(n => n[0] === 11 && n[1] === 5).length;
+      check(shown === 32 && came === 32 + out, `${n} spoilt pictures: ${came} came, ${shown} shown`);
+    }
     s = await type('RED-GAIN @ U. BLUE-GAIN @ U.'); const m = s.match(/\n([0-9A-F]+) ([0-9A-F]+) /);
-    const g = m.slice(1).map(x => parseInt(x, 16)); check(Math.abs(g[0] / 256 - 0.667) < .03 && Math.abs(g[1] / 256 - 2) < .06, 'white is found ' + g.map(x => (x / 256).toFixed(2)));
-    const cmp = (want, got) => { let n = 0, first = -1; for (let i = 0; i < want.length; i++) if (i % (W * 4) < (W - 1) * 4 && want[i] !== got[i]) { if (first < 0) first = i; n++; } return n ? `${n} differ, first ${first}: ${got[first]} for ${want[first]}` : ''; };
-    let d = cmp(model(scene, g), p.read(OUT, W * (H - 1) * 4)); check(!d, 'the colors are as in the model ' + d);
-    const noise = Buffer.alloc(LINE * H); let z = 1; for (let i = 0; i < noise.length; i++) noise[i] = (z = Math.imul(z, 1103515245) + 12345 >>> 0) >>> 16;
-    p.write(PIC[0], noise); s = await type('TICKS 54000000 PHYS DUP EYE# FORGET-ALL EYE-SHOWN DEVELOP TICKS SWAP - 3E8 * HZ / U.');
-    s = await type('54000000 PHYS DUP EYE# FORGET-ALL EYE-SHOWN DEVELOP');
-    d = cmp(model(noise, g), p.read(OUT, W * (H - 1) * 4)); check(!d, 'also of noise ' + d);
+    const g = m.slice(1).map(x => parseInt(x, 16)); check(Math.abs(g[0] / 256 - 0.667) < .05 && Math.abs(g[1] / 256 - 2) < .15, 'white is found ' + g.map(x => (x / 256).toFixed(2)));
+    const cmp = (want, got) => { let n = 0, first = -1; for (let i = 0; i < want.length; i++) if (want[i] !== got[i]) { if (first < 0) first = i; n++; } return n ? `${n} differ, first ${first}: ${got[first]} for ${want[first]}` : ''; };
+    const film = async () => { const half = x => [x & 0xFFFF, x >>> 16], m = (await type(': KINDS. FAINT @ U. 10 FOR KINDS 10 R@ - 2* 2* + @ U. NEXT ; KINDS.')).match(/\n([0-9A-F ]+) ok/)[1].trim().split(/ +/).map(x => parseInt(x, 16));
+      return [m[0], [1, 9].map(i => [0, 2, 4].map(k => half(m[i + k])).concat([[0]]))]; };
+    const known = () => new Int16Array(new Uint8Array(p.read(0x54400000, W * H * 2)).buffer);
+    const noise = (seed, size) => { let z = seed; const b = Buffer.from(scene); for (let i = 0; i < b.length; i++) { z = Math.imul(z, 1103515245) + 12345 >>> 0; b[i] = size ? Math.max(0, b[i] + (z >>> 16) % size - (size >> 1)) : z >>> 16; } return b; };
+    for (const [what, b, fresh] of [['a first picture', scene, 1], ['a little noise', noise(3, 8), 0], ['the same again', noise(3, 8), 0], ['another', noise(4, 12), 0], ['noise only', noise(5), 0], ['and more', noise(6), 0]]) {
+      p.write(PIC[0], b); if (fresh) await type('-1 EYE-FRESH !'); const old = known(); await type('54000000 PHYS DUP EYE# FORGET-ALL EYE-SHOWN DEVELOP'); const [faint, kinds] = await film(); for (const x of kinds) x[3] = [fresh ? 32767 : 4096]; const k = learn(b, old, kinds), now = known();
+      let n = 0; for (let i = 0; i < W * (OH + 3); i++) n += k[i] !== now[i]; check(!n, `${what}: the averages are as in the model ${n || ''}`);
+      const d = cmp(paint(k, faint), p.read(OUT, OW * OH * 4)); check(!d, `${what}: and the colors ${d}`); }
+    // how much noise is left, of something grey that stays, in the dark at the greatest gain
+    await type('7D000 EYE-LIGHT ! EYE-AFRESH'); let seed = 7; const gauss = () => { let s = 0; for (let i = 0; i < 6; i++) { seed = Math.imul(seed, 1103515245) + 12345 >>> 0; s += (seed >>> 16) / 65536 - .5; } return s * 1.414; };
+    const spread = () => { const o = p.read(OUT, OW * OH * 4), l = []; for (let c = 0; c < 3; c++) { let a = 0, q = 0, n = 0; for (let y = 100; y < 300; y++) for (let x = 100; x < 300; x++) { const v = o[(y * OW + x) * 4 + c]; a += v; q += v * v; n++; } l.push(Math.sqrt(q / n - (a / n) ** 2)); } return l; };
+    let first; for (let i = 0; i < 16; i++) { p.write(PIC[0], bayer(() => [0, 0, 0].map(() => Math.max(0, Math.round(28 + 3.3 * gauss()))))); await type('54000000 PHYS DUP EYE# FORGET-ALL EYE-SHOWN DEVELOP', 0); if (!i) first = spread(); }
+    const last = spread(); check(last.every((x, c) => x < first[c] / 2.5), 'noise in the dark: ' + first.map(x => x.toFixed(1)) + ' of 255 at first, then ' + last.map(x => x.toFixed(1)));
     const at = p.read(0x56F00000, 72); console.log('      corners', [0, 1, 2, 3, 4, 5].map(i => [0, 1, 8, 9].map(k => k < 2 ? at.readInt8(i * 12 + k) : at[i * 12 + k]).join(',')).join(' '));
     // things that go wrong
     s = await type('-1 NO-SENSOR !'); s = await type('BARS?', 800); check(/does not answer \?/.test(s), 'no sensor is said'); judge('without a sensor');

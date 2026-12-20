@@ -6,6 +6,7 @@ HEX
 58100000 PHYS CONSTANT WORLD         \ the sensor's registers, a byte each
 FDA00000 PHYS CONSTANT SIM
 VARIABLE NO-SENSOR  VARIABLE NO-PICTURE  VARIABLE BAD-GATE
+VARIABLE SPOILS                      \ so many of the next pictures have a spoilt packet
 VARIABLE LAST                        \ a register read again and again is one note
 NATIVE-ON
 : NOTE ( a b kind -- ) NOTES @ C * NOTES + 4 + >R  R@ ! R@ 4 + ! R> 8 + !  1 NOTES +! ;
@@ -48,7 +49,7 @@ VARIABLE FIFO#N  20 BUFFER FIFO
   88A0 SIM + @ A06437 = 8804 SIM + @ 32103 = AND      \ the generator has four lanes, the sensor two
   WORLD 100 + C@ 1 = B544 SIM + @ F = AND 8804 SIM + @ 43201 = AND  OR AND ;
 : CAM@ ( offset -- n )
-  DUP 10038 = IF FLOWS? IF 100 10038 SIM+ THEN THEN
+  DUP 10038 = IF FLOWS? IF 100 10038 SIM+  SPOILS @ IF 1 8898 SIM + +!  -1 SPOILS +! THEN THEN THEN
   DUP C604 = IF DUP SIM + @ FIFO#N @ 0= IF 0 C604 SIM + ! THEN NIP EXIT THEN
   DUP 10268 = IF DUP SIM + DUP @ 1 XOR SWAP ! THEN
   DUP SIM + @  OVER LAST @ = IF NIP EXIT THEN  OVER LAST !  2DUP SWAP 2 NOTE NIP ;
