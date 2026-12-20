@@ -90,7 +90,7 @@ CREATE NOTICE 14 ALLOT             \ what the routers tell each other
 : NOTIFY   ( a b c d kind -- )
   NOTICE ! NOTICE 10 + ! NOTICE C + ! NOTICE 8 + ! NOTICE 4 + !
   NOTICE 14 NOTICE @ FFFF MDM-NODE @ FFFF POST ;
-5000 CONSTANT FILES-PORT   4000 CONSTANT MY-PORT
+5000 CONSTANT FILES-PORT   4000 CONSTANT MY-PORT   5001 CONSTANT IPA-PORT
 
 \ --- the services that it offers ---
 40 CONSTANT MOST-SERVICES
@@ -171,12 +171,69 @@ VARIABLE IO-FILE   VARIABLE IO-WRITES
 \ --- questions to it ---
 VARIABLE ASKING#   VARIABLE ASKED-OF   VARIABLE ANSWERED   VARIABLE REFUSAL
 VARIABLE NEWS-TO  0 NEWS-TO !      \ ( message -- ) for what it tells unasked
-: REPLY    ( a u -- )
-  OVER C@ >R OVER >R OPENED R> R> ROT 0= IF 2DROP EXIT THEN    ( a kind )
-  DUP 4 = IF DROP 3 + W@ NEWS-TO @ ?DUP IF EXECUTE ELSE DROP THEN EXIT THEN
-  2 = OVER 1+ @ ASKING# @ = AND
-  ASKED-OF @ DUP IF DUP 4 + @ PACKET 8 + @ = SWAP 8 + @ PACKET C + @ = AND THEN AND
-  IF -1 ANSWERED ! THEN DROP ;
+: FROM-IT? ( node port -- f ) \ is it from the one that we asked?
+  ASKED-OF @ DUP IF >R R@ 8 + @ = SWAP R> 4 + @ = AND ELSE DROP 2DROP 0 THEN ;
+: REPLY    ( a u node port -- )
+  FROM-IT? >R OVER C@ >R OVER >R OPENED R> R> ROT 0= IF 2DROP R> DROP EXIT THEN    ( a kind )
+  DUP 4 = IF DROP R> DROP 3 + W@ NEWS-TO @ ?DUP IF EXECUTE ELSE DROP THEN EXIT THEN
+  2 = SWAP 1+ @ ASKING# @ = AND R> AND IF -1 ANSWERED ! THEN ;
+
+\ --- a service of ours for the engine for data, "IPA", in name only ---
+\ Stock offers it and the modem registers there. We say yes to that (20) and no to all
+\ else. We do not ask the modem to set the engine up (21): ours is not prepared for it
+VARIABLE IPA-ASKED   VARIABLE IPA-FIRST   VARIABLE IPA-AT   \ how many, the first message, when
+: IPA-WISH ( a u -- )
+  OVER >R OPENED R> SWAP 0= OVER C@ OR IF DROP EXIT THEN        ( a )
+  DUP 3 + W@  IPA-ASKED @ 0= IF DUP IPA-FIRST ! MS-UP IPA-AT ! THEN  1 IPA-ASKED +!
+  SWAP 1+ W@ OVER 2 Q[  20 = IF 0 ELSE 10001 THEN 2 4 VALUE,
+  ]Q 1 IPA-PORT PACKET 8 + @ PACKET C + @ POST ;
+
+\ --- the older way to ask: a second channel, for services that the router does not know ---
+\ A letter there: 1, size 2 of what follows, 0, service, client, message. Client numbers come
+\ from its service 0, whose messages have a number of one byte. Such a service stands in
+\ SERVICES with node -1 and its client as port, so that ASK[ ]ASK finds the way
+14 BUFFER MUX-CH                   \ as MODEM-CH
+VARIABLE MUX-ON                    \ may we look for it?
+VARIABLE MUX-MS                    \ when it was open, or 0
+VARIABLE MUX-LAST                  \ when we asked last for a client
+VARIABLE MUX-NO                    \ the last refusal
+VARIABLE MUX-SEEN                  \ when its name was there
+80 BUFFER MUX-LIST                 \ how many services it says it has, then their numbers
+100 BUFFER MUX-OUT   VARIABLE MUX-N   10 BUFFER MUX-NOTE
+: MUX-SEND ( a u service client -- ) \ only with its channel in CHAN
+  MUX-OUT 5 + C!  MUX-OUT 4 + C!  0 MUX-OUT 3 + C!  1 MUX-OUT C!
+  F0 MIN DUP 5 + DUP MUX-OUT 1+ C! 8 RSHIFT MUX-OUT 2 + C!  DUP >R MUX-OUT 6 + SWAP MOVE  MUX-OUT R> 6 + CH-SEND ;
+CREATE CLIENT-WISH 0 , 0 , 0 ,     \ 0, number, message 22, size 4, type 1, size 1, service
+: CLIENT-FOR ( service -- )
+  DUP SERVICE IF DROP EXIT THEN  MUX-N @ 1+ FF AND 2 MAX DUP MUX-N !
+  CLIENT-WISH 1+ C!  22 CLIENT-WISH 2 + C!  4 CLIENT-WISH 4 + C!  1 CLIENT-WISH 6 + C!  1 CLIENT-WISH 7 + C!
+  CLIENT-WISH 9 + C!  CLIENT-WISH A 0 0 MUX-SEND ;
+CREATE LIST-WISH 210100 , 0 ,      \ 0, number 1, message 21, size 0: which services are there?
+: LIST-IN  ( -- ) \ a count, then 5 each: the number and two versions
+  1 VALUE-OF DUP 0= IF 2DROP EXIT THEN  OVER C@ 5 * 1+ = 0= IF DROP EXIT THEN
+  COUNT 7F MIN DUP MUX-LIST C!  MUX-LIST 1+ SWAP
+  FOR OVER C@ OVER C! 1+ SWAP 5 + SWAP NEXT 2DROP ;
+: CLIENT-IN ( u -- ) \ an answer of service 0
+  5 - PACKET 5 + SWAP OPENED 0= IF EXIT THEN
+  PACKET 6 + C@ 1 = PACKET 8 + W@ 21 = AND IF LIST-IN EXIT THEN
+  PACKET 6 + C@ 1 = PACKET 8 + W@ 22 = AND 0= IF EXIT THEN
+  2 VALUE-OF 4 = IF @ ELSE DROP 1 THEN ?DUP IF MUX-NO ! EXIT THEN
+  1 VALUE-OF 2 = 0= IF DROP EXIT THEN
+  COUNT DUP 2 = OVER B = OR 0= IF 2DROP EXIT THEN
+  MUX-NOTE !  C@ MUX-NOTE C + !  -1 MUX-NOTE 8 + !  MUX-NOTE SERVICE+ ;
+: MUX-IN   ( u -- )
+  DUP D <  PACKET C@ 1 = 0= OR  OVER 1- PACKET 1+ W@ = 0= OR IF DROP EXIT THEN
+  PACKET 4 + C@ 0= IF CLIENT-IN EXIT THEN
+  PACKET 4 + C@ ASKED-OF @ DUP IF @ = ELSE 2DROP 0 THEN 0= IF DROP EXIT THEN
+  6 - PACKET 6 + SWAP -1 PACKET 5 + C@ REPLY ;
+: MUX-TURN ( -- ) \ under WITH-MODEM
+  MUX-ON @ 0= IF EXIT THEN  MUX-CH CHAN !
+  MUX-MS @ 0= IF
+    S" DATA5_CNTL" CH-FIND 0< IF EXIT THEN  MUX-SEEN @ 0= IF MS-UP MUX-SEEN ! THEN  WAITS @ HZ 4 / MIN WAITS !
+    S" DATA5_CNTL" MUX-CH CH-OPEN 0= IF EXIT THEN  MS-UP MUX-MS ! ." older channel after " MS-UP .D ." ms "
+    LIST-WISH 6 0 0 MUX-SEND THEN
+  10 BEGIN DUP IF CH-PACKET DUP IF MUX-IN ANSWERED @ 0= THEN ELSE 0 THEN WHILE 1- REPEAT DROP
+  TICKS MUX-LAST @ - HZ 5 / U< 0= IF TICKS MUX-LAST !  2 CLIENT-FOR  B CLIENT-FOR THEN ;
 
 \ --- what comes ---
 VARIABLE HEARD                     \ letters so far
@@ -193,7 +250,8 @@ VARIABLE TOLD                      \ has it heard of our file service?
     SWAP 0 0 7 NOTIFY THEN
   PACKET 4 + @ DUP 1 = 0= IF CONTROL -1 EXIT THEN DROP
   PACKET 20 + PACKET 14 + @  PACKET 1C + @
-  DUP FILES-PORT = IF DROP FILE-WISH ELSE MY-PORT = IF REPLY ELSE 2DROP THEN THEN -1 ;
+  DUP FILES-PORT = IF DROP FILE-WISH -1 EXIT THEN  DUP IPA-PORT = IF DROP IPA-WISH -1 EXIT THEN
+  MY-PORT = IF PACKET 8 + @ PACKET C + @ REPLY ELSE 2DROP THEN -1 ;
 VARIABLE LINKED
 : TALK     ( -- ) \ open the channel when it appears, then see to letters, up to the answer
   LINKED @ 0= IF
@@ -237,7 +295,7 @@ VARIABLE HEAP-WAS
   ." new for all:" 1E8 FOR R@ 1- 10 * D0 + SMEM @ + DUP @ SWAP 4 + @ HEAP-WAS @ U< 0= AND IF R@ 1- U. THEN NEXT CR
   IN-PART @ IF ." between us, type and size:" CR PART-AT @ >R IN-PART @ PART-AT ! .SHARED R> PART-AT ! THEN
   1A5 SMEM-ITEM 50 MIN FOR DUP C@ DUP 1F > OVER 7F < AND IF EMIT ELSE DROP THEN 1+ NEXT DROP CR ;
-: SERVE    ( -- ) PET GREET GREET-2 WATCH  ['] TALK WITH-MODEM ;
+: SERVE    ( -- ) PET GREET GREET-2 WATCH  ['] TALK WITH-MODEM  ['] MUX-TURN WITH-MODEM ;
 
 \ --- starting it ---
 VARIABLE STARTED  0 STARTED !      \ once until the phone restarts: the channels do not start again
@@ -250,6 +308,7 @@ VARIABLE GUARDED  0 GUARDED !      \ only under MODEM-RUN, which switches off wh
   ?SIM-OUT  GUARDED @ 0= IF S" only with MODEM-RUN" ERROR THEN
   STARTED @ IF S" only once until the phone restarts" ERROR THEN
   0 ADMITTED ! 0 LINKED ! 0 TOLD ! 0 HEARD ! 0 #SERVICES ! 0 #ASKED ! 0 #REFUSED ! 0 #WRITTEN ! 0 ANSWERED !
+  0 MUX-ON ! 0 MUX-MS ! 0 MUX-SEEN ! 0 MUX-LIST C! 0 MUX-LAST ! 0 MUX-N ! 0 MUX-NO ! 0 IPA-ASKED ! 0 IPA-FIRST ! 0 IPA-AT ! 0 ASKED-OF !
   GREETING GREETING-2 NOTES-0  MBA-IN M-READ-LIST  M-POWER DUP IF DROP 1 DATA-ON ! 124F8 M-DATA THEN DUP IF DROP LOADER THEN
   0= IF S" no start" ERROR THEN
   0 MBOX 18 + !  OPEN-AT OPEN-SIZE + MBOX 10 + ! DSB  1 MBOX 8 + ! DSB
@@ -268,7 +327,9 @@ VARIABLE GUARDED  0 GUARDED !      \ only under MODEM-RUN, which switches off wh
 VARIABLE TURN
 : ASK[     ( message -- )
   TURN @ 1+ FFFF AND TURN !  DUP 10 LSHIFT TURN @ OR ASKING# !  TURN @ SWAP 0 Q[ ;
-: ASK-POST ( -- ) ]Q 1 MY-PORT ASKED-OF @ 4 + @ ASKED-OF @ 8 + @ POST ;
+: ASK-POST ( -- )
+  ASKED-OF @ 4 + @ -1 = IF MUX-CH CHAN !  ]Q ASKED-OF @ @ ASKED-OF @ 8 + @ MUX-SEND EXIT THEN
+  ]Q 1 MY-PORT ASKED-OF @ 4 + @ ASKED-OF @ 8 + @ POST ;
 : ANSWERED? ( -- f ) ANSWERED @ ;
 : ]ASK     ( service -- ok? )
   0 ANSWERED !  SERVICE DUP ASKED-OF ! DUP 0= IF EXIT THEN DROP
@@ -284,8 +345,22 @@ VARIABLE TURN
   5 FOR MODE? 1 = IF R> DROP -1 EXIT THEN PATIENCE IF 64 MS THEN NEXT 0 ;
 : DMS?     ( -- f ) 2 SERVICE ;
 VARIABLE FIRST-MODE
+\ On this phone stock reaches mode and SIM by the older channel, and that channel is only there
+\ after service 2F was asked to open it: message 20 with the channel's name, 4 for "inside the
+\ phone", 1 for the first. Stock names pipes for data as well: we want none. Each step has its
+\ time, so that the log tells which of them helped
+: DPM?     ( -- f ) 2F SERVICE ;
+: OPEN-PORT ( -- ok? )
+  20 ASK[ 10 1 Q, 14 2 Q, 1 1 Q, A 1 Q, S" DATA5_CNTL" FOR COUNT 1 Q, NEXT DROP 4 4 Q, 1 4 Q, 2F ]ASK ;
+: DMS-IN   ( ms -- f ) TIME-LEFT MIN 1 MAX ['] DMS? SWAP SERVE-FOR ;
+: OFFER-IPA ( -- ) 31 101 1 IPA-PORT 4 NOTIFY ;
+: OLDER-WAY ( -- )
+  ['] DPM? TIME-LEFT 1 MAX SERVE-FOR 0= IF EXIT THEN  1F4 DMS-IN IF EXIT THEN
+  ." asks for the older channel at " MS-UP .D ." ms: " OPEN-PORT IF ." yes " ELSE ." refused: " REFUSAL @ U. THEN
+  1 MUX-ON !  5DC DMS-IN IF EXIT THEN
+  ." IPA offered at " MS-UP .D ." ms "  ['] OFFER-IPA WITH-MODEM ;
 : QUIETEN  ( -- ) \ the first thing after the start
-  MOST-MS @ 1F4 - BEGUN @ RELEASED @ - >MS -  1 MAX BY !  ['] DMS? TIME-LEFT SERVE-FOR 0= IF S" it does not offer its mode in time" ERROR THEN
+  MOST-MS @ 1F4 - BEGUN @ RELEASED @ - >MS -  1 MAX BY !  OLDER-WAY  TIME-LEFT DMS-IN 0= IF S" it does not offer its mode in time" ERROR THEN
   ." mode service after " MS-UP .D ." ms "  MODE? DUP FIRST-MODE ! ." mode " . ." after " MS-UP .D ." ms "
   FIRST-MODE @ 1 = 0= IF LOW-POWER 0= IF S" it does not go to low power" ERROR THEN
     ." low power after " MS-UP .D ." ms " THEN CR ;
@@ -300,12 +375,16 @@ VARIABLE FIRST-MODE
   ." on for " RESET-AT @ RELEASED @ - >MS .D ." ms, its program for " RESET-AT @ BEGUN @ - >MS .D ." ms" STRUCK IF ." , THE SECOND GUARD STRUCK" THEN CR
   ." states " 55 SMEM-ITEM DROP DUP @ U. 4 + @ U. ." channel " LINKED @ . ." crash note " 1A5 SMEM-ITEM SWAP DROP U.
   ." services: " SERVICES #SERVICES @ FOR DUP @ U. ." at " DUP C + @ .D 10 + NEXT DROP CR
+  ." ports: " SERVICES #SERVICES @ FOR DUP 8 + @ U. 10 + NEXT DROP CR
+  ." older channel seen " MUX-SEEN @ .D ." open " MUX-MS @ .D ." offers " MUX-LIST COUNT FOR COUNT U. NEXT DROP ." refusal " MUX-NO @ U. ." IPA asked " IPA-ASKED @ .D ." first " IPA-FIRST @ U. ." at " IPA-AT @ .D CR
   ." file wishes: " WISHES #ASKED @ 20 MIN FOR DUP @ .D DUP 4 + @ .D DUP 8 + @ U. ." | " C + NEXT DROP CR
   ." letters " HEARD @ U. ." services " #SERVICES @ U. ." file wishes " #ASKED @ U.
   ." refused " #REFUSED @ U. ." bytes written to RAM " #WRITTEN @ U. CR ;
 \ Run it; then, whatever happened: off, look whether the storage is as before, forget all copies
 : MODEM-RUN ( xt -- )
-  0 BY !  1 GUARDED !  GUARDED-CATCH >R  0 GUARDED !  0 NEWS-TO !  M-SURELY-OFF  MDM-AT 32 M-UNMAP
+  0 BY !  1 GUARDED !                \ the guard can strike in the middle of WITH-MODEM: so here again
+  WAITS @ >R  CHAN @ >R  PART-AT @ >R  CH-KIND @ >R  BELL @ >R
+  GUARDED-CATCH  R> BELL !  R> CH-KIND !  R> PART-AT !  R> CHAN !  R> WAITS !  >R  0 GUARDED !  0 NEWS-TO !  M-SURELY-OFF  MDM-AT 32 M-UNMAP
   STARTED @ IF CR .TRAFFIC .NOTES .COPIES THEN  ['] M-FORGET CATCH DROP  R> THROW ;
 : UIM?     ( -- f ) B SERVICE ;
 : .SIM     ( -- ) \ how many places for a card, and the state of the first: 0 empty, 1 a card, 2 an error

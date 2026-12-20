@@ -198,7 +198,18 @@ CREATE F-NOTE 14 ALLOT
   F-NOTE 10 + ! 0 F-NOTE C + ! 1 F-NOTE 8 + ! F-NOTE 4 + ! 4 F-NOTE ! F-NOTE 14 4 FFFF FFFF F-POST ;
 \ Questions to its services. Each answer repeats number and message
 : F-ANSWER[ ( error -- ) F-IN 21 + W@ F-IN 23 + W@ 2 Q[  DUP IF 10 LSHIFT 1 OR THEN 2 4 VALUE, ;
-: ]F-ANSWER ( -- ) ]Q 1 F-IN 1C + @ MY-PORT F-POST ;
+\ OLD: 1 mode and SIM only by the older channel, and that only after it was asked for; 2 it
+\ refuses to open it; 3 both services come once it has met our service for the data engine
+VARIABLE OLD  VARIABLE F-PORT  VARIABLE F-BY-OLD  VARIABLE F-IPA  VARIABLE F-CLIENTS
+CREATE F-CH2 14 ALLOT   200 BUFFER F-MUX
+: MAKE-OLD ( -- ) \ its channel appears
+  D MODEM-ITEM DROP 20 + DUP S" DATA5_CNTL" ROT SWAP MOVE  5 OVER 14 + !  0 SWAP 18 + !
+  13 28 ITEM, DUP F-CH2 4 + ! 14 + DUP F-CH2 !  1 SWAP !
+  157 800 ITEM, DUP F-CH2 C + ! 400 + F-CH2 8 + !  400 F-CH2 10 + ! ;
+: MUX-POST ( a u service client -- )
+  F-MUX 5 + C! F-MUX 4 + C! 80 F-MUX 3 + C! 1 F-MUX C!  DUP 5 + F-MUX 1+ C! 0 F-MUX 2 + C!
+  DUP >R F-MUX 6 + SWAP MOVE  F-CH2 CHAN ! F-MUX R> 6 + CH-SEND ;
+: ]F-ANSWER ( -- ) F-BY-OLD @ IF ]Q F-IN 1C + @ 700 - DUP 30 + MUX-POST EXIT THEN  ]Q 1 F-IN 1C + @ MY-PORT F-POST ;
 : F-SATS   ( -- ) \ three satellites: 1 with 42.5 dB, 2 with 30, one not heard
   0 25 4 Q[  10 1 Q, 55 2 Q, 3 1 Q,
   -1 4 Q, 1 4 Q, 7 2 Q, 1 1 Q, 3 4 Q, 1 1 Q, 0 4 Q, 0 4 Q, 422A0000 4 Q,
@@ -215,6 +226,9 @@ CREATE F-NOTE 14 ALLOT
     DUP 4A = F-IN 2A + @ 4 = AND IF F-LOC @ 1 OR F-LOC ! THEN
     DUP 21 = F-IN 2A + @ 2 = AND F-IN 2E + @ 0= AND IF F-LOC @ 2 OR F-LOC ! THEN
     0 F-ANSWER[ ]F-ANSWER  DUP 22 = IF F-LOC @ 4 OR F-LOC ! F-SATS THEN  23 = IF F-LOC @ 8 OR F-LOC ! THEN EXIT THEN
+  OVER 72F = IF NIP 20 = F-IN 24 + 1+ W@ 17 = AND F-IN 27 + C@ 10 = AND F-IN 28 + W@ 14 = AND F-IN 2A + C@ 1 = AND F-IN 2B + C@ A = AND
+      F-IN 2C + S" DATA5_CNTL" SAME AND  F-IN 36 + @ 4 = AND F-IN 3A + @ 1 = AND NOT-OK
+    OLD @ 1 = IF 0 F-ANSWER[ ]F-ANSWER F-PORT @ 0= IF 1 F-PORT ! MAKE-OLD THEN ELSE 30 F-ANSWER[ ]F-ANSWER THEN EXIT THEN
   OVER 70B = IF NIP 2F = IF 0 F-ANSWER[ 10 1 Q, A 2 Q, 0 8 Q, 1 1 Q, F-SIM @ 1 Q, ]F-ANSWER ELSE 1 F-ODD +! THEN EXIT THEN
   OVER 703 = IF NIP 4F = IF 0 F-ANSWER[ 14 1 Q, 6 2 Q, C4 1 Q, F6 1 Q, FFA1 2 Q, 64 2 Q, ]F-ANSWER ELSE 1 F-ODD +! THEN EXIT THEN
   2DROP 1 F-ODD +! ;
@@ -234,12 +248,35 @@ VARIABLE F-OUT  VARIABLE F-N  VARIABLE DRIP-AT  VARIABLE F-UNITS
   DSB CH> @ CH-US 10 + ! ;
 : F-HEARS  ( -- )
   F-IN 4 + @ DUP 2 = IF DROP 1 F-HELLO ! EXIT THEN
+  DUP 4 = F-IN 24 + @ 31 = AND IF DROP F-IN 28 + @ 101 = F-IN 2C + @ 1 = AND F-IN 30 + @ IPA-PORT = AND NOT-OK
+    1 F-IPA !  20 F-ASK[ 10 1 1 VALUE, ]Q 1 731 IPA-PORT F-POST EXIT THEN
   DUP 4 = IF DROP F-IN 24 + @ E = F-IN 28 + @ 1 = AND F-IN 2C + @ 1 = AND F-IN 30 + @ FILES-PORT = AND NOT-OK 1 F-FILES ! EXIT THEN
   DUP 7 = IF DROP F-IN 24 + @ 1 = F-IN 28 + @ FILES-PORT = AND F-GO-ON ! EXIT THEN
   1 = 0= IF 1 F-ODD +! EXIT THEN
-  F-IN 1C + @ DUP 700 = IF DROP  FLOOD @ IF -1 F-OUT +! EXIT THEN
+  F-IN 1C + @ DUP 731 = IF DROP F-IPA @ 1 = IF F-IN 23 + W@ 20 = RES 0= AND NOT-OK 2 F-IPA !
+      23 F-ASK[ ]Q 1 731 IPA-PORT F-POST ELSE RES 10001 = NOT-OK 3 F-IPA !
+      OLD @ 3 = IF 2 702 F-SERVICE B 70B F-SERVICE THEN THEN EXIT THEN
+  DUP 700 = IF DROP  FLOOD @ IF -1 F-OUT +! EXIT THEN
     F-IN 21 + W@ F-TXN @ = F-WAITS @ AND NOT-OK  0 F-WAITS !
     F-STEP @ 1- 8 * SCRIPT + 4 + @ ?DUP IF EXECUTE ELSE 0 NOT-OK THEN EXIT THEN  F-ASKED ;
+\ The older channel: service 0 gives out clients, 32 for 2 and 3B for B, the first time not yet
+: F-CLIENT ( -- ) \ 0 number message 2 size 2, then 1 size 2 service
+  F-IN 8 + W@ 21 = IF  F-IN A + W@ 0= NOT-OK
+    Q-OUT Q> !  1 1 Q, F-IN 7 + C@ 1 Q, 21 2 Q, 15 2 Q, 0 2 4 VALUE, 1 1 Q, B 2 Q, 2 1 Q, 2 1 Q, 1 4 Q, B 1 Q, 1 4 Q,
+    Q-OUT Q> @ OVER - 0 0 MUX-POST EXIT THEN
+  F-IN 6 + C@ 0= F-IN 8 + W@ 22 = AND F-IN A + W@ 4 = AND F-IN C + C@ 1 = AND NOT-OK
+  1 F-CLIENTS +!  Q-OUT Q> !  1 1 Q,  F-IN 7 + C@ 1 Q,  22 2 Q,
+  F-CLIENTS @ 3 < IF 7 2 Q, 1F0001 ELSE C 2 Q, 0 THEN 2 4 VALUE,
+  F-CLIENTS @ 3 < 0= IF F-IN F + C@ DUP 30 + 8 LSHIFT OR 1 2 VALUE, THEN
+  Q-OUT Q> @ OVER - 0 0 MUX-POST ;
+: F-OLD    ( -- )
+  F-PORT @ 0= IF EXIT THEN
+  F-CH2 CHAN !  CH-US @ 1 = IF CH-IT @ IF 2 CH-US ! THEN EXIT THEN  CH-IT @ 2 = 0= IF EXIT THEN
+  PACKET KEPT 1000 COPY  CH-PACKET  PACKET F-IN 1000 COPY  KEPT PACKET 1000 COPY
+  DUP 0= IF DROP EXIT THEN  F-IN C@ 1 = SWAP 1- F-IN 1+ W@ = AND F-IN 3 + C@ 0= AND NOT-OK
+  F-IN 4 + C@ 0= IF F-CLIENT EXIT THEN  F-IN 4 + C@ DUP 30 + F-IN 5 + C@ = NOT-OK
+  F-IN 6 + F-LETTER 40 MOVE  F-LETTER F-IN 20 + 40 MOVE  700 + DUP F-IN 1C + !
+  1 F-BY-OLD ! F-ASKED 0 F-BY-OLD ! ;
 VARIABLE WITH-SCRIPT
 : F-TURN   ( -- ) \ it says nothing before it is greeted
   SM 30000 + @ 9 = 0= IF EXIT THEN
@@ -252,12 +289,12 @@ VARIABLE WITH-SCRIPT
   F-HELLO @ F-FILES @ AND F-WAITS @ 0= FLOOD @ 0= 0= OR AND 0= IF EXIT THEN
   FLOOD @ IF F-FLOOD EXIT THEN
   WITH-SCRIPT @ F-STEP @ STEPS < AND IF F-STEP @ 1 F-STEP +! 8 * SCRIPT + @ EXECUTE EXIT THEN
-  F-STEP @ 100 < IF 100 F-STEP !  10 710 F-SERVICE  SILENT @ 0= IF 2 702 F-SERVICE THEN  B 70B F-SERVICE  3 703 F-SERVICE THEN ;
+  F-STEP @ 100 < IF 100 F-STEP !  10 710 F-SERVICE  OLD @ IF 2F 72F F-SERVICE EXIT THEN  SILENT @ 0= IF 2 702 F-SERVICE THEN  B 70B F-SERVICE  3 703 F-SERVICE THEN ;
 VARIABLE BUSY  0 BUSY !
 : F-ALL    ( -- )
   LOADERS  PHASE @ 4 = IF
     F-CH @ 0= IF MAKE-CH THEN
-    CHAN @ >R BELL @ >R  0 BELL !  F-TURN  R> BELL ! R> CHAN ! THEN ;
+    CHAN @ >R BELL @ >R  0 BELL !  F-TURN F-OLD  R> BELL ! R> CHAN ! THEN ;
 VARIABLE HANG                      \ ms that the program hangs, so that nothing else runs
 : FAKE-STEP ( -- ) \ in one go, as it stands for other machines
   BUSY @ IF EXIT THEN  1 HOLD +! 1 BUSY !  F-ALL
@@ -274,7 +311,7 @@ REAL-TIMER
 : FRESH    ( -- ) \ as after a restart of the phone
   0 FLOOD ! 0 BUSY ! 0 PHASE ! 0 STARTED ! 0 IN-PART ! 0 #RPM ! -1 NO-RPM ! 0 WRONG ! 0 #NOT-OK ! -1 MISSING ! 0 NOISY ! 0 BAD-ROM ! 0 BAD-SIGN ! 0 STINGY ! 0 HELD !
   MBOX 20 ERASE  1 GCC 1680 + !  0 GCC 284 + ! 8 GCC 1484 + !  0 M-STATE !  0 Q6 30 + !  4 Q6 14 + ! 0 Q6 20 + !
-  F-CH 14 ERASE  0 F-STEP ! 0 F-WAITS ! 0 F-HELLO ! 0 F-FILES ! 0 F-GO-ON ! 0 F-ODD ! 0 F-LOC ! 0 F-ONLINE !
+  F-CH 14 ERASE  0 F-STEP ! 0 F-WAITS ! 0 F-HELLO ! 0 F-FILES ! 0 F-GO-ON ! 0 OLD ! 0 F-PORT ! 0 F-BY-OLD ! 0 F-IPA ! 0 F-CLIENTS ! F-CH2 14 ERASE 0 F-ODD ! 0 F-LOC ! 0 F-ONLINE !
   0 STUBBORN ! 0 SILENT ! 0 F-SIM ! 1 F-MODE ! 0 WITH-SCRIPT ! 0 F-OUT ! 0 F-N ! 0 HANG ! 0 MAY-LISTEN ! 1 SIM-OUT !  MAKE-SM ;
 : ALL-OFF? ( -- f ) \ in reset, clocks as before, its rail off
   GCC 1680 + @ 1 =  GCC 284 + @ 0= AND  GCC 1484 + @ 8 = AND  M-STATE @ 0= AND
@@ -303,6 +340,12 @@ REAL-TIMER
 : T-LOUD FRESH 0 F-MODE ! MODEM-TEST FIRST-MODE @ 0= F-MODE @ 1 = AND S" online at the start: low power at once" CHECK AFTER ;
 : T-STUBBORN FRESH 0 F-MODE ! 1 STUBBORN ! ['] MODEM-TEST CATCH 0= 0= S" it refuses low power: off" CHECK AFTER ;
 : T-SILENT FRESH 1 SILENT ! 7D0 MOST-MS ! ['] MODEM-TEST CATCH 0= 0= S" no mode in time: off" CHECK  RESET-AT @ RELEASED @ - >MS 7D0 U< S" within the limit" CHECK  1388 MOST-MS ! AFTER ;
+: T-OLD   FRESH 1 OLD ! 0 F-MODE ! MODEM-TEST  F-PORT @ F-MODE @ 1 = AND S" older channel: asked for, low power by it" CHECK
+  FIRST-MODE @ 0= F-ONLINE @ 0= AND S" older channel: it said its mode" CHECK  MUX-LIST C@ 2 = MUX-LIST 2 + C@ B = AND S" older channel: which services" CHECK  F-IPA @ 0= S" older channel: nothing more was tried" CHECK
+  F-ODD @ 0= S" older channel: nothing odd" CHECK AFTER
+  FRESH 3 OLD ! MODEM-TEST F-IPA @ 3 = IPA-ASKED @ 2 = AND S" refused: our data service is offered, says yes to 20 only" CHECK AFTER
+  FRESH 2 OLD ! 1388 MOST-MS ! ['] MODEM-TEST CATCH 0= 0= S" neither helps: off" CHECK
+  RESET-AT @ RELEASED @ - >MS 1388 U< S" within the limit" CHECK AFTER ;
 \ 2 seconds at most, whatever it does
 : IN-TIME  ( a u -- ) RELEASED @ RESET-AT @ SWAP - >MS DUP .D ." ms " 7D0 U< ROT ROT CHECK ;
 : T-TIME   ( flood hang a u -- ) >R >R  FRESH 1 SILENT ! 7D0 MOST-MS !  HANG ! FLOOD !

@@ -8,20 +8,20 @@ process.chdir(__dirname + '/..');
 let failed = 0;
 const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'modem', what); failed |= !ok; return ok; };
 const ALL = ['T-POWER', 'T-LOADER', 'T-COPY', 'T-FILES', 'T-LOUD', 'T-STUBBORN', 'T-SIGN', 'T-WILD', 'T-GUARDS', 'T-GPS', 'T-CELLS', 'T-SILENT',
-  'T-BIG', 'T-MANY', 'T-DRIP', 'T-HANG'];
+  'T-BIG', 'T-MANY', 'T-DRIP', 'T-HANG', 'T-OLD'];
 (async () => {
   fs.copyFileSync('test/fakemodem.fth', 'build/fakemdm.fth');   // 8.3 names
   execFileSync('node', ['tools/ramfat.js', 'build/modem-test.rd', 'build/nc/forth.bin', 'phone/readme.txt',
     'build/fakemdm.fth', 'forth/adsp.fth', 'forth/modem.fth', 'forth/modemqmi.fth']);
   const p = phone('modem', 'build/modem-test.rd.kernel', 'build/modem-test.rd'), c = computer(p);
-  const type = async (s, ms = 25000) => { c.heard(); await c.type(s + '\r'); let h = '';
+  const type = async (s, ms = 120000) => { c.heard(); await c.type(s + '\r'); let h = '';
     for (const t = Date.now(); Date.now() - t < ms;) { await sleep(50); h += c.heard(); if (/( ok|\?( line \S+)?)\r?\n/.test(h)) break; }
     h = h.replace(/\r/g, ''); if (process.env.SAY) console.log('> ' + h); return h; };
   try {
     await c.running(); await sleep(1000); await c.event(0x101); await c.event(0x201);
     await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
     await sleep(4000);
-    let s = await type('INCLUDE fakemdm.fth', 15000);
+    let s = await type('INCLUDE fakemdm.fth');
     if (!check(/ok\n/.test(s), 'all loads ' + (/ok\n/.test(s) ? '' : s))) throw Error('stop');
     for (const t of process.argv[2] ? process.argv.slice(2) : ALL) {
       s = await type('HEX .S ' + t + ' .S');
