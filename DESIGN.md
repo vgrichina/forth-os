@@ -28,6 +28,7 @@ else is Forth.
     forth/stitch86.fth PC: the same
     forth/native.fth   ARM: an older, larger compiler; the system does not use it
     forth/load.fth     Nexus 5X: loads Doom from the boot image
+    forth/parts.fth    Nexus 5X: loads the drivers; one that fails is left out, see SAFE-MODE.md
     forth/show.fth     Nexus 5X: start, and a demo
     forth/font.fth     PC letters, for screens that have none
     doom/              Doom in Forth, see doom/PLAN.md
@@ -456,9 +457,10 @@ on the emulator, against fake registers made from reading the kernel's source. H
 
 - `bt.fth`: the chip starts, takes its firmware and says 4.2; no scan yet.
 - `nfc.fth`: the chip answers and looks for tags to the end; none was read yet.
-- `camera.fth`: the sensor says who it is, and the chip's own pattern arrives in memory whole, picture by
-  picture (RAMP? 176FFF). That generator sends on four lanes, the sensor on two. Setting up the sensor still
-  fails at a write, so no picture from it has been seen.
+- `camera.fth`: the front camera, live on the screen at 28.7 pictures a second. The CPU makes the colours (12 ms a
+  picture), the GPU enlarges them (6 ms). Two traps: the chip's pattern generator sends on four lanes, the sensor
+  on two; and a read on the cameras' bus says it is done before its queue is empty, so the driver waits for that.
+  Which way up it is and how the colours look is still to be judged in light.
 
 On the disk they are in `new` and `sys`. Nothing of them runs unless it is opened.
 

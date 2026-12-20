@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Cross-compile core.fth and append the boot files as text:
 //   cross.js forth.img core.fth boot.fth ...
+// An argument that begins with \ is itself a line of that text.
 // Supports only what core.fth uses. Everything compiled here is either an
 // opcode number, the offset of a word, or inline data.
 const fs = require('fs');
@@ -96,11 +97,12 @@ while (pos < tokens.length) {
 // read-only directory made of real FAT entries, whose "cluster" is the
 // image offset with the top bit set. ROM is the entry of that directory.
 const files = [...bootFiles, coreFile].map(f => {
+  if (f[0] === '\\') { here += img.write(f + '\n', here, 'latin1'); return; }   // a line of text
   const at = here, text = fs.readFileSync(f);
   if (text.length > 0x10000) throw Error(f + ' is over 64 KB');
   here += text.copy(img, here);
   return { f, at, size: text.length, time: fs.statSync(f).mtime };
-});
+}).filter(Boolean);
 const coreText = files[files.length - 1];
 align();
 

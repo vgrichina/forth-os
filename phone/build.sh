@@ -7,15 +7,17 @@ set -e
 cd "$(dirname "$0")/../forth"
 G=../build/nc; mkdir -p $G; out=../build/nc; sound="adsp.fth sound64.fth"; mic=mic.fth
 [ "$1" != fake ] || { out=../build/nc-fake; sound=../test/fakesnd.fth; mic=; }
-sed 's/S" DOOM" FIND/S" COMMANDER" FIND/' show.fth > $G/show.fth
-echo NATIVE-ON > $G/native.fth;  echo NATIVE-OFF > $G/forth.fth;  echo PET > $G/pet.fth
+sed -e 's/S" DOOM" FIND/S" COMMANDER" FIND/' -e '/^0 VP/s/ MAIN$/ : START MAIN ;/' show.fth > $G/show.fth
 sed -n '/--- a faster FIND/,/^NATIVE-OFF/p' load.fth > $G/fastfind.fth
 sed '/^\\ --- a system saved/,$d' fat.fth > $G/fat.fth                         # no SAVE here
 sed '/^\\ mov edx,ebx; pop eax/,/RELEASE ;/d' ../disk/sys/write.fth > $G/write.fth  # SECTOR! is in ramdisk.fth
+# A line from \ PART on is a part that may fail, see parts.fth; a word after its name runs first
 node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.fth text.fth font.fth glass.fth \
-  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth $G/fastfind.fth remote.fth \
-  watchdog.fth rpm.fth emmc.fth ext4.fth files.fth $G/pet.fth $sound mix64.fth $mic $G/pet.fth \
-  $G/native.fth gpu.fth sensors.fth buzz.fth $G/forth.fth ramdisk.fth $G/fat.fth nctap.fth $G/show.fth
+  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth $G/fastfind.fth watchdog.fth remote.fth parts.fth \
+  '\ PART rails' rpm.fth  '\ PART storage' emmc.fth ext4.fth files.fth \
+  '\ PART sound' $sound mix64.fth  '\ PART mic' $mic \
+  '\ PART gpu NATIVE-ON' gpu.fth  '\ PART sensors NATIVE-ON' sensors.fth  '\ PART motor NATIVE-ON' buzz.fth \
+  '\ PART disk' ramdisk.fth $G/fat.fth  '\ PART commander' nctap.fth  '\ PART start' $G/show.fth
 (dd if=../build/bootvm64 bs=4096 conv=sync 2>/dev/null; cat $G/forth.img) > $G/forth.bin
 cd ..
 

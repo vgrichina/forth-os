@@ -9,15 +9,15 @@ CREATE PARTS PART-SIZE B * ALLOT   VARIABLE PART#
   A PARSE 1FC MIN  PART# @ PART-SIZE * PARTS + 2DUP !  4 + SWAP MOVE  1 PART# +! ;
 PART display light|works|-|/sys/light.fth|0 BRIGHTER|+|/sys/light.fth|1 BRIGHTER
 PART volume|works|-|/sys/louder.fth|-4 LOUDER|+|/sys/louder.fth|4 LOUDER
-PART battery, heat|battery works, heat not tried|BATTERY|/sys/light.fth|.BATTERY|HEAT|/sys/heat.fth|: T HOTTEST DUP COLD = IF S" no reading" ERROR THEN DECIMAL . ." C at the hottest place of the chip" ; T
+PART battery, heat|works|BATTERY|/sys/light.fth|.BATTERY|HEAT|/sys/heat.fth|: T HOTTEST DUP COLD = IF S" no reading" ERROR THEN DECIMAL . ." C at the hottest place of the chip" ; T
 PART sensors|works; all in sensors.fth|TILT||: T DECIMAL ACCEL ROT . SWAP . . ." /1000 g" ; T|LIGHT||: T DECIMAL LIGHT 1000 / . ." lux, " PRESSURE 100 / . ." hPa" ; T
 PART sound, motor|works|TUNE||: T SOUND-ON 0= IF S" no sound" ERROR THEN TUNE SOUND-OFF ; T|BUZZ||C8 BUZZ
 PART storage, sleep|storage works, sleep not tried|READ||: T S" system/build.prop" FILE-SIZE DUP 0< IF S" not found" ERROR THEN DECIMAL ." build.prop of Android has " . ." bytes" ; T|NAP|/sys/nap.fth|NAP
 PART torch, light|not tried; do not look into it|TORCH|/sys/light.fth|1 TORCH-LEVEL ! 1F4 TORCH|COLOUR|/sys/light.fth|FF0000 1F4 LED FF00 1F4 LED FF 1F4 LED
 PART NFC|not tried|CHECK|/sys/nfc.fth|: T ['] NFC-ON CATCH NFC-OFF THROW ." it answers" ; T|LISTEN|/sys/nfc.fth|F NFC
-PART Bluetooth|not tried; bt.fth lists devices|CHECK|/bt/bt.fth|: T 2FF7F044 @ IF S" bt.fth uses it" ERROR THEN BT-HELLO BT-OFF 0= IF ." step " BT-STEP @ . S" no answer" ERROR THEN ." it answers: " BT-ROM @ U. BT-SOC @ U. ; T|||
-PART camera's chip|not tried, could hang: then restart|CHECK|/sys/camera.fth|EYE-ID?|PATTERN|/sys/camera.fth|RAMP?
-PART camera's picture|not tried; after the two above|BARS|/sys/camera.fth|BARS?|LIVE|/sys/camera.fth|CAMERA
+PART Bluetooth|works; bt.fth lists devices|CHECK|/bt/bt.fth|: T 2FF7F044 @ IF S" bt.fth uses it" ERROR THEN BT-HELLO BT-OFF 0= IF ." step " BT-STEP @ . S" no answer" ERROR THEN ." it answers: " BT-ROM @ U. BT-SOC @ U. ; T|||
+PART camera's chip|works|CHECK|/sys/camera.fth|EYE-ID?|PATTERN|/sys/camera.fth|RAMP?
+PART camera's picture|works; a tap ends it|BARS|/sys/camera.fth|BARS?|LIVE|/sys/camera.fth|CAMERA
 
 : FIELD  ( part n -- a u )
   SWAP PART-SIZE * PARTS + DUP 4 + SWAP @ OVER + >R                   ( n a )

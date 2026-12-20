@@ -23,7 +23,7 @@ const { phone, computer, sleep } = require('./phone.js');
     await press(5, 0); await press(7, 0);
     check(/failed/.test(line(5)) && /failed/.test(line(7)), 'storage and NFC, too');
     check((await say('HERE . LATEST @ . .S')).split('\n')[1] === here, 'the drivers are forgotten again');
-    await press(8, 1); check(/not tried/.test(line(8)), 'where no button is nothing happens');
+    await press(8, 1); check(/lists devices/.test(line(8)), 'where no button is nothing happens');
     await tap(1780, 40); await sleep(500); await tap(900, 500); await sleep(800);
     check(/10Quit/.test(screen()), 'LEAVE leads back to the commander');
   } catch (e) { check(false, e.message); } finally { c.stop(); await sleep(50); p.stop(); }

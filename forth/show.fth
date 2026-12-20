@@ -18,7 +18,7 @@
   F ATTR !  PLATFORM TYPE 7 ATTR ! CR  ABOUT
   ." USB clocks " 3C4 GCC + @ U. 3C8 GCC + @ U. 3D0 GCC + @ U. 3FC GCC + @ U.
   64 MS FRAME                       \ seen even if the next step hangs
-  CLOCKS PLUG CR .USB
+  PLUGGED @ 0= IF CLOCKS PLUG THEN  CR .USB
   KEYS-ON  ." Volume up and down show and hide the keyboard. Power restarts." CR
   ." Unless you touch it or plug in a computer, so does a minute." CR CR
   S" DOOM" FIND ?DUP IF 4 + @ CATCH DROP DECIMAL THEN  \ see load.fth
