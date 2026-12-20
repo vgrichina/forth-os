@@ -270,6 +270,14 @@ CREATE MK-IDX 1 ALLOT
       DUP 5 LSHIFT MK-RSP @ 10 + + ]MAC
     1+ REPEAT 2DROP -1 EXIT THEN
   DUP 113 = IF DROP 0 MK-RSP @ ! -1 EXIT THEN          \\ KEYMASTER_ABORT
+  DUP 1002 = IF DROP                                   \\ GATEKEEPER_VERIFY (co-hosted in keymaster TA)
+    MK-RLEN @ 3F AND IF -11 MK-RSP @ ! -1 EXIT THEN    \\ must be 64-byte aligned
+    MK-REQ @ 10 + @ 20 = 0= IF -12 MK-RSP @ ! -1 EXIT THEN
+    MK-REQ @ 14 + @ 4 =  MK-REQ @ 1C + @ 4 = AND 0= IF -13 MK-RSP @ ! -1 EXIT THEN
+    MK-REQ @ 20 + @ 474B4831 =                         \\ handle = "1HKG"
+    MK-REQ @ 24 + @ 36323038 = AND 0= IF 7530 MK-RSP @ ! -1 EXIT THEN  \\ wrong pw -> 30000ms throttle
+    0 MK-RSP @ !  C MK-RSP @ 4 + !  45 MK-RSP @ 8 + !  \\ status=0, off=0x0C, len=0x45 (69B hw_auth_token_t)
+    45 0 BEGIN 2DUP > WHILE DUP A5 XOR OVER MK-RSP @ C + + C! 1+ REPEAT 2DROP -1 EXIT THEN
   DROP -10 MK-RSP @ ! -1 ;
 
 VARIABLE MK-LST-REG   0 MK-LST-REG !
@@ -319,6 +327,10 @@ VARIABLE MK-LST-HIT   0 MK-LST-HIT !
 : ANY-NZ ( acc a u -- acc' ) FOR DUP C@ ROT OR SWAP 1+ NEXT DROP ;
 : CHECK-WIPED ( -- f )
   0  FDE-ESSIV ESSIV-SIZE ANY-NZ  FDE-FTR A00 ANY-NZ  0= ;
+50 BUFFER GK-TOK
+CREATE GK-HND 31 C, 48 C, 4B C, 47 C,
+: TEST-GK-OK  ( -- st len b0 ) 0 11 22 GK-HND 4 S" 8026" GK-TOK GK-VERIFY GK-TOK C@ ;
+: TEST-GK-BAD ( -- st len )    0 11 22 GK-HND 4 S" 0000" GK-TOK GK-VERIFY ;
 NATIVE-OFF
 `;
 
@@ -362,10 +374,13 @@ q.stdout.on('data', d => got += d); q.stderr.on('data', d => process.stderr.writ
   await say('HEX', '');
   await say('FDE-META', /FDE v1 \.3 size=90C.*cipher=aes-cbc-essiv:sha256.*kdf=5 N=1<<A r=1<<3 p=1<<1 km_blob=32/s, 'FDE-META parses metadata header');
   await say('CHECK-WIPED .', '-1', 'FDE-META wipes footer after print');
+  await say('FDE-INIT . FDE-READY @ .', '-1 -1', 'FDE-INIT brings up QSEE Keymaster + scratch idempotently');
   await say('KM-OPEN . KM-APP @ .', '-1 42', 'QSEE-LOOKUP finds keymaster TA (r3=app_id)');
   await say('KM-VERSION . . . . .', '0 1 1 1 0', 'KEYMASTER_GET_VERSION wire protocol');
   await say('KM-SET-VER .', '0', 'KEYMASTER_SET_VERSION wire protocol');
   await say('2000 17015000 5000 QSEE-REG .', '-1', 'TZ_OS_REGISTER_LISTENER_ID registers RPMB 0x2000');
+  await say('TEST-GK-BAD . .', '0 7530', 'Gatekeeper 1.0 VERIFY wrong PIN returns throttle ms');
+  await say('TEST-GK-OK . . .', 'A5 45 0', 'Gatekeeper 1.0 VERIFY right PIN returns 69B hw_auth_token_t');
 
   // Before unlock: userdata is ciphertext, ext4 must fail
   await say('EXT-MOUNT .', '0', 'locked userdata rejected by ext4');

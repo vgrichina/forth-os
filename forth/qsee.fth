@@ -40,7 +40,8 @@ CODE QSEE-TLBI D5033F9F D508871F D5033F9F D5033FDF ;
   0=  QSEE-R1 0= AND  QSEE-R2 EE01 = AND  QSEE-R3 0 > AND IF QSEE-R3 ELSE 0 THEN ;
 
 \ TZ_OS_REGISTER_LISTENER_ID (0x32000201), DEREGISTER (0x32000202), RESPONSE_HANDLER (0x32000203)
-VARIABLE 'QSEE-LST   0 'QSEE-LST !                 \ optional listener handler ( id -- status )
+VARIABLE 'QSEE-LST      0 'QSEE-LST !              \ optional listener handler ( id -- status )
+VARIABLE 'QSEE-LST-ON   0 'QSEE-LST-ON !           \ optional init hook ( -- ok? ) installed by rpmbro.fth
 : QSEE-REG   ( id phys len -- ok? ) 0  83 32000201 QSEE-CALL 0=  QSEE-R1 0= AND ;
 : QSEE-UNREG ( id -- ok? )          0 0 0  1 32000202 QSEE-CALL 0=  QSEE-R1 0= AND ;
 : QSEE-CONT  ( id st -- err )       0 0  2 32000203 QSEE-CALL ;
@@ -130,3 +131,26 @@ VARIABLE KM-DAT   VARIABLE KM-DAT#   VARIABLE KM-OUT
   KM-DAT @ KM-DAT# @ KM-UPDATE 0= IF KM-ABORT -1 EXIT THEN
   KM-OUT @ KM-FINISH  DUP 0< IF KM-ABORT THEN
   KM-WIPE  0 KM-OPLO ! 0 KM-OPHI ! ;
+
+\ --- Co-hosted Gatekeeper 1.0 TA protocol (0x1002 VERIFY inside "keymaster") ---
+\ Request length rounded up to 64-byte boundary: (raw + 0x40) & ~0x3F.
+\ Returns ( st tok-len ): st=0 -> verified (tok-len=0x45 hw_auth_token_t), st>0 -> throttle ms, st<0 -> error.
+VARIABLE GK-UID  VARIABLE GK-CLO  VARIABLE GK-CHI  VARIABLE GK-HA  VARIABLE GK-HU
+VARIABLE GK-PA   VARIABLE GK-PU   VARIABLE GK-OUT  VARIABLE GK-REQ#
+: GK-VERIFY ( uid chal-lo chal-hi handle hu pw pu tok-out -- st tok-len )
+  GK-OUT ! GK-PU ! GK-PA ! GK-HU ! GK-HA ! GK-CHI ! GK-CLO ! GK-UID !
+  GK-HU @ 400 U<  GK-PU @ 100 U< AND 0= IF -1 0 EXIT THEN
+  KM-APP @ 0= IF KM-OPEN 0= IF -1 0 EXIT THEN THEN
+  KM-WIPE
+  1002 QSEE-BUF !  GK-UID @ QSEE-BUF 4 + !
+  GK-CLO @ QSEE-BUF 8 + !  GK-CHI @ QSEE-BUF C + !
+  20 QSEE-BUF 10 + !  GK-HU @ QSEE-BUF 14 + !
+  20 GK-HU @ + QSEE-BUF 18 + !  GK-PU @ QSEE-BUF 1C + !
+  GK-HU @ IF GK-HA @ QSEE-BUF 20 + GK-HU @ BYTES THEN
+  GK-PU @ IF GK-PA @ QSEE-BUF 20 + GK-HU @ + GK-PU @ BYTES THEN
+  20 GK-HU @ + GK-PU @ + 40 + -40 AND GK-REQ# !
+  KM-APP @ GK-REQ# @ QSEE-SEND 0= IF KM-WIPE -1 0 EXIT THEN
+  QSEE-BUF GK-REQ# @ +  DUP @ ?DUP IF NIP KM-WIPE 0 EXIT THEN
+  DUP 4 + @  OVER 8 + @                             ( rsp off len )
+  DUP 1 101 WITHIN  2DUP + QSEE-MAX GK-REQ# @ - U< AND 0= IF 2DROP DROP KM-WIPE -1 0 EXIT THEN
+  >R + GK-OUT @ R@ BYTES  KM-WIPE  0 R> ;

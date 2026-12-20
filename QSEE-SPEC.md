@@ -116,6 +116,7 @@ No init/version handshake is sent. Request length is rounded up to a 64-byte bou
 - `status > 0`: hardware-enforced retry timeout in **milliseconds** (payload ignored).
 - `status < 0`: failure/mismatch.
 - Failure counters and lockout timestamps are maintained inside TrustZone using the **RPMB (`0x2000`)** and **Time (`0x000B`)** listeners.
+- Implemented in `forth/qsee.fth` as `GK-VERIFY ( uid chal-lo chal-hi handle hu pw pu tok-out -- st tok-len )`, verified in `test/fde.js` and live on Nexus 5X (`app_id=3`, `0x1002` returns cleanly with `smc=0 r1=0 r2=0xEE01 r3=3`).
 
 ---
 

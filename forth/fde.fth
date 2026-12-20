@@ -17,6 +17,9 @@ VARIABLE FDE-RAW    0 FDE-RAW !            \ saved underlying DRIVE xt
 VARIABLE FDE-START  0 FDE-START !          \ userdata first sector
 VARIABLE FDE-LEN    0 FDE-LEN !            \ userdata sector count
 VARIABLE FDE-OPEN   0 FDE-OPEN !           \ -1 when unlocked
+VARIABLE FDE-READY  0 FDE-READY !          \ -1 after QSEE + listeners + scratch initialized
+VARIABLE KM-VER-API 0 KM-VER-API !         \ packed (api_maj<<8 | api_min)
+VARIABLE KM-VER-TA  0 KM-VER-TA !          \ packed (ta_maj<<8 | ta_min)
 
 \ --- struct crypt_mnt_ftr accessors (AOSP 8.1 system/vold/cryptfs.h) ---
 : FTR-MAGIC  FDE-FTR @ ;
@@ -141,8 +144,30 @@ VARIABLE FU-N   VARIABLE FU-R   VARIABLE FU-P
   FDE-SEC 38 + W@ EF53 =  FDE-SEC 18 + @ 3 U< AND  FDE-SEC @ 0= 0= AND
   FDE-SEC 200 WIPE ;
 
+\ One-shot idempotent bring-up: QSEE buffer, Keymaster TA, read-only listeners, watchdog hook, scrypt RAM
+: FDE-INIT ( -- ok? )
+  FDE-READY @ IF -1 EXIT THEN
+  QSEE-BASE @ 17000000 PHYS = IF QSEE-MAP THEN
+  KM-APP @ 0= IF KM-OPEN 0= IF 0 EXIT THEN THEN
+  KM-VERSION  >R >R >R >R IF R> R> R> R> 2DROP 2DROP 0 EXIT THEN
+  R> 8 LSHIFT R> OR KM-VER-API !  R> 8 LSHIFT R> OR KM-VER-TA !
+  KM-SET-VER IF 0 EXIT THEN
+  'QSEE-LST-ON @ ?DUP IF EXECUTE 0= IF 0 EXIT THEN THEN
+  'FDE-PET @ 0= IF S" PET" FIND ?DUP IF 4 + @ 'FDE-PET ! THEN THEN
+  FDE-WORK @ 0= IF FDE-MAP THEN
+  -1 FDE-READY !  -1 ;
+
+: FDE-STATUS ( -- )
+  ." FDE ready=" FDE-READY @ . ." open=" FDE-OPEN @ .
+  ." cpu=" CPU-HAS U. ." km_app=" KM-APP @ U.
+  ." api=" KM-VER-API @ 8 RSHIFT U. ." ." KM-VER-API @ FF AND U.
+  ." ta=" KM-VER-TA @ 8 RSHIFT U. ." ." KM-VER-TA @ FF AND U. CR
+  ." userdata=" FDE-START @ U. ." +" FDE-LEN @ U.
+  ."  qsee_buf=" QSEE-BASE @ QSEE-PHYS U. ."  mode=dev-usb-repl" CR ;
+
 : FDE-UNLOCK ( pin u -- ok? )
   FDE-LOCK
+  FDE-READY @ 0= IF FDE-INIT 0= IF 2DROP 0 EXIT THEN THEN
   DRIVE @ FDE-RAW !
   FDE-READ-FTR 0= IF 2DROP FDE-LOCK 0 EXIT THEN
   S" userdata" PARTITION DUP 4 U< IF 2DROP 2DROP FDE-LOCK 0 EXIT THEN
