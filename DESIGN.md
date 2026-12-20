@@ -201,8 +201,21 @@ cache, which x86 does not need.
 The interrupt does not patch next, as it does on x86. Primitives jump to next
 through X25, and the handler points that at DETOUR.
 
-Missing: disk, files, screen, commander, SAVE, the read-only core, and the
-missing pages below the stacks, so a runaway stack overwrites other memory.
+Missing on this board: disk, files, screen, commander, SAVE. The phone has a read-only core and missing pages below
+the stacks, too (pages.fth); there only the VM, core.fth's words and the boot text are protected. Words that change the
+core on purpose write with CORE!. A fault says in which word it was and who called that.
+
+The phone's memory, where it differs from the PC's, as offsets from the base:
+
+    1FD000   page tables
+    200000   panels of the commander
+    400000   files being read, Doom, Quake, up to 29FFFFF; 297F000 says that the disk has moved
+    2A00000  Wi-Fi, 2B00000 Bluetooth, 2C00000 the hardware page, 1 MB each
+    2D00000  the dictionary once the disk part is loaded, 6.5 MB
+    337F000  the screen; the disk's 64 MB are at physical 30000000
+
+If the dictionary is full, the word that does not fit is an error and gone again (room.fth, on all systems). A new place
+for a dictionary needs a line in ROOMS there.
 
 ## Native code
 

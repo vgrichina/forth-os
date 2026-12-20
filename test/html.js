@@ -25,7 +25,7 @@ async function fetched() {
 // --- the machines: the system up to the commander, our files, and data in memory ---
 const own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
 const CPU = {
-  x86: { files: 'x86 lang text pc console guard stitch86 stitch ide', data: 0x4000000,
+  x86: { files: 'x86 lang text pc console guard room stitch86 stitch ide', data: 0x4000000,
     qemu: ['qemu-system-i386', '-m', '256'] },
   arm: { files: 'arm64 lang virt console trap stitch64 stitch', data: 0x4C000000,
     qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] } };

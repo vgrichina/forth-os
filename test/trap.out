@@ -10,13 +10,13 @@ SPIN
 CODE BOOM 00000000 ;
  ok
 BOOM
-CPU fault
+CPU fault in BOOM from CATCH 
 2 3 + .
 5  ok
 1 50000000 PHYS !
-CPU fault: write to FF7F000 
+CPU fault: write to FF7F000  in INTERPRET from CATCH from QUIT 
 50000000 PHYS @
-CPU fault: read of FF7F000 
+CPU fault: read of FF7F000  in INTERPRET from CATCH from QUIT 
 CREATE ODD 1 C, 22334455 ,
  ok
 ODD 1+ @ .

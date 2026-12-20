@@ -10,8 +10,8 @@ HEX
 : REPLACE  ( new old -- )
   DUP @ 5 = IF
     OVER @ 5 = 0= IF S" NOT NATIVE" ERROR THEN
-    SWAP OVER - 2 RSHIFT 3FFFFFF AND 14000000 OR  OVER 4 + !  DUP 4 + SWAP 8 + SYNC
-  ELSE SWAP OVER !  0 SWAP 4 + ! THEN ;
+    SWAP OVER - 2 RSHIFT 3FFFFFF AND 14000000 OR  OVER 4 + CORE!  DUP 4 + SWAP 8 + SYNC
+  ELSE SWAP OVER CORE!  0 SWAP 4 + CORE! THEN ;
 VARIABLE CONSOLE
 VARIABLE TALKING                   \ output goes to USB only
 VARIABLE RADIX  A RADIX !          \ base and state between the lines

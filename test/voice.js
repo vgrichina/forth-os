@@ -75,7 +75,8 @@ const wav = b => Array.from({ length: (b.length - 44) >> 1 }, (_, i) => b.readIn
   // a typed INCLUDE keeps its words, a tap in the panels forgets them; so this forgets them, too
   const start = async () => { await say('HEX WERE @ DP ! WERE 4 + @ LATEST ! -1 SEEN !'); await c.type('TYPE-IN INCLUDE /voice.fth\r'); await until(() => / ok/.test(c.heard()), 3000); return shows(/VOICE NOTES[^]*tap to record/); };
   const back = async () => { const ok = await shows(/Press any key/); await c.type('TYPE-IN \r'); await until(() => / ok/.test(c.heard()), 3000); await shows(/10Quit/); return ok; };
-  const button = () => tap(14, 7), fetch = path => get(path, async s => c.type(s), () => c.heard());
+  const button = () => tap(14, 7), fetch = (path, n = 0) =>
+    get(path, async s => { n = 0; await c.type(s + '\r'); }, () => { const h = c.heard().slice(n); n += h.length; return h; });
   const note = async i => p.read(BASE + 0x1800000, 44 + 2 * await number(`${i} LOAD-NOTE`));      // faster than fetch
   const record = async (hears, ms, pace = 1) => { d.hears = hears; d.pace = pace; await button(); if (!await shows(/RECORDING/)) throw Error('does not record\n' + screen() + d.log); await sleep(ms); await button(); await shows(/VOICE NOTES[^]*saved/); };
   try {
@@ -164,7 +165,7 @@ const wav = b => Array.from({ length: (b.length - 44) >> 1 }, (_, i) => b.readIn
     await tap(42, 20); check(await shows(/NEWER/), 'older notes'); shot('7-older');
 
     // a full disk: large files leave 80 clusters
-    for (const i of [1, 2, 3, 4]) await say(`DECIMAL 0 FREE-CLUSTERS 80 - CLUS# @ 512 * * 16777216 MIN S" /big${i}" WRITE-FILE`, 15000);
+    for (const i of [1, 2, 3, 4]) await say(`DECIMAL 4194304 FREE-CLUSTERS 80 - CLUS# @ 512 * * 16777216 MIN S" /big${i}" WRITE-FILE`, 15000);
     d.hears = i => talk(i, 2000); d.pace = 2; await button(); await shows(/RECORDING/); check(/room for 0:04/.test(screen()), 'little room shows') || console.log(screen(), c.heard()); check(await shows(/saved/), 'a full disk ends the note');
     x = wav(await note(await number('NEWEST C@')));
     check(d.off() && x.length === (80 - 4) * 1024 - 22 && rms(x, x.length - 4000, 4000) > 1000, `${(x.length / 16000).toFixed(2)} s are whole; microphone off`);

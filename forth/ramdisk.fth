@@ -6,12 +6,17 @@ HEX
   1F7F000 BEGIN DUP S" FORTH-OS" DROP 8 SAME? 0= WHILE
     1000 + DUP 337F000 U< 0= IF DROP 0 EXIT THEN REPEAT ;
 2FF7F000 CONSTANT DISK-HOME        \ offset of 30000000
+297F000 CONSTANT CAME-TO           \ offset of 2A00000, where it came: it says if the disk has moved
 : MOVE-IN  ( -- a | 0 )
+  CAME-TO S" MOVED-IN" DROP 8 SAME? IF DISK-HOME EXIT THEN         \ this part is loaded again
   DISK-AT DUP 0= IF EXIT THEN >R
   705 ORIGIN -200000 AND 30000000 + 20 BLOCKS  FORGET-MAP
   PET  R@ DISK-HOME R@ 14 + @ MOVE
-  PET  800000 DISK-HOME R@ 14 + @ +  R@ 10 + @ R> 14 + @ - MOVE  DISK-HOME ;
+  PET  800000 DISK-HOME R@ 14 + @ +  R@ 10 + @ R> 14 + @ - MOVE  S" MOVED-IN" CAME-TO SWAP MOVE  DISK-HOME ;
 MOVE-IN CONSTANT DISK
+\ The dictionary goes on where the disk was, with 6.5 MB up to the screen instead of what is left below
+\ the stacks. Calls reach 128 MB. The drivers before this stay where one instruction less finds their variables
+: MOVE-ON  ( -- ) DISK IF PET 2D00000 67F000 ERASE  2D00000 DP ! THEN ;  MOVE-ON
 : SECTOR   ( lba a -- ) SWAP 9 LSHIFT DISK + SWAP 200 MOVE ;
 : SECTOR!  ( lba a -- ) SWAP 9 LSHIFT DISK + 200 MOVE ;
 

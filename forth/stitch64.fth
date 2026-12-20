@@ -7,14 +7,15 @@ VARIABLE N#                        \ the constant that goes into a piece
 VARIABLE JOIN                      \ where the last push is, if it may still go, or 0
 \ --- what a constant is in an instruction: ( n -- bits f ) to OR in, and does it fit ---
 : IMM12   DUP A LSHIFT SWAP 1000 U< ;
-: HIGH12  DUP C RSHIFT A LSHIFT SWAP 1000000 U< ;      \ HIGH12 and LOW12 or LOW/4:
-: LOW12   FFF AND A LSHIFT -1 ;                        \ an address, in two halves
+: PAGES   DUP C RSHIFT HERE 4 - C RSHIFT -             \ PAGES and LOW12 or LOW/4: an address, in two halves.
+          DUP 3 AND 1D LSHIFT SWAP 2 RSHIFT 7FFFF AND 5 LSHIFT OR  SWAP 8000000 U< ;   \ adrp counts from here
+: LOW12   FFF AND A LSHIFT -1 ;
 : LOW/4   DUP FFF AND 8 LSHIFT SWAP 3 AND 0= ;
 : LEFT    1F AND DUP NEGATE 1F AND 10 LSHIFT SWAP 1F XOR A LSHIFT OR -1 ;
 : RIGHT   1F AND 10 LSHIFT -1 ;
 : ONES    DUP DUP 1+ AND 0= OVER 1+ 2 U< 0= AND >R     \ 1, 3, 7 .. for AND
           0 SWAP BEGIN 1 RSHIFT DUP WHILE SWAP 400 + SWAP REPEAT DROP R> ;
-CREATE HOLES ' IMM12 , ' HIGH12 , ' LOW12 , ' LOW/4 , ' LEFT , ' RIGHT , ' ONES ,
+CREATE HOLES ' IMM12 , ' PAGES , ' LOW12 , ' LOW/4 , ' LEFT , ' RIGHT , ' ONES ,
 : CONST,  ( n r -- ) \ movz, movn or movz and movk
   OVER 10000 U< IF SWAP 5 LSHIFT OR 52800000 OR , EXIT THEN
   OVER -1 XOR 10000 U< IF SWAP -1 XOR 5 LSHIFT OR 12800000 OR , EXIT THEN
@@ -108,7 +109,7 @@ PIECE RP!     8B160298 B84046F6 ;                      \ add x24,x20,x22; pop w2
 #PIECE U<     710002DF 00000001 5A9F23F6 ;
 #PIECE LSHIFT 530002D6 00000005 ;                      \ lsl w22,w22,n
 #PIECE RSHIFT 53007ED6 00000006 ;
-#PIECE @      B81FCEF6 91400296 00000002 B94002D6 00000004 ;   \ push; add x22,x20,n; ldr w22,[x22,n]
-#PIECE C@     B81FCEF6 91400296 00000002 394002D6 00000003 ;
-#PIECE !      91400281 00000002 B9000036 00000004 B84046F6 ;   \ add x1,x20,n; str w22,[x1,n]; pop w22
-#PIECE C!     91400281 00000002 39000036 00000003 B84046F6 ;
+#PIECE @      B81FCEF6 90000016 00000002 B94002D6 00000004 ;   \ push; adrp x22,n; ldr w22,[x22,n]
+#PIECE C@     B81FCEF6 90000016 00000002 394002D6 00000003 ;
+#PIECE !      90000001 00000002 B9000036 00000004 B84046F6 ;   \ adrp x1,n; str w22,[x1,n]; pop w22
+#PIECE C!     90000001 00000002 39000036 00000003 B84046F6 ;

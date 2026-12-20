@@ -74,10 +74,14 @@ F9002000 PHYS CONSTANT GICC
 \ 3400000 is cached, the screen is not, the last GB is devices.
 : BLOCKS  ( kind physical n -- )
   FOR 2DUP OR OVER 15 RSHIFT 1FF AND 8 * 1FF000 + !  200000 + NEXT 2DROP ;
+\ The first 2 MB are 4 KB pages, from the table at 1FD000, for pages.fth; block 1FF shows them once more
 : MAP     ( a -- )
-  DUP 2000 ERASE  1FF000 ORIGIN + 3 OR OVER ORIGIN 1E RSHIFT 8 * + !
+  1FD000 3000 ERASE  200 FOR R@ 1- C LSHIFT ORIGIN -200000 AND + 707 OR  R@ 1- 8 * 1FD000 + ! NEXT
+  1FF000 ORIGIN + 3 OR OVER ORIGIN 1E RSHIFT 8 * + !
   C0000401 OVER 18 + !  600000 SWAP 1C + !
-  705 ORIGIN -200000 AND 1A BLOCKS  709 FB @ ORIGIN + -200000 AND 4 BLOCKS ;
+  705 ORIGIN -200000 AND 1A BLOCKS  709 FB @ ORIGIN + -200000 AND 4 BLOCKS
+  1FD000 ORIGIN + 3 OR  ORIGIN 15 RSHIFT 1FF AND 8 * 1FF000 + !  ORIGIN -200000 AND 705 OR 1FFFF8 ! ;
 
 118000 CONSTANT VGA                \ text screen, for text.fth
 1FE000 DUP MAP MMU          \ from here on memory is fast
+3FE00000 CORE-VIEW !
