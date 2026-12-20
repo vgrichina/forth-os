@@ -19,13 +19,17 @@ VARIABLE UNDONE
 CREATE TYPED-IN 400 ALLOT             \ a line may start a program that takes lines: 4 deep
 VARIABLE TYPED#   VARIABLE NESTED
 : TYPED-AT ( -- a ) NESTED @ 100 * TYPED-IN + ;
+\ A definition over several lines needs what BEGIN, IF and FOR left on the stack in the line before
+CREATE OPEN-ENDS 20 4 * ALLOT   VARIABLE OPEN-ENDS#
 : DO-LINE   ( -- )
-  0 0 0 0 0 0 0 0 SP@ >R  BASE @ >R  STATE @ >R  TALKING @ >R
+  0 0 0 0 0 0 0 0  BASE @ >R  STATE @ >R  TALKING @ >R  SP@ >R
+  UNDONE @ IF OPEN-ENDS# @ FOR OPEN-ENDS# @ R@ - 4 * OPEN-ENDS + @ NEXT THEN
   1 TALKING !  RADIX @ BASE !  UNDONE @ STATE !  NATIVE-ON  CR
   TYPED-AT TYPED# @  0 TYPED# !  1 NESTED +!
   ['] EVALUATE CATCH 0= IF STATE @ IF ."  .." ELSE ."  ok" THEN CR THEN
   -1 NESTED +!  NATIVE-OFF  STATE @ UNDONE !  BASE @ RADIX !
-  R> TALKING !  R> STATE !  R> BASE !  R> SP!  2DROP 2DROP 2DROP 2DROP ;
+  STATE @ IF R@ SP@ - 4 / 1- 0 MAX 20 MIN DUP OPEN-ENDS# ! FOR R@ 1- 4 * OPEN-ENDS + ! NEXT THEN
+  R> SP!  R> TALKING !  R> STATE !  R> BASE !  2DROP 2DROP 2DROP 2DROP ;
 : TO-FORTH ( event -- event | 0 ) \ a character from USB
   DUP 200 AND IF FF AND 100 OR EXIT THEN          \ by TYPE-IN
   CONSOLE @ 0= IF DUP 11C = IF DROP 1 CONSOLE ! 0 THEN EXIT THEN

@@ -122,7 +122,7 @@ VARIABLE USERPOS
 
 \ --- actions ---
 : DIR?    ( -- f ) THIS C@ 3 < ;
-: LOAD    ( -- a u ) THIS ENTRY FETCH ;
+: LOAD    ( -- a u ) DIR @ WD !  THIS 1+ Z WANT# ! WANT !  THIS ENTRY FETCH ;   \ as FOUND does
 : OPEN
   DIR? IF THIS CHDIR EXIT THEN
   THIS 1+ Z + 4 - S" .fth" SAME? IF

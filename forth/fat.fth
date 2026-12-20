@@ -90,7 +90,8 @@ VARIABLE WD   VARIABLE WANT   VARIABLE WANT#   VARIABLE HIT
 : RESOLVE ( path u -- entry ) PARENT LOOKUP ;
 : FETCH   ( entry -- a u ) \ read a file into BUF
   DUP 1C + @ DUP 400000 > OVER 0< OR IF S" TOO BIG" ERROR THEN
-  DUP IF SWAP CLUSTER BUF CHAIN DROP ELSE NIP THEN BUF SWAP ;
+  DUP IF SWAP CLUSTER BUF CHAIN DROP ELSE NIP THEN BUF SWAP
+  WD @ WANT @ WANT# @ NOTE-READ ;      \ source.fth notes where words come from
 : EVAL    ( a u -- ) \ evaluate text that may itself be in BUF
   BUF >R DUP BUF> +!  ['] EVALUATE CATCH  R> BUF> ! THROW ;
 : INCLUDED ( a u -- ) RESOLVE FETCH EVAL ;

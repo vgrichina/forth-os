@@ -23,6 +23,7 @@ else is Forth.
     forth/usb.fth      Nexus 5X: serial line over USB
     forth/touch.fth    Nexus 5X: touch screen
     forth/keys.fth     Nexus 5X: keyboard on it
+    forth/source.fth   keeps the source of every word      portable
     forth/stitch.fth   compiles : words to machine code    portable
     forth/stitch64.fth ARM: its pieces, loaded before it
     forth/stitch86.fth PC: the same
@@ -36,6 +37,7 @@ else is Forth.
     disk/sys/init.fth  runs at boot, loads the rest of sys
     disk/sys/nc.fth    the commander
     disk/sys/see.fth   decompiler
+    disk/sys/keep.fth  SAVE-CHANGES, and finds the files of words for source.fth
     disk/sys/write.fth   WRITE and RM files
     disk/sys/cp.fth      CP and MV, also F5 and F6 in the commander
     disk/sys/sound.fth   AC97 sound card and PC speaker
@@ -47,6 +49,7 @@ else is Forth.
     tools/cross.js     core.fth + boot text -> forth.img
     tools/claude.js    host end of claude.fth
     tools/getwad.sh    fetches the shareware WAD
+    tools/get.js       fetches files from the phone's disk over USB, as send.js puts them there
     tools/disk.js      copies files into disk.img while the box is off
     tools/ramdisk.js   the WAD and doom/ in one file
     tools/bootimg.js   wraps the Nexus 5X test as an Android boot image
@@ -510,6 +513,26 @@ REPLACE makes an old word do what a new one does, for all its callers, except wh
 copied a short word into them: then replace the caller. A word made while a program runs goes when that
 ends, so do not replace a word of the system with it. `TYPE-IN text` types at the program instead;
 `0 CONSOLE !` sends it all that is typed, until Ctrl-\. Ctrl-C ends the program, as ever.
+
+### The source of every word
+
+`source.fth` hooks HEADER and EVALUATE, and notes for each word where its text is, in 12 bytes: a place in
+the boot text, a file and the place in it, or the log, the only copy: 32 KB of what was typed last. Entries
+in the dictionary stay as they were. The newest note for an address counts, so FORGET does no harm.
+
+    SOURCE-OF NAME              where it is from, and its text with comments
+    CHANGES                     what was typed or replaced since the start, and what it stands for
+    .CHANGES                    the same as text that loads: newest versions only, what they need first
+    SAVE-CHANGES /sys/mine.fth  writes that to a file
+    RENEW NAME                  callers of the older NAME get the newest one
+    PUT-BACK NAME               writes it into the file its older version came from; no other byte changes
+
+A file is read again for this. If it has changed since, SOURCE-OF says so and PUT-BACK refuses. PUT-BACK
+takes `:`, CODE, CONSTANT, VARIABLE and BUFFER. CREATE is taken up to an empty line. If the log is full the
+older half goes; CHANGES keeps the names, the dump says whose text is gone. Text that begins with ( tool )
+is not kept. The pages of the tables stay writable in the read-only core, see STAY-OPEN, and SAVE saves
+them. Cost on the phone: 76 KB for the tables and 43 KB for the words and their text; loading a file takes no measurable
+time more, typed text about a tenth.
 
 ## Limits
 

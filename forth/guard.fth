@@ -61,6 +61,8 @@ CODE UNGUARD 0F20C0 25FFFFFE7F 0F22C0 ;
 \ mov eax,cr4; or al,10; mov cr4,eax; mov eax,3FE000; mov cr3,eax;
 \ mov eax,cr0; or eax,80010000 (paging, and read-only counts); mov cr0,eax
 CODE GUARD 0F20E0 0C10 0F22E0 B800E03F00 0F22D8 0F20C0 0D00000180 0F22C0 ;
+VARIABLE OPEN-AT   VARIABLE OPEN#   0 OPEN# !
+: STAY-OPEN ( a u -- ) C RSHIFT OPEN# ! C RSHIFT OPEN-AT ! ;  \ pages SEAL leaves writable, see source.fth
 : PAGES
   400 FOR
     R@ 1- DUP 16 LSHIFT 83 OR SWAP 2* 2* BIG + !
@@ -69,7 +71,8 @@ CODE GUARD 0F20E0 0C10 0F22E0 B800E03F00 0F22D8 0F20C0 0D00000180 0F22C0 ;
   100001 100 PAGE!  100003 101 PAGE!        \ the VM, and a way to write to it
   0 2E0 PAGE!  0 2F1 PAGE!                  \ where the two stacks run out
   3FE001 3FE PAGE!  3FF001 3FF PAGE!        \ these tables
-  SEALED @ C RSHIFT FOR R@ 1FF + DUP C LSHIFT 1 OR SWAP PAGE! NEXT ;
+  SEALED @ C RSHIFT FOR R@ 1FF + DUP C LSHIFT 1 OR SWAP PAGE! NEXT
+  OPEN# @ FOR R@ 1FF + OPEN-AT @ + DUP C LSHIFT 3 OR SWAP PAGE! NEXT ;
 : INTERRUPTS
   DI UNGUARD  0 IN> ! 0 OUT> ! 0 CTL ! 0 HOLD ! 0 LATE !
   ['] DETOUR 4 + 1000DF PHYS 10 MOVE  ['] TICK 1000E9 PHYS !
@@ -85,3 +88,11 @@ INTERRUPTS
     HERE FFF + -1000 AND DUP DP ! SEALED !  0 VP !
     DI UNGUARD PAGES GUARD EI
   THEN ;
+
+\ From now on old does what new does, also where it is compiled already; except in machine code into which
+\ the stitcher has copied a short old. new must live as long as old. In machine code: jmp new
+: REPLACE ( new old -- )
+  DUP @ 5 = IF
+    OVER @ 5 = 0= IF S" NOT NATIVE" ERROR THEN
+    DI UNGUARD  E9 OVER 4 + C!  SWAP OVER - 5 - SWAP 5 + !
+  ELSE DI UNGUARD  SWAP OVER !  0 SWAP 4 + ! THEN  GUARD EI ;

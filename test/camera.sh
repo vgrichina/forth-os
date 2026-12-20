@@ -13,7 +13,7 @@ sed -n '/--- a faster FIND/,/^NATIVE-OFF/p' load.fth > ../fastfind.fth
 sed '/^\\ --- a system saved/,$d' fat.fth > ../fat.fth
 sed '/^\\ mov edx,ebx; pop eax/,/RELEASE ;/d' ../disk/sys/write.fth > ../write.fth
 node ../tools/cross.js ../forth.img core.fth boot.fth arm64.fth lang.fth phone.fth text.fth font.fth glass.fth \
-  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth ../fastfind.fth remote.fth \
+  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth ../fastfind.fth remote.fth $(ls source.fth 2>/dev/null) \
   watchdog.fth rpm.fth emmc.fth ext4.fth files.fth ../pet.fth ../test/fakesnd.fth mix64.fth ../pet.fth \
   ../native.fth gpu.fth sensors.fth buzz.fth ../forth.fth ramdisk.fth ../fat.fth nctap.fth ../show.fth
 cd ..; (dd if=../../../bootvm64 bs=4096 conv=sync 2>/dev/null; cat forth.img) > forth.bin

@@ -16,7 +16,7 @@ sed '/^\\ --- a system saved/,$d' fat.fth > $G/fat.fth                         #
 sed '/^\\ mov edx,ebx; pop eax/,/RELEASE ;/d' ../disk/sys/write.fth > $G/write.fth  # SECTOR! is in ramdisk.fth
 # A line from \ PART on is a part that may fail, see parts.fth; a word after its name runs first
 node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.fth text.fth font.fth glass.fth \
-  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth $G/fastfind.fth watchdog.fth remote.fth $G/parts.fth \
+  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth $G/fastfind.fth watchdog.fth remote.fth source.fth $G/parts.fth \
   '\ PART rails' rpm.fth  '\ PART storage' emmc.fth ext4.fth files.fth \
   '\ PART sound' $sound mix64.fth  '\ PART mic' $mic \
   '\ PART gpu NATIVE-ON' gpu.fth  '\ PART sensors NATIVE-ON' sensors.fth  '\ PART motor NATIVE-ON' buzz.fth \
@@ -27,7 +27,7 @@ cd ..
 
 put() { d=$1; shift; for f; do [ ! -f "$f" ] || files="$files $d/=$f"; done; }
 files="$(ls phone/*.fth) phone/readme.txt disk/hello.fth disk/demo.mod disk/teapot.fth disk/mandel.fth disk/paint.fth disk/orbs.fth"
-put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/camera.fth forth/nap.fth forth/heat.fth build/nc/write.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
+put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/camera.fth forth/nap.fth forth/heat.fth build/nc/write.fth disk/sys/keep.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
 put new phone/new/*.fth
 put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth
 put bt phone/bt/*.fth forth/bt.fth
