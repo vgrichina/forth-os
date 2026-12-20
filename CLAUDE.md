@@ -17,7 +17,10 @@ at what it did, change it, go on. Do not write all the code first and then load 
 - A name may have been used again by a later file (LOOK, BUF): then new code gets the later one, without
   a warning. Check this first when loaded code behaves oddly.
 - When something goes wrong, look at it there before you build a copy to reproduce it.
-- What works at the prompt then goes into the source files, with a test.
+- Fix at the prompt, then dump, then fetch into git: the system keeps the source of what was typed.
+  `SOURCE-OF X` shows the text of a word, `CHANGES` what is new. `PUT-BACK X` writes a word into the file it
+  came from, `SAVE-CHANGES /new.fth` all of them into one; `node tools/get.js /sys/x.fth=forth/x.fth` fetches
+  it. The disk is in memory: fetch before a restart. Look at `git diff`, and add a test.
 
 The emulator is for what could hang or damage something, and for the tests. New drivers: one step at
 a time at the prompt, the harmless ones first.

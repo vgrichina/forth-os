@@ -44,10 +44,24 @@ This starts it from RAM. Nothing is flashed, and the storage driver can only rea
 It is an experiment that talks to the hardware directly, so use it at your own
 risk, and only on a Nexus 5X.
 
-There are also drivers for its storage, motion sensors, GPU (a cube at 60 pictures a
-second, and Doom) and Wi-Fi (it joins a WPA2 network and fetches a web page), written from
-the source of Linux and Mesa. DESIGN.md says how to load them. The speaker and the vibration motor
-work, too: `demos/vader.fth` plays a march on either or both.
+What works there, all of it driven from Forth, written from the source of Linux and Mesa:
+
+| | |
+|---|---|
+| screen, touch, buttons, USB prompt | yes |
+| storage | reads only, by design |
+| GPU | a cube at 60 pictures a second, Doom, Quake |
+| sound, microphone, vibration motor | yes |
+| tilt, compass, light, pressure, proximity | yes |
+| Wi-Fi | joins a WPA2 network, fetches plain web pages |
+| Bluetooth | lists what is near, no connections |
+| torch, coloured light, battery, heat | yes |
+| CPU cores | the four small ones; the two big ones stay off |
+| cameras | the front one live; the rear one answers, no picture seen yet |
+| NFC | the chip answers, no card read yet |
+| modem | starts, only to listen; nothing useful yet |
+
+Drivers load one by one and may fail without taking the prompt along: see [SAFE-MODE.md](SAFE-MODE.md).
 
 ## The commander on the phone
 
@@ -56,7 +70,8 @@ work, too: `demos/vader.fth` plays a march on either or both.
     fastboot boot build/nc.img
 
 The same commander as on the PC, with a disk in memory. Tap a file to select it and again to
-open it: a beer, a music tracker, a march, a ball to roll, a cube, a compass, a monitor for the sensors, snake, rogue,
+open it: a beer, a music tracker, a march, a ball to roll, a cube, a compass, a monitor for the sensors, a page that shows
+and tries every part of the phone, the front camera, a ray tracer that shares its work among four CPU cores, snake, rogue,
 the games and demos of the PC, and Doom and Quake if
 `build/doom1.wad` and `build/quake/pak0.pak` are there. The volume keys
 show the keyboard. What you save is gone after a restart.
@@ -74,8 +89,7 @@ empty, the phone burps and shakes (`forth/buzz.fth` drives the motor); hold it u
 
 `doom/` is the shareware episode of Doom, rewritten in Forth from id Software's
 source. In our tests its pictures and its game rules match the original C code,
-except that short wall textures repeat properly. There is no sound, automap or
-saving yet.
+except that short wall textures repeat properly. There is no automap or saving yet.
 
     tools/getwad.sh && ./build.sh
     fastboot boot build/doom.img
@@ -91,9 +105,23 @@ same for both CPUs; only the pieces differ (`stitch64.fth`, `stitch86.fth`).
 
 The game data is not in this repository; `tools/getwad.sh` downloads it.
 
+## Working inside it
+
+The prompt stays alive while programs run, so the system is changed from within: `REPLACE` swaps a word in a
+running program, `SOURCE-OF X` shows a word's source with its comments, `CHANGES` lists what was typed since the
+start, `PUT-BACK X` writes a word into the file it came from. On the phone `tools/send.js` and `tools/get.js`
+move files over USB.
+
+## Being built
+
+A web browser, and HTTPS for it and for programs: `web/` has gzip, URLs, HTTP and the encryption, and a first HTML
+parser; TLS itself is not finished. Only tested on the emulators so far.
+
 ## More
 
-[DESIGN.md](DESIGN.md) explains how it all works, file by file.
+- [DESIGN.md](DESIGN.md) explains how it all works, file by file.
+- [SAFE-MODE.md](SAFE-MODE.md): starting and recovering when a driver fails.
+- [BROWSER.md](BROWSER.md): the browser and HTTPS.
 
 Most of the code was written by Claude, some of it from inside the box.
 

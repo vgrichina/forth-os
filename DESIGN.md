@@ -484,18 +484,22 @@ for mode, SIM and network. Two guards end it in time, also in a long copy or a h
 `nap.fth` (light off, CPU asleep) has only run
 on the emulator, against fake registers made from reading the kernel's source. Half way:
 
-- `bt.fth`: the chip starts, takes its firmware and says 4.2; no scan yet.
+- `bt.fth`: the chip starts, takes its firmware and says 4.2; and lists low energy devices; no connections.
 - `nfc.fth`: the chip answers and looks for tags to the end; none was read yet.
-- `camera.fth`: the front camera, live on the screen at 28.7 pictures a second. The CPU makes the colours (12 ms a
+- `camera.fth`: the front camera, live on the screen at 28.4 pictures a second, 10 bits, averaged over time. The CPU makes the colours (12 ms a
   picture), the GPU enlarges them (6 ms). Two traps: the chip's pattern generator sends on four lanes, the sensor
   on two; and a read on the cameras' bus says it is done before its queue is empty, so the driver waits for that.
+  At 838 Mbit/s a wire lines got lost, for seconds at a time, and red and blue changed places below them: it sends at 614.
   Which way up it is and how the colours look is still to be judged in light.
+- `new/rear.fth`: the rear camera answers and sends 2052 x 1520 without errors; nobody has seen a picture yet.
 
 On the disk they are in `new` and `sys`. Nothing of them runs unless it is opened.
 
 USB host waits until the core is stable and there is a safe mode to boot and recover: see SAFE-MODE.md.
 
-A web browser is designed, not built: see BROWSER.md.
+A web browser is being built, see BROWSER.md: `web/`, on the emulators only. `net.fth` has 6 TCP connections (TCP-USE), each
+with a 64 KB ring indexed by sequence number and 4 ranges out of order; `web/http.fth` speaks over a table of four words,
+TCP's or TLS's.
 
 A program's words are forgotten when it ends, but a radio chip goes on, and takes seconds to start. So `phone/sys/reside.fth`
 keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to
