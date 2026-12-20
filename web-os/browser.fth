@@ -7,6 +7,7 @@ INCLUDE /web/html.fth
 INCLUDE /web/text.fth
 INCLUDE /web/letters.fth
 INCLUDE /web/css.fth
+INCLUDE /web/classes.fth
 INCLUDE /web/layout.fth
 INCLUDE /web/get.fth
 INCLUDE /web/paint.fth

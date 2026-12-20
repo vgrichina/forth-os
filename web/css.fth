@@ -46,7 +46,7 @@ VARIABLE P>   VARIABLE P-END
 : IDENT    ( -- a u ) P> @ BEGIN P@ NAME-CHAR? WHILE PAST-ONE REPEAT P> @ OVER - ;
 \ Names of classes and the like are kept as a number made of their letters
 : +HASH    ( h c -- h ) OVER 5 LSHIFT + + DUP B RSHIFT XOR ;
-: HASH     ( a u -- h ) 0 ROT ROT FOR COUNT DUP 5C = IF DROP ELSE >R SWAP R> +HASH SWAP THEN NEXT DROP ?DUP 0= IF 1 THEN ;
+: NAME-HASH     ( a u -- h ) 0 ROT ROT FOR COUNT DUP 5C = IF DROP ELSE >R SWAP R> +HASH SWAP THEN NEXT DROP ?DUP 0= IF 1 THEN ;
 : LOW-HASH ( a u -- h ) 0 ROT ROT FOR COUNT LOW >R SWAP R> +HASH SWAP NEXT DROP ?DUP 0= IF 1 THEN ;
 : MAPPED   ( name u list u -- n -1 | 0 ) \ the list has words, each with a digit behind it
   2SWAP NM# ! NM !  BEGIN DUP WHILE
@@ -66,15 +66,15 @@ VARIABLE WORD-A   VARIABLE WORD-U
 CREATE READERS 80 ALLOT   VARIABLE #READERS   VARIABLE LOOSE   VARIABLE VAR-LIMIT   VARIABLE VARS
 : READ-ON  ( -- ) \ back to the text around
   -1 #READERS +!  #READERS @ 8 * READERS + DUP @ P> ! 4 + @ P-END ! ;
-: REFILL   ( -- ) \ to the next that counts
+: READ-MORE   ( -- ) \ to the next that counts
   BEGIN PAST-BLANKS  P@ 0= #READERS @ 0 > AND IF READ-ON -1 ELSE P@ 29 = LOOSE @ 0 > AND IF P+ -1 LOOSE +! -1 ELSE 0 THEN THEN 0= UNTIL ;
 VARIABLE 'VALUE
 VARIABLE NEST                      \ brackets in brackets
 : NESTED   ( xt -- n ) NEST @ 28 > IF DROP 0 EXIT THEN  1 NEST +! EXECUTE -1 NEST +! ;
 : VALUE    ( -- v | 0 ) 'VALUE @ NESTED ;
-: DIGITS   ( n -- n ) BEGIN P@ 30 - DUP A U< WHILE SWAP DUP 4E20 < IF A * + ELSE NIP THEN P+ REPEAT DROP ;
+: DIGITS-IN   ( n -- n ) BEGIN P@ 30 - DUP A U< WHILE SWAP DUP 4E20 < IF A * + ELSE NIP THEN P+ REPEAT DROP ;
 : A-NUMBER ( -- n )
-  P@ DUP 2D = SWAP 2B = OVER OR IF P+ THEN  0 DIGITS 4E20 MIN 3E8 *                          ( minus? n )
+  P@ DUP 2D = SWAP 2B = OVER OR IF P+ THEN  0 DIGITS-IN 4E20 MIN 3E8 *                          ( minus? n )
   P@ 2E = IF P+ 64 BEGIN P@ 30 - DUP A U< WHILE P+ OVER * ROT + SWAP A / REPEAT 2DROP THEN  SWAP IF NEGATE THEN ;
 : WITH-UNIT ( n -- v )
   P@ 25 = IF P+ 3 >V EXIT THEN  P@ LETTER? 0= IF 7 >V EXIT THEN
@@ -82,26 +82,28 @@ VARIABLE NEST                      \ brackets in brackets
   S" pt0 pc1 in2 cm3 mm4 ex5 ch5" MAPPED 0= IF DROP NO-VALUE EXIT THEN
   DUP 5 = IF DROP 2 / 2 >V EXIT THEN  DUP 0= IF DROP 4 3 ELSE DUP 1 = IF DROP 10 1 ELSE DUP 2 = IF DROP 60 1 ELSE
     3 = IF 2580 ELSE 3C0 THEN FE THEN THEN THEN SCALE 7A12000 MIN -7A12000 MAX 1 >V ;
-: MIXED    ( rgb alpha shift -- part ) >R SWAP R@ RSHIFT FF AND OVER * SWAP FF SWAP - FF * + FF / R> LSHIFT ;
-: BLEND    ( rgb alpha -- v ) \ alpha up to FF, over white
-  DUP 0= IF 2DROP 0 9 >V EXIT THEN  DUP F8 > IF DROP ELSE 2DUP 10 MIXED >R 2DUP 8 MIXED >R 0 MIXED R> R> OR OR THEN 8 >V ;
+: MIX-IN    ( rgb alpha shift -- part ) >R SWAP R@ RSHIFT FF AND OVER * SWAP FF SWAP - FF * + FF / R> LSHIFT ;
+: OVER-WHITE    ( rgb alpha -- v ) \ alpha up to FF, over white
+  DUP 0= IF 2DROP 0 9 >V EXIT THEN  DUP F8 > IF DROP ELSE 2DUP 10 MIX-IN >R 2DUP 8 MIX-IN >R 0 MIX-IN R> R> OR OR THEN 8 >V ;
 : NUM-ARG  ( -- v | 0 ) \ the next of a function
-  BEGIN REFILL P@ 2C = P@ 2F = OR WHILE P+ REPEAT  P@ 29 = IF 0 ELSE VALUE THEN ;
+  BEGIN READ-MORE P@ 2C = P@ 2F = OR WHILE P+ REPEAT  P@ 29 = IF 0 ELSE VALUE THEN ;
+VARIABLE BAD-COLOR                 \ something in it was no number
 : PART-OF  ( whole -- n ) \ a number, or so many percent of whole
-  NUM-ARG DUP V-NUM SWAP V-UNIT 3 = IF SWAP 186A0 SCALE ELSE NIP 3E8 / THEN ;
+  NUM-ARG DUP V-UNIT DUP 3 = SWAP 7 = OR OVER AND 0= IF -1 BAD-COLOR ! THEN
+  DUP V-NUM SWAP V-UNIT 3 = IF SWAP 186A0 SCALE ELSE NIP 3E8 / THEN ;
 : ALPHA    ( -- n ) NUM-ARG DUP 0= IF DROP FF EXIT THEN DUP V-NUM SWAP V-UNIT 3 = IF 64 / THEN FF 3E8 SCALE 0 MAX FF MIN ;
 : BYTE     ( n -- n ) 0 MAX FF MIN ;
-: RGB      ( -- v ) FF PART-OF BYTE 8 LSHIFT FF PART-OF BYTE OR 8 LSHIFT FF PART-OF BYTE OR ALPHA BLEND ;
+: RGB-OF      ( -- v ) FF PART-OF BYTE 8 LSHIFT FF PART-OF BYTE OR 8 LSHIFT FF PART-OF BYTE OR ALPHA OVER-WHITE ;
 VARIABLE HL   VARIABLE HA
-: HUE      ( h -- c ) 168 MOD DUP 5A - SWAP 10E SWAP - MIN -1E MAX 1E MIN  HA @ * 1E /  HL @ SWAP - BYTE ;
+: HUE-OF      ( h -- c ) 168 MOD DUP 5A - SWAP 10E SWAP - MIN -1E MAX 1E MIN  HA @ * 1E /  HL @ SWAP - BYTE ;
 : HSL      ( -- v )
   168 PART-OF 168 MOD 168 +  FF PART-OF BYTE  FF PART-OF BYTE DUP HL !  FF OVER - MIN * FF / HA !
-  DUP HUE 8 LSHIFT OVER F0 + HUE OR 8 LSHIFT SWAP 78 + HUE OR ALPHA BLEND ;
+  DUP HUE-OF 8 LSHIFT OVER F0 + HUE-OF OR 8 LSHIFT SWAP 78 + HUE-OF OR ALPHA OVER-WHITE ;
 : HEX-COLOR ( -- v )
   0 0 BEGIN P@ DIGIT-OF DUP 10 < WHILE P+ ROT 4 LSHIFT OR SWAP 1+ REPEAT DROP                 ( n count )
   DUP 3 = IF DROP 4 LSHIFT F OR 4 THEN
   DUP 4 = IF DROP 0 SWAP 4 FOR DUP R@ 1- 2 LSHIFT RSHIFT F AND 11 * ROT 8 LSHIFT OR SWAP NEXT DROP 8 THEN
-  DUP 6 = IF DROP 8 >V EXIT THEN  8 = IF DUP 8 RSHIFT SWAP FF AND BLEND ELSE DROP NO-VALUE THEN ;
+  DUP 6 = IF DROP 8 >V EXIT THEN  8 = IF DUP 8 RSHIFT SWAP FF AND OVER-WHITE ELSE DROP NO-VALUE THEN ;
 : COLORS:  ( "name color .. ;" -- )
   BEGIN PARSE-NAME OVER C@ 3B = 0= WHILE DUP C, S, PARSE-NAME NUMBER DROP DUP C, DUP 8 RSHIFT C, 10 RSHIFT C, REPEAT 2DROP 0 C, ALIGN ;
 CREATE COLOR-NAMES
@@ -139,28 +141,28 @@ COLORS: black 0 white FFFFFF red FF0000 green 8000 blue FF gray 808080 grey 8080
 : PRODUCT  ( v v -- v ) DUP V-UNIT 7 = 0= IF SWAP THEN V-NUM OVER V-NUM SWAP DUP 0< IF NEGATE SWAP NEGATE SWAP THEN 3E8 SCALE SWAP V-UNIT >V ;
 : QUOTIENT ( v v -- v ) V-NUM 1 MAX >R DUP V-NUM 3E8 R> SCALE SWAP V-UNIT >V ;
 : CALC     ( -- v ) \ from left to right
-  VALUE BEGIN REFILL P@ DUP 2A = OVER 2F = OR OVER 2B = OR OVER 2D = OR WHILE P+ >R VALUE
+  VALUE BEGIN READ-MORE P@ DUP 2A = OVER 2F = OR OVER 2B = OR OVER 2D = OR WHILE P+ >R VALUE
     DUP 0= IF R> 2DROP DROP NO-VALUE EXIT THEN
     R@ 2A = IF PRODUCT ELSE R@ 2F = IF QUOTIENT ELSE R@ 2D = SUM THEN THEN R> DROP REPEAT DROP ;
 : FIND-VAR ( hash -- a u -1 | 0 ) VARS BEGIN @ DUP WHILE 2DUP 4 + @ = IF NIP DUP C + SWAP 8 + @ -1 EXIT THEN REPEAT NIP ;
 : PAST-CLOSE ( -- ) S" )" TO-ONE P@ 29 = IF P+ THEN ;
 : A-VAR    ( -- v )
-  PAST-BLANKS IDENT HASH  -1 VAR-LIMIT +!  VAR-LIMIT @ 0< #READERS @ E > OR IF DROP PAST-CLOSE NO-VALUE EXIT THEN
+  PAST-BLANKS IDENT NAME-HASH  -1 VAR-LIMIT +!  VAR-LIMIT @ 0< #READERS @ E > OR IF DROP PAST-CLOSE NO-VALUE EXIT THEN
   FIND-VAR IF PAST-CLOSE  #READERS @ 8 * READERS + P> @ OVER ! 4 + P-END @ SWAP !  1 #READERS +!  OVER + P-END ! P> ! VALUE EXIT THEN
   PAST-BLANKS P@ 2C = IF P+ 1 LOOSE +! VALUE ELSE PAST-CLOSE NO-VALUE THEN ;
 : FUNCTION ( a u -- v ) \ we are at the (
-  S" rgb0 rgba0 hsl1 hsla1 var2 calc3 min4 max4 clamp4 linear-gradient5 radial-gradient5 -webkit-linear-gradient5 repeating-linear-gradient5 conic-gradient5"
+  S" rgb0 rgba0 hsl1 hsla1 var2 calc3 min4 max4 clamp4 light-dark4 linear-gradient5 radial-gradient5 -webkit-linear-gradient5 repeating-linear-gradient5 conic-gradient5"
   MAPPED 0= IF PAST-PARENS NO-VALUE EXIT THEN  P+
   DUP 2 = IF DROP A-VAR EXIT THEN  DUP 5 = IF DROP NO-VALUE EXIT THEN              \ a color in it is found as the next value
-  #READERS @ >R LOOSE @ >R
-  DUP 0= IF DROP RGB ELSE DUP 1 = IF DROP HSL ELSE 3 = IF CALC ELSE VALUE THEN THEN THEN
+  #READERS @ >R LOOSE @ >R  0 BAD-COLOR !
+  DUP 2 < IF IF HSL ELSE RGB-OF THEN BAD-COLOR @ IF DROP NO-VALUE THEN ELSE 3 = IF CALC ELSE VALUE THEN THEN
   LOOSE @ R@ - 0 MAX R> LOOSE !  R> BEGIN #READERS @ OVER > WHILE READ-ON REPEAT DROP
   1+ FOR PAST-CLOSE NEXT ;
 : NUMBER-HERE? ( -- f )
   P@ DUP 30 3A WITHIN IF DROP -1 EXIT THEN
   DUP 2E = OVER 2B = OR SWAP 2D = OR IF P2@ DUP 30 3A WITHIN SWAP 2E = OR ELSE 0 THEN ;
 : A-VALUE  ( -- v | 0 )
-  0 WORD-U !  REFILL P@ DUP 0= IF EXIT THEN                                         \ a color after a word is not that word
+  0 WORD-U !  READ-MORE P@ DUP 0= IF EXIT THEN                                         \ a color after a word is not that word
   DUP 23 = IF DROP P+ HEX-COLOR EXIT THEN
   DUP 22 = OVER 27 = OR IF DROP P> @ 1+ WORD-A ! PAST-STRING P> @ WORD-A @ - 1- 0 MAX WORD-U ! 0 A >V EXIT THEN
   DUP 28 = IF DROP P+ CALC PAST-CLOSE EXIT THEN
@@ -221,11 +223,11 @@ VARIABLE LIST-A   VARIABLE LIST-U  \ the words a property knows
     DUP V-UNIT B = IF SWAP SET, DROP EXIT THEN DROP REPEAT DROP 2DROP ;
 : LENGTH?  ( v -- f ) DUP V-UNIT DUP 0 7 WITHIN SWAP B E WITHIN OR SWAP 70000000 = OR ;  \ 0 needs no unit
 : A-LENGTH ( -- v -1 | 0 ) VALUE DUP LENGTH? OVER AND IF -1 ELSE DROP 0 THEN ;
-: LENGTH   ( prop -- ) A-LENGTH IF SWAP SET, ELSE DROP THEN ;
+: LENGTH-OF   ( prop -- ) A-LENGTH IF SWAP SET, ELSE DROP THEN ;
 : LAST-LENGTH ( prop -- ) A-LENGTH IF A-LENGTH IF NIP THEN SWAP SET, ELSE DROP THEN ;
 : LEADING  ( prop -- ) VALUE DUP LENGTH? OVER AND OVER V-UNIT 7 = OR IF SWAP SET, ELSE 2DROP THEN ;
 : COLOR?   ( v -- f ) V-UNIT DUP 8 A WITHIN SWAP B = OR ;
-: COLOR    ( prop -- ) VALUE DUP COLOR? IF SWAP SET, ELSE 2DROP THEN ;
+: COLOR-OF    ( prop -- ) VALUE DUP COLOR? IF SWAP SET, ELSE 2DROP THEN ;
 CREATE FOUR 10 ALLOT
 : FOUR@    ( i -- v ) 4 * FOUR + @ ;
 : FOUR!    ( v i -- ) 4 * FOUR + ! ;
@@ -237,36 +239,36 @@ CREATE FOUR 10 ALLOT
     4 FOR DUP R@ 1- 2* + R@ 1- FOUR@ SWAP SET, NEXT THEN DROP ;
 : BOTH     ( first other -- ) \ margin-inline and so on: two ends of it
   A-LENGTH 0= IF 2DROP EXIT THEN  DUP >R SWAP >R SWAP SET,  R> R> A-LENGTH IF NIP THEN SWAP SET, ;
-: ENDS     ( prop -- ) DUP 4 + BOTH ;
+: ENDS-Y     ( prop -- ) DUP 4 + BOTH ;
 : ENDS-X   ( prop -- ) DUP 6 + SWAP 2 + BOTH ;
 : LINE-STYLE ( v -- bits -1 | 0 )
   S" none0 hidden0 solid8 dashed8 dotted8 double8 groove8 ridge8 inset8 outset8" IN-LIST DUP IF SWAP 4 LSHIFT SWAP THEN ;
 : LINE-WIDTH ( v -- v -1 | 0 )
   DUP V-UNIT A = IF S" thin1 medium3 thick5" IN-LIST IF 3E8 * 1 >V -1 ELSE 0 THEN EXIT THEN
   DUP LENGTH? OVER V-UNIT 8 < AND OVER AND IF -1 ELSE DROP 0 THEN ;
-: EDGE     ( v -- v ) DUP 90000000 = IF DROP 90000002 THEN ;                       \ transparent
+: EDGE-TINT     ( v -- v ) DUP 90000000 = IF DROP 90000002 THEN ;                       \ transparent
 : BORDER-WIDTHS ( prop -- ) ALL-FOUR IF 4 FOR R@ 1- FOUR@ LINE-WIDTH IF OVER R@ 1- + SET, THEN NEXT THEN DROP ;
-: BORDER-COLORS ( prop -- ) ALL-FOUR IF 4 FOR R@ 1- FOUR@ DUP COLOR? IF EDGE OVER R@ 1- 4 * + SET, ELSE DROP THEN NEXT THEN DROP ;
+: BORDER-COLORS ( prop -- ) ALL-FOUR IF 4 FOR R@ 1- FOUR@ DUP COLOR? IF EDGE-TINT OVER R@ 1- 4 * + SET, ELSE DROP THEN NEXT THEN DROP ;
 : BORDER-STYLES ( prop -- ) \ the words have to be looked at one by one
   0 BEGIN DUP 4 < IF VALUE ELSE 0 THEN ?DUP WHILE LINE-STYLE 0= IF 0 THEN OVER FOUR! 1+ REPEAT
   DUP IF SPREAD4 4 FOR R@ 1- FOUR@ OVER R@ 1- + 80 SWAP BITS, NEXT DROP ELSE 2DROP THEN ;
 : ONE-STYLE ( prop -- ) VALUE LINE-STYLE IF SWAP 80 SWAP BITS, ELSE DROP THEN ;
 : ONE-WIDTH ( prop -- ) VALUE LINE-WIDTH IF SWAP SET, ELSE DROP THEN ;
-: ONE-COLOR ( prop -- ) VALUE DUP COLOR? IF EDGE SWAP SET, ELSE 2DROP THEN ;
+: ONE-COLOR ( prop -- ) VALUE DUP COLOR? IF EDGE-TINT SWAP SET, ELSE 2DROP THEN ;
 VARIABLE B-WIDTH   VARIABLE B-STYLE   VARIABLE B-COLOR
 : BORDER!  ( side -- )
   DUP .BORDER + B-WIDTH @ OVER SET,  B-STYLE @ 80 ROT BITS,  4 * .TINT + B-COLOR @ SWAP SET, ;
 : BORDER   ( side -- ) \ width, style and color in any order; side 4: all
   10000BB8 B-WIDTH !  0 B-STYLE !  90000001 B-COLOR !
   BEGIN VALUE DUP WHILE
-    DUP LINE-STYLE IF B-STYLE ! ELSE DUP LINE-WIDTH IF B-WIDTH ! ELSE DUP COLOR? IF DUP EDGE B-COLOR ! THEN THEN THEN DROP REPEAT DROP
+    DUP LINE-STYLE IF B-STYLE ! ELSE DUP LINE-WIDTH IF B-WIDTH ! ELSE DUP COLOR? IF DUP EDGE-TINT B-COLOR ! THEN THEN THEN DROP REPEAT DROP
   DUP 4 = IF DROP 4 FOR R@ 1- BORDER! NEXT ELSE BORDER! THEN ;
 : BACKGROUND ( prop -- ) \ the first color in it, also of a gradient
   BEGIN VALUE DUP WHILE DUP COLOR? IF SWAP SET, EXIT THEN DROP REPEAT DROP 90000000 SWAP SET, ;
 : CONTAINS? ( a u str u -- f ) NM# ! NM ! BEGIN DUP NM# @ < 0= WHILE OVER NM @ NM# @ SAME? IF 2DROP -1 EXIT THEN STEP REPEAT 2DROP 0 ;
-: NAMED?   ( str u -- f ) WORD-A @ WORD-U @ 2SWAP CONTAINS? ;
+: FAMILY?   ( str u -- f ) WORD-A @ WORD-U @ 2SWAP CONTAINS? ;
 : FAMILY   ( prop -- ) VALUE V-UNIT A = IF
-    S" mono" NAMED? S" courier" NAMED? OR S" consol" NAMED? OR S" menlo" NAMED? OR 4 AND SWAP 4 SWAP BITS, ELSE DROP THEN ;
+    S" mono" FAMILY? S" courier" FAMILY? OR S" consol" FAMILY? OR S" menlo" FAMILY? OR 4 AND SWAP 4 SWAP BITS, ELSE DROP THEN ;
 : BOLD     ( v -- bit -1 | 0 )
   DUP V-UNIT 7 = IF V-NUM 86470 > 1 AND -1 EXIT THEN                               \ above 550
   S" bold1 bolder1 normal0 lighter0" IN-LIST ;
@@ -278,11 +280,11 @@ CREATE FONT-SIZES 9 C, A C, D C, 10 C, 12 C, 18 C, 20 C, 30 C, ALIGN
   DUP 8 < IF FONT-SIZES + C@ 3E8 * 1 ELSE 8 = IF 341 ELSE 4B0 THEN 2 THEN >V -1 ;
 : FONT-SIZE ( prop -- )
   VALUE DUP 0= IF 2DROP EXIT THEN  DUP V-UNIT B = IF SWAP SET, EXIT THEN  A-SIZE IF SWAP SET, ELSE DROP THEN ;
-: FONT     ( prop -- ) \ font: italic bold 12px/1.5 serif
+: FONT-OF     ( prop -- ) \ font: italic bold 12px/1.5 serif
   DROP  0 FF .FACE BITS,  BEGIN VALUE DUP WHILE
     DUP V-UNIT B = IF DUP .SIZE SET, DUP .LEAD SET, .FACE SET, EXIT THEN
     DUP BOLD IF 1 .FACE BITS, DROP ELSE  DUP S" italic2 oblique2" IN-LIST IF 2 .FACE BITS, DROP ELSE
-      A-SIZE IF .SIZE SET,  REFILL P@ 2F = IF P+ .LEAD LEADING ELSE C0000000 .LEAD SET, THEN  .FACE FAMILY EXIT THEN THEN THEN
+      A-SIZE IF .SIZE SET,  READ-MORE P@ 2F = IF P+ .LEAD LEADING ELSE C0000000 .LEAD SET, THEN  .FACE FAMILY EXIT THEN THEN THEN
   REPEAT DROP ;
 : EIGHTHS  ( v prop -- ) SWAP V-NUM 8 3E8 SCALE 0 MAX FF MIN FF ROT BITS, ;
 : GROWS    ( prop -- ) VALUE DUP V-UNIT 7 = IF SWAP EIGHTHS ELSE 2DROP THEN ;
@@ -293,7 +295,7 @@ CREATE FONT-SIZES 9 C, A C, D C, 10 C, 12 C, 18 C, 20 C, 30 C, ALIGN
       OVER IF DROP ELSE DUP FF .SHRINK BITS, FF .GROW BITS, THEN C0000000 .BASIS SET, ELSE
     DUP LENGTH? IF .BASIS SET, ELSE DROP THEN THEN THEN REPEAT 2DROP ;
 : OFF-TOP  ( prop -- ) A-LENGTH IF DUP V-NUM -F4240 < IF SWAP SET, ELSE 2DROP THEN ELSE DROP THEN ;   \ only if far off the page
-: MASK     ( prop -- ) VALUE DUP IF S" none0" IN-LIST 0= 8 AND 8 ROT BITS, ELSE 2DROP THEN ;
+: MASKED-BY     ( prop -- ) VALUE DUP IF S" none0" IN-LIST 0= IF 8 THEN 8 ROT BITS, ELSE 2DROP THEN ;
 : OPACITY  ( prop -- ) VALUE DUP V-UNIT 7 = IF V-NUM 0= 4 AND 4 ROT BITS, ELSE 2DROP THEN ;
 
 \ --- properties: the next, what reads the value, its number, its name, and the words it knows, in a row ---
@@ -302,54 +304,54 @@ VARIABLE PROPERTIES   0 PROPERTIES !
 : P:       ( "name" "reader" "number" "words ;" -- )
   ALIGN HERE PROPERTIES @ , PROPERTIES !  PARSE-NAME ' , PARSE-NAME NUMBER DROP ,  TEXT,
   HERE 0 C, BEGIN PARSE-NAME OVER C@ 3B = 0= WHILE S, 20 C, REPEAT 2DROP  HERE OVER - 1- SWAP C! ;
-P: grid-gap LAST-LENGTH 56 ;           P: column-gap LENGTH 56 ;            P: gap LAST-LENGTH 56 ;
-P: left LENGTH 58 ;                    P: top OFF-TOP 58 ;                   P: opacity OPACITY 17 ;
-P: mask MASK 17 ;                      P: mask-image MASK 17 ;              P: -webkit-mask MASK 17 ;       P: -webkit-mask-image MASK 17 ;
+P: grid-gap LAST-LENGTH 56 ;           P: column-gap LENGTH-OF 56 ;            P: gap LAST-LENGTH 56 ;
+P: left LENGTH-OF 58 ;                    P: top OFF-TOP 58 ;                   P: opacity OPACITY 17 ;
+P: mask MASKED-BY 17 ;                      P: mask-image MASKED-BY 17 ;              P: -webkit-mask MASKED-BY 17 ;       P: -webkit-mask-image MASKED-BY 17 ;
 P: position KEYED 52 static0 relative1 absolute2 fixed3 sticky1 ;
-P: flex FLEX 50 ;                      P: flex-grow GROWS 50 ;              P: flex-shrink GROWS 51 ;          P: flex-basis LENGTH 54 ;
+P: flex FLEX 50 ;                      P: flex-grow GROWS 50 ;              P: flex-shrink GROWS 51 ;          P: flex-basis LENGTH-OF 54 ;
 P: flex-direction KEYED 119 row0 column1 row-reverse0 column-reverse1 ;     P: flex-wrap KEYED 219 nowrap0 wrap2 wrap-reverse2 ;
 P: flex-flow KEYED 319 row0 column1 wrap2 ;
 P: justify-content KEYED 1A normal0 flex-start0 start0 left0 center1 flex-end2 end2 right2 space-between3 space-around4 space-evenly5 ;
 P: align-items KEYED 1B normal0 stretch0 center1 flex-start2 start2 baseline2 flex-end3 end3 ;
-P: border-spacing LENGTH 10 ;          P: border-collapse KEYED F separate0 collapse1 ;
+P: border-spacing LENGTH-OF 10 ;          P: border-collapse KEYED F separate0 collapse1 ;
 P: vertical-align KEYED 18 baseline0 sub1 super2 top3 text-top3 middle4 bottom5 text-bottom5 ;
 P: box-sizing KEYED 117 content-box0 border-box1 ;
 P: overflow KEYED 217 visible0 hidden2 clip2 auto2 scroll2 ;                P: overflow-y KEYED 217 visible0 hidden2 clip2 auto2 scroll2 ;
 P: visibility KEYED D visible0 hidden1 collapse1 ;
 P: text-transform KEYED E none0 uppercase1 lowercase2 capitalize3 ;
-P: text-indent LENGTH 12 ;
+P: text-indent LENGTH-OF 12 ;
 P: list-style KEYED B none8 disc0 circle1 square2 decimal3 lower-alpha4 lower-latin4 upper-alpha5 upper-latin5 lower-roman6 upper-roman7 ;
 P: list-style-type KEYED B none8 disc0 circle1 square2 decimal3 lower-alpha4 lower-latin4 upper-alpha5 upper-latin5 lower-roman6 upper-roman7 ;
 P: white-space KEYED A normal0 pre1 nowrap2 pre-wrap3 pre-line4 break-spaces3 ;
 P: text-decoration KEYED C none0 underline1 line-through2 ;                 P: text-decoration-line KEYED C none0 underline1 line-through2 ;
-P: min-height LENGTH 4C ;              P: max-height LENGTH 4E ;            P: min-width LENGTH 46 ;
+P: min-height LENGTH-OF 4C ;              P: max-height LENGTH-OF 4E ;            P: min-width LENGTH-OF 46 ;
 P: border-color BORDER-COLORS 34 ;     P: border-width BORDER-WIDTHS 30 ;   P: border-style BORDER-STYLES 30 ;
 P: border-top-color ONE-COLOR 34 ;     P: border-right-color ONE-COLOR 38 ; P: border-bottom-color ONE-COLOR 3C ; P: border-left-color ONE-COLOR 40 ;
 P: border-top-width ONE-WIDTH 30 ;     P: border-right-width ONE-WIDTH 31 ; P: border-bottom-width ONE-WIDTH 32 ; P: border-left-width ONE-WIDTH 33 ;
 P: border-top-style ONE-STYLE 30 ;     P: border-right-style ONE-STYLE 31 ; P: border-bottom-style ONE-STYLE 32 ; P: border-left-style ONE-STYLE 33 ;
 P: border-top BORDER 0 ;               P: border-right BORDER 1 ;           P: border-bottom BORDER 2 ;        P: border-left BORDER 3 ;
 P: border BORDER 4 ;
-P: padding-inline ENDS-X 28 ;          P: padding-block ENDS 28 ;           P: margin-inline ENDS-X 20 ;       P: margin-block ENDS 20 ;
-P: padding-inline-start LENGTH 2E ;    P: padding-inline-end LENGTH 2A ;    P: margin-inline-start LENGTH 26 ; P: margin-inline-end LENGTH 22 ;
-P: margin-block-start LENGTH 20 ;      P: margin-block-end LENGTH 24 ;      P: padding-block-start LENGTH 28 ; P: padding-block-end LENGTH 2C ;
+P: padding-inline ENDS-X 28 ;          P: padding-block ENDS-Y 28 ;           P: margin-inline ENDS-X 20 ;       P: margin-block ENDS-Y 20 ;
+P: padding-inline-start LENGTH-OF 2E ;    P: padding-inline-end LENGTH-OF 2A ;    P: margin-inline-start LENGTH-OF 26 ; P: margin-inline-end LENGTH-OF 22 ;
+P: margin-block-start LENGTH-OF 20 ;      P: margin-block-end LENGTH-OF 24 ;      P: padding-block-start LENGTH-OF 28 ; P: padding-block-end LENGTH-OF 2C ;
 P: clear KEYED 16 none0 left1 right2 both3 inline-start1 inline-end2 ;      P: float KEYED 15 none0 left1 right2 inline-start1 inline-end2 ;
-P: font FONT 4 ;                       P: font-family FAMILY 8 ;            P: font-style KEYED 208 normal0 italic2 oblique2 ;
+P: font FONT-OF 4 ;                       P: font-family FAMILY 8 ;            P: font-style KEYED 208 normal0 italic2 oblique2 ;
 P: font-weight WEIGHT 8 ;              P: font-size FONT-SIZE 4 ;           P: line-height LEADING 6 ;
 P: text-align KEYED 9 left0 start0 justify0 right1 end1 center2 -webkit-center3 ;
-P: background BACKGROUND 1C ;          P: background-color COLOR 1C ;       P: color COLOR 0 ;
-P: max-width LENGTH 48 ;               P: height LENGTH 4A ;                P: width LENGTH 44 ;
-P: padding-top LENGTH 28 ;             P: padding-right LENGTH 2A ;         P: padding-bottom LENGTH 2C ;      P: padding-left LENGTH 2E ;
-P: margin-top LENGTH 20 ;              P: margin-right LENGTH 22 ;          P: margin-bottom LENGTH 24 ;       P: margin-left LENGTH 26 ;
+P: background BACKGROUND 1C ;          P: background-color COLOR-OF 1C ;       P: color COLOR-OF 0 ;
+P: max-width LENGTH-OF 48 ;               P: height LENGTH-OF 4A ;                P: width LENGTH-OF 44 ;
+P: padding-top LENGTH-OF 28 ;             P: padding-right LENGTH-OF 2A ;         P: padding-bottom LENGTH-OF 2C ;      P: padding-left LENGTH-OF 2E ;
+P: margin-top LENGTH-OF 20 ;              P: margin-right LENGTH-OF 22 ;          P: margin-bottom LENGTH-OF 24 ;       P: margin-left LENGTH-OF 26 ;
 P: padding SIDES 28 ;                  P: margin SIDES 20 ;
 P: display KEYED 14 none0 block1 inline2 inline-block3 list-item4 table5 table-row-group6 table-header-group6 table-footer-group6 table-row7
-  table-cell8 table-caption9 table-column0 table-column-group0 flexB inline-flexC grid1 flow-root1 contents2 inline-tableD inline-grid3 ;
+  table-cell8 table-caption9 table-column0 table-column-group0 flexB inline-flexC gridE flow-root1 contents2 inline-tableD inline-grid3 ;
 ALIGN
 : PROPERTY ( a u -- entry | 0 )
   NM# ! NM !  PROPERTIES BEGIN @ DUP WHILE DUP C + COUNT NM# @ = IF NM @ NM# @ SAME? IF EXIT THEN ELSE DROP THEN REPEAT ;
 
 \ --- declarations ---
 VARIABLE FOR-ALL                   \ the rule is for the root: so its variables count
-: READING  ( a u xt -- ) \ xt reads this text
+: READING-IT  ( a u xt -- ) \ xt reads this text
   P> @ >R P-END @ >R  >R OVER + P-END ! P> !  0 #READERS ! 0 LOOSE ! 20 VAR-LIMIT !  R> EXECUTE  R> P-END ! R> P> ! ;
 : NO-TAIL  ( a u -- a u ) BEGIN DUP IF 2DUP + 1- C@ DUP 21 = SWAP WHITE? OR ELSE 0 THEN WHILE 1- REPEAT ;
 : IMPORTANT? ( a u -- a u f )
@@ -359,7 +361,7 @@ VARIABLE PROP
 : SET-PROP ( -- ) PROP @ DUP C + COUNT + COUNT LIST-U ! LIST-A !  DUP 8 + @ SWAP 4 + @ EXECUTE ;
 VARIABLE ONLY-VARS                 \ the first time through all sheets
 : DEFINE   ( value u name u -- ) \ a variable; the last one counts
-  HASH >R  DUP 10 + ROOM?  VARS @ LAID> @ VARS ! L,  R> L,  DUP L,  FOR COUNT B, NEXT DROP ;
+  NAME-HASH >R  DUP 10 + ROOM?  VARS @ LAID> @ VARS ! L,  R> L,  DUP L,  FOR COUNT B, NEXT DROP ;
 : IS?      ( a u str u -- f ) ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;
 : DECLARATION ( -- )
   IDENT PAST-BLANKS P@ 3A = 0= IF 2DROP S" ;{}" TO-ONE P@ 7B = IF PAST-BLOCK THEN EXIT THEN
@@ -368,7 +370,7 @@ VARIABLE ONLY-VARS                 \ the first time through all sheets
   DUP 2 > IF OVER W@ 2D2D = ELSE 0 THEN IF FOR-ALL @ ONLY-VARS @ AND IF DEFINE ELSE 2DROP 2DROP THEN EXIT THEN
   ONLY-VARS @ IF 2DROP 2DROP EXIT THEN
   PROPERTY DUP PROP ! 0= IF 2DROP EXIT THEN
-  IMPORTANT? 80 AND IMPORTANT ! ['] SET-PROP READING  0 IMPORTANT ! ;
+  IMPORTANT? 80 AND IMPORTANT ! ['] SET-PROP READING-IT  0 IMPORTANT ! ;
 : DECLARATIONS ( -- settings ) \ up to a } or the end
   LAID> @  BEGIN PAST-BLANKS P@ DUP IF 7D = 0= THEN WHILE P@ 3B = IF P+ ELSE DECLARATION THEN REPEAT  10 ROOM? FF B, ;
 
@@ -381,7 +383,7 @@ VARIABLE K-ID   VARIABLE K-CLASS   VARIABLE K-TAG   VARIABLE WEIGHT#
 : S8,      ( c -- ) SB> @ C! 1 SB> +! ;
 : S32,     ( n -- ) SB> @ ! 4 SB> +! ;
 : STEXT,   ( a u -- ) FF MIN DUP S8, FOR COUNT S8, NEXT DROP ;
-: A-NAME   ( -- hash -1 | 0 ) IDENT DUP IF HASH -1 ELSE 2DROP 0 THEN ;
+: A-NAME   ( -- hash -1 | 0 ) IDENT DUP IF NAME-HASH -1 ELSE 2DROP 0 THEN ;
 : ATTRIBUTE ( -- f ) \ [name^=value]
   P+ PAST-BLANKS  4 S8, SB> @ 0 S8,  IDENT DUP 0= IF 2DROP DROP 0 EXIT THEN STEXT,  40 WEIGHT# +!
   PAST-BLANKS P@ DUP 3D = 0= OVER 5D = 0= AND IF P+ THEN                           ( how c )
@@ -391,8 +393,8 @@ VARIABLE K-ID   VARIABLE K-CLASS   VARIABLE K-TAG   VARIABLE WEIGHT#
   S" ]" TO-ONE P@ DUP IF P+ THEN ;
 : NTH      ( -- ) \ 2n+1, odd, 3
   P@ LOW 6F = IF 2 1 ELSE P@ LOW 65 = IF 2 0 ELSE
-    P@ 2D = DUP IF P+ THEN  P@ 2B = IF P+ THEN  P@ 30 - A U< IF 0 DIGITS ELSE 1 THEN  SWAP IF NEGATE THEN
-    P@ LOW 6E = IF P+ PAST-BLANKS P@ 2D = P@ 2B = IF P+ THEN DUP IF P+ THEN PAST-BLANKS 0 DIGITS SWAP IF NEGATE THEN
+    P@ 2D = DUP IF P+ THEN  P@ 2B = IF P+ THEN  P@ 30 - A U< IF 0 DIGITS-IN ELSE 1 THEN  SWAP IF NEGATE THEN
+    P@ LOW 6E = IF P+ PAST-BLANKS P@ 2D = P@ 2B = IF P+ THEN DUP IF P+ THEN PAST-BLANKS 0 DIGITS-IN SWAP IF NEGATE THEN
       ELSE 0 SWAP THEN THEN THEN  SWAP S32, S32, ;
 VARIABLE 'SIMPLE
 : ANY-OF   ( weigh? -- f ) \ :is( and :where(, what is in them: for each choice 1, all of it, 0
@@ -443,7 +445,7 @@ VARIABLE #RULES
   WEIGHT# @ 7FFF MIN HEAVIER @ OR L,  R> L,  1 #RULES +! ;
 : FOR-ROOT? ( -- f ) \ :root, html, body or *
   #SPARTS @ 1 = IF SB> @ SBUF -  DUP 3 = IF DROP SBUF @ FFFFFF AND 205 = EXIT THEN  DUP 1 = IF DROP -1 EXIT THEN
-    6 = K-TAG @ S" html" HASH = K-TAG @ S" body" HASH = OR AND ELSE 0 THEN ;
+    6 = K-TAG @ S" html" NAME-HASH = K-TAG @ S" body" NAME-HASH = OR AND ELSE 0 THEN ;
 : SELECTORS ( -- ) \ all of a list
   BEGIN A-SELECTOR IF FOR-ROOT? IF -1 FOR-ALL ! THEN ONLY-VARS @ 0= IF ADD-RULE THEN ELSE S" ," TO-ONE THEN
     PAST-BLANKS P@ WHILE P+ REPEAT ;
@@ -451,7 +453,7 @@ VARIABLE #RULES
   0 SWAP BEGIN COUNT DUP FF = 0= WHILE DUP 7F AND .SIZE = 1 AND SWAP 80 AND 6 RSHIFT OR ROT OR SWAP 4 + REPEAT 2DROP ;
 : STYLE-RULE ( -- )
   P> @ S" {;}" TO-ONE P> @ OVER -  P@ P+ 7B = 0= IF 2DROP EXIT THEN
-  0 RULE> !  0 FOR-ALL !  ['] SELECTORS READING
+  0 RULE> !  0 FOR-ALL !  ['] SELECTORS READING-IT
   RULE> @ FOR-ALL @ ONLY-VARS @ AND OR 0= IF -1 P> +! PAST-BLOCK EXIT THEN
   DECLARATIONS P@ IF P+ THEN                                                       ( settings )
   ONLY-VARS @ IF DROP EXIT THEN
@@ -490,7 +492,23 @@ VARIABLE 'MEDIA
   BEGIN PAST-BLANKS P@ ?DUP WHILE
     DUP 40 = IF DROP AT-RULE ELSE DUP 7D = IF DROP P+ ELSE DUP 3C = IF DROP 4 P> +! ELSE
       2D = IF P2@ 2D = ELSE 0 THEN IF 3 P> +! ELSE STYLE-RULE THEN THEN THEN THEN REPEAT ;
-: SHEET    ( a u -- ) ['] RULES READING ;
+VARIABLE 'SHEET                    \ ( url u -- a u ) a style sheet that is at hand, or u = 0
+: NO-SHEET 2DROP 0 0 ;   ' NO-SHEET 'SHEET !
+CREATE BEEN 80 ALLOT   VARIABLE #BEEN  \ the texts imported already: each counts once, they may go round in a circle
+: NEW-ONE? ( a u -- f ) DUP #BEEN @ 20 < AND 0= IF 2DROP 0 EXIT THEN
+  DROP #BEEN @ FOR DUP R@ 1- 4 * BEEN + @ = IF R> 2DROP 0 EXIT THEN NEXT  #BEEN @ 4 * BEEN + ! 1 #BEEN +! -1 ;
+VARIABLE 'RULES
+: IMPORTED ( -- ) \ @import "x" screen;   @import url(x) layer(y) (min-width: 40em);
+  PAST-BLANKS  P> @ S" url(" SAME? DUP IF 4 P> +! PAST-BLANKS THEN                  ( url? )
+  P@ DUP 22 = SWAP 27 = OR IF P> @ 1+ PAST-STRING P> @ OVER - 1- 0 MAX ELSE P> @ S" );" TO-ONE P> @ OVER - NO-TAIL THEN  ROT IF PAST-CLOSE THEN
+  BEGIN PAST-BLANKS P> @ S" layer" SAME? IF 5 ELSE P> @ S" supports" SAME? 8 AND THEN ?DUP WHILE P> +! P@ 28 = IF PAST-PARENS THEN REPEAT
+  MEDIA-LIST 0= IF 2DROP EXIT THEN
+  'SHEET @ EXECUTE 2DUP NEW-ONE? IF 'RULES @ READING-IT ELSE 2DROP THEN ;
+: IMPORTS  ( -- ) \ they come first in a sheet
+  BEGIN PAST-BLANKS P@ 40 = WHILE  P> @ P+ IDENT S" import1 charset2 layer2" MAPPED 0= IF P> ! EXIT THEN
+    1 = IF IMPORTED THEN  S" {;" TO-ONE P@ 7B = IF P> ! EXIT THEN DROP P@ IF P+ THEN REPEAT ;
+: RULES-IN IMPORTS RULES ;   ' RULES-IN 'RULES !
+: SHEET    ( a u -- ) 'RULES @ READING-IT ;
 
 \ --- what we give each element, unless the page says otherwise ---
 : OWN-SHEET ( -- a u ) S" html,body,div,p,h1,h2,h3,h4,h5,h6,address,article,aside,blockquote,center,dialog,dir,dd,dl,dt,details,summary,fieldset,
@@ -516,7 +534,7 @@ fieldset{margin:0 2px;border:2px solid #c0c0c0;padding:.35em .75em .625em}legend
 \ --- a node as rules see it, and all it lies in: records of 90 bytes ---
 \ 0 node, 4 the first node after it, 8 tag, C id, 10 classes, 14 how many, 18 which child it is,
 \ 1C how many children yet, 20 the last of them, 24 attributes for cells of this table, 28 the child before; 30 its style
-VARIABLE RECORDS   VARIABLE DEEP  \ a record for each depth; 1 is <html>
+VARIABLE RECORDS   VARIABLE DEPTH#  \ a record for each depth; 1 is <html>
 VARIABLE CLASSES-END   VARIABLE PATIENCE
 VARIABLE ITS-STYLE   VARIABLE ITS-STYLE#   VARIABLE #ATTRS
 CREATE TAG-HASHES 400 ALLOT
@@ -529,14 +547,14 @@ VARIABLE REC-NOW
 : CLASSES  ( a u -- )
   BEGIN BEGIN DUP IF OVER C@ WHITE? ELSE 0 THEN WHILE STEP REPEAT DUP WHILE
     2DUP BEGIN DUP IF OVER C@ WHITE? 0= ELSE 0 THEN WHILE STEP REPEAT  >R >R                   ( a u ; u' rest )
-    DROP R@ OVER - HASH REC-NOW @ CLASS,  R> R> REPEAT 2DROP ;
+    DROP R@ OVER - NAME-HASH REC-NOW @ CLASS,  R> R> REPEAT 2DROP ;
 : ATTR?    ( str u -- f ) AN @ AN# @ 2SWAP IS? ;
 : READ-NODE ( n rec -- )
   DUP REC-NOW !  2DUP !  OVER NEXT-OF OVER 4 + !  OVER TAG-HASH OVER 8 + !  0 OVER C + !  0 SWAP 14 + !
   0 ITS-STYLE# !  0 #ATTRS !  DUP TAG? IF
     PLACE-OF NAME-AT + BEGIN ATTR+ WHILE  1 #ATTRS +!
       AN# @ 5 = IF S" class" ATTR? IF AV @ AV# @ CLASSES THEN  S" style" ATTR? IF AV @ ITS-STYLE ! AV# @ ITS-STYLE# ! THEN THEN
-      S" id" ATTR? IF AV @ AV# @ HASH REC-NOW @ C + ! THEN REPEAT THEN DROP ;
+      S" id" ATTR? IF AV @ AV# @ NAME-HASH REC-NOW @ C + ! THEN REPEAT THEN DROP ;
 
 \ --- does a selector fit? ---
 : HAS-CLASS? ( h rec -- f ) DUP 10 + @ SWAP 14 + @ FOR 2DUP @ = IF R> DROP 2DROP -1 EXIT THEN 4 + NEXT 2DROP 0 ;
@@ -576,9 +594,9 @@ VARIABLE M-REC   VARIABLE M-DEPTH
 : PART-FITS? ( sel -- sel' f ) BEGIN COUNT DUP WHILE ONE-FITS? 0= IF 0 EXIT THEN REPEAT DROP -1 ;
 CREATE BESIDES 8 110 * ALLOT       \ records for nodes beside it, and their classes
 VARIABLE #BESIDE
-: LEVEL    ( n -- a ) #BESIDE @ 110 * BESIDES + + ;
+: LAYER    ( n -- a ) #BESIDE @ 110 * BESIDES + + ;
 : BESIDE   ( n i -- rec )
-  0 LEVEL SWAP OVER 18 + !  DUP 90 + OVER 10 + !  0 OVER 28 + !
+  0 LAYER SWAP OVER 18 + !  DUP 90 + OVER 10 + !  0 OVER 28 + !
   CLASSES-END @ >R  DUP 110 + CLASSES-END !  DUP >R READ-NODE  R> R> CLASSES-END ! ;
 : PREV     ( rec depth -- n | 0 ) \ the element before it
   OVER 28 + @ ?DUP IF NIP NIP EXIT THEN
@@ -593,29 +611,29 @@ VARIABLE #BESIDE
   #BESIDE @ 7 > IF 2DROP 2DROP 0 EXIT THEN
   3 = IF >R 2DUP PREV ?DUP 0= IF R> 2DROP DROP 0 EXIT THEN
     ROT 18 + @ 1- BESIDE R> ROT ROT SWAP  1 #BESIDE +! RECURSE -1 #BESIDE +! EXIT THEN
-  30 LEVEL !  34 LEVEL !  @ 38 LEVEL !  34 LEVEL @ 1- REC @ 1+ 3C LEVEL !  0 40 LEVEL !      \ all before it, one by one
-  BEGIN 3C LEVEL @ DUP 38 LEVEL @ < WHILE
-    DUP TAG-OF 3 > IF 1 40 LEVEL +!  DUP 40 LEVEL @ BESIDE 30 LEVEL @ SWAP 34 LEVEL @
-      1 #BESIDE +! RECURSE -1 #BESIDE +! IF DROP -1 EXIT THEN THEN  NEXT-OF 3C LEVEL ! REPEAT DROP 0 ;
+  30 LAYER !  34 LAYER !  @ 38 LAYER !  34 LAYER @ 1- REC @ 1+ 3C LAYER !  0 40 LAYER !      \ all before it, one by one
+  BEGIN 3C LAYER @ DUP 38 LAYER @ < WHILE
+    DUP TAG-OF 3 > IF 1 40 LAYER +!  DUP 40 LAYER @ BESIDE 30 LAYER @ SWAP 34 LAYER @
+      1 #BESIDE +! RECURSE -1 #BESIDE +! IF DROP -1 EXIT THEN THEN  NEXT-OF 3C LAYER ! REPEAT DROP 0 ;
 
 \ --- what counts for a node: up to 100 settings, the weakest first: weight, place, settings, what is in them ---
-CREATE SOURCES 1000 ALLOT   VARIABLE #SOURCES   VARIABLE ALL-WHAT
+CREATE CAME-FROMS 1000 ALLOT   VARIABLE #SOURCES   VARIABLE ALL-WHAT
 : BEFORE?  ( place weight source -- f ) DUP @ ROT 2DUP = IF 2DROP 4 + @ U< ELSE > NIP NIP THEN ;
-: SOURCE   ( what settings place weight -- )
+: CAME-FROM   ( what settings place weight -- )
   #SOURCES @ FF > IF 2DROP 2DROP EXIT THEN
-  1 #SOURCES +!  #SOURCES @ 10 * SOURCES +
-  BEGIN 10 - DUP SOURCES > IF >R 2DUP R@ 10 - BEFORE? R> SWAP ELSE 0 THEN WHILE DUP 10 - OVER 10 CELLS> REPEAT
+  1 #SOURCES +!  #SOURCES @ 10 * CAME-FROMS +
+  BEGIN 10 - DUP CAME-FROMS > IF >R 2DUP R@ 10 - BEFORE? R> SWAP ELSE 0 THEN WHILE DUP 10 - OVER 10 CELLS> REPEAT
   >R R@ !  R@ 4 + !  R@ 8 + !  DUP R> C + !  ALL-WHAT @ OR ALL-WHAT ! ;
 : FROM-RULES ( key -- ) \ all of this key that fit
   DUP BUCKET BEGIN @ ?DUP WHILE
-    2DUP 10 + @ = IF DUP 4 + @ DEEP @ DUP REC SWAP FITS IF
-      DUP >R  R@ E + W@  R@ 8 + @  R@  R> C + W@ SOURCE THEN THEN REPEAT DROP ;
+    2DUP 10 + @ = IF DUP 4 + @ DEPTH# @ DUP REC SWAP FITS IF
+      DUP >R  R@ E + W@  R@ 8 + @  R@  R> C + W@ CAME-FROM THEN THEN REPEAT DROP ;
 
 \ --- settings to a style ---
-CREATE KINDS /STYLE ALLOT          \ 0 a byte, 1 color, 2 size of letters, 3 height of a line, 4 width of a border, 5 pixels, 6 a length
+CREATE KINDS-OF /STYLE ALLOT          \ 0 a byte, 1 color, 2 size of letters, 3 height of a line, 4 width of a border, 5 pixels, 6 a length
 CREATE INITIAL /STYLE ALLOT
-: OF-KIND  ( kind from to -- ) BEGIN 2DUP < WHILE >R 2DUP KINDS + C! 1+ R> REPEAT 2DROP DROP ;
-KINDS /STYLE ERASE  1 .INK .SIZE OF-KIND  2 .SIZE .LEAD OF-KIND  3 .LEAD .FACE OF-KIND  5 .GRID .SHOW OF-KIND  1 .BACK .MARGIN OF-KIND
+: OF-KIND  ( kind from to -- ) BEGIN 2DUP < WHILE >R 2DUP KINDS-OF + C! 1+ R> REPEAT 2DROP DROP ;
+KINDS-OF /STYLE ERASE  1 .INK .SIZE OF-KIND  2 .SIZE .LEAD OF-KIND  3 .LEAD .FACE OF-KIND  5 .GRID .SHOW OF-KIND  1 .BACK .MARGIN OF-KIND
 6 .MARGIN .BORDER OF-KIND  4 .BORDER .TINT OF-KIND  1 .TINT .WIDE OF-KIND  6 .WIDE .GROW OF-KIND  6 .BASIS .GAP OF-KIND
 5 .GAP .LEFT OF-KIND  6 .LEFT /STYLE OF-KIND
 VARIABLE STY                       \ the style being made
@@ -626,25 +644,25 @@ FFFF CONSTANT AUTO
 : SW@      ( prop -- n ) STY @ + W@ ;
 : SW!      ( n prop -- ) STY @ + W! ;
 : CSS>     ( thousandths -- pixels ) ZOOM @ 3E8 SCALE ;
-: PX       ( v -- n ) \ pixels of the glass
+: AS-PX       ( v -- n ) \ pixels of the glass
   DUP V-NUM SWAP V-UNIT
   DUP 2 = IF DROP .SIZE SW@ 3E80 SCALE ELSE  DUP 4 = IF DROP ROOT-SIZE @ 3E80 SCALE ELSE
   DUP 5 = IF DROP VW @ ZOOM @ * 186A0 SCALE ELSE  6 = IF VH ZOOM @ * 186A0 SCALE ELSE CSS> THEN THEN THEN THEN 7FFF MIN -3FFF MAX ;
 : LENGTH>  ( v -- n ) \ as it is in a style
   DUP V-UNIT DUP C = IF 2DROP AUTO EXIT THEN  DUP D = IF 2DROP FFFE EXIT THEN
-  3 = IF V-NUM 10 3E8 SCALE 1FFD MIN -1FFF MAX E000 + ELSE PX 4000 + THEN ;
+  3 = IF V-NUM 10 3E8 SCALE 1FFD MIN -1FFF MAX E000 + ELSE AS-PX 4000 + THEN ;
 : COPY-PROP ( style prop -- )
-  DUP KINDS + C@ DUP 0= SWAP 4 = OR IF TUCK + C@ SWAP STY @ + C! ELSE
-  DUP KINDS + C@ 1 = IF TUCK + @ SWAP STY @ + ! ELSE TUCK + W@ SWAP SW! THEN THEN ;
+  DUP KINDS-OF + C@ DUP 0= SWAP 4 = OR IF TUCK + C@ SWAP STY @ + C! ELSE
+  DUP KINDS-OF + C@ 1 = IF TUCK + @ SWAP STY @ + ! ELSE TUCK + W@ SWAP SW! THEN THEN ;
 : SIZE>    ( v -- ) \ of letters
   DUP V-UNIT DUP 2 = OVER 3 = OR IF
       SWAP V-NUM SWAP 3 = IF 64 / THEN ABOVE @ .SIZE + W@ 3E8 SCALE
-    ELSE 4 = IF V-NUM ROOT-SIZE @ 3E8 SCALE ELSE DUP V-UNIT 1 = IF V-NUM ZOOM @ * 10 3E8 SCALE ELSE PX 4 LSHIFT THEN THEN THEN
+    ELSE 4 = IF V-NUM ROOT-SIZE @ 3E8 SCALE ELSE DUP V-UNIT 1 = IF V-NUM ZOOM @ * 10 3E8 SCALE ELSE AS-PX 4 LSHIFT THEN THEN THEN
   10 MAX FFF MIN .SIZE SW! ;
 : LEAD>    ( v -- )
   DUP V-UNIT 7 = IF V-NUM 100 3E8 SCALE 0 MAX 7FFF MIN 8000 OR ELSE
   DUP V-UNIT C = IF DROP 0 ELSE
-  DUP V-UNIT 3 = IF V-NUM .SIZE SW@ 186A0 10 * SCALE ELSE PX THEN 1 MAX THEN THEN .LEAD SW! ;
+  DUP V-UNIT 3 = IF V-NUM .SIZE SW@ 186A0 10 * SCALE ELSE AS-PX THEN 1 MAX THEN THEN .LEAD SW! ;
 : COLOR>   ( v prop -- )
   OVER V-UNIT 8 = IF SWAP FFFFFF AND ELSE                                          ( prop color )
     SWAP V-NUM DUP 0= IF DROP DUP .INK = IF ABOVE @ @ ELSE FF000000 THEN ELSE
@@ -654,14 +672,14 @@ FFFF CONSTANT AUTO
 : SET-ONE  ( v prop -- )
   OVER V-UNIT B = IF SWAP V-NUM ?DUP 0= IF ABOVE @ ELSE 1 = IF INITIAL ELSE DUP .SHOW < IF ABOVE @ ELSE INITIAL THEN THEN THEN SWAP COPY-PROP EXIT THEN
   OVER V-UNIT F = IF BITS> EXIT THEN
-  DUP KINDS + C@  DUP 1 = IF DROP COLOR> EXIT THEN  DUP 2 = IF 2DROP SIZE> EXIT THEN  DUP 3 = IF 2DROP LEAD> EXIT THEN
-  DUP 4 = IF DROP STY @ + >R  DUP PX SWAP V-NUM 0 > 1 AND MAX 0 MAX 7F MIN  R@ C@ 80 AND OR R> C! EXIT THEN
-  5 = IF SWAP DUP V-UNIT 3 = IF DROP 4000 ELSE PX 4000 + THEN ELSE SWAP LENGTH> THEN SWAP SW! ;
-VARIABLE SIZES?   VARIABLE LOUD    \ what APPLY takes: only the size of letters, or all but that; only what is !important, or not
+  DUP KINDS-OF + C@  DUP 1 = IF DROP COLOR> EXIT THEN  DUP 2 = IF 2DROP SIZE> EXIT THEN  DUP 3 = IF 2DROP LEAD> EXIT THEN
+  DUP 4 = IF DROP STY @ + >R  DUP AS-PX SWAP V-NUM 0 > 1 AND MAX 0 MAX 7F MIN  R@ C@ 80 AND OR R> C! EXIT THEN
+  5 = IF SWAP DUP V-UNIT 3 = IF DROP 4000 ELSE AS-PX 4000 + THEN ELSE SWAP LENGTH> THEN SWAP SW! ;
+VARIABLE SIZES?   VARIABLE LOUDER?    \ what APPLY takes: only the size of letters, or all but that; only what is !important, or not
 : APPLY    ( settings -- )
   BEGIN COUNT DUP FF = 0= WHILE
-    DUP 80 AND LOUD @ = IF 7F AND DUP .SIZE = SIZES? @ = IF OVER @ SWAP SET-ONE ELSE DROP THEN ELSE DROP THEN 4 + REPEAT 2DROP ;
-: APPLY-ALL ( sizes? loud -- ) LOUD ! SIZES? !  SOURCES #SOURCES @ FOR DUP 8 + @ APPLY 10 + NEXT DROP ;
+    DUP 80 AND LOUDER? @ = IF 7F AND DUP .SIZE = SIZES? @ = IF OVER @ SWAP SET-ONE ELSE DROP THEN ELSE DROP THEN 4 + REPEAT 2DROP ;
+: APPLY-ALL ( sizes? loud -- ) LOUDER? ! SIZES? !  CAME-FROMS #SOURCES @ FOR DUP 8 + @ APPLY 10 + NEXT DROP ;
 : CASCADE  ( -- )
   ALL-WHAT @ 1 AND IF -1 0 APPLY-ALL  ALL-WHAT @ 2 AND IF -1 80 APPLY-ALL THEN THEN
   0 0 APPLY-ALL  ALL-WHAT @ 2 AND IF 0 80 APPLY-ALL THEN ;
@@ -690,8 +708,8 @@ VARIABLE ITS-TAG
   DUP 5 = IF 2DROP P> @ P-END @ OVER - S" top3 middle4 center4 bottom5 baseline0" MAPPED IF FF .RISE BITS, THEN EXIT THEN
   DUP 6 = IF DROP T font = IF .INK HTML-COLOR, THEN EXIT THEN
   DUP 7 = IF DROP DUP T font = IF DROP FONT-SIZE, ELSE T hr = IF .HIGH HTML-SIZE, THEN THEN EXIT THEN
-  DUP 8 = IF DROP IN{ table img } IF P@ IF A-NUMBER P@ 0= AND ELSE 3E8 THEN DUP IF ITS-TAG @ T table = IF 100 DEEP @ REC 24 + +! THEN THEN 1 >V FRAME, THEN EXIT THEN
-  DUP 9 = IF DROP T table = IF A-NUMBER 3E8 / FE MIN 1+ DEEP @ REC 24 + +! THEN EXIT THEN
+  DUP 8 = IF DROP IN{ table img } IF P@ IF A-NUMBER P@ 0= AND ELSE 3E8 THEN DUP IF ITS-TAG @ T table = IF 100 DEPTH# @ REC 24 + +! THEN THEN 1 >V FRAME, THEN EXIT THEN
+  DUP 9 = IF DROP T table = IF A-NUMBER 3E8 / FE MIN 1+ DEPTH# @ REC 24 + +! THEN EXIT THEN
   DUP A = IF DROP T table = IF .GRID HTML-SIZE, THEN EXIT THEN
   DUP B = IF 2DROP 2 FF .SPACES BITS, EXIT THEN
   DUP C = IF DROP IN{ ol ul li } IF
@@ -701,9 +719,9 @@ VARIABLE ITS-TAG
   DROP T br = IF P> @ P-END @ OVER - S" left1 right2 all3 both3" MAPPED IF FF .CLEAR BITS, THEN THEN ;
 : ATTR,    ( -- )
   AN @ AN# @ S" width1 height2 bgcolor3 align4 valign5 color6 size7 border8 cellpadding9 cellspacingA nowrapB typeC textD clearE leftmarginF topmargin0" MAPPED
-  IF AV @ AV# @ ['] AN-ATTR READING THEN ;
+  IF AV @ AV# @ ['] AN-ATTR READING-IT THEN ;
 : OF-TABLE, ( -- ) \ what the table says for its cells
-  DEEP @ BEGIN 1- DUP WHILE DUP REC @ TAG-OF T table = UNTIL
+  DEPTH# @ BEGIN 1- DUP WHILE DUP REC @ TAG-OF T table = UNTIL
     REC 24 + @  DUP FF AND ?DUP IF 1- 3E8 * 1 >V 4 FOR DUP R@ 1- 2* .PADDING + SET, NEXT DROP THEN
     FF > IF 100003E8 FRAME, THEN ELSE DROP THEN ;
 : ATTRS,   ( n -- )
@@ -729,52 +747,55 @@ VARIABLE #STYLES   VARIABLE STYLES-TOP   VARIABLE ALIKES   \ they grow downward;
   AUTO INITIAL .BASIS + W!  4000 INITIAL .GAP + W!  AUTO INITIAL .LEFT + W!  4000 INITIAL .GRID + W!  4000 INITIAL .INDENT + W! ;
 : AS-BLOCK ( -- ) .SHOW S@ DUP C = IF DROP B ELSE DUP D = IF DROP 5 ELSE DUP 2 4 WITHIN OVER 6 9 WITHIN OR IF DROP 1 THEN THEN THEN STY @ .SHOW + C! ;
 : FINISH   ( -- )
-  .FLOAT S@ .PLACE S@ 1 > OR ABOVE @ .SHOW + C@ B D WITHIN OR DEEP @ 1 = OR IF AS-BLOCK THEN
+  .FLOAT S@ .PLACE S@ 1 > OR ABOVE @ .SHOW + C@ B D WITHIN OR DEPTH# @ 1 = OR IF AS-BLOCK THEN
+  .SHOW S@ DUP E = IF @BLOCK STY @ .SHOW + C! THEN  @BLOCK = IF 4000 STY @ .GAP + W! THEN     \ a block with a gap is a grid: one column
   .PLACE S@ 1 > IF \ what is only for screen readers, or put away to be shown by a program
     .WIDE SW@ 4000 ZOOM @ + 1+ < .HIGH SW@ 4000 ZOOM @ + 1+ < AND  .LEFT SW@ 3C18 < OR  .HOW S@ 4 AND OR  .HIDDEN S@ OR IF 0 STY @ .SHOW + C! THEN THEN ;
 : ELEMENT  ( n -- ) \ its record and its style
-  DEEP @ REC >R  1 R@ 1C + +!  1 DEEP +!
-  DEEP @ REC  R@ 1C + @ OVER 18 + !  R@ 20 + @ OVER 28 + !  R@ 10 + @ R@ 14 + @ 4 * + OVER 10 + !  0 OVER 1C + ! 0 OVER 20 + ! 0 OVER 24 + !
+  DEPTH# @ REC >R  1 R@ 1C + +!  1 DEPTH# +!
+  DEPTH# @ REC  R@ 1C + @ OVER 18 + !  R@ 20 + @ OVER 28 + !  R@ 10 + @ R@ 14 + @ 4 * + OVER 10 + !  0 OVER 1C + ! 0 OVER 20 + ! 0 OVER 24 + !
   OVER R@ 20 + !  R> 30 + ABOVE !  DUP 30 + STY !
   INITIAL STY @ /STYLE CELLS>  ABOVE @ STY @ .SHOW CELLS>
   OVER >R READ-NODE  R@ TAG-OF T table = QUIRKS @ AND IF INITIAL .SIZE + STY @ .SIZE + 8 CELLS> THEN
   0 #SOURCES !  0 ALL-WHAT !  2000 PATIENCE !
-  LAID> @ DUP R> ATTRS, 10 ROOM? FF B,  DUP WHAT-IN SWAP 0 7FFF SOURCE
-  ITS-STYLE# @ IF ITS-STYLE @ ITS-STYLE# @ ['] DECLARATIONS READING DUP WHAT-IN SWAP 0 10000 SOURCE THEN
-  DEEP @ REC >R  0 FROM-RULES  R@ 8 + @ FROM-RULES  R@ C + @ ?DUP IF FROM-RULES THEN
+  LAID> @ DUP R> ATTRS, 10 ROOM? FF B,  DUP WHAT-IN SWAP 0 7FFF CAME-FROM
+  ITS-STYLE# @ IF ITS-STYLE @ ITS-STYLE# @ ['] DECLARATIONS READING-IT DUP WHAT-IN SWAP 0 10000 CAME-FROM THEN
+  DEPTH# @ REC >R  0 FROM-RULES  R@ 8 + @ FROM-RULES  R@ C + @ ?DUP IF FROM-RULES THEN
   R@ 10 + @ R> 14 + @ FOR DUP @ FROM-RULES 4 + NEXT DROP  LAID> !
   CASCADE FINISH ;
 
-VARIABLE 'SHEET                    \ ( url u -- a u ) a style sheet that is at hand, or u = 0
-: NO-SHEET 2DROP 0 0 ;   ' NO-SHEET 'SHEET !
-CREATE SHEETS 200 ALLOT   VARIABLE #SHEETS
-: SHEET,   ( a u -- ) #SHEETS @ 40 < OVER AND IF #SHEETS @ 8 * SHEETS + SWAP OVER 4 + ! !  1 #SHEETS +! ELSE 2DROP THEN ;
-: FOR-US?  ( n -- f ) S" media" ATTR-OF IF DUP IF 0 #READERS ! ['] MEDIA-LIST READING EXIT THEN 2DROP THEN -1 ;
+VARIABLE 'CLASSES   0 'CLASSES !     \ ( -- ) sheets that a page gets from a script, see classes.fth
+VARIABLE BY-CLASSES                \ the page names that script
+
+CREATE SHEET-LIST 200 ALLOT   VARIABLE #SHEETS
+: SHEET,   ( a u -- ) #SHEETS @ 40 < OVER AND IF #SHEETS @ 8 * SHEET-LIST + SWAP OVER 4 + ! !  1 #SHEETS +! ELSE 2DROP THEN ;
+: FOR-US?  ( n -- f ) S" media" ATTR-OF IF DUP IF 0 #READERS ! ['] MEDIA-LIST READING-IT EXIT THEN 2DROP THEN -1 ;
 : FIND-SHEETS ( -- )
-  0 #SHEETS !  1 BEGIN DUP #NODES @ < WHILE
+  0 #SHEETS !  0 BY-CLASSES !  1 BEGIN DUP #NODES @ < WHILE
     DUP TAG-OF T style = IF DUP FOR-US? IF DUP CHILD OVER NEXT-OF 2DUP < IF 1- TEXT-OF + SWAP PLACE-OF TUCK - SHEET, ELSE 2DROP THEN THEN NEXT-OF ELSE
+    DUP TAG-OF T script = IF DUP S" src" ATTR-OF IF S" tailwind" CONTAINS? IF -1 BY-CLASSES ! THEN THEN THEN
     DUP TAG-OF T link = IF DUP S" rel" ATTR-OF IF S" stylesheet" IS? ELSE 0 THEN IF DUP FOR-US? IF
       DUP S" href" ATTR-OF IF 'SHEET @ EXECUTE SHEET, THEN THEN THEN THEN 1+ THEN REPEAT DROP ;
-: ALL-SHEETS ( -- ) #SHEETS @ FOR #SHEETS @ R@ - 8 * SHEETS + DUP @ SWAP 4 + @ SHEET NEXT ;
+: ALL-SHEETS ( -- ) 0 #BEEN !  #SHEETS @ FOR #SHEETS @ R@ - 8 * SHEET-LIST + DUP @ SWAP 4 + @ SHEET NEXT ;
 : BLANK-NODE? ( n -- f ) TEXT-OF FOR COUNT WHITE? 0= IF R> 2DROP 0 EXIT THEN NEXT DROP -1 ;
 : OF-TEXT  ( n -- i ) \ the style of the element around it; straight in a flex box a text is a block of its own
-  DEEP @ REC DUP 30 + ABOVE !  ABOVE @ .SHOW + C@ B D WITHIN IF OVER TAG-OF T #text = ELSE 0 THEN IF OVER BLANK-NODE? 0= ELSE 0 THEN
-  IF DROP  DEEP @ 1+ REC 30 + STY !  INITIAL STY @ /STYLE CELLS>  ABOVE @ STY @ .SHOW CELLS>  @BLOCK STY @ .SHOW + C!  DROP STY @ NUMBER-OF
+  DEPTH# @ REC DUP 30 + ABOVE !  ABOVE @ .SHOW + C@ B D WITHIN IF OVER TAG-OF T #text = ELSE 0 THEN IF OVER BLANK-NODE? 0= ELSE 0 THEN
+  IF DROP  DEPTH# @ 1+ REC 30 + STY !  INITIAL STY @ /STYLE CELLS>  ABOVE @ STY @ .SHOW CELLS>  @BLOCK STY @ .SHOW + C!  DROP STY @ NUMBER-OF
   ELSE @ NODE 2 + W@ NIP THEN ;
 : TREE-STYLES ( -- )
-  0 DEEP !  RECORDS @ 90 ERASE  #NODES @ 0 REC 4 + !  RECORDS @ 90 DEEPEST 4 + * + 0 REC 10 + !
+  0 DEPTH# !  RECORDS @ 90 ERASE  #NODES @ 0 REC 4 + !  RECORDS @ 90 DEEPEST 4 + * + 0 REC 10 + !
   INITIAL 0 REC 30 + /STYLE CELLS>  INITIAL NUMBER-OF DROP  INITIAL .SIZE + W@ ROOT-SIZE !
   1 BEGIN DUP #NODES @ < WHILE
-    BEGIN DUP DEEP @ REC 4 + @ < 0= WHILE -1 DEEP +! REPEAT
-    DUP TAG-OF 4 < IF DEEP @ IF DUP OF-TEXT OVER NODE 2 + W! THEN 1+ ELSE
-      DUP ELEMENT  STY @ NUMBER-OF OVER NODE 2 + W!  DEEP @ 1 = IF .SIZE SW@ ROOT-SIZE ! THEN
-      DUP UNSEEN? .SHOW S@ 0= OR DEEP @ DEEPEST > OR IF NEXT-OF -1 DEEP +! ELSE 1+ THEN THEN REPEAT DROP ;
+    BEGIN DUP DEPTH# @ REC 4 + @ < 0= WHILE -1 DEPTH# +! REPEAT
+    DUP TAG-OF 4 < IF DEPTH# @ IF DUP OF-TEXT OVER NODE 2 + W! THEN 1+ ELSE
+      DUP ELEMENT  STY @ NUMBER-OF OVER NODE 2 + W!  DEPTH# @ 1 = IF .SIZE SW@ ROOT-SIZE ! THEN
+      DUP UNSEEN? .SHOW S@ 0= OR DEPTH# @ DEEPEST > OR IF NEXT-OF -1 DEPTH# +! ELSE 1+ THEN THEN REPEAT DROP ;
 : STYLES   ( -- )
   TREE-END LAID> !  WEB-END -4 AND ROOF !  FIND-SHEETS
   0 VARS !  0 #STYLES !  0 #BESIDE !  0 IMPORTANT !
   400 BORROW DUP BUCKETS ! 400 ERASE  2000 BORROW DUP ALIKES ! 2000 ERASE
   0 NEST !  FIRST-STYLE  4000 BORROW 4000 + CLASSES-END !  90 DEEPEST 4 + * BORROW RECORDS !  ROOF @ STYLES-TOP !
-  -1 ONLY-VARS ! ALL-SHEETS  0 ONLY-VARS !  0 HEAVIER ! OWN-SHEET SHEET  8000 HEAVIER ! ALL-SHEETS
+  -1 ONLY-VARS ! ALL-SHEETS  0 ONLY-VARS !  0 HEAVIER ! OWN-SHEET SHEET  8000 HEAVIER !  BY-CLASSES @ 'CLASSES @ AND IF 'CLASSES @ EXECUTE THEN  ALL-SHEETS
   TREE-STYLES
   #STYLES @ /STYLE * STYLES-TOP @ OVER - TREE-END ROT 2DUP + DUP STYLES-TOP ! LAID> ! CELLS>  WEB-END -4 AND ROOF ! ;
 NATIVE-OFF

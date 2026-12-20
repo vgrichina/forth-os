@@ -17,7 +17,7 @@ fs.writeFileSync(D + '/two.css', 'body { background: #e8ffe8 }'); fs.writeFileSy
 
 // --- web-os: its own build, as web-os/build.sh would be with the browser's files, and a server for it ---
 async function web() {
-  const W = D + '/page', WEB = 'gl url html text letters css layout get paint view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
+  const W = D + '/page', WEB = 'gl url html text letters css classes layout get paint view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
   if (!b.includes('web-os/browser.fth')) b = b.replace('web-os/race.fth', 'web-os/race.fth web-os/browser.fth');
   if (!/^put web /m.test(b)) b = b.replace(/^node tools\/ramfat/m, `put web ${WEB} web/start.htm\nnode tools/ramfat`);
@@ -55,7 +55,7 @@ async function web() {
     // the same page by the GPU; a tap on a link to a #part, before and after the window has another size
     const upright = () => js('(r => face !== canvas && r.height > r.width)(face.getBoundingClientRect())');
     const part = async () => { await tap(100, 262); await sleep(400); await keys('q'); await sleep(300); await type('where'); };
-    await type('browse-fb'); await up('canvas'); await still(); await part(); await type('0 top-line ! browse-gpu'); await sleep(2500); say(await upright(), 'web: the GPU\'s page stands upright'); await shot('canvas-gpu'); await part();
+    await type('browse-fb'); await up('canvas'); await still(); await sleep(2500); await part(); await type('0 top-line ! browse-gpu'); await sleep(2500); say(await upright(), 'web: the GPU\'s page stands upright'); await shot('canvas-gpu'); await part();
     await type('0 top-line ! browse-gpu'); await sleep(1500); await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 640, deviceScaleFactor: 1, mobile: false }); await sleep(500); say(await upright(), 'web: and in another window'); await keys('home'); await sleep(300); await shot('canvas-gpu-small'); await part();
     const s2 = (await screen()).match(/0 [0-9A-F]+ 3 7468/g) || []; say(s2.length >= 3 && s2.at(-1) !== '0 0 3 7468' && s2.slice(-3).every(x => x === s2.at(-1)), 'web: a tap finds its link: by the CPU, by the GPU, in the other window', s2.slice(-3)); await send('Emulation.clearDeviceMetricsOverride'); await sleep(300);
     await type('include cube.fth'); await sleep(2500); say(await js('(r => face !== canvas && r.width > r.height)(face.getBoundingClientRect())'), 'web: a game after it lies on its side as before'); await shot('canvas-cube'); await keys('esc'); await sleep(500); await keys('ctrl-l');
@@ -68,6 +68,7 @@ async function web() {
 async function phone() {
   const { phone, computer, until } = require('./phone.js'), w = (n, s) => { fs.writeFileSync(`${D}/${n}`, s); return `${D}/${n}`; };
   w('fake.fth', `HEX  NATIVE-ON
+CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ what canvas.fth would get without this file
 : LOOK 1FF8000 FINGERS 10 MOVE -1 ;   : RNG-ON -1 ;   : ONLINE? C0A80002 OUR-IP ! -1 ;   : NET-TIME 0 ;   : TCP-DO ;
 : FAKE-GET ( url u -- a u ) 2DUP ADDRESS! URL-PARSE 2DROP  URL-SECURE? IF S" signed by nobody whom we trust" CANNOT THEN
   BUF> @ >R WEB-ROOM DROP BUF> ! URL-HOST DROP C@ 74 = IF URL-HOST DROP DUP 8 + C@ 2F = SWAP 9 + C@ 77 = AND IF S" /web/two.css" ELSE S" /web/two.htm" THEN ELSE S" /web/pix.htm" THEN PARENT LOOKUP FETCH R> BUF> !  2DUP HTML-TEXT? 0= PLAIN ! ;   ' FAKE-GET 'GET !
@@ -98,6 +99,9 @@ async function phone() {
     const start = await still(); shot('start', start);
     const word = async s => (await line(s)).match(/(-?[0-9A-F]+(?: +-?[0-9A-F]+)*)\s+ok/)?.[1];
     const was = await word('HEX LATEST @ DISK 48 + @ LATEST ! -1 SEEN ! U.');         // the words of the browser's house
+    const [touch, panes, dir, at0] = (await word('SEEN-HERE @ U. SEEN-HERE 4 + @ U. SEEN-HERE 8 + @ U. FINGERS U.')).split(' ').map(x => parseInt(x, 16));
+    say(touch > at0 && touch < at0 + 0x100 && !panes && !dir, 'phone: the browser sees LOOK of touch.fth, and no word of the commander', hex(touch), hex(panes), hex(dir));  // its LOOK is a viewer: it nested in INKEY until the stacks were full
+    const deep = await word('SP@ U. RP@ U.'); await sleep(2000); say(deep === await word('SP@ U. RP@ U.'), 'phone: the stacks stay as deep as they are', deep);
     say(/5$/.test(await word('DECIMAL 2 3 + .') || ''), 'phone: the prompt answers meanwhile'); await line('HEX');
     const to = async url => { await line(`: GO S" ${url}" LEAVE-HERE OPEN-URL ANEW ; GO`); await sleep(200); return still(); };
     const top = await to('http://pix.test/'); shot('page', top); say(px(top, 5, 1700) === '255,251,232', 'phone: a page with its colors', px(top, 5, 1700));

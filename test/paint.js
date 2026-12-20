@@ -142,7 +142,7 @@ NATIVE-OFF
 const A = '<title>A</title>' + Array.from({ length: 256 }, (_, i) => `<a id=r${i} href="${i === 3 ? "#r100" : i === 5 ? "http://gone.test/x" : i === 6 ? "mailto:x" : "/b" + i}">x</a>`).join('\n');
 async function view(cpu) {
   const out = await run(cpu, 'view', [DIR + '/nofiles.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', DIR + '/rows.fth', 'web/paint.fth', ...cpu === 'arm' ? ['web/paint64.fth'] : [], 'web/view.fth'], `
-${cpu === 'x86' ? 'VARIABLE TICKS0 : TICKS 1000 TICKS0 +! TICKS0 @ ; F4240 CONSTANT HZ' : ''}
+${cpu !== 'js' ? 'VARIABLE TICKS0 : TICKS 1000 TICKS0 +! TICKS0 @ ; F4240 CONSTANT HZ' : ''}
 : GET-IT ( url u -- a u ) 2DUP ADDRESS! URL-PARSE 2DROP  URL-HOST DROP S" gone" SAME? IF S" nobody there" CANNOT THEN  DATA 4 + DATA @ ;  ' GET-IT 'GET !
 3000000 CONSTANT STRAIGHT   VARIABLE BAD   VARIABLE SHOWS 0 SHOWS !
 : ?ROW ( a b -- ) GLASS-W FOR 2DUP @ SWAP @ = 0= IF 1 BAD +! THEN 4 + SWAP 4 + SWAP NEXT 2DROP ;

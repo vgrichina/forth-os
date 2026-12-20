@@ -229,7 +229,7 @@ async function view() {
     // fingers on the picture: places one after the other, then none
     const fingers = async (...steps) => { const r = await js('(r => [r.left, r.top, r.width, r.height])(face.getBoundingClientRect())');
       for (const [i, p] of [...steps, []].entries()) { const touchPoints = []; for (let k = 0; k < p.length; k += 2) touchPoints.push({ x: r[0] + p[k] * r[2] / 1080, y: r[1] + p[k + 1] * r[3] / 1920, id: k });
-        await send('Input.dispatchTouchEvent', { type: !i ? 'touchStart' : p.length ? 'touchMove' : 'touchEnd', touchPoints }); await sleep(40); } };
+        await send('Input.dispatchTouchEvent', { type: !i ? 'touchStart' : p.length ? 'touchMove' : 'touchEnd', touchPoints }); await sleep(16); } };
     await check('the start, with the bar', y => y === 0); await shot('view');
     let was = 0; await keys('down down'); await check('arrow down twice', y => y === 0xF0);
     await keys('space'); await check('a page down by Space', y => y > 1500); was = (await state())[1];

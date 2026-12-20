@@ -9,7 +9,7 @@ const { spawn } = require('child_process'), fs = require('fs'), os = require('os
 const { run, CPU } = require('./paint.js');
 process.chdir(__dirname + '/..');
 const DIR = 'build/layout'; fs.mkdirSync(DIR + '/pages', { recursive: true });
-const FILES = ['html', 'letters', 'css', 'layout'].map(f => `web/${f}.fth`);
+const FILES = ['html', 'letters', 'css', 'classes', 'layout'].map(f => `web/${f}.fth`);
 const own = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')).sort();
 let bad = 0;
 
@@ -44,7 +44,7 @@ const WORDS = `VARIABLE AT  DATA AT !
 : I.     ( n -- ) S" i" ATTR-OF IF TYPE ELSE ." 0" THEN SPACE ;
 : UP-OF  ( n -- n' ) DUP BEGIN 1- 2DUP NEXT-OF < UNTIL NIP ;
 : .REC   ( rec -- )
-  DUP KIND 1 = IF ." L " DUP NODE-AT DUP TAG-OF 1 = IF UP-OF THEN I. ELSE DUP KIND 3 = IF DROP EXIT THEN ." B " DUP NODE-AT I. THEN
+  DUP KIND-OF 1 = IF ." L " DUP NODE-AT DUP TAG-OF 1 = IF UP-OF THEN I. ELSE DUP KIND-OF 3 = IF DROP EXIT THEN ." B " DUP NODE-AT I. THEN
   DUP X-OF .  DUP Y-OF .  DUP W-OF .  DUP REC-H .  DROP CR ;
 : LAID   ( width -- ) LAYOUT  DECIMAL ." PAGE " PAGE-W . PAGE-H . CR  -1 LAST-NODE ! ['] .REC FOR-BOXES HEX ;
 `;
@@ -86,11 +86,11 @@ async function boxes(cpus) {
     for (const p of pages) for (const w of [360, 500]) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: 640, deviceScaleFactor: 1, mobile: false });
       const { frameTree } = await send('Page.getFrameTree');
-      await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: /<head>/.test(p) ? p.replace('<head>', `<head><style>${FACES}</style>`) : p.replace('<title', `<style>${FACES}</style><title`) });
+      await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: (/<head>/.test(p) ? p.replace('<head>', `<head><style>${FACES}</style>`) : p.replace('<title', `<style>${FACES}</style><title`)).replace(/(<script[^>]*) src=/, '$1 not=') });
       const r = await send('Runtime.evaluate', { expression: ASK, returnByValue: true, awaitPromise: true });
       if (!r.result.value) throw Error(JSON.stringify(r)); want.push(r.result.value);
     } });
-  const text = WORDS + `: ALL FONTS ${pages.length} FOR PAGE PARSE 168 LAID 1F4 LAID NEXT ." DONE" CR ;\nALL BYE`.replace(`${pages.length} FOR`, pages.length.toString(16) + ' FOR');
+  const text = WORDS + `: ALL FONTS ${pages.length} FOR PAGE PARSE 168 LAID 1F4 LAID NEXT ." DONE" CR ;\nALL BYE`.replace(`${pages.length} FOR`, pages.length.toString(16).toUpperCase() + ' FOR');
   const outs = await Promise.all(cpus.map(c => run(c, 'boxes', FILES, text, packed(pages)))); await asked;
   let first;
   cpus.forEach((cpu, k) => {
@@ -116,7 +116,9 @@ async function boxes(cpus) {
 
 // --- the words of BROWSER.md at the prompt, with a disk in memory ---
 const SITE = { 'a.htm': '<!doctype html><title>One</title><link rel=stylesheet href=s.css><link rel="stylesheet" media=print href=p.css><link rel=stylesheet href=none.css><p id=x class="n k">Hi <a href="b.htm?q=1&amp;r=2">there</a><div class=w>wide <a href=/c.htm><b>bold</b></a></div><ul><li>1<li>2</ul>',
-  's.css': '.w{width:100px;margin-left:50px;background:#123456} p{margin:0}', 'p.css': 'p{display:none}', 'd.txt': 'plain <b>text' };
+  's.css': '.w{width:100px;margin-left:50px;background:#123456} p{margin:0}', 'p.css': 'p{display:none}', 'd.txt': 'plain <b>text',
+  'i.htm': '<style>@charset "utf-8";/* */@import url("i1.css");@import "i2.css" print;@import \'i2.css\' (prefers-color-scheme: dark) and (not (prefers-contrast: more));@import url(i3.css) layer(x) screen;i{color:rgb(var(--c))}</style><i>i</i> <b>b</b> <u>u</u>',
+  'i1.css': '@import "i1.css";@import "i4.css";:root{--c:1 2 3}', 'i2.css': '*{color:red;display:none}', 'i3.css': 'b{color:#010204}', 'i4.css': '@import url( i1.css );u{color:#010205}' };
 function disk() {                                     // FAT16 of 8 MB, files in /web
   const per = 4, fats = 20, root = 32, start = 1 + fats + root, total = start + 4200 * per, img = Buffer.alloc(total * 512), fat = Buffer.alloc(fats * 512); let free = 2;
   img[0] = 0xEB; img[2] = 0x90; img.writeUInt16LE(512, 11); img[13] = per; img.writeUInt16LE(1, 14); img[16] = 1; img.writeUInt16LE(root * 16, 17);
@@ -132,8 +134,8 @@ async function words(cpus) {
   await Promise.all(cpus.map(async cpu => {
     const mem = `${DIR}/md-${cpu}.fth`;
     fs.writeFileSync(mem, `HEX ${CPU[cpu].data.toString(16)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DISK
-: SECTOR SWAP 9 LSHIFT DISK + SWAP 200 MOVE ; : 2SWAP ROT >R ROT R> ; : BYTES> MOVE ;\n: NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n${cpu === 'arm' ? ': NOTE-READ 2DROP DROP ;\n' : cpu === 'x86' ? '2D00000 DP !\n' : ''}`);
-    const s = await run(cpu, 'words', [...cpu === 'arm' ? [] : cpu === 'x86' ? ['forth/source.fth'] : [], mem, DIR + '/fat.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', 'web/layout.fth', 'web/get.fth'],
+: SECTOR SWAP 9 LSHIFT DISK + SWAP 200 MOVE ; : 2SWAP ROT >R ROT R> ; : BYTES> MOVE ;\n: NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n${cpu === 'arm' ? ': NOTE-READ 2DROP DROP ;\n' : cpu === 'arm' ? '' : '2D00000 DP !\n'}`);
+    const s = await run(cpu, 'words', [...cpu === 'arm' ? [] : cpu === 'x86' ? ['forth/source.fth'] : [], mem, DIR + '/fat.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', 'web/classes.fth', 'web/layout.fth', 'web/get.fth'],
 `SP@ VARIABLE WAS WAS !
 : ID. ( n -- ) DUP . NAME-OF TYPE SPACE ;
 : KINDS ( a n -- ) FOR DUP C@ . DUP 1+ C@ . DUP 2 + W@ . DUP 4 + 5 FOR DUP @ . 4 + NEXT DROP DUP 1C + @ . CR 20 + NEXT DROP CR ;
@@ -145,7 +147,10 @@ S" div" SELECT FIRST NODE-Y . CR  S" b" SELECT FIRST DUP NODE-Y 60 SWAP 4 + LINK
 3 ZOOM ! 360 LAYOUT PAGE-W . PAGE-H . S" div" SELECT FIRST NODE-Y . 1 ZOOM ! CR
 S" /web/none.htm" GET SWAP DROP . CR  S" /web/d.txt" GET TYPE CR  S" https://x.org/" GET SWAP DROP . CR
 S" <div style='border:2px solid #2060a0'>a</div><div style='border:rgb(1,2,3) 1px solid'></div><div style='border:solid;border-color:#00ff00 red'></div>" PARSE 168 LAYOUT 0 80 PAINT-LIST KINDS
+S" <style>i,b{display:block;height:9px;background:#040506}b{-webkit-mask-image:url(x.svg);mask-image:url(x.svg)}b.n{mask:none;-webkit-mask-image:none}</style><i></i><b></b><b class=n></b>" PARSE 168 LAYOUT 0 80 PAINT-LIST KINDS
 S" /web/d.txt" GET PARSE SHEETS S" b" SELECT FIRST . S" /web/a.htm" GET PARSE SHEETS S" b" SELECT FIRST . PLAIN @ . CR
+S" <style>:root{--b:10 20 30;--o:50%;--c:rgb(var(--b));--d:rgb(var(--b) / var(--o));--e:rgb(var(--zz))}i{color:green;color:var(--c)}b{color:green;color:var(--d)}u{color:green;color:var(--e)}s{color:green;color:rgb(from red r g b)}em{color:light-dark(#010203,red)}p{color:rgb(var(--q,1 2 3) / var(--qq,100%))}q{color:rgb(a,b,c)}@media (prefers-color-scheme:dark){em{color:red}}@media (not (prefers-color-scheme: dark)) and (prefers-contrast: more){em{color:blue}}</style><i>1</i> <b>2</b> <u>3</u> <s>4</s> <em>5</em> <p>6</p><q>7</q>" PARSE 168 LAYOUT 0 80 PAINT-LIST KINDS
+S" /web/i.htm" GET PARSE SHEETS 168 LAYOUT 0 80 PAINT-LIST KINDS #LINKED @ . CR
 S" <p>at <i>the" PARSE S" i" SELECT EACH .TEXT CR DECIMAL 100 LAYOUT .LINES  SHEETS 100 LAYOUT PAGE-H . CR
 0 0 PARSE 100 LAYOUT .BOXES 0 10 PAINT-LIST . DROP CR
 0 LAYOUT -5 LAYOUT 99999999 LAYOUT PAGE-W . CR
@@ -202,8 +207,37 @@ no network
 1 0 0 8 21 3 6 FF0000 0 
 1 0 0 15D 21 3 6 FF0000 0 
 
+1 0 0 0 0 168 80 FFFFFF 0 
+1 0 0 8 8 158 9 40506 0 
+1 0 0 8 1A 158 9 40506 0 
+
 0 none.css ?
 11 0 
+1 0 0 0 0 168 80 FFFFFF 0 
+2 2 10 8 8 8 13 A141E 1 
+2 0 10 10 8 4 13 0 1 
+2 1 10 14 8 8 13 84898E 1 
+2 0 10 1C 8 4 13 0 1 
+2 0 10 20 8 8 13 8000 1 
+1 0 0 20 18 8 1 8000 0 
+2 0 10 28 8 4 13 0 1 
+2 0 10 2C 8 8 13 8000 1 
+1 0 0 2C 12 8 1 8000 0 
+2 0 10 34 8 4 13 0 1 
+2 2 10 38 8 8 13 10203 1 
+2 0 10 40 8 0 13 0 1 
+2 0 10 8 2B 8 13 10203 1 
+2 0 10 8 4E 8 13 0 1 
+
+1 0 0 0 0 168 80 FFFFFF 0 
+2 2 10 8 8 5 13 10203 1 
+2 0 10 D 8 4 13 0 1 
+2 1 10 11 8 8 13 10204 1 
+2 0 10 19 8 4 13 0 1 
+2 0 10 1D 8 8 13 10205 1 
+1 0 0 1D 18 8 1 10205 0 
+
+3 
 the
 16 8 20 19 at 
 16 28 24 19 the
@@ -275,10 +309,10 @@ async function pages(cpus) {
     await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: p.toString().replace(/<head[^>]*>/i, m => m + `<style>${FACES}</style>`) });
     want.push((await send('Runtime.evaluate', { expression: '(async () => { await document.fonts.ready; return document.documentElement.scrollHeight; })()', returnByValue: true, awaitPromise: true })).result.value); } });
   const text = WORDS + `
-: .LET   ( rec -- ) DUP KIND 1 = IF ." L " DUP Y-OF . DUP X-OF . DUP W-OF . DUP REC-H . DUP NODE-AT . CR THEN DROP ;
+: .LET   ( rec -- ) DUP KIND-OF 1 = IF ." L " DUP Y-OF . DUP X-OF . DUP W-OF . DUP REC-H . DUP NODE-AT . CR THEN DROP ;
 : ONE    ( a u -- ) DECIMAL  US >R PARSE US R> - ." TIME " .  US >R 168 LAYOUT US R> - .  US >R PAGE-H 2 / 300 PAINT-LIST US R> - . NIP ." PAGE " PAGE-W . PAGE-H .
   . #NODES @ . LISTS @ WEB> @ - . CR  -1 LAST-NODE ! ['] .LET FOR-BOXES HEX ;
-: ALL    FONTS ${names.length} FOR PAGE ONE NEXT ." DONE" CR ;
+: ALL    FONTS ${names.length.toString(16).toUpperCase()} FOR PAGE ONE NEXT ." DONE" CR ;
 ALL BYE`;
   const us = { js: ': US TICKS ;', arm: ': US TICKS HZ F4240 / / ;', x86: ': US 0 ;' };
   const outs = await Promise.all(cpus.map(c => run(c, 'pages', FILES, text.replace('\n: .LET', '\n' + us[c] + '\n: .LET'), packed(list)))); await asked;
