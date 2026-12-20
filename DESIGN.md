@@ -476,6 +476,7 @@ On the disk they are in `new` and `sys`. Nothing of them runs unless it is opene
 
 USB host waits until the core is stable and there is a safe mode to boot and recover: see SAFE-MODE.md.
 
+A web browser is designed, not built: see BROWSER.md.
 A program's words are forgotten when it ends, but a radio chip goes on, and takes seconds to start. So `phone/sys/reside.fth`
 keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to
 physical 14000000..14400000.
