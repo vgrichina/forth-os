@@ -12,16 +12,20 @@ const PAGE = '<!DOCTYPE html><title>Pixels</title><style>body{margin:8px;backgro
   + '<h1>Seen as pixels</h1><p><a href="#p30">Part 30</a> and <a href="/web/two.htm">another page</a>.</p>'
   + Array.from({ length: 60 }, (_, i) => `<h2 id=p${i}>Part ${i}</h2><p>The same page in <b>bold</b> and <i>italic</i>: ${'words of many lengths, '.repeat(3 + i % 5)}<a href="#p${i * 7 % 60}">a link</a>.</p>${i % 3 ? '' : '<div class=b>A box with <code>code</code>.</div><ul><li>one<li>two</ul>'}`).join('\n');
 const TWO = '<!DOCTYPE html><title>Two</title><link rel=stylesheet href="/web/two.css"><body><h1>The second page</h1><p><a href="/web/pix.htm">and back by a link</a>';
+// pictures: one with its size in the page, one without, so that all below it moves when it comes
+const PICS = '<!DOCTYPE html><title>Pictures</title><style>body{margin:0;background:#fffbe8}img{display:block}</style><img src="/web/red.png" width=100 height=50><img src="/web/grn.png"><div style="height:20px;background:#0000c8"></div><p>words</p>' + '<p>more</p>'.repeat(60);
+{ const { png } = require('./pictures.js'); fs.writeFileSync(D + '/red.png', png(200, 100, 200, 0, 0)); fs.writeFileSync(D + '/grn.png', png(80, 40, 0, 200, 0)); fs.writeFileSync(D + '/pic.htm', PICS); }
+const PLACES = [[150, 75, '200,0,0'], [5, 75, '0,0,255'], [320, 75, '255,251,232'], [120, 210, '0,200,0'], [235, 210, '0,0,255'], [260, 210, '255,251,232'], [500, 300, '0,0,200']];
 fs.writeFileSync(D + '/two.css', 'body { background: #e8ffe8 }'); fs.writeFileSync(D + '/pix.htm', PAGE); fs.writeFileSync(D + '/two.htm', TWO);
 
 
 // --- web-os: its own build, as web-os/build.sh would be with the browser's files, and a server for it ---
 async function web() {
-  const W = D + '/page', WEB = 'gl url html text letters css classes layout get paint view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
+  const W = D + '/page', WEB = 'gl gzip url html text letters css classes layout get png paint pictures view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
   if (!b.includes('web-os/browser.fth')) b = b.replace('web-os/race.fth', 'web-os/race.fth web-os/browser.fth');
   if (!/^put web /m.test(b)) b = b.replace(/^node tools\/ramfat/m, `put web ${WEB} web/start.htm\nnode tools/ramfat`);
-  b = b.replace(/^node tools\/ramfat/m, `put web ${D}/pix.htm ${D}/two.htm ${D}/two.css\nnode tools/ramfat`);
+  b = b.replace(/^node tools\/ramfat/m, `put web ${D}/pix.htm ${D}/two.htm ${D}/two.css ${D}/pic.htm ${D}/red.png ${D}/grn.png\nnode tools/ramfat`);
   fs.writeFileSync(D + '/build.sh', b); execFileSync('sh', [D + '/build.sh'], { stdio: ['ignore', 'ignore', 'inherit'] });
   fs.mkdirSync(D + '/tools', { recursive: true }); fs.writeFileSync(D + '/tools/web.js', fs.readFileSync('tools/web.js', 'latin1').replace("'../build/page'", "'../page'"));
   fs.writeFileSync(W + '/served.html', TWO.replace('The second page', 'From the server').replace('/web/two.css', '/sheet.html')); fs.writeFileSync(W + '/sheet.html', 'body { background: #e8ffe8 }');
@@ -30,7 +34,8 @@ async function web() {
   try { await browser(port, async ({ open, see, keys, type, js, shot, send, click, screen }) => {
     await open(); await see('boots', '10Quit'); await keys('f10');
     await js(`window.glass = (x, y, w, h) => face.getContext('2d').getImageData(x, y, w, h).data`);
-    const up = async (name, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await js(`face !== canvas && glass(5, 1915, 1, 1)[0] === 242`)) return true; say(false, 'web:', name, 'did not come'); await see('what it says', 'nothing'); return false; };
+    const up = async (name, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await js(`face !== canvas && !!face.onpointerdown && glass(5, 1915, 1, 1)[0] === 242`)) return true;        /* it takes fingers: not the last view's picture */ say(false, 'web:', name, 'did not come'); await see('what it says', 'nothing'); return false; };
+    const listens = async () => { for (const end = Date.now() + 20000; Date.now() < end && !await js(`face !== canvas && !!face.onpointerdown`);) await sleep(50); };
     const still = async () => { for (let last, same = 0, n = 0; same < 8 && n++ < 300; await sleep(25)) { const s = await js('frames'); same = s === last ? same + 1 : 0; last = s; } };
     // how many dark pixels, and the color of the paper
     const look = () => js(`(() => { const d = glass(0, 0, 1080, 1700); let dark = 0, h = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] < 90 && d[i + 1] < 90) dark++; h = h * 31 + d[i] + d[i + 1] | 0; } return [dark, [...d.slice(4 * 1080 * 1690 + 8, 4 * 1080 * 1690 + 11)].join(), h]; })()`);
@@ -52,13 +57,16 @@ async function web() {
     await keys('q'); await type('where'); await see('leaves by q', '0 0 3 ', '/web/pix.htm');
     await type('browse-fb'); await up('again'); await still(); await keys('g'); for (const c of '/web/two.htm') await keys(c === '/' ? '/' : c); await keys('ret'); await still(); say((await look())[1] === '232,255,232', 'web: an address typed', (await look())[1]); await shot('canvas-two');
     await tap(108, 1860); say((await look())[2] === top[2], 'web: Back'); await keys('q'); await type('where'); await see('the page before', '/web/pix.htm');
+    await type('s" /web/pic.htm" browse-on'); await up('pictures'); await still(); await sleep(1000); await still();
+    { const got = await js(`${JSON.stringify(PLACES)}.map(([x, y]) => [...glass(x, y, 1, 1)].slice(0, 3).join())`); say(got.join(' ') === PLACES.map(p => p[2]).join(' '), 'web: pictures, and the page laid out for them', got.join(' ')); await shot('canvas-pictures'); await keys('q'); await sleep(200); }
     // the same page by the GPU; a tap on a link to a #part, before and after the window has another size
     const upright = () => js('(r => face !== canvas && r.height > r.width)(face.getBoundingClientRect())');
-    const part = async () => { await tap(100, 262); await sleep(400); await keys('q'); await sleep(300); await type('where'); };
-    await type('browse-fb'); await up('canvas'); await still(); await sleep(2500); await part(); await type('0 top-line ! browse-gpu'); await sleep(2500); say(await upright(), 'web: the GPU\'s page stands upright'); await shot('canvas-gpu'); await part();
-    await type('0 top-line ! browse-gpu'); await sleep(1500); await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 640, deviceScaleFactor: 1, mobile: false }); await sleep(500); say(await upright(), 'web: and in another window'); await keys('home'); await sleep(300); await shot('canvas-gpu-small'); await part();
-    const s2 = (await screen()).match(/0 [0-9A-F]+ 3 7468/g) || []; say(s2.length >= 3 && s2.at(-1) !== '0 0 3 7468' && s2.slice(-3).every(x => x === s2.at(-1)), 'web: a tap finds its link: by the CPU, by the GPU, in the other window', s2.slice(-3)); await send('Emulation.clearDeviceMetricsOverride'); await sleep(300);
-    await type('include cube.fth'); await sleep(2500); say(await js('(r => face !== canvas && r.width > r.height)(face.getBoundingClientRect())'), 'web: a game after it lies on its side as before'); await shot('canvas-cube'); await keys('esc'); await sleep(500); await keys('ctrl-l');
+    const s2 = [], part = async () => { await tap(100, 262); await sleep(400); await keys('q'); await sleep(300); await type('where');       // and wait for its answer
+      for (const end = Date.now() + 8000; ; await sleep(50)) { const m = /^(0 [0-9A-F]+ 3 7468) [^]*ok\s*$/.exec((await screen()).split(/where\s+/).at(-1)); if (m || Date.now() > end) { s2.push(m ? m[1] : 'no answer'); break; } } };
+    await type('s" /web/pix.htm" browse-on'); await up('canvas'); await still(); await sleep(2500); await part(); await type('0 top-line ! browse-gpu'); await listens(); await sleep(2500); say(await upright(), 'web: the GPU\'s page stands upright'); await shot('canvas-gpu'); await part();
+    await type('0 top-line ! browse-gpu'); await listens(); await sleep(1500); await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 640, deviceScaleFactor: 1, mobile: false }); await sleep(500); say(await upright(), 'web: and in another window'); await keys('home'); await sleep(300); await shot('canvas-gpu-small'); await part();
+    say(s2.length === 3 && /^0 [1-9A-F]/.test(s2[0]) && s2.every(x => x === s2[0]), 'web: a tap finds its link: by the CPU, by the GPU, in the other window', s2); await send('Emulation.clearDeviceMetricsOverride'); await sleep(300);
+    await type('include cube.fth'); say(await (async () => { for (const end = Date.now() + 15000; Date.now() < end; await sleep(100)) if (await js('(r => face !== canvas && r.width > r.height)(face.getBoundingClientRect())')) { await sleep(500); return true; } })(), 'web: a game after it lies on its side as before'); await shot('canvas-cube'); await keys('esc'); await sleep(500); await keys('ctrl-l');
     await type('s" http://localhost:' + port + '/served.html" browse-on'); await up('from the server'); await still(); say((await look())[1] === '232,255,232', 'web: a page of its own server'); await keys('q'); await sleep(200);
     await type('s" http://example.com/" browse-on'); await up('others'); await still(); await shot('canvas-notice'); await keys('q'); await type('where'); await see('others are not let in, and it says so', '0 0 3 154 30 ');
   }); } finally { server.kill(); }
@@ -71,7 +79,7 @@ async function phone() {
 CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ what canvas.fth would get without this file
 : LOOK 1FF8000 FINGERS 10 MOVE -1 ;   : RNG-ON -1 ;   : ONLINE? C0A80002 OUR-IP ! -1 ;   : NET-TIME 0 ;   : TCP-DO ;
 : FAKE-GET ( url u -- a u ) 2DUP ADDRESS! URL-PARSE 2DROP  URL-SECURE? IF S" signed by nobody whom we trust" CANNOT THEN
-  BUF> @ >R WEB-ROOM DROP BUF> ! URL-HOST DROP C@ 74 = IF URL-HOST DROP DUP 8 + C@ 2F = SWAP 9 + C@ 77 = AND IF S" /web/two.css" ELSE S" /web/two.htm" THEN ELSE S" /web/pix.htm" THEN PARENT LOOKUP FETCH R> BUF> !  2DUP HTML-TEXT? 0= PLAIN ! ;   ' FAKE-GET 'GET !
+  BUF> @ >R WEB-ROOM DROP BUF> !  URL-HOST DROP C@ 71 = IF U-QUERY @ U-PATH @ - 5 > IF U-PATH @ U-QUERY @ OVER - ELSE S" /web/pic.htm" THEN ELSE URL-HOST DROP C@ 74 = IF URL-HOST DROP DUP 8 + C@ 2F = SWAP 9 + C@ 77 = AND IF S" /web/two.css" ELSE S" /web/two.htm" THEN ELSE S" /web/pix.htm" THEN THEN PARENT LOOKUP FETCH R> BUF> !  2DUP HTML-TEXT? 0= PLAIN ! ;   ' FAKE-GET 'GET !
 `);
   // the system, as phone/build.sh fake makes it, without its disk
   const N = D + '/nc', b0 = fs.readFileSync('phone/build.sh', 'latin1'); fs.mkdirSync(N, { recursive: true });
@@ -82,7 +90,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
   const sys = ['phone/sys', 'disk/sys'].flatMap(p => fs.readdirSync(p).filter(n => p + n !== 'disk/sysinit.fth' && n !== 'write.fth' && (/^(init|reside)\./.test(n) || init.includes(n))).map(n => `sys/=${p}/${n}`));
   const find = (n, ...dirs) => dirs.map(p => `${p}/${n}.fth`).find(f => fs.existsSync(f));
   execFileSync('node', ['tools/ramfat.js', D + '/nc.rd', N + '/forth.bin', `sys/=${N}/write.fth`, ...sys, `sys/=${D}/browse.fth`, ...names('wifi').map(n => 'wifi/=' + find(n, 'phone/wifi', 'forth', 'web')),
-    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/pixels.fth']);
+    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/pic.htm`, `web/=${D}/red.png`, `web/=${D}/grn.png`, `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/pixels.fth']);
   const p = phone('canvas', D + '/nc.rd.kernel', D + '/nc.rd', [], 240000), c = computer(p), R = 0x40081000, at = R + 0x1FF8000;
   const screen = () => { const v = p.read(R + 0x118000, 4000); let s = ''; for (let i = 0; i < 2000; i++) s += (i % 80 ? '' : '\n') + String.fromCharCode(v[i * 2] > 31 && v[i * 2] < 127 ? v[i * 2] : 32); return s.slice(1); };
   const line = async (s, ms = 30000) => { await c.type(s + '\r'); let h; await until(async () => { await sleep(20); return /( ok|\.\.|\?( line \S+)?)\r?\n/.test(h = c.heard()); }, ms); if (/\?( line \S+)?\r?\n|fault/.test(h)) console.log('     said:', h.replace(/\r/g, '')); return h.replace(/\r/g, ''); };
@@ -115,6 +123,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     const speed = [await word('DECIMAL HZ .'), await word('0 DRAWN .'), await word('SENT-IN @ .'), await word('STEPS .'), await word('LAYS .')].map(Number); await line('HEX'); console.log('     here: the whole glass in', (speed[1] / speed[0] * 1e3).toFixed(1), 'ms, to the panel', (speed[2] / speed[0] * 1e3).toFixed(1), 'ms,', (100 * speed[0] / speed[3]).toFixed(0), 'pictures a second while it scrolls; laid out in', (speed[4] / speed[0] * 1e3).toFixed(1), 'ms');
     await line('0 VIEW-Y !'); say(same(await still(), top), 'phone: back at the top the same picture');
     b = await to('http://two.test/'); say(px(b, 5, 1700) === '232,255,232', 'phone: a style sheet the page links to', px(b, 5, 1700)); say(same(await tap(108, 1860), top), 'phone: Back from there');
+    await to('http://q.test/'); await sleep(1500); b = await still(); shot('pictures', b); { const got = PLACES.map(([x, y]) => px(b, x, y)); say(got.join(' ') === PLACES.map(p => p[2]).join(' '), 'phone: pictures, and the page laid out for them', got.join(' ')); } say(same(await tap(108, 1860), top), 'phone: Back from the pictures');
     down(400, 700, 700, 1000); await sleep(100); down(300, 600, 800, 1100); await sleep(100); down(); b = await still(); shot('large', b); say(+(await word('ZOOM @ U.')) > 3, 'phone: two fingers make it larger', await word('ZOOM @ U.'));
     await tap(108, 1860); await line('ZOOM @ 3 - NEGATE ZOOM-BY 0 VIEW-X ! 0 VIEW-Y !'); say(same(await still(), start), 'phone: Back, and the usual size: the start page again');
     await tap(324, 1860); for (const i of [4, 8, 2]) await tap((i % 10) * 108 + 50, 120 + 1160 + 128 + 64); shot('keys', await still()); say(/^3 /.test((await word('TYPED-N @ U. 1 U.')) || ''), 'phone: the keyboard types'); await tap(108, 1160 + 120 + 128 * 4 + 64);

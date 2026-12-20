@@ -16,7 +16,7 @@ S" wifi pcie wifi wpa wlan net time gzip url http page fetch " 0 HOUSE-IN
 \ if there are words for the GPU
 : BROWSER-FILES ( -- a u )
   S" GPU-OPEN" FIND IF
-    S" web gl crypto crypto64 random x509 tls html text page letters css classes layout get paint paint64 view canvas tiles session "
-  ELSE S" web crypto crypto64 random x509 tls html text page letters css classes layout get paint paint64 view canvas session " THEN ;
+    S" web gl crypto crypto64 random x509 tls html text page letters css classes layout get png paint paint64 pictures view canvas tiles session "
+  ELSE S" web crypto crypto64 random x509 tls html text page letters css classes layout get png paint paint64 pictures view canvas session " THEN ;
 VARIABLE DISK-AT                  \ the newest word when ON-WIFI runs
 BROWSER-FILES ON-WIFI

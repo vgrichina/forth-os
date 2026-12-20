@@ -94,6 +94,8 @@ VARIABLE PAINTED                   \ ticks it took to paint
     VIEW-Y @ R-H @ + DUP R-END @ > IF R-END @ SWAP OVER - STRIP-ON ELSE DROP THEN
   ELSE VIEW-Y @ R-H @ STRIP-ON THEN
   VIEW-Y @ DUP R-TOP ! R-H @ + R-END ! ;
+: RING-ANEW ( y h -- ) \ a picture has come there
+  OVER + R-END @ MIN SWAP R-TOP @ MAX  2DUP > IF SWAP OVER - STRIP-ON ELSE 2DROP THEN ;
 : SHOW-CANVAS ( -- ) \ while two fingers zoom the picture stays as it is
   0 MORE !  SCALE @ 10000 = 0= IF EXIT THEN
   TICKS  FILL-RING  BAR# @ R-BAR SAME! 0= IF R-H @ RING-LINE * RING + RING-LINE PAINT-BAR THEN
@@ -109,6 +111,11 @@ VARIABLE 'SHEETS                   \ ( -- ) gets the style sheets that the page 
 : SHEETS?   ( -- ) S" AT-HAND" FIND IF S" SHEETS" FIND 4 + @ ELSE ['] NOTHING THEN 'SHEETS ! ;   SHEETS?   \ css.fth has a SHEETS too
 : LAY-NEW   ( -- ) 'SHEETS @ EXECUTE LAY ;
 : ARRIVED   ( y -- ) 1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
+VARIABLE AT-NODE
+: TOP-NODE  ( rec -- ) DUP Y-OF VIEW-Y @ < 0= AT-NODE @ 0= AND IF NODE-AT AT-NODE ! ELSE DROP THEN ;
+: LAY-AGAIN ( -- ) \ the sizes of some pictures are known now; what is at the top stays there
+  0 AT-NODE !  VIEW-Y @ IF ['] TOP-NODE FOR-BOXES THEN
+  AT-NODE @ ?DUP IF NODE-Y VIEW-Y @ SWAP - ELSE 0 THEN  LAY  AT-NODE @ ?DUP IF NODE-Y + VIEW-Y ! ELSE DROP THEN  KEEP-IN 1 PAGE# +! ;
 : TARGET-Y  ( -- y ) TARGET @ ?DUP IF NODE-Y ELSE 0 THEN ;
 : SHOW-NOW  ( -- ) BEGIN 'SHOW @ EXECUTE MORE @ 0= UNTIL ;
 : ANEW      ( ok? -- ) \ after OPEN-URL: another page, or the same one and what went wrong
@@ -192,7 +199,7 @@ VARIABLE REST                      \ 1/1000 of pixels still to go
   SPEED @ 0= HELD @ OR IF EXIT THEN
   WHEN @ MSEC  TICKS WHEN !  DUP SPEED @ * REST @ +  DUP 3E8 / SWAP OVER 3E8 * - REST !      ( ms pixels )
   VIEW-Y @ >R  DUP 0 SWAP BY  VIEW-Y @ R> = AND IF 0 SPEED ! THEN                           \ the end of the page
-  SPEED @ * 190 / SPEED @ SWAP -  DUP ABS 28 < IF DROP 0 THEN SPEED ! ;
+  SPEED @ * 190 / SPEED @ 0< 2* 1+ +  SPEED @ SWAP -  DUP ABS 28 < IF DROP 0 THEN SPEED ! ;       \ at least 1 less, or it creeps on for ever
 VARIABLE P-APART                   \ how far two fingers were from each other when they came
 : APART     ( -- n ) 0 XY 2 XY - ABS  1 XY 3 XY - ABS  2DUP MAX ROT ROT MIN 3 * 8 / +  1 MAX ;     \ nearly
 : MID-X     ( -- x ) 0 XY 2 XY + 2 / ;
@@ -214,10 +221,16 @@ VARIABLE P-APART                   \ how far two fingers were from each other wh
 CREATE WATCHED VIEW-X , VIEW-Y , SCALE , ZOOM , PAGE# , BAR# ,   CREATE WAS 18 ALLOT       \ shown again if one changes
 : ?SHOW     ( -- )
   MORE @  6 FOR R@ 1- 4 * DUP WATCHED + @ @ SWAP WAS + SAME! 0= OR NEXT  IF 'SHOW @ EXECUTE THEN ;
+VARIABLE ALL-IN                    \ no picture is wanted where we are
+CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
+: ?PICTURE  ( -- ) \ one at a time, while nobody does anything
+  HELD @ SPEED @ OR TYPING @ OR MORE @ OR SCALE @ 10000 = 0= OR IF EXIT THEN
+  -1 3 FOR R@ 1- 4 * DUP PLACE + @ @ SWAP PLACE-WAS + SAME! AND NEXT  ALL-IN @ AND IF EXIT THEN
+  VIEW-Y @ SEEN-H PICTURE-IN DUP 0= ALL-IN !  IF -1 MORE ! ELSE SIZES IF LAY-AGAIN THEN THEN ;
 : VIEW-LOOP ( -- )
-  BEGIN 'IDLE @ EXECUTE  FINGERS? GLIDE ?SHOW
+  BEGIN 'IDLE @ EXECUTE  FINGERS? GLIDE ?SHOW ?PICTURE
     INKEY ?DUP IF DUP 1B = IF DROP ESCAPED-KEY THEN DO-KEY THEN  LEAVING @ UNTIL ;
 : VIEWER    ( xt -- )
-  'SHOW !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED !  USUAL ZOOM !  HAVE-PAGE  NOTE# @ IF 2 ELSE 0 THEN NOTICE!
+  DUP ['] SHOW-CANVAS = IF ['] RING-ANEW 'REDRAW ! THEN  'SHOW !  NO-PICTURES 0 ALL-IN !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED !  USUAL ZOOM !  HAVE-PAGE  NOTE# @ IF 2 ELSE 0 THEN NOTICE!
   LAY-NEW TARGET-Y ARRIVED  -1 MORE !  ['] VIEW-LOOP 'HANDS @ EXECUTE  VIEW-Y @ ZOOM @ / TOP-LINE ! ;
 DECIMAL

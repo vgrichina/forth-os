@@ -7,7 +7,7 @@
 HEX
 NATIVE-ON
 800000 CONSTANT WEB-AT             \ room for pages: texts, trees, lines
-1FF0000 CONSTANT WEB-END
+17F0000 CONSTANT WEB-END             \ behind it: buffers of text.fth, from 17F8000 to 1FF0000 png.fth and pictures.fth
 VARIABLE WEB>   WEB-AT WEB> !      \ free from here. PARSE puts its nodes there, but does not move it
 VARIABLE NODES   VARIABLE #NODES
 : NODE     ( n -- a ) C * NODES @ + ;

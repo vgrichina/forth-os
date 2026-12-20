@@ -1,8 +1,8 @@
 # A web browser
 
 One line of stages, each leaves plain data in memory. A mode is the place where one stops, and who reads the result.
-Little memory, no copies, all of it Forth and short machine code. All modes work in the emulators and in web-os, without
-pictures and JavaScript. [What is built](#what-is-built) comes first, then the design with its first estimates.
+Little memory, no copies, all of it Forth and short machine code. All modes work in the emulators and in web-os, with
+pictures if they are PNG, without JavaScript. [What is built](#what-is-built) comes first, then the design with its first estimates.
 
     URL
      |
@@ -40,9 +40,10 @@ made so that it can come later.
 | `web/css.fth` `classes.fth` | sheets, a style for each node; the common classes of Tailwind |
 | `web/layout.fth` | boxes, lines, the paint list |
 | `web/get.fth` | `GET`, `SHEETS` |
+| `web/png.fth` `pictures.fth` | PNG to pixels; which pictures are fetched, and where they are kept |
 | `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
 
-They are loaded in the order url html text letters css classes layout get paint view, then what a machine needs. `web-os/browser.fth`
+They are loaded in the order gzip url html text letters css classes layout get png paint pictures view, then what a machine needs. `web-os/browser.fth`
 and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
 
 At the prompt, with a file or a page of the network:
@@ -52,6 +53,7 @@ At the prompt, with a file or a page of the network:
     S" a" SELECT EACH .HREF
     S" li" SELECT EACH .TEXT
     360 LAYOUT                         width in pixels of CSS
+    PICTURES                           fetches the pictures of the page. Without it none is fetched at the prompt
     .BOXES                             of each element with a box: node, name, x y w h
     .LINES                             each piece of text: y x w h, and the letters
     PAGE-W . PAGE-H .
@@ -70,7 +72,7 @@ A record of the paint list, the order is the order to paint in:
     0 kind  1 face  2 size, W  4 x  8 y  C w, W  10 h  14 color  18 a  1C count
     kind 1  a filled box
          2  letters: a and count are the text, face has 1 bold, 2 italic, 4 monospace
-         3  a picture: 18 is its node
+         3  a picture: 18 is its node, 14: 0 stretched, 1 object-fit: cover, 2 contain
          4  a line around a box, 1C thick
     The first record is the paper: the whole strip in the color of the page.
 
@@ -88,19 +90,30 @@ the page's own sheets: display, flex, spaces and sizes in steps (`p-4`), sizes a
 `max-w-..`, `sm:` and `md:` for what shows and hides. Not: `hover:` and other states, `lg:` and up, `[12px]` in brackets, shadows, round
 corners, columns of a grid, gradients, negative margins, a config of the page. About 4000 rules, kept only while LAYOUT runs.
 
+**Pictures.** The text stands first. Then, while nobody touches anything, `view.fth` fetches one picture after the other: those in
+the window, then those one window above and below. `png.fth` reads all kinds and depths of PNG but interlaced ones, row by row into
+the size shown: smaller by the average, larger between four pixels. If the page gave no size it is laid out once more, and what was at the top stays there.
+The pixels lie behind the page, 7.6 MB; what was unseen for longest goes first, and if that is not enough a picture is made less fine.
+
+All of it comes from strangers: lengths, check sums, sizes and palette are checked, and a broken picture stays the gray box. Gray stay also JPEG,
+SVG, GIF, WebP and AVIF, `data:` addresses, more than 4 million pixels, and http in a page of https; a server that did not prove its name gives nothing.
+Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures are asked for on a page, and after three failures in a row no more.
+`srcset` and `loading` are not read. While one picture comes over the network the page does not move.
+
 **What it does not do.**
 
 - Grids are one column with their gap. No `align-self`, `order`, `flex-direction` the other way round.
 - `position` moves nothing: `absolute` and `fixed` stand where they are in the text, and are hidden if they were put away beside the page.
 - No `::before` and `::after`, no animation, shadow, round corner, background picture; an icon made by a mask shows nothing.
 - No `oklch`, `lab`, `color-mix`: such a color is left out. `opacity` only if 0.
-- No pictures: their place is kept if the page gives a width and height. Emoji show as "?".
+- No pictures but PNG. Emoji and symbols that no font has are left out, without a gap.
 - More than 30 boxes in each other, hex: from there on only the text.
 
 **How good.** `test/layout.js` asks headless Chrome for each box and each line of our pages in `test/layout`, at 360 and 500 pixels, with a font
 made by the test. All are within 2 pixels, plus 1 for each 400 down the page (4 for `old.htm`, without a doctype). 433 broken pages
 (cut, shuffled, with rubbish in them, thousands of levels deep) give no fault, no endless loop, an empty stack. Saved real pages, kept in
-build/, have no line over another and about Chrome's height.
+build/, have no line over another and about Chrome's height. `test/png.js` compares 375 pictures with node's pixels and tries 600 damaged ones;
+`test/pictures.js` says which ones a page asks for; `canvas.js` and `tiles.js` look at them on the glass.
 
 **How fast**, milliseconds, one page after another, QEMU and Node on a Mac that had other work; the phone is not measured:
 

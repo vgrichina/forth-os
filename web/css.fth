@@ -189,7 +189,8 @@ COLORS: black 0 white FFFFFF red FF0000 green 8000 blue FF gray 808080 grey 8080
 14 CONSTANT .SHOW                  \ display: see below
 15 CONSTANT .FLOAT                 \ 1 left, 2 right
 16 CONSTANT .CLEAR                 \ 1 left, 2 right, 3 both
-17 CONSTANT .HOW                   \ 1 border-box, 2 hides what is outside, 4 transparent, 8 its background is an icon by mask-image
+17 CONSTANT .HOW                   \ 1 border-box, 2 hides what is outside, 4 transparent, 8 its background is an icon by mask-image,
+                                   \ 10 object-fit: cover, 20 contain
 18 CONSTANT .RISE                  \ vertical-align: 0 baseline, 1 sub, 2 super, 3 top, 4 middle, 5 bottom
 19 CONSTANT .FLEX                  \ 1 column, 2 wrap
 1A CONSTANT .SPREAD                \ justify-content: 0 start, 1 center, 2 end, 3 between, 4 around, 5 evenly
@@ -296,6 +297,7 @@ CREATE FONT-SIZES 9 C, A C, D C, 10 C, 12 C, 18 C, 20 C, 30 C, ALIGN
     DUP LENGTH? IF .BASIS SET, ELSE DROP THEN THEN THEN REPEAT 2DROP ;
 : OFF-TOP  ( prop -- ) A-LENGTH IF DUP V-NUM -F4240 < IF SWAP SET, ELSE 2DROP THEN ELSE DROP THEN ;   \ only if far off the page
 : MASKED-BY     ( prop -- ) VALUE DUP IF S" none0" IN-LIST 0= IF 8 THEN 8 ROT BITS, ELSE 2DROP THEN ;
+: FITS     ( prop -- ) VALUE DUP IF S" cover1 contain2 scale-down2" IN-LIST 0= IF 0 THEN 4 LSHIFT 30 ROT BITS, ELSE 2DROP THEN ;
 : OPACITY  ( prop -- ) VALUE DUP V-UNIT 7 = IF V-NUM 0= 4 AND 4 ROT BITS, ELSE 2DROP THEN ;
 
 \ --- properties: the next, what reads the value, its number, its name, and the words it knows, in a row ---
@@ -307,7 +309,7 @@ VARIABLE PROPERTIES   0 PROPERTIES !
 P: grid-gap LAST-LENGTH 56 ;           P: column-gap LENGTH-OF 56 ;            P: gap LAST-LENGTH 56 ;
 P: left LENGTH-OF 58 ;                    P: top OFF-TOP 58 ;                   P: opacity OPACITY 17 ;
 P: mask MASKED-BY 17 ;                      P: mask-image MASKED-BY 17 ;              P: -webkit-mask MASKED-BY 17 ;       P: -webkit-mask-image MASKED-BY 17 ;
-P: position KEYED 52 static0 relative1 absolute2 fixed3 sticky1 ;
+P: object-fit FITS 17 ;                    P: position KEYED 52 static0 relative1 absolute2 fixed3 sticky1 ;
 P: flex FLEX 50 ;                      P: flex-grow GROWS 50 ;              P: flex-shrink GROWS 51 ;          P: flex-basis LENGTH-OF 54 ;
 P: flex-direction KEYED 119 row0 column1 row-reverse0 column-reverse1 ;     P: flex-wrap KEYED 219 nowrap0 wrap2 wrap-reverse2 ;
 P: flex-flow KEYED 319 row0 column1 wrap2 ;

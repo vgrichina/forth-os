@@ -22,7 +22,7 @@ VARIABLE PX  VARIABLE PLINE  VARIABLE PW  VARIABLE ASKED 0 ASKED !
   FOR PX @ OVER PW @ FOR 2DUP ! 4 + SWAP 1+ SWAP NEXT 2DROP  PLINE @ +  800 PX +! NEXT DROP ;
 438 CONSTANT GLASS-W  780 CONSTANT GLASS-H  2F8 CONSTANT BAR-MOST
 : PAINT-BAR ( a line -- ) BAR-H FOR OVER GLASS-W FOR R@ BAR# @ 18 LSHIFT + OVER ! 4 + NEXT DROP  SWAP OVER + SWAP NEXT 2DROP ;
-VARIABLE TO-DO  : VIEWER ( xt -- ) TO-DO @ EXECUTE ;
+VARIABLE 'REDRAW  VARIABLE TO-DO  : VIEWER ( xt -- ) TO-DO @ EXECUTE ;
 NATIVE-OFF
 `;
 const floatWord = /^: FLOAT [^]*?OR OR ;/m.exec(fs.readFileSync('forth/gpu.fth', 'latin1'))[0];
@@ -183,15 +183,16 @@ async function page() {
 }
 
 // --- the whole browser, loaded from the disk as web-os/browser.fth does. BOTH is an xt for VIEWER: the tiles, and when they
-// are all there the same view by SHOW-CANVAS, at 4000000 for us; cell 3F00000 counts these
-const STORY = '<!DOCTYPE html><title>Tiles</title><style>body{margin:8px;background:#fffbe8}h2{color:#a02020}.b{background:#d0e8ff;border:2px solid #2060a0;padding:6px}</style><h1>Tiles and canvas</h1>' +
+// are all there the same view by SHOW-CANVAS, at 8000000 for us, above the disk; cell 3F00000 counts these
+const STORY = '<!DOCTYPE html><title>Tiles</title><style>body{margin:8px;background:#fffbe8}h2{color:#a02020}.b{background:#d0e8ff;border:2px solid #2060a0;padding:6px}</style><h1>Tiles and canvas</h1><img src="/web/red.png" width=120 height=30><p>and <img src="/web/grn.png"> in a line' +
   Array.from({ length: 60 }, (_, i) => '<h2 id=p' + i + '>Part ' + i + '</h2><p>The same page in <b>two</b> <i>modes</i>: ' + 'words of many lengths, '.repeat(3 + i % 5) + '<a href="#p' + (i * 7 % 60) + '">a link</a>.</p>' + (i % 3 ? '' : '<div class=b>A box with <code>code</code>.</div><ul><li>one<li>two</ul>')).join('');
 const BOTH = `HEX
 VARIABLE FULL-ONES 0 FULL-ONES !
-: COPY-CANVAS 780 FOR R@ 1- DUP ROW-AT SWAP 10E0 * 4000000 + 10E0 POUR NEXT ;
+: COPY-CANVAS 780 FOR R@ 1- DUP ROW-AT SWAP 10E0 * 8000000 + 10E0 POUR NEXT ;
 : BOTH ( -- ) 1 3F00038 !  SHOW-TILES MORE @ SCALE @ 10000 - OR IF EXIT THEN  'TO-GLASS @ ['] NOTHING 'TO-GLASS ! SHOW-CANVAS 'TO-GLASS ! COPY-CANVAS
   VIEW-Y @ 3F00024 !  ZOOM @ 3F00028 !  PAGE-H 3F0002C !  VIEW-X @ 3F00030 !  TILE-TIME @ 3F00034 !  1 FULL-ONES +!  FULL-ONES @ 3F00000 !  0 3F00038 ! ;
-: RUN-BOTH ( -- ) ['] BOTH VIEWER ;
+: BOTH-ANEW ( y h -- ) 2DUP REPAINT RING-ANEW ;
+: RUN-BOTH ( -- ) ['] BOTH-ANEW 'REDRAW !  ['] BOTH VIEWER ;
 : BOTH-MODES ( -- ) GL-OPEN DROP POOL ['] RUN-BOTH GL-OWN ;
 VARIABLE SLOW   VARIABLE MOST-US
 : SCROLLS ( -- )
@@ -204,10 +205,10 @@ DECIMAL 4711 .
 // web-os/build.sh into a directory of our own, with the browser on the disk whether it has it already or not
 function pageBuild() {
   const D = T + '/web', W = D + '/page', names = [...fs.readFileSync('web-os/browser.fth', 'latin1').matchAll(/^INCLUDE \/web\/(.*)/gm)].map(m => 'web/' + m[1]);
-  fs.mkdirSync(D + '/tools', { recursive: true }); fs.writeFileSync(D + '/story.htm', STORY);
+  fs.mkdirSync(D + '/tools', { recursive: true }); fs.writeFileSync(D + '/story.htm', STORY); { const { png } = require('./pictures.js'); fs.writeFileSync(D + '/red.png', png(200, 100, 200, 0, 0)); fs.writeFileSync(D + '/grn.png', png(80, 40, 0, 200, 0)); }
   fs.writeFileSync(D + '/both.fth', fs.readFileSync('web-os/browser.fth', 'latin1').replace(/^S" .*BROWSE-ON$/m, '') + BOTH);
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
-  b = b.replace(/^node tools\/ramfat/m, 'put web web/url.fth ' + names.filter(n => n !== 'web/url.fth').join(' ') + ' web/start.htm ' + D + '/story.htm ' + D + '/both.fth\nnode tools/ramfat');
+  b = b.replace(/^node tools\/ramfat/m, 'put web web/url.fth ' + names.filter(n => n !== 'web/url.fth').join(' ') + ' web/start.htm ' + D + '/red.png ' + D + '/grn.png ' + D + '/story.htm ' + D + '/both.fth\nnode tools/ramfat');
   fs.writeFileSync(D + '/build.sh', b); execFileSync('sh', [D + '/build.sh'], { stdio: ['ignore', 'ignore', 'inherit'] });
   fs.writeFileSync(D + '/tools/web.js', fs.readFileSync('tools/web.js', 'latin1').replace("'../build/page'", "'../page'"));
   return D + '/tools/web.js';
@@ -224,13 +225,13 @@ async function view() {
     const check = async (name, good = () => true) => {
       await sleep(150); for (let last = -1, same = 0, end = Date.now() + 20000; same < 20 && Date.now() < end; await sleep(20)) { const n = (await state())[0]; same = n && n === last && !await js('I[0x3F00038 >> 2]') ? same + 1 : 0; last = n; }
       const [n, y, zoom, high, x] = await state();
-      const [wrong, most, ink] = await js('(() => { let wrong = 0, most = 0, ink = 0; for (let i = 0; i < 1080 * 1920; i++) { const a = 0x4000000 + i * 4, b = ((1919 - (i / 1080 | 0)) * 1080 + i % 1080) * 4; let d = 0; for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(U[a + k] - glass[b + k])); if (d) wrong++; if (d > most) most = d; if (U[a] < 128) ink++; } return [wrong, most, ink]; })()');
-      say(n > 0 && !wrong && ink > 5000 && good(y, zoom, high, x), 'view:', name + ', at', x, y, 'of', high, 'zoom', zoom + ':', wrong, 'pixels differ, by', most, 'at most;', ink, 'dark'); };
+      const [wrong, most, ink, green] = await js('(() => { let wrong = 0, most = 0, ink = 0, green = 0; for (let i = 0; i < 1080 * 1920; i++) { const a = 0x8000000 + i * 4, b = ((1919 - (i / 1080 | 0)) * 1080 + i % 1080) * 4; let d = 0; for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(U[a + k] - glass[b + k])); if (d) wrong++; if (d > most) most = d; if (U[a] < 128) ink++; if (U[a] === 0 && U[a + 1] === 200 && !U[a + 2]) green++; } return [wrong, most, ink, green]; })()');
+      say(n > 0 && !wrong && ink > 5000 && good(y, zoom, high, x), 'view:', name + ', at', x, y, 'of', high, 'zoom', zoom + ':', wrong, 'pixels differ, by', most, 'at most;', ink, 'dark', green, 'green'); return green; };
     // fingers on the picture: places one after the other, then none
     const fingers = async (...steps) => { const r = await js('(r => [r.left, r.top, r.width, r.height])(face.getBoundingClientRect())');
       for (const [i, p] of [...steps, []].entries()) { const touchPoints = []; for (let k = 0; k < p.length; k += 2) touchPoints.push({ x: r[0] + p[k] * r[2] / 1080, y: r[1] + p[k + 1] * r[3] / 1920, id: k });
         await send('Input.dispatchTouchEvent', { type: !i ? 'touchStart' : p.length ? 'touchMove' : 'touchEnd', touchPoints }); await sleep(16); } };
-    await check('the start, with the bar', y => y === 0); await shot('view');
+    say(await check('the start, with the bar', y => y === 0) > 20000, 'view: with its pictures'); await shot('view');
     let was = 0; await keys('down down'); await check('arrow down twice', y => y === 0xF0);
     await keys('space'); await check('a page down by Space', y => y > 1500); was = (await state())[1];
     await fingers([756, 1850]); await check('and by a tap on Down', y => y > was + 1500);
@@ -242,7 +243,7 @@ async function view() {
 
     await keys('q'); await see('ends', '4712  ok');
     await type('browse-gpu 4713 decimal .'); await sleep(1500); await shot('view-gpu'); say(await js('face !== canvas && !!gl.readPixels'), 'view: BROWSE-GPU itself is on the glass'); say(await js('!turned'), 'view: and upright'); await keys('q'); await see('and ends', '4713  ok');
-    await type('speed 4714 decimal .'); await see('scrolls', '4714  ok'); const [us, holes, most] = await js('[2, 3, 4].map(i => I[(0x3F00000 >> 2) + i])');
+    await type('speed 4714 decimal .'); for (const end = Date.now() + 15000; Date.now() < end && !await js('I[0x3F00008 >> 2]'); await sleep(100)); await see('scrolls', '4714  ok'); const [us, holes, most] = await js('[2, 3, 4].map(i => I[(0x3F00000 >> 2) + i])');
     say(us > 0 && us < 12e6, 'view: scrolls', (300e6 / us).toFixed(1), 'pictures a second of a real page;', holes, 'places without a tile; the slowest tile', most, 'us'); }); }
   finally { server.kill(); }
 }

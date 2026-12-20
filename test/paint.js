@@ -88,12 +88,36 @@ function boxes(n) {
   for (const [k, , , x, y, w, h, c, t] of LIST.slice(0, n)) if (k === 1) fill(x, y, w, h, c); else if (k === 4) frame(x, y, w, h, c, t); else { fill(x, y, w, h, 0xEEEEEE); frame(x, y, w, h, 0xBBBBBB, 1); }
   return b;
 }
+// Pictures: node n has PICS[n], R G B A in memory; records x y w h, fit 0 stretched, 1 cover, 2 contain, node. 9 has none
+const PICS = [[3, 2], [40, 30], [1, 1], [200, 7]].map(([w, h], n) => { const b = Buffer.alloc(w * h * 4); for (let i = 0; i < w * h; i++) { const a = n === 2 ? 128 : n === 0 || rnd(3) ? 255 : rnd(3) ? rnd(256) : 0; for (let k = 0; k < 3; k++) b[i * 4 + k] = rnd(a + 1); b[i * 4 + 3] = a; } return { w, h, b }; });
+const SHOWN = [[5, 5, 40, 30, 0, 1], [50, -10, 60, 40, 0, 0], [-10, 40, 33, 50, 1, 1], [30, 40, 50, 37, 2, 1], [90, 30, 20, 60, 2, 3], [112, 30, 70, 25, 1, 3], [0, 95, 30, 30, 1, 0], [35, 80, 25, 60, 2, 0],
+  [64, 92, 30, 20, 0, 2], [97, 92, 13, 9, 0, 1], [115, 60, 40, 30, 1, 1], [115, 92, 30, 20, 1, 9], [0, 0, 0, 10, 1, 1], [0, 0, 1, 1, 1, 1], [-3000, 100, 3100, 2, 1, 0], [150, 118, 0x7FFFFFF, 5, 1, 0]];
+function pictures() {
+  const b = Buffer.alloc(W * H * 4, 255), div = (a, b) => Math.trunc(a / b), mix = (p, q, n) => p.map((c, i) => c * (256 - n) + q[i] * n >> 8);
+  for (let [x, y, w, h, fit, n] of SHOWN) {
+    const p = PICS[n], plain = !p || w > 0xFFFF || w < 1; if (plain) { for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) for (let i = Math.max(0, x); i < Math.min(W, x + w); i++) b.fill(i === x || j === y || i === x + w - 1 || j === y + h - 1 ? 0xBB : 0xEE, (j * W + i) * 4, (j * W + i) * 4 + 3); continue; }
+    let sx = 0, sy = 0, sw = p.w, sh = p.h; const most = (v, m) => Math.min(Math.max(1, v), m);
+    if (fit === 1) { const a = most(div(sh * w, h), sw), o = most(div(sw * h, w), sh); sx = sw - a >> 1; sy = sh - o >> 1; sw = a; sh = o; }
+    if (fit === 2) { const a = most(div(sw * h, sh), w), o = most(div(sh * w, sw), h); x += w - a >> 1; y += h - o >> 1; w = a; h = o; }
+    const dx = div(sw * 65536, w), dy = div(sh * 65536, h), at = (i, j) => [...p.b.subarray((j * p.w + i) * 4, (j * p.w + i) * 4 + 4)], smooth = Math.min(dx, dy) < 65536;
+    for (let j = Math.max(0, -y); j < Math.min(h, H - y); j++) for (let i = Math.max(0, -x); i < Math.min(w, W - x); i++) {
+      const u = sx * 65536 + i * dx + (dx >> 1), v = sy * 65536 + j * dy + (dy >> 1); let c = at(u >> 16, v >> 16);
+      if (smooth) { const U = Math.max(u - 32768, sx * 65536), V = Math.max(v - 32768, sy * 65536), X = U >> 16, Y = V >> 16, X1 = Math.min(X + 1, sx + sw - 1), Y1 = Math.min(Y + 1, sy + sh - 1), m = V >> 8 & 255;
+        c = mix(mix(at(X, Y), at(X, Y1), m), mix(at(X1, Y), at(X1, Y1), m), U >> 8 & 255); }
+      const o = ((y + j) * W + x + i) * 4, a = c[3]; for (let k = 0; k < 3; k++) b[o + k] = a === 255 ? c[k] : a ? c[k] + (b[o + k] * (256 - a - (a >> 7)) >> 8) : b[o + k]; } }
+  return b;
+}
 async function test(cpu) {
   const BOXES = LIST.findIndex(r => r[0] === 2), arm = cpu === 'arm', f = font(), data = Buffer.concat([Buffer.alloc(4), f]); data.writeUInt32LE(f.length);
+  const pad = Buffer.alloc(-data.length & 3), at = []; let end = data.length + pad.length; for (const p of PICS) { at.push(end); end += p.b.length; }
   const out = await run(cpu, 'paint', ['web/letters.fth', `${DIR}/list.fth`, 'web/paint.fth'], FORTH + `
 ${hex(BOXES)} SHOT FULL DUMP-IT  ${hex(LIST.length)} SHOT FULL DUMP-IT
 ${arm ? fs.readFileSync('web/paint64.fth', 'latin1') : ''}
 0 BAD ! ${PARTS.map(p => p.map(hex).join(' ') + ' CHECK').join('\n')} ." PARTS " BAD @ .
+${PICS.map((p, i) => `: PIC${i} DATA ${hex(at[i])} + ${hex(p.w)} ${hex(p.h)} ;`).join(' ')}
+: THOSE ( node -- a w h | 0 ) ${PICS.map((p, i) => `DUP ${i} = IF DROP PIC${i} EXIT THEN`).join(' ')} DROP 0 ;   ' THOSE 'PIXELS !
+CREATE SHOWN ${SHOWN.map(([x, y, w, h, fit, n]) => `3 , ${[x, y, w, h, fit, n, 0].map(hex).join(' , ')} ,`).join('\n')}
+SHOWN 'LIST !  ${hex(SHOWN.length)} SHOT FULL DUMP-IT  0 BAD ! ${PARTS.map(p => p.map(hex).join(' ') + ' CHECK').join('\n')} ." PICTURES " BAD @ .
 ${arm ? `: RAMP ( to -- ) 101 FOR R@ 100 FOR R@ OVER + FF AND 1010101 * ROT DUP >R ! R> 4 + SWAP NEXT DROP NEXT DROP ;
 10100 BUFFER INKS  : INKS! INKS 101 FOR 100 FOR R@ 1- OVER C! 1+ NEXT NEXT DROP ; INKS!   \\ all inks by all bytes
 : BOTH ( color w -- ) BOX-W ! INK! 101 BOX-H ! 400 BOX-LINE ! INKS BOX-FROM ! 100 BOX-PITCH !
@@ -103,14 +127,17 @@ DATA 4 + DATA @ 0 FONT+ DROP
 CREATE AB 41 C, 0 C, 4F C, 0 C, 42 C, 0 C,
 CREATE FONT-LIST2 2 C, 0 C, 64 C, 0 C, 0 , 0 , 0 , 0 , 0 , AB , 3 ,  FONT-LIST2 'LIST !
 1 SHOT FULL DUMP-IT  41 0 64 ADVANCE . 4F 0 64 ADVANCE . 0 64 RISE . 0 64 TALL-AS . ." WIDE" CR
-BYE`, data);
-  const [b, all, f1] = pixels(out), ppm = (n, p) => p && fs.writeFileSync(`${DIR}/${cpu}-${n}.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...p].filter((_, i) => i % 4 < 3))]));
-  ppm('all', all); ppm('font', f1);
+BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b)]));
+  const [b, all, pics, f1] = pixels(out), ppm = (n, p) => p && fs.writeFileSync(`${DIR}/${cpu}-${n}.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...p].filter((_, i) => i % 4 < 3))]));
+  ppm('all', all); ppm('pictures', pics); ppm('font', f1);
   if (!f1) return say(cpu + ' ran to the end', false, out.slice(-400).replace(/[0-9A-F]{60,}/g, '..'));
   const ref = boxes(BOXES), off = b.findIndex((x, i) => x !== ref[i]);
   say(cpu + ' boxes, cut at all edges', off < 0, `pixel ${(off >> 2) % W},${off / 4 / W | 0}`);
   say(cpu + ' letters drawn', all.filter((x, i) => x !== b[i]).length > 5000 && all.every((x, i) => i % 4 < 3 || x === 255));
   say(cpu + ` ${PARTS.length} parts and tiles are the same as the whole, nothing beside them touched`, /PARTS 0 /.test(out), out.match(/PARTS.*/)?.[0]);
+  { const want = pictures(), off = pics.findIndex((x, i) => x !== want[i]); fs.writeFileSync(`${DIR}/want.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...want].filter((_, i) => i % 4 < 3))]));
+    say(cpu + ' pictures: nearest, smooth, cut to fill, whole, half there, none', off < 0, `pixel ${(off >> 2) % W},${off / 4 / W | 0}: ${pics.subarray(off & -4, (off & -4) + 4).join()} ${want.subarray(off & -4, (off & -4) + 4).join()}`); }
+  say(cpu + ' parts with pictures are the same as the whole', /PICTURES 0 /.test(out), out.match(/PICTURES.*/)?.[0]);
   if (arm) say('arm fast blending is the plain one', /MIXED 0 /.test(out), out.match(/MIXED.*/)?.[0]);
   const dark = (x, y) => f1[(y * W + x) * 4];                   // the base line is at 80
   say(cpu + ' a TrueType font: block', dark(9, 40) === 255 && dark(10, 40) === 0 && dark(59, 40) === 0 && dark(60, 40) === 255 && dark(30, 9) === 255 && dark(30, 10) === 0 && dark(30, 79) === 0 && dark(30, 80) === 255);
@@ -136,6 +163,7 @@ CREATE RECS 80 40 * ALLOT   CREATE NUMS #ROWS 6 * ALLOT   VARIABLE REC>
   BEGIN 2DUP > 0= WHILE OVER A-ROW SWAP 1+ SWAP REPEAT 2DROP  RECS REC> @ OVER - 5 RSHIFT ;
 : NTH-LINK ( i -- node | 0 ) 1+ #NODES @ 1- FOR #NODES @ R@ - DUP TAG-OF T a = IF SWAP 1- SWAP OVER 0= IF NIP R> DROP EXIT THEN THEN DROP NEXT DROP 0 ;
 : LINK-AT-XY ( x y -- node | 0 ) ROW / SWAP 64 ZOOM @ * < IF NTH-LINK ELSE DROP 0 THEN ;
+: NO-PICTURES ;  : PICTURE-IN 2DROP 0 ;  : SIZES 0 ;  : FOR-BOXES DROP ;  : Y-OF ;  : NODE-AT ;  VARIABLE 'REDRAW      \\ for pictures.fth
 : NODE-Y ( node -- y ) 0 SWAP FOR R@ TAG-OF T a = IF 1+ THEN NEXT 1- 0 MAX ROW * ;
 NATIVE-OFF
 `);

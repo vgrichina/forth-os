@@ -9,7 +9,7 @@ button,input,textarea,select{font:inherit;padding:0}button{background:none;color
 .table{display:table}.hidden{display:none}.flex-row{flex-direction:row}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.flex-1{flex:1}.flex-auto{flex:auto}
 .flex-none{flex:none}.grow,.flex-grow{flex-grow:1}.shrink-0,.flex-shrink-0{flex-shrink:0}.items-start{align-items:flex-start}.items-center{align-items:center}
 .items-end{align-items:flex-end}.justify-start{justify-content:flex-start}.justify-center{justify-content:center}.justify-end{justify-content:flex-end}
-.justify-between{justify-content:space-between}.justify-around{justify-content:space-around}.mx-auto{margin-left:auto;margin-right:auto}.mt-auto{margin-top:auto}
+.justify-between{justify-content:space-between}.justify-around{justify-content:space-around}.object-cover{object-fit:cover}.object-contain{object-fit:contain}.mx-auto{margin-left:auto;margin-right:auto}.mt-auto{margin-top:auto}
 .ml-auto{margin-left:auto}.w-full{width:100%}.h-full{height:100%}.w-auto{width:auto}.min-w-0{min-width:0}.w-1\/2{width:50%}.max-w-sm{max-width:24rem}
 .max-w-md{max-width:28rem}.max-w-lg{max-width:32rem}.max-w-xl{max-width:36rem}.max-w-2xl{max-width:42rem}.max-w-3xl{max-width:48rem}.max-w-4xl{max-width:56rem}
 .max-w-5xl{max-width:64rem}.max-w-6xl{max-width:72rem}.max-w-7xl{max-width:80rem}.text-xs{font-size:.75rem;line-height:1rem}

@@ -93,6 +93,9 @@ VARIABLE LEFTMOST   VARIABLE COLS   VARIABLE SPARE              \ the last: 1/10
 : ADVANCE   ( unicode face size -- w )
   KEY-OF DUP SLOT-OF 8 * WIDTHS-AT +  2DUP @ = IF NIP 4 + @ EXIT THEN  SWAP OVER !
   SMEARED? DROP  F-MAP @ IF UC @ GLYPH# ELSE 0 THEN ?DUP IF TT-WIDTH ELSE PC-ADVANCE THEN  DUP ROT 4 + ! ;
+: NO-GLYPH? ( c -- f ) \ a symbol that no font here has: better nothing than a question mark. Little pictures, arrows, stars
+  DUP FE00 FE10 WITHIN OVER 1F000 1FC00 WITHIN OR IF DROP -1 EXIT THEN  DUP 2190 2C00 WITHIN 0= IF DROP 0 EXIT THEN
+  0 RECORD F-MAP @ IF DUP GLYPH# IF DROP 0 EXIT THEN THEN  DUP LONGER DUP IF 2DROP DROP 0 ELSE DROP TO-PC 3F = THEN ;
 : PC-UP     ( -- n ) EM @ C * 7 + E / ;
 : PC-DOWN   ( -- n ) EM @ 4 * 7 + E / ;
 : UP        ( -- n ) F-MAP @ IF F-UP @ SCALED ELSE PC-UP THEN ;

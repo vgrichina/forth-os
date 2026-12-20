@@ -23,7 +23,7 @@ CODE HANDS-HOST  cv touches -- { tell(`
     const tell = () => { [...down.values()].slice(0, 2).forEach(([x, y], i) => { I[two + i * 2] = x; I[two + i * 2 + 1] = y; }); I[at + 4] = down.size; };
     const point = e => { const r = c.getBoundingClientRect(), to = (n, max) => Math.max(0, Math.min(max - 1, Math.floor(n * max)));
       return [to((e.clientX - r.left) / r.width, 1080), to((e.clientY - r.top) / r.height, 1920)]; };
-    c.onpointerdown = e => { e.stopPropagation(); c.setPointerCapture(e.pointerId); down.set(e.pointerId, point(e)); I[at + 5] = 0; tell(); };
+    c.onpointerdown = e => { e.stopPropagation(); c.setPointerCapture(e.pointerId); down.set(e.pointerId, point(e)); tell(); Atomics.store(I, at + 5, 0); };
     c.onpointermove = e => { e.stopPropagation(); if (down.has(e.pointerId)) { down.set(e.pointerId, point(e)); tell(); } };
     const up = (id, tries) => { if (!I[at + 5] && tries) setTimeout(up, 5, id, tries - 1); else { down.delete(id); tell(); } };   /* a short tap is seen too */
     c.onpointerup = c.onpointercancel = e => { e.stopPropagation(); up(e.pointerId, 200); };
@@ -32,7 +32,9 @@ CV TOUCHES HANDS-HOST
 CODE CV-WAIT  cv -- { Atomics.wait(J.cells ||= new Int32Array(mem), (cv >> 2) + 1, at(cv + 4), 20) } ;
 : TO-PAGE   ( -- ) \ and wait until it is drawn
   VIEW-Y @ R-H @ MOD CV 8 + !  R-H @ CV C + !  1 CV +!  BEGIN CV @ CV 4 + @ = 0= WHILE CV CV-WAIT REPEAT ;
-: DOWN#     ( -- n ) CV 10 + @  1 CV 14 + ! ;
+\ First "looked at", then the look; the page counts first and then says "not yet". The other way round a short tap gets lost
+CODE CV-DOWN  cv -- n { const I = J.cells ||= new Int32Array(mem); Atomics.store(I, (cv >> 2) + 5, 1); const n = Atomics.load(I, (cv >> 2) + 4) } ;
+: DOWN#     ( -- n ) CV CV-DOWN ;
 : WHEEL     ( -- ) CV 18 + @ ?DUP IF 0 CV 18 + ! 0 SWAP BY THEN ;
 \ The page does what it is told in order, so face is what BROWSE-FB or BROWSE-GPU has put there
 \ GPU-OPEN lays its canvas on the side for games, so that is undone; the next game says again what it wants

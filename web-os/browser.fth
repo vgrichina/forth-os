@@ -2,6 +2,10 @@
 \ the server that this page came from. Close, then BROWSE-TEXT shows the last one as text, BROWSE-GPU by
 \ the GPU. gl.fth has to be the first: later files use some of its names again.
 INCLUDE /sys/gpu.fth
+HEX NATIVE-ON
+: 2SWAP ROT >R ROT R> ;   : BYTES> MOVE ;   : BLANK ERASE ;     \ wpa.fth has them, for gzip.fth
+NATIVE-OFF DECIMAL
+INCLUDE /web/gzip.fth
 INCLUDE /web/gl.fth
 INCLUDE /web/html.fth
 INCLUDE /web/text.fth
@@ -10,7 +14,9 @@ INCLUDE /web/css.fth
 INCLUDE /web/classes.fth
 INCLUDE /web/layout.fth
 INCLUDE /web/get.fth
+INCLUDE /web/png.fth
 INCLUDE /web/paint.fth
+INCLUDE /web/pictures.fth
 INCLUDE /web/view.fth
 INCLUDE /sys/canvas.fth
 INCLUDE /web/tiles.fth

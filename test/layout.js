@@ -148,6 +148,7 @@ S" div" SELECT FIRST NODE-Y . CR  S" b" SELECT FIRST DUP NODE-Y 60 SWAP 4 + LINK
 S" /web/none.htm" GET SWAP DROP . CR  S" /web/d.txt" GET TYPE CR  S" https://x.org/" GET SWAP DROP . CR
 S" <div style='border:2px solid #2060a0'>a</div><div style='border:rgb(1,2,3) 1px solid'></div><div style='border:solid;border-color:#00ff00 red'></div>" PARSE 168 LAYOUT 0 80 PAINT-LIST KINDS
 S" <style>i,b{display:block;height:9px;background:#040506}b{-webkit-mask-image:url(x.svg);mask-image:url(x.svg)}b.n{mask:none;-webkit-mask-image:none}</style><i></i><b></b><b class=n></b>" PARSE 168 LAYOUT 0 80 PAINT-LIST KINDS
+S" <style>img{display:block;width:9px;height:9px}</style><img style='object-fit:cover'><img style='object-fit:contain'><img style='object-fit:cover;object-fit:fill'><p>a&#x1F353;b&#xFE0F;c&#x2603;d&#x2192;e" PARSE 168 LAYOUT 0 80 PAINT-LIST KINDS
 S" /web/d.txt" GET PARSE SHEETS S" b" SELECT FIRST . S" /web/a.htm" GET PARSE SHEETS S" b" SELECT FIRST . PLAIN @ . CR
 S" <style>:root{--b:10 20 30;--o:50%;--c:rgb(var(--b));--d:rgb(var(--b) / var(--o));--e:rgb(var(--zz))}i{color:green;color:var(--c)}b{color:green;color:var(--d)}u{color:green;color:var(--e)}s{color:green;color:rgb(from red r g b)}em{color:light-dark(#010203,red)}p{color:rgb(var(--q,1 2 3) / var(--qq,100%))}q{color:rgb(a,b,c)}@media (prefers-color-scheme:dark){em{color:red}}@media (not (prefers-color-scheme: dark)) and (prefers-contrast: more){em{color:blue}}</style><i>1</i> <b>2</b> <u>3</u> <s>4</s> <em>5</em> <p>6</p><q>7</q>" PARSE 168 LAYOUT 0 80 PAINT-LIST KINDS
 S" /web/i.htm" GET PARSE SHEETS 168 LAYOUT 0 80 PAINT-LIST KINDS #LINKED @ . CR
@@ -210,6 +211,12 @@ no network
 1 0 0 0 0 168 80 FFFFFF 0 
 1 0 0 8 8 158 9 40506 0 
 1 0 0 8 1A 158 9 40506 0 
+
+1 0 0 0 0 168 80 FFFFFF 0 
+3 0 0 8 8 9 9 1 0 
+3 0 0 8 11 9 9 2 0 
+3 0 0 8 1A 9 9 0 0 
+2 0 10 8 33 2F 13 0 6 
 
 0 none.css ?
 11 0 

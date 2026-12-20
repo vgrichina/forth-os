@@ -1,0 +1,120 @@
+\ pictures.fth: the pictures of a page: which are wanted, where they come from, and where they are kept. After get.fth,
+\ png.fth and paint.fth.
+\   PICTURES                          at the prompt, after LAYOUT: gets all of them. Without it nothing is fetched there
+\   y h PICTURE-IN ( -- f )           gets one, of this part of the page or near it; 0: there is none to get
+\   SIZES ( -- f )                    -1, once: the size of some is known only now, so LAYOUT should be done again
+\ A picture is made as large as it is shown, and drawn by paint.fth. All that is not PNG stays a gray box, and so does what
+\ is damaged, too large, or would come over http into a page of https. 'GET refuses servers that have not proved their name.
+HEX  NATIVE-ON
+80 CONSTANT MOST-PICTURES          \ also: so many are asked for on a page
+BENCH-END 3F + -40 AND CONSTANT POOL   1FF0000 POOL - CONSTANT POOL#       \ 7.6 MB
+CREATE PICTURE-LIST MOST-PICTURES 40 * ALLOT   VARIABLE #PICTURES
+: ENTRY    ( i -- e ) 40 * PICTURE-LIST + ;
+: >STATE 4 + ; : >NODE 8 + ; : >ASKED C + ;          \ the entry begins with the sum of its address. State 0: to get, 1: has been tried, 2: no room for one that is only near
+: >W0 10 + ; : >H0 14 + ;                            \ its own size, 0: not known. ASKED: LAYOUT of this page wants to know it
+: >PIXELS 18 + ; : >W 1C + ; : >H 20 + ;             \ 0: none; their size
+: >BOX-W 24 + ; : >MADE-FOR 28 + ; : >SEEN 2C + ;
+: >BOX-H 30 + ; : >RANK 34 + ;                                 \ the place now, and its width when it was made: wider means again; the last look that saw it
+VARIABLE THIS-LOOK   VARIABLE THIS-PAGE   VARIABLE TRIED   VARIABLE FAILED        \ the last in a row
+VARIABLE SIZES?
+: NO-PICTURES ( -- ) 0 #PICTURES !  1 THIS-LOOK !  0 THIS-PAGE !  0 SIZES? ! ;   NO-PICTURES
+: PAGE-NOW ( -- n ) THE-PAGE @ TXT-END @ + 1 OR ;
+: SRC-SUM  ( node -- n | 0 ) S" src" ATTR-OF IF DUP IF >R >R -1 BASE-URL BASE-URL# @ CRC+ R> R> CRC+ 1 OR ELSE NIP THEN ELSE 0 THEN ;
+: PICTURE-OF ( node -- e | 0 ) SRC-SUM DUP IF #PICTURES @ FOR R@ 1- ENTRY 2DUP @ = IF NIP R> DROP EXIT THEN DROP NEXT DROP 0 THEN ;
+VARIABLE LEAST#
+: LEAST    ( xt -- e | 0 ) \ the entry for which xt ( e -- n ) gives the smallest number; -1 does not count
+  -1 LEAST# !  0 SWAP #PICTURES @ FOR R@ 1- ENTRY 2DUP SWAP EXECUTE DUP LEAST# @ U< IF LEAST# ! ROT DROP SWAP ELSE 2DROP THEN NEXT DROP ;
+: LAST-SEEN ( e -- n ) >SEEN @ DUP THIS-LOOK @ = IF DROP -1 THEN ;
+: ENTERED  ( node -- e | 0 ) \ also if it is a new one
+  DUP PICTURE-OF ?DUP IF SWAP OVER >NODE ! EXIT THEN
+  DUP SRC-SUM DUP 0= IF NIP EXIT THEN
+  #PICTURES @ MOST-PICTURES < IF #PICTURES @ ENTRY 1 #PICTURES +! ELSE ['] LAST-SEEN LEAST THEN
+  DUP 0= IF 2DROP EXIT THEN  DUP 40 ERASE  SWAP OVER !  SWAP OVER >NODE ! ;
+: ITS-SIZE ( node -- w h ) \ for LAYOUT
+  ENTERED DUP 0= IF 0 EXIT THEN  PAGE-NOW OVER >ASKED !  DUP >W0 @ SWAP >H0 @ ;
+: ITS-PIXELS ( node -- a w h | 0 ) PICTURE-OF DUP IF DUP >PIXELS @ DUP IF SWAP DUP >W @ SWAP >H @ ELSE NIP THEN THEN ;
+' ITS-SIZE 'PICTURE !   ' ITS-PIXELS 'PIXELS !
+
+\ --- room for pixels: the longest unseen go first, then all move together ---
+: BYTES-OF ( e -- n ) DUP >PIXELS @ IF DUP >W @ SWAP >H @ * 4 * ELSE DROP 0 THEN ;
+: ALL-BYTES ( -- n ) 0 #PICTURES @ FOR R@ 1- ENTRY BYTES-OF + NEXT ;
+VARIABLE BEST   VARIABLE BEST#     \ the one to get, and its rank: 2: it is where we look, 1: near that
+: SEEN-HAS ( e -- n ) \ those that are only near also go, if one needs room that is nearer
+  DUP >PIXELS @ 0= IF DROP -1 EXIT THEN  DUP >RANK @ BEST# @ < IF >SEEN @ ELSE LAST-SEEN THEN ;
+VARIABLE FLOOR-AT                  \ all below it is in order
+: FROM-FLOOR ( e -- n ) >PIXELS @ DUP FLOOR-AT @ U< IF DROP -1 THEN ;
+: TOGETHER ( -- a ) \ the first free place
+  POOL FLOOR-AT !  BEGIN ['] FROM-FLOOR LEAST ?DUP WHILE
+    DUP >PIXELS @ OVER BYTES-OF FLOOR-AT @ SWAP MOVE  FLOOR-AT @ OVER >PIXELS !  BYTES-OF FLOOR-AT +! REPEAT  FLOOR-AT @ ;
+: ROOM-OF  ( bytes -- a | 0 )
+  BEGIN DUP ALL-BYTES + POOL# > WHILE  ['] SEEN-HAS LEAST ?DUP IF 0 OVER >PIXELS ! 0 SWAP >STATE ! ELSE DROP 0 EXIT THEN REPEAT  DROP TOGETHER ;
+NATIVE-OFF
+
+\ --- to get one ---
+VARIABLE MINE                      \ the one it is about
+: OF-KIND? ( a u -- f ) \ does the path end so?
+  U-QUERY @ U-PATH @ - OVER < IF 2DROP 0 ELSE U-QUERY @ OVER - SWAP SAME? THEN ;
+: HOPELESS? ( -- f ) \ the address that was taken apart
+  S" .jpg" OF-KIND? S" .jpeg" OF-KIND? OR S" .svg" OF-KIND? OR S" .gif" OF-KIND? OR S" .webp" OF-KIND? OR S" .avif" OF-KIND? OR
+  URL-WEB? 0= OR  PAGE-ADDRESS S" https:" ROT OVER < IF 2DROP DROP 0 ELSE SAME? THEN URL-SECURE? 0= AND OR ;
+: ITS-URL  ( -- url u | 0 0 )
+  MINE @ >NODE @ S" src" ATTR-OF 0= IF 0 0 EXIT THEN
+  DUP 5 > IF OVER S" data:" SAME? IF 2DROP 0 0 EXIT THEN THEN
+  TO-HREF BASE-URL BASE-URL# @ 2SWAP URL-JOIN DUP IF HOPELESS? IF 2DROP 0 0 THEN THEN ;
+: GET-BYTES ( url u -- a u | 0 0 ) \ behind the page and its boxes; all that belongs to the page is as before
+  LISTS @ 3 + -4 AND DUP WEB> @ U< OVER WEB-END SWAP - 408000 < OR IF DROP 2DROP 0 0 EXIT THEN
+  THE-PAGE @ >R WEB> @ >R NOTE @ >R NOTE# @ >R NEW-ADDRESS# @ >R  DUP >R
+  NEW-ADDRESS OVER URL-ROOM MOVE  URL-ROOM + WEB> !
+  ADDRESS! ?LOAD IF 3 PAGE'S @ 4 PAGE'S @ ELSE 0 0 THEN  0 PLAIN !
+  R> NEW-ADDRESS URL-ROOM MOVE  R> NEW-ADDRESS# ! R> NOTE# ! R> NOTE ! R> WEB> ! R> THE-PAGE ! ;
+: GOOD-SIZE ( -- w h ) \ it covers its place; if that is not known, as wide as the page at most
+  MINE @ >BOX-W @ ?DUP IF 4000 MIN MINE @ >BOX-H @ 4000 MIN PNG-W @ PNG-H @ U*/ MAX ELSE VW @ PNG-W @ MIN ZOOM @ * THEN  WIDEST-PNG MIN  PNG-W @ MIN  1 MAX
+  BEGIN DUP PNG-H @ PNG-W @ U*/ 1 MAX  2DUP * 4 * POOL# 2 / > WHILE DROP 2 / 1 MAX REPEAT ;
+: PIXELS-FROM ( a u -- )
+  PNG-OPEN 2DUP * 0= IF 2DROP EXIT THEN  MINE @ >W0 @ 0= MINE @ >ASKED @ PAGE-NOW = AND IF -1 SIZES? ! THEN  MINE @ >H0 !  MINE @ >W0 !
+  GOOD-SIZE BEGIN PNG-FOR  2DUP * 4 * ROOM-OF ?DUP 0= WHILE                              \ if need be, not so fine
+    2 / SWAP 2 / SWAP  2DUP * 4000 < IF 2DROP 2 MINE @ >STATE ! EXIT THEN REPEAT
+  DUP PNG-DRAW IF MINE @ >PIXELS !  MINE @ >H ! MINE @ >W ! ELSE DROP 2DROP THEN ;
+: A-PICTURE ( e -- )
+  MINE !  1 TRIED +!  1 MINE @ >STATE !  MINE @ >BOX-W @ ?DUP 0= IF VW @ ZOOM @ * THEN MINE @ >MADE-FOR !
+  ITS-URL DUP 0= IF 2DROP EXIT THEN  GET-BYTES DUP IF 0 FAILED ! PIXELS-FROM ELSE 2DROP 1 FAILED +! THEN ;
+
+\ --- which one? ---
+VARIABLE 'REDRAW   ' 2DROP 'REDRAW !    \ ( y h -- ) this part of the page looks different now
+VARIABLE IN-Y   VARIABLE IN-H
+: EACH-PICTURE ( y h xt -- ) \ xt ( record -- ) of those to be painted there
+  >R PAINT-LIST R> ROT ROT FOR DUP C@ 3 = IF 2DUP >R >R SWAP EXECUTE R> R> THEN 20 + NEXT 2DROP ;
+: WANTED?  ( e -- f )
+  DUP >STATE @ DUP 0= IF 2DROP -1 EXIT THEN  DUP 2 = IF DROP >RANK @ 2 = EXIT THEN  1 = OVER >PIXELS @ AND 0= IF DROP 0 EXIT THEN
+  DUP >W @ OVER >W0 @ <  SWAP DUP >BOX-W @ SWAP >MADE-FOR @ > AND ;
+: BETTER   ( e n -- ) DUP BEST# @ > IF BEST# ! BEST ! ELSE 2DROP THEN ;
+: RANK     ( y h -- 1 | 2 ) OVER + IN-Y @ >  SWAP IN-Y @ IN-H @ + < AND 1 AND 1+ ;
+: MAX!     ( n a -- ) DUP @ ROT MAX SWAP ! ;
+: LOOK-AT  ( record -- ) \ it may be at several places
+  DUP 18 + @ ENTERED ?DUP 0= IF DROP EXIT THEN >R
+  R@ >SEEN @ THIS-LOOK @ = 0= IF THIS-LOOK @ R@ >SEEN !  0 R@ >RANK !  0 R@ >BOX-W !  0 R@ >BOX-H ! THEN
+  DUP C + @ R@ >BOX-W MAX!  DUP 10 + @ R@ >BOX-H MAX!  DUP 8 + @ SWAP 10 + @ RANK R@ >RANK MAX!
+  R@ WANTED?  R@ >BOX-W @ R@ >BOX-H @ MAX ZOOM @ > AND                                   \ one of 1 x 1 only counts visitors
+  IF R@ R@ >RANK @ BETTER THEN R> DROP ;
+: LOOK-AT-UNKNOWN ( -- ) \ those without a size may have no place yet
+  #PICTURES @ FOR R@ 1- ENTRY DUP >STATE @ 0= OVER >ASKED @ PAGE-NOW = AND IF
+    DUP >NODE @ NODE-Y IN-Y @ IN-H @ - IN-Y @ IN-H @ 2* + WITHIN IF THIS-LOOK @ OVER >SEEN !  1 OVER >RANK !  1 BETTER ELSE DROP THEN ELSE DROP THEN NEXT ;
+: ?OTHER-PAGE ( -- ) \ another page, another chance
+  PAGE-NOW THIS-PAGE @ = IF EXIT THEN  PAGE-NOW THIS-PAGE !  0 TRIED ! 0 FAILED ! 0 SIZES? !
+  #PICTURES @ FOR R@ 1- ENTRY DUP >PIXELS @ IF DROP ELSE 0 SWAP >STATE ! THEN NEXT ;
+VARIABLE TOP-Y   VARIABLE END-Y         \ from where to where it is to be drawn again
+: ITS-PLACE ( record -- )
+  DUP 18 + @ PICTURE-OF MINE @ = IF DUP 8 + @ DUP TOP-Y @ MIN TOP-Y !  OVER 10 + @ + END-Y @ MAX END-Y ! THEN DROP ;
+: PICTURE-IN ( y h -- f )
+  ?OTHER-PAGE  IN-H ! IN-Y !  1 THIS-LOOK +!  0 BEST# !
+  TRIED @ MOST-PICTURES < FAILED @ 3 < AND 0= IF 0 EXIT THEN                             \ the network is gone, or it is enough
+  IN-Y @ IN-H @ - IN-H @ 3 * ['] LOOK-AT EACH-PICTURE  LOOK-AT-UNKNOWN
+  #PICTURES @ FOR R@ 1- ENTRY DUP >STATE @ 2 = OVER >SEEN @ THIS-LOOK @ = 0= AND IF 0 SWAP >STATE ! ELSE DROP THEN NEXT
+  BEST# @ 0= IF 0 EXIT THEN  BEST @ A-PICTURE
+  7FFFFFFF TOP-Y !  0 END-Y !  IN-Y @ IN-H @ - IN-H @ 3 * ['] ITS-PLACE EACH-PICTURE
+  END-Y @ TOP-Y @ - DUP 0 > MINE @ >PIXELS @ 0= 0= AND IF TOP-Y @ SWAP 'REDRAW @ EXECUTE ELSE DROP THEN  -1 ;
+: SIZES    ( -- f ) SIZES? @ 0 SIZES? ! ;
+: PICTURES ( -- )
+  NO-PICTURES HAVE-PAGE FIND-BASE  VW @ LAYOUT
+  0 BEGIN DUP PAGE-H < WHILE  BEGIN DUP 1000 PICTURE-IN 0= UNTIL  1000 + REPEAT DROP  SIZES IF VW @ LAYOUT THEN ;
+DECIMAL

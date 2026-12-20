@@ -19,17 +19,19 @@ const TONE = os.tmpdir() + '/forth-tone-' + process.pid + '.wav';
 { const n = 48000 * 2, b = Buffer.alloc(44 + n * 2); b.write('RIFF'); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
   b.writeUInt32LE(48000, 24); b.writeUInt32LE(96000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
   for (let i = 0; i < n; i++) b.writeInt16LE(Math.sin(i * 500 / 48000 * 2 * Math.PI) * 12000, 44 + i * 2); fs.writeFileSync(TONE, b); process.on('exit', () => fs.rmSync(TONE)); }
-// Chrome's own protocol, over a WebSocket
+// Chrome's own protocol, over a WebSocket. Nothing may wait for ever: a connection that gets lost is an error
+const within = (ms, what, p) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Error(what + ': nothing after ' + ms / 1000 + ' s')), ms); })]).finally(() => clearTimeout(t)); };
 async function browser(port, body) {
   const dir = fs.mkdtempSync(os.tmpdir() + '/forth-web-');
   const q = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--no-first-run',
     '--user-data-dir=' + dir, '--remote-debugging-port=0', '--window-size=1280,900', '--mute-audio', '--disable-audio-output',
+    '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
     '--disable-features=AudioServiceSandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-file-for-fake-audio-capture=' + TONE, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   try {
-    const debug = await new Promise((ok, no) => { let s = ''; q.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/127[^\s]*/); if (m) ok(m[0]); }); q.on('close', () => no(Error(s))); });
-    const list = await (await fetch(debug.replace(/^ws(.*?\d+)\/.*/, 'http$1/json'))).json();
+    const debug = await within(60000, 'Chrome starts', new Promise((ok, no) => { let s = ''; q.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/127[^\s]*/); if (m) ok(m[0]); }); q.on('close', () => no(Error(s))); }));
+    const list = await (await fetch(debug.replace(/^ws(.*?\d+)\/.*/, 'http$1/json'), { signal: AbortSignal.timeout(20000) })).json();
     const ws = new WebSocket(list.find(t => t.type === 'page').webSocketDebuggerUrl), wait = new Map(), log = [];
-    await new Promise(r => ws.onopen = r);
+    await within(20000, 'Chrome answers', new Promise((ok, no) => { ws.onopen = ok; ws.onerror = ws.onclose = () => no(Error('no way to Chrome')); }));
     let id = 0;
     ws.onmessage = e => { const m = JSON.parse(e.data);
       if (m.id) { const [ok, no] = wait.get(m.id); m.error ? no(Error(m.error.message)) : ok(m.result); }
@@ -38,8 +40,9 @@ async function browser(port, body) {
       if (m.method === 'Network.requestWillBeSent') log.urls.add(m.params.request.url); };
     log.urls = new Set();
     ws.onclose = () => { for (const [, no] of wait.values()) no(Error('Chrome is gone')); };
-    const send = (method, params = {}) => new Promise((ok, no) => { wait.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params })); });
+    const send = (method, params = {}) => within(120000, method, new Promise((ok, no) => { if (ws.readyState !== 1) return no(Error('Chrome is gone')); wait.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params })); }));
     for (const d of ['Runtime', 'Page', 'Network']) await send(d + '.enable');
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });      // or the Mac hides the window, and a hidden page draws nothing
     const js = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
     const key = async (k, up = true) => {
       const ctrl = /^ctrl-/.test(k), name = ctrl ? k.slice(5) : k, e = { code: code(name), key: name.length === 1 ? name : code(name), modifiers: ctrl ? 2 : 0 };
@@ -61,7 +64,7 @@ async function browser(port, body) {
     say(!log.length, 'no error in the page', log.join('\n'));
     say([...log.urls].every(u => u.startsWith(`http://localhost:${port}/`) || /^about:|^blob:http:.localhost/.test(u)), 'asks nobody but its own server', [...log.urls].filter(u => !u.includes('localhost')).join(' '));
     ws.close();
-  } finally { if (q.exitCode === null) { q.kill(); await new Promise(r => q.on('close', r)); } fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+  } finally { if (q.exitCode === null && q.signalCode === null) { const gone = new Promise(r => q.on('exit', r)); q.kill(); await within(10000, 'Chrome ends', gone).catch(() => q.kill('SIGKILL')); } q.stderr.destroy(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
 const groups = {

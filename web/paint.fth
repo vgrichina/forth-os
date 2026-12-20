@@ -53,12 +53,54 @@ VARIABLE R-FACE   VARIABLE R-SIZE
   FOR  R-X @ R-SIZE @ - AT-X @ ALL-W @ + > IF R> 2DROP EXIT THEN                \ the rest is beyond the right edge
     DUP W@ R-FACE @ R-SIZE @
     R-X @ R-SIZE @ 2* + AT-X @ < 0= IF >R 2DUP R@ GLYPH-OF LETTER R> THEN ADVANCE R-X +!  2 + NEXT DROP ;
+
+\ --- pictures: R G B A, the colors already times A, of any size. They fill R-W R-H; larger ones are smooth ---
+VARIABLE 'PIXELS                   \ ( node -- a w h | 0 ) if we have them
+: NO-PIXELS DROP 0 ;   ' NO-PIXELS 'PIXELS !
+VARIABLE S-FROM   VARIABLE S-WIDE  \ the first pixel, and how many in a row
+VARIABLE S-X   VARIABLE S-Y   VARIABLE S-W   VARIABLE S-H       \ the part that is shown
+VARIABLE X-AT   VARIABLE X-STEP   VARIABLE Y-AT   VARIABLE Y-STEP     \ there, in 1/10000 of a pixel
+: FITTED-IN ( fit -- ) \ 1: the box is full, the rest cut off; 2, 3: all of it is in the box; 0: stretched
+  DUP 1 = IF DROP
+    S-H @ R-W @ * R-H @ / 1 MAX S-W @ MIN  S-W @ R-H @ * R-W @ / 1 MAX S-H @ MIN
+    S-H @ OVER - 2 / S-Y ! S-H !  S-W @ OVER - 2 / S-X ! S-W ! EXIT THEN
+  IF S-W @ R-H @ * S-H @ / 1 MAX R-W @ MIN  S-H @ R-W @ * S-W @ / 1 MAX R-H @ MIN
+    R-H @ OVER - 2 / R-Y +! R-H !  R-W @ OVER - 2 / R-X +! R-W ! THEN ;
+: STEPS     ( from size to missing -- at step ) >R SWAP 10 LSHIFT SWAP /  SWAP 10 LSHIFT OVER R> * + OVER 1 RSHIFT +  SWAP ;
+: OVER!     ( to p -- )
+  DUP 18 RSHIFT DUP FF = IF DROP SWAP ! EXIT THEN  DUP 0= IF 2DROP DROP EXIT THEN
+  DUP 7 RSHIFT + 100 SWAP - >R  OVER @ DUP FF00FF AND R@ * 8 RSHIFT FF00FF AND  SWAP 8 RSHIFT FF00FF AND R> * FF00FF00 AND OR + FF000000 OR SWAP ! ;
+: SOURCE-ROW ( y -- a ) S-WIDE @ * 4 * S-FROM @ + ;
+: NEAREST   ( to -- ) \ a row
+  Y-AT @ 10 RSHIFT SOURCE-ROW  X-AT @  BOX-W @ FOR                                  ( to row x )
+    2DUP 10 RSHIFT 4 * + @ >R  X-STEP @ +  ROT DUP R> OVER! 4 + ROT ROT NEXT 2DROP DROP ;
+VARIABLE MUCH   VARIABLE ROW1   VARIABLE ROW2   VARIABLE DEEPER   VARIABLE LEFT1   VARIABLE RIGHT1   VARIABLE LAST-X
+: BETWEEN2  ( p q n -- p' ) \ n of 100 is q; two colors at once
+  MUCH !  2DUP FF00FF AND MUCH @ * SWAP FF00FF AND 100 MUCH @ - * + 8 RSHIFT FF00FF AND ROT ROT
+  8 RSHIFT FF00FF AND MUCH @ * SWAP 8 RSHIFT FF00FF AND 100 MUCH @ - * + FF00FF00 AND OR ;
+: FROM-TWO  ( x -- p ) 4 * DUP ROW1 @ + @ SWAP ROW2 @ + @ DEEPER @ BETWEEN2 ;
+: HALF-LESS ( at first -- at' ) 10 LSHIFT SWAP 8000 - MAX ;
+: SMOOTH    ( to -- ) \ a row, each from the four around it
+  Y-AT @ S-Y @ HALF-LESS DUP 8 RSHIFT FF AND DEEPER !
+  10 RSHIFT DUP SOURCE-ROW ROW1 !  1+ S-Y @ S-H @ + 1- MIN SOURCE-ROW ROW2 !  -1 LAST-X !
+  X-AT @  BOX-W @ FOR                                                               ( to x )
+    DUP S-X @ HALF-LESS DUP 10 RSHIFT DUP LAST-X @ = IF DROP ELSE
+      DUP LAST-X !  DUP FROM-TWO LEFT1 !  1+ S-X @ S-W @ + 1- MIN FROM-TWO RIGHT1 ! THEN
+    8 RSHIFT FF AND LEFT1 @ RIGHT1 @ ROT BETWEEN2  ROT DUP >R SWAP OVER! R> 4 + SWAP X-STEP @ + NEXT 2DROP ;
+: PIXELS-ON ( a w h fit -- )
+  >R S-H ! DUP S-W ! S-WIDE ! S-FROM !  0 S-X ! 0 S-Y !  R> FITTED-IN
+  R-X @ R-Y @ R-W @ R-H @ AREA 0= IF EXIT THEN
+  S-X @ S-W @ R-W @ CUT-X @ STEPS X-STEP ! X-AT !  S-Y @ S-H @ R-H @ CUT-Y @ STEPS Y-STEP ! Y-AT !
+  BOX @ BOX-H @ FOR DUP X-STEP @ Y-STEP @ MIN 10000 < IF SMOOTH ELSE NEAREST THEN  Y-STEP @ Y-AT +!  BOX-LINE @ + NEXT DROP ;
+: PICTURE   ( record -- ) \ or its gray place
+  R-W @ 1- FFFF U< R-H @ 1- FFFF U< AND IF DUP 18 + @ 'PIXELS @ EXECUTE ?DUP IF >R ROT 14 + @ R> SWAP PIXELS-ON EXIT THEN THEN
+  DROP  EEEEEE INK! R-X @ R-Y @ R-W @ R-H @ FILL-AREA  BBBBBB INK! 1 FRAME ;
 : DRAW      ( record -- )
   DUP 4 + @ R-X !  DUP 8 + @ R-Y !  DUP C + @ R-W !  DUP 10 + @ R-H !
   DUP 14 + @ INK!  DUP C@
   DUP 1 = IF R-X @ R-Y @ R-W @ R-H @ FILL-AREA THEN
   DUP 2 = IF OVER 1+ C@ R-FACE !  OVER 2 + W@ R-SIZE !  OVER DUP 18 + @ SWAP 1C + @ LETTERS THEN
-  DUP 3 = IF EEEEEE INK! R-X @ R-Y @ R-W @ R-H @ FILL-AREA  BBBBBB INK! 1 FRAME THEN            \ only its place
+  DUP 3 = IF OVER PICTURE THEN
   4 = IF 1C + @ FRAME ELSE DROP THEN ;
 : PAINT-TO  ( a line w h x y -- )
   AT-Y ! AT-X ! ALL-H ! ALL-W ! BOX-LINE ! TO !

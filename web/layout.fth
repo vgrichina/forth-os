@@ -188,7 +188,7 @@ WHAT-TEXT CONSTANT TEXT-NODE   WHAT-TEXT 4 + CONSTANT SPACES-OF   WHAT-TEXT 8 + 
 : ALONE?   ( c -- f ) 2E80 FFA0 WITHIN ;                  \ Chinese and the like: a line may be broken beside each
 : AS-SHOWN ( c -- c' ) \ with text-transform; CAPITALS 3 is for the first letter of a word
   CAPITALS @ IF DUP LETTER? IF CAPITALS @ 2 = IF LOW ELSE CAPITALS @ 1 = WW @ 0= OR IF UPC THEN THEN THEN THEN ;
-: UNDRAWN? ( c -- f ) DUP AD = OVER 200B 2010 WITHIN OR SWAP FEFF = OR ;
+: UNDRAWN? ( c -- f ) DUP AD = OVER 200B 2010 WITHIN OR OVER FEFF = OR SWAP DUP 218F > IF NO-GLYPH? ELSE DROP 0 THEN OR ;
 : LETTERS> ( -- ) \ a word from T>
   T> @ DUP  0 WW !                                                                     ( start here )
   BEGIN DUP STOP @ < WHILE
@@ -238,7 +238,8 @@ VARIABLE PW   VARIABLE PH   VARIABLE RW   VARIABLE RH           \ size here; tha
 : BY-RATIO ( -- ) RW @ IF PW @ RH @ RW @ SCALE PH ! THEN ;
 : NO-WIDER ( w auto? -- ) OVER PW @ < IF SWAP PW ! IF BY-RATIO THEN ELSE 2DROP THEN ;
 : PICTURE-SIZE ( n -- w h )
-  DUP S" width" 0 ATTR# RW !  DUP S" height" 0 ATTR# RH !  RW @ 0= RH @ 0= OR IF DUP 'PICTURE @ EXECUTE RH ! RW ! THEN
+  DUP S" width" 0 ATTR# RW !  DUP S" height" 0 ATTR# RH !
+  RW @ 0= RH @ 0= OR  .HIGH FIXED? .WIDE GIVEN? AND 0= AND IF DUP 'PICTURE @ EXECUTE RH ! RW ! THEN
   .HIGH FIXED? IF .HIGH ROW-HIGH PADS-Y - ELSE -1 THEN PH !  .WIDE GIVEN? IF .WIDE LEN OUTSIDE PADS-X - ELSE -1 THEN PW !
   PW @ 0< IF PH @ 0< IF RW @ ZOOM @ * PW !  RH @ ZOOM @ * PH !  RW @ 0= IF TAG-OF T svg = IF SIZE# @ DUP PW ! PH ! THEN ELSE DROP THEN
       ELSE DROP RH @ IF PH @ RW @ RH @ SCALE ELSE PH @ THEN PW ! THEN
@@ -706,7 +707,7 @@ VARIABLE BX   VARIABLE BY   VARIABLE BW   VARIABLE BH
   DUP NODE-AT PAPER @ = .HOW S@ 8 AND OR 0= IF BX @ BY @ BW @ BH @ .BACK STY @ + @ FILL, THEN
   0 BORDER-W 1 BORDER-W OR 2 BORDER-W OR 3 BORDER-W OR IF EDGES-OF THEN
   DUP KIND-OF 2 = IF
-    BX @ 3 RIM +  BY @ 0 RIM +  BW @ 3 RIM - 1 RIM - 0 MAX  BH @ 0 RIM - 2 RIM - 0 MAX  0 3 OUT,  NODE-AT 18 O! ELSE DROP THEN ;
+    BX @ 3 RIM +  BY @ 0 RIM +  BW @ 3 RIM - 1 RIM - 0 MAX  BH @ 0 RIM - 2 RIM - 0 MAX  .HOW S@ 4 RSHIFT 3 OUT,  NODE-AT 18 O! ELSE DROP THEN ;
 VARIABLE LET>   VARIABLE LETS      \ where the next letter goes, and the first
 : FOR-LETTERS ( n -- ) 2* 7 + -4 AND BORROW DUP LET> ! LETS ! ;
 : LET,     ( c -- ) LET> @ W!  2 LET> +! ;
