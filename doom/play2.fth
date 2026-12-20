@@ -50,7 +50,7 @@ HEX
 
 \ --- things come and go ---
 VARIABLE NIGHTMARE                       \ they are fast, and return
-: REMOVE    ( mobj -- ) DUP UNLINK RETIRE ;
+: REMOVE    ( mobj -- ) DUP HUSH DUP UNLINK RETIRE ;
 : SET-STATE ( mobj state# -- f ) \ actions get ( mobj -- ). 0: it is gone
   BEGIN DUP 0= IF OVER M.STATE !  REMOVE 0 EXIT THEN
     >STATE 2DUP SWAP M.STATE !
@@ -166,10 +166,10 @@ CREATE CLIPS A , 4 , 14 , 1 ,
     ROT MF_DROPPED M? IF 1 ELSE 2 THEN SWAP GIVE-AMMO THEN SWAP         ( ammo? weapon )
   DUP OWNED IF DROP ELSE DUP PLAYER P.PENDING !  -1 PLAYER P.OWNED ROT TH !  DROP -1 THEN ;
 CREATE PICKUPS #SPRITES 4 * ALLOT  PICKUPS #SPRITES 4 * 0 FILL
+VARIABLE CHIME  DSITEMUP CHIME !         \ the sound of those that follow
 : PICKUP    ( n xt "sprite" "message" -- )
-  HERE PICKUPS PARSE-NAME SPRITE# TH !  , ,  A PARSE DUP C, S, ALIGN ;
+  HERE PICKUPS PARSE-NAME SPRITE# TH !  , , CHIME @ ,  A PARSE DUP C, S, ALIGN ;
 1 ' HEALTH PICKUP BON1 Picked up a health bonus.
-64 ' HEALTH PICKUP SOUL Supercharge!
 A ' MEDICINE PICKUP STIM Picked up a stimpack.
 19 ' MEDICINE PICKUP MEDI Picked up a medikit.
 1 ' ARMOR PICKUP ARM1 Picked up the armor.
@@ -178,10 +178,13 @@ A ' MEDICINE PICKUP STIM Picked up a stimpack.
 0 ' CARD PICKUP BKEY Picked up a blue keycard.
 1 ' CARD PICKUP YKEY Picked up a yellow keycard.
 2 ' CARD PICKUP RKEY Picked up a red keycard.
+DSGETPOW CHIME !
+64 ' HEALTH PICKUP SOUL Supercharge!
 2 ' POWER PICKUP PINS Partial Invisibility
 3 ' POWER PICKUP SUIT Radiation Shielding Suit
 4 ' POWER PICKUP PMAP Computer Area Map
 5 ' POWER PICKUP PVIS Light Amplification Visor
+DSITEMUP CHIME !
 10 ' AMMO PICKUP CLIP Picked up a clip.
 50 ' AMMO PICKUP AMMO Picked up a box of bullets.
 11 ' AMMO PICKUP SHEL Picked up 4 shotgun shells.
@@ -189,6 +192,7 @@ A ' MEDICINE PICKUP STIM Picked up a stimpack.
 13 ' AMMO PICKUP ROCK Picked up a rocket.
 53 ' AMMO PICKUP BROK Picked up a box of rockets.
 1 ' BACKPACK PICKUP BPAK Picked up a backpack full of ammo!
+DSWPNUP CHIME !
 2 ' ARM PICKUP SHOT You got the shotgun!
 3 ' ARM PICKUP MGUN You got the chaingun!
 4 ' ARM PICKUP LAUN You got the rocket launcher!
@@ -198,7 +202,7 @@ A ' MEDICINE PICKUP STIM Picked up a stimpack.
   OVER M.Z @ OVER M.Z @ -  SWAP M.HEIGHT @ OVER < SWAP -80000 < OR IF DROP EXIT THEN   \ out of reach
   PICKUPS OVER M.SPRITE @ TH @ ?DUP 0= IF DROP EXIT THEN                ( special pickup )
   2DUP DUP 4 + @ SWAP @ EXECUTE IF
-    8 + COUNT SAY  DUP MF_COUNTITEM M? IF 1 PLAYER P.ITEMS +! THEN  REMOVE  6 PLAYER P.BONUS +!
+    DUP 8 + @ SOUND0  C + COUNT SAY  DUP MF_COUNTITEM M? IF 1 PLAYER P.ITEMS +! THEN  REMOVE  6 PLAYER P.BONUS +!
   ELSE 2DROP THEN ;
 
 \ --- can a thing be there? ---
@@ -313,7 +317,8 @@ VARIABLE LEADX  VARIABLE LEADY  VARIABLE TRAILX  VARIABLE TRAILY \ corners that 
 : SLIDE     ( mobj -- ) SLIDER !  SLIDE-ONCE 0= IF SLIDE-ONCE 0= IF STAIRSTEP THEN THEN ;
 
 \ --- what things do each tic ---
-: BURST     ( missile -- ) DUP HALT  DUP DUP M.INFO @ I.DEATH @ STATE!  DUP JITTER MF_MISSILE M- ;
+: BURST     ( missile -- ) DUP HALT  DUP DUP M.INFO @ I.DEATH @ STATE!  DUP JITTER
+  DUP MF_MISSILE M-  DUP M.INFO @ I.GASP @ SOUND ;
 : STOPPED   ( mobj -- ) \ it could not go there
   DUP M.PLAYER @ IF SLIDE EXIT THEN
   DUP MF_MISSILE M? 0= IF 0 OVER M.MOMX ! 0 SWAP M.MOMY ! EXIT THEN
@@ -344,7 +349,8 @@ VARIABLE LEADX  VARIABLE LEADY  VARIABLE TRAILX  VARIABLE TRAILY \ corners that 
   R@ M.Z @ R@ M.FLOOR @ > IF
     R@ MF_NOGRAVITY M? 0= IF R@ M.MOMZ @ IF -10000 ELSE -20000 THEN R@ M.MOMZ +! THEN
   ELSE
-    R@ M.PLAYER @ R@ M.MOMZ @ -80000 < AND IF R@ M.MOMZ @ 3 >> PLAYER P.DELTAVIEW ! THEN
+    R@ M.PLAYER @ R@ M.MOMZ @ -80000 < AND IF
+      R@ M.MOMZ @ 3 >> PLAYER P.DELTAVIEW !  R@ DSOOF SOUND THEN
     R@ M.MOMZ @ 0 MAX R@ M.MOMZ !  R@ M.FLOOR @ R@ M.Z !
     R@ MF_MISSILE M? IF R> BURST EXIT THEN
   THEN
@@ -363,8 +369,8 @@ VARIABLE LEADX  VARIABLE LEADY  VARIABLE TRAILX  VARIABLE TRAILY \ corners that 
   1 OVER M.MOVECOUNT +!  DUP M.MOVECOUNT @ 1A4 < LEVELTIME @ 1F AND OR IF DROP EXIT THEN
   RANDOM 4 > IF DROP EXIT THEN
   DUP DUP M.SPAWN DUP @ 10 LSHIFT SWAP 4 + @ 10 LSHIFT FREE? 0= IF DROP EXIT THEN
-  DUP M.X @ OVER M.Y @ ON-FLOOR MT_TFOG SPAWN DROP
-  DUP M.SPAWN DUP @ 10 LSHIFT SWAP 4 + @ 10 LSHIFT ON-FLOOR MT_TFOG SPAWN DROP
+  DUP M.X @ OVER M.Y @ ON-FLOOR MT_TFOG SPAWN DSTELEPT SOUND
+  DUP M.SPAWN DUP @ 10 LSHIFT SWAP 4 + @ 10 LSHIFT ON-FLOOR MT_TFOG SPAWN DSTELEPT SOUND
   DUP M.SPAWN OVER M.TYPE @ PLACE 12 SWAP M.REACTION !  REMOVE ;
 : THINK     ( mobj -- )
   DUP M.MOMX @ OVER M.MOMY @ OR IF DUP XY-MOVE DUP GONE? IF DROP EXIT THEN THEN
@@ -426,14 +432,14 @@ VARIABLE SHOT                            \ damage of it
 
 \ --- missiles ---
 : LAUNCH    ( source type -- missile )
-  OVER >R >R DUP M.X @ OVER M.Y @ ROT M.Z @ 200000 + R> SPAWN  R> OVER M.TARGET ! ;
+  OVER >R >R DUP M.X @ OVER M.Y @ ROT M.Z @ 200000 + R> SPAWN  R> OVER M.TARGET !
+  DUP DUP M.INFO @ I.CRY @ SOUND ;
 : HEAD-TO   ( missile angle -- )
   SWAP >R DUP R@ M.ANGLE !  R@ M.INFO @ I.SPEED @ SWAP POLAR R@ M.MOMY ! R> M.MOMX ! ;
 : OFF       ( missile -- ) \ it starts half a step away
   DUP JITTER  DUP M.MOMX @ 1 >> OVER M.X +!  DUP M.MOMY @ 1 >> OVER M.Y +!  DUP M.MOMZ @ 1 >> OVER M.Z +!
   DUP 0 0 STEP-BY IF DROP ELSE BURST THEN ;
 : ANGLE-TO  ( mobj mobj -- angle ) >R DUP M.X @ SWAP M.Y @ R@ M.X @ R> M.Y @ P>ANGLE2 ;
-: FAR       ( mobj mobj -- distance ) 2DUP M.X @ SWAP M.X @ - >R M.Y @ SWAP M.Y @ - R> SWAP DISTANCE ;
 : MISSILE   ( source dest type -- )
   >R OVER R> LAUNCH >R                                                  ( source dest )
   2DUP ANGLE-TO OVER MF_SHADOW M? IF SPREAD 14 LSHIFT + THEN R@ SWAP HEAD-TO

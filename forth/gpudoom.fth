@@ -50,10 +50,10 @@ VARIABLE TOP   VARIABLE ROW          \ of one of them: x of its upper edge, v in
     CHARS TOUCH PUMP
     BEGIN NEXT-TIC @ TICKS - 0< 0= WHILE CHARS PUMP REPEAT
     ['] THINK THINKING TIMED  PUMP  ['] DRAW DRAWING TIMED  PUMP
-    ['] BLIT BLITTING TIMED  1 FRAMES +!
-  AGAIN ;
-: PLAY       ( -- )                  \ until Ctrl-C
-  GPU-OPEN 0= IF ." without the GPU" CR PLAY EXIT THEN
+    ['] BLIT BLITTING TIMED  MORE-SOUND  1 FRAMES +!
+  QUITTING @ UNTIL ;
+: PLAY       ( -- )                  \ until Quit or Ctrl-C
+  0 QUITTING !  GPU-OPEN 0= IF ." without the GPU" CR PLAY EXIT THEN
   SHADERS 180 + 80 ERASE  PALETTE-SHADER SHADERS 180 + 30 MOVE
   WIDE AT> !
   0 FF00 81 81 CORNER,  0 FFFF 81 7F CORNER,  0 0 7F 81 CORNER,
@@ -62,4 +62,4 @@ VARIABLE TOP   VARIABLE ROW          \ of one of them: x of its upper edge, v in
   S" Menu" 0 61 NAME,  S" Weapon" 1 24 NAME,  S" Use" 2 -19 NAME,  S" Fire" 3 -55 NAME,
   -1 COLORS# !  0 PENDING !  TAPS @ >R 0 TAPS !
   TICKS DUP NEXT-TIC ! SINCE !  0 FRAMES !
-  ['] GPU-LOOP ['] OWN CATCH  R> TAPS !  THROW ;
+  ['] GPU-LOOP ['] OWN CATCH  QUIET  R> TAPS !  THROW ;

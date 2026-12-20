@@ -45,6 +45,7 @@ VARIABLE FREED                           \ list of blocks to use again, linked a
 : FINE      ( angle -- fine angle ) 13 RSHIFT ;
 : POLAR     ( length angle -- dx dy ) FINE 2DUP FINECOSINE F* ROT ROT FINESINE F* ;
 : DISTANCE  ( dx dy -- n ) ABS SWAP ABS 2DUP MIN 1 >> >R + R> - ;   \ about
+: FAR       ( mobj mobj -- distance ) 2DUP M.X @ SWAP M.X @ - >R M.Y @ SWAP M.Y @ - R> SWAP DISTANCE ;
 
 \ --- on which side of a line is a point: 0 = right, 1 = left ---
 \ For lines along an axis. d: the way the line goes, f: the point is not past it

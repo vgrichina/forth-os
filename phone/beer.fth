@@ -1,5 +1,5 @@
-\ A beer. Tip the phone and drink; hold it upright for another. Two taps end it.
+\ A beer. Tip the phone and drink; hold it upright for another. A tap ends it.
 NATIVE-ON
 INCLUDE /sys/beer.fth
 NATIVE-OFF
-BEER
+0 ECHO !  BEER

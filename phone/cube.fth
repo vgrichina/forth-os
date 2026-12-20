@@ -1,2 +1,2 @@
-\ A cube, drawn by the GPU. Two taps end it.
-CUBE-DEMO
+\ A cube, drawn by the GPU. A tap ends it.
+0 ECHO !  CUBE-DEMO

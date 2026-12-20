@@ -53,10 +53,11 @@ VARIABLE HELD                            \ buttons of the last tic
   PRESSED STAGE @                                                       ( hurry? stage )
   DUP C = IF 2DROP WAITED IF GO-ON THEN EXIT THEN
   DUP B = IF DROP WAITED OR IF A WAIT ! NEXT-STAGE THEN EXIT THEN
-  DUP A = IF DROP IF 8C WAIT ! NEXT-STAGE THEN EXIT THEN
-  SWAP IF DROP GOALS COUNTS 14 MOVE A STAGE ! EXIT THEN                 \ all at once
+  DUP A = IF DROP IF DSSGCOCK SOUND0  8C WAIT ! NEXT-STAGE THEN EXIT THEN
+  SWAP IF DROP DSBAREXP SOUND0  GOALS COUNTS 14 MOVE A STAGE ! EXIT THEN                 \ all at once
   DUP 1 AND IF DROP WAITED IF 23 WAIT ! NEXT-STAGE THEN EXIT THEN
-  8 = IF 3 3 CLIMB 3 4 CLIMB AND ELSE 2 STAGE @ 2 S/ 1- CLIMB THEN IF NEXT-STAGE THEN ;
+  CLOCK @ 3 AND 0= IF DSPISTOL SOUND0 THEN
+  8 = IF 3 3 CLIMB 3 4 CLIMB AND ELSE 2 STAGE @ 2 S/ 1- CLIMB THEN IF DSBAREXP SOUND0 NEXT-STAGE THEN ;
 : .PERCENT  ( y n -- ) \ the n-th number
   COUNTS SWAP TH @ DUP 0< IF 2DROP EXIT THEN
   >R 10E OVER WI-PERCENT PIC  10E SWAP R> WI-0 FIGURES ;
@@ -111,9 +112,13 @@ VARIABLE ITEM
 : PICS,     ( "lump" ... ; ) BEGIN PARSE-NAME OVER C@ 3B = 0= WHILE LUMP# MUST , REPEAT 2DROP ;
 : PLAY-AT   ( skill -- ) CLOSE 0 BEEN-9 ! 1 1 NEW-GAME ;
 \ Pages of text have 0 items; their action gets the key
-: SURE      ( key -- ) CLOSE DUP 59 = SWAP D = OR IF 4 PLAY-AT THEN ;
+: YES?      ( key -- f ) CLOSE DUP 59 = SWAP D = OR ;
+: SURE      ( key -- ) YES? IF 4 PLAY-AT THEN ;
+VARIABLE QUITTING                        \ 1: the loop around TIC and DRAW ends
+: LEAVE!    ( key -- ) YES? IF 1 QUITTING ! THEN ;
 : ENOUGH    ( key -- ) DROP CLOSE ;
 CREATE NIGHTMARE?  0 , 0 , 0 , ' SURE ,
+CREATE QUIT?       0 , 0 , 0 , ' LEAVE! ,
 CREATE ORDER-IT    0 , 0 , 0 , ' ENOUGH ,
 CREATE HELP-PAGE-2 0 , 0 , 0 , ' ENOUGH ,
 : MORE      ( key -- ) DROP HELP-PAGE-2 0 TO-PAGE ;
@@ -124,9 +129,10 @@ CREATE SKILLS      5 , 30 , 3F , ' SKILL! ,
 : EPISODE!  ( item -- ) IF ORDER-IT 0 ELSE SKILLS 2 THEN TO-PAGE ;
 CREATE EPISODES    3 , 30 , 3F , ' EPISODE! ,
   36 , 26 , PICS, M_EPISOD ;  36 , 26 , PICS, M_EPISOD M_EPI1 M_EPI2 M_EPI3 ;
-: MAIN!     ( item -- ) IF HELP-PAGE-1 ELSE EPISODES THEN 0 TO-PAGE ;
-CREATE MAIN        2 , 61 , 40 , ' MAIN! ,
-  5E , 2 , PICS, M_DOOM ;     5E , 2 , PICS, M_DOOM M_NGAME M_RDTHIS ;
+: MAIN!     ( item -- )
+  DUP 0= IF DROP EPISODES ELSE 1 = IF HELP-PAGE-1 ELSE QUIT? THEN THEN 0 TO-PAGE ;
+CREATE MAIN        3 , 61 , 40 , ' MAIN! ,
+  5E , 2 , PICS, M_DOOM ;     5E , 2 , PICS, M_DOOM M_NGAME M_RDTHIS M_QUITG ;
 LUMP: M_SKULL1 SKULL
 : PAGE@     ( n -- value ) PAGE @ SWAP TH @ ;
 : DRAW-MENU ( -- )
@@ -135,20 +141,22 @@ LUMP: M_SKULL1 SKULL
   PAGE @ HELP-PAGE-2 = IF 0 0 HELP-2 PIC THEN
   PAGE @ NIGHTMARE? = IF  50 S" are you sure? this skill level" CENTER-TEXT
     58 S" isn't even remotely fair." CENTER-TEXT  68 S" press y or n." CENTER-TEXT THEN
+  PAGE @ QUIT? = IF  50 S" do you want to quit?" CENTER-TEXT  60 S" press y or n, or tap fire." CENTER-TEXT THEN
   PAGE @ ORDER-IT = IF  50 S" this is the shareware version of doom." CENTER-TEXT
     60 S" you need to order the entire trilogy." CENTER-TEXT  70 S" press a key." CENTER-TEXT THEN
   ITEMS 0= IF EXIT THEN
   4 PAGE@ 5 PAGE@ 6 PAGE@ PIC  7 PAGE@ 8 PAGE@ 9 PAGE@ PIC
   ITEMS FOR 1 PAGE@  2 PAGE@ R@ 1- 10 * +  R@ 9 + PAGE@ PIC NEXT
   1 PAGE@ 20 -  2 PAGE@ 5 - ITEM @ 10 * +  SKULL LEVELTIME @ CLOCK @ + 3 >> 1 AND + PIC ;
-: MOVE-TO   ( n -- ) ITEMS + ITEMS MOD ITEM ! ;
+: MOVE-BY   ( n -- ) ITEM @ + ITEMS + ITEMS MOD ITEM !  DSPSTOP SOUND0 ;
 : MENU-KEY  ( c -- )
   PAGE @ 0= IF
-    1B = MODE @ 1 AND 0= MODE @ 2 = 0= AND OR MODE @ 3 = OR IF MAIN 0 TO-PAGE THEN EXIT THEN
-  ITEMS 0= IF 3 PAGE@ EXECUTE EXIT THEN
-  DUP 1B = IF CLOSE THEN
-  DUP C8 = IF ITEM @ 1- MOVE-TO THEN  DUP D0 = IF ITEM @ 1+ MOVE-TO THEN
-  D = IF ITEM @ 3 PAGE@ EXECUTE THEN ;
+    1B = MODE @ 1 AND 0= MODE @ 2 = 0= AND OR MODE @ 3 = OR IF
+      MAIN 0 TO-PAGE DSSWTCHN SOUND0 THEN EXIT THEN
+  ITEMS 0= IF 3 PAGE@ EXECUTE DSSWTCHX SOUND0 EXIT THEN
+  DUP 1B = IF CLOSE DSSWTCHX SOUND0 THEN
+  DUP C8 = IF -1 MOVE-BY THEN  DUP D0 = IF 1 MOVE-BY THEN
+  D = IF ITEM @ 3 PAGE@ EXECUTE DSPISTOL SOUND0 THEN ;
 VARIABLE WANTED                          \ what CMD needs to change the weapon
 : WEAPON-KEY ( n -- ) 1- 3 LSHIFT 4 OR WANTED ! ;
 
@@ -159,7 +167,7 @@ VARIABLE WANTED                          \ what CMD needs to change the weapon
   WANTED @ CMD C.BUTTONS DUP @ ROT OR SWAP !  0 WANTED !
   LEVEL-TIC  FACE-TIC MESSAGE-TIC  LEAVING @ IF LEVEL-DONE THEN ;
 : TIC       ( -- ) \ a 35th of a second
-  1 CLOCK +!
+  1 CLOCK +!  FOLLOW
   MODE @ 1 = IF PAGE @ 0= IF GAME-TIC THEN EXIT THEN                    \ the menu stops the game
   MODE @ 2 = IF STATS-TIC THEN ;
 : DRAW-TITLE ( -- ) 0 0 CLOCK @ 249 MOD 181 < IF TITLE ELSE CREDITS THEN PIC ;

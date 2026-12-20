@@ -14,8 +14,8 @@ const words = f => fs.readFileSync(f, 'latin1').replace(/(^|\s)\\\s.*$/gm, ' ').
   .replace(/S"\s[^"]*"|\."\s[^"]*"/g, ' ').split(/\s+/).filter(Boolean).map(w => w.toUpperCase());
 const defines = list => new Set(list.flatMap(f => { const w = words(f); return w.filter((_, i) => [':', 'CODE', 'CONSTANT', 'VARIABLE', 'CREATE', 'BUFFER', 'FIELD', 'TABLE'].includes(w[i - 1]) && w[i - 2] !== ':'); }));
 const forth = s => s.split(' ').map(f => `forth/${f}.fth`);
-const common = defines(forth('core boot arm64 lang console trap')), onPhone = defines(forth('phone text font glass touch usb keys load show'));
-const order = 'arm64 defs trig wad map draw render things info play play1 play2 play3 play4 play5 play6 play7 hud game main'.split(' ').map(f => `doom/${f}.fth`).filter(f => fs.existsSync(f));
+const common = defines(forth('core boot arm64 lang console trap')), onPhone = defines(forth('phone text font glass touch usb keys watchdog rpm emmc ext4 files adsp sound64 mix64 load show'));
+const order = 'arm64 defs trig wad map draw render things info play play1 sound play2 play3 play4 play5 play6 play7 hud game main'.split(' ').map(f => `doom/${f}.fth`).filter(f => fs.existsSync(f));
 const own = new Set(), bad = [];
 for (const f of order) {
   const used = new Set(words(f)), mine = defines([f]);

@@ -46,7 +46,6 @@ VARIABLE COLORS#                         \ the palette in use, or -1
 
 \ --- keys: scancodes tell of keys going up too ---
 CREATE DOWN 80 ALLOT  DOWN 80 0 FILL
-VARIABLE QUITTING
 : HELD     ( key -- 0 | 1 ) DOWN + C@ ;
 : HELD2    ( key key -- 0 | 1 ) HELD SWAP HELD OR ;
 : PRESS    ( key -- )

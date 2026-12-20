@@ -15,9 +15,9 @@ HEX
   S" INCLUDE /doom/x86.fth FASTER INCLUDE /doom/defs.fth   INCLUDE /doom/trig.fth
      INCLUDE /doom/wad.fth    INCLUDE /doom/map.fth    INCLUDE /doom/draw.fth
      INCLUDE /doom/render.fth INCLUDE /doom/things.fth INCLUDE /doom/info.fth
-     INCLUDE /doom/play1.fth  INCLUDE /doom/play2.fth  INCLUDE /doom/play3.fth
-     INCLUDE /doom/play4.fth  INCLUDE /doom/play5.fth  INCLUDE /doom/hud.fth
-     INCLUDE /doom/game.fth   INCLUDE /doom/pc.fth     DOOM" EVALUATE ;
+     INCLUDE /doom/play1.fth  INCLUDE /doom/sound.fth  INCLUDE /doom/play2.fth
+     INCLUDE /doom/play3.fth  INCLUDE /doom/play4.fth  INCLUDE /doom/play5.fth
+     INCLUDE /doom/hud.fth    INCLUDE /doom/game.fth   INCLUDE /doom/pc.fth     DOOM" EVALUATE ;
 \ Doom's tables lie over the two panels of the commander. It can read their files
 \ again, but not what is in front of them: directory, path and place on the screen.
 \ Doom's words are forgotten, as they are where files are read to

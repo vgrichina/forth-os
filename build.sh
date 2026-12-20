@@ -26,12 +26,12 @@ arm ../build/beer.bin lang.fth phone.fth text.fth font.fth glass.fth touch.fth u
 node ../tools/bootimg.js ../build/beer.bin ../build/beer.img
 
 # Doom for the phone, if tools/getwad.sh has been run: started from a ramdisk with
-# the WAD and the sources of doom/
+# the WAD and the sources of doom/. The drivers before load.fth are for its sounds
 [ -f ../build/doom1.wad ] || exit 0
 arm ../build/doom.bin lang.fth phone.fth text.fth font.fth glass.fth touch.fth usb.fth console.fth trap.fth keys.fth \
-  stitch64.fth stitch.fth load.fth show.fth
+  stitch64.fth stitch.fth watchdog.fth rpm.fth emmc.fth ext4.fth files.fth adsp.fth sound64.fth mix64.fth load.fth show.fth
 cd ../doom
-set --; for f in arm64 defs trig wad map draw render things info play play1 play2 play3 play4 play5 play6 play7 hud game main; do
+set --; for f in arm64 defs trig wad map draw render things info play play1 sound play2 play3 play4 play5 play6 play7 hud game main; do
   if [ -f $f.fth ]; then set -- "$@" $f.fth; fi
 done
 node ../tools/ramdisk.js ../build/doom.rd ../build/doom1.wad "$@"

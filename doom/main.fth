@@ -6,7 +6,7 @@ HEX
 : NO-WORD  ;
 : NO-DRAW  0 0 S" TITLEPIC" LUMP# LUMP DROP PATCH ;
 ' NO-WORD STUB GAME-INIT  ' NO-WORD STUB TIC  ' NO-DRAW STUB DRAW  ' DROP STUB MENU-KEY
-' DROP STUB WEAPON-KEY   : ZERO 0 ;  ' ZERO STUB PALETTE#
+' DROP STUB WEAPON-KEY   : FIRST 0 ;  ' FIRST STUB PALETTE#
 
 \ --- the picture: 5 times as large, in the middle ---
 \ A column of it is 5 rows of the panel, from the bottom up, each 3000 bytes
@@ -159,13 +159,13 @@ VARIABLE TICS                            \ done at once, for a slow picture
     BEGIN NEXT-TIC @ TICKS - 0< 0= WHILE CHARS REPEAT
     ['] THINK THINKING TIMED  ['] DRAW DRAWING TIMED
     BEGIN SENDING? WHILE POLL REPEAT
-    ['] BLIT BLITTING TIMED  1 FRAMES +!
-  AGAIN ;
-: PLAY     \ until Ctrl-C
-  1 BUSY !  TAPS @ >R 0 TAPS !
+    ['] BLIT BLITTING TIMED  MORE-SOUND  1 FRAMES +!
+  QUITTING @ UNTIL ;
+: PLAY     \ until Quit or Ctrl-C
+  0 QUITTING !  1 BUSY !  TAPS @ >R 0 TAPS !
   BEGIN SENDING? WHILE REPEAT  FB @ 5EEC00 BLACK  -1 COLORS# !
   S" Menu" 13A SAY-AT  S" Weapon" 31A SAY-AT  S" Use" 4FA SAY-AT  S" Fire" 6DA SAY-AT
   TICKS DUP NEXT-TIC ! SINCE !  0 FRAMES !
-  ['] GAME-LOOP CATCH
+  ['] GAME-LOOP CATCH  QUIET
   R> TAPS !  ALL-CHANGED 0 BUSY !  THROW ;
-RENDER-INIT GAME-INIT
+RENDER-INIT GAME-INIT SOUND-INIT

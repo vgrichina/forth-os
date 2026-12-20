@@ -56,7 +56,7 @@ work, too: `demos/vader.fth` plays a march on either or both.
     fastboot boot build/nc.img
 
 The same commander as on the PC, with a disk in memory. Tap a file to select it and again to
-open it: a beer, a music tracker, a march, a ball to roll, a cube, snake and rogue. The volume keys
+open it: a beer, a music tracker, a march, a ball to roll, a cube, snake, rogue, and Doom if `build/doom1.wad` is there. The volume keys
 show the keyboard. What you save is gone after a restart.
 
 ## Beer

@@ -14,6 +14,8 @@ VARIABLE FOUND                           \ has something begun to move
 : MOVER     ( sector direction speed xt -- mover )
   SWAP >R SWAP >R EFFECT  R> OVER K.DIR !  R> OVER K.SPEED !
   DUP DUP K.SECTOR @ S.SPECIALDATA !  -1 FOUND ! ;
+: MOVER-SOUND ( mover noise -- ) SWAP K.SECTOR @ SWAP SECTOR-SOUND ;
+: SET-OFF   ( mover direction noise -- ) >R OVER K.DIR ! R> MOVER-SOUND ;
 : STOP      ( mover -- ) 0 OVER K.SECTOR @ S.SPECIALDATA ! RETIRE ;
 : BEYOND?   ( height goal direction -- f ) 0< IF SWAP THEN > ;
 VARIABLE HEIGHT  VARIABLE OLD  VARIABLE GOAL
@@ -59,9 +61,9 @@ VARIABLE THE-LINE  VARIABLE THE-SECTOR  VARIABLE ACT
 \ --- doors. Kinds: 0 closes again, 1 stays open, 2 closes and opens after 30 seconds ---
 : DOOR-THINK ( door -- )
   DUP K.DIR @ 0= IF
-    DUP RUN-OUT? IF DUP K.KIND @ 2 = IF 1 ELSE -1 THEN SWAP K.DIR ! ELSE DROP THEN EXIT THEN
+    DUP RUN-OUT? IF DUP K.KIND @ 2 = IF 1 DSDOROPN ELSE -1 DSDORCLS THEN SET-OFF ELSE DROP THEN EXIT THEN
   DUP DUP K.SECTOR @ S.CEIL  OVER DUP K.DIR @ 0< IF K.SECTOR @ S.FLOOR ELSE K.HIGH THEN @ MOVE-PLANE
-  DUP 1 = IF DROP 1 SWAP K.DIR ! EXIT THEN                              \ on somebody: open again
+  DUP 1 = IF DROP 1 DSDOROPN SET-OFF EXIT THEN                          \ on somebody: open again
   0= IF DROP EXIT THEN
   DUP K.DIR @ 0< IF 2 41A ELSE 0 96 THEN >R                             ( door the-kind-that-waits )
   OVER K.KIND @ = IF R> OVER K.COUNT !  0 SWAP K.DIR ! ELSE R> DROP STOP THEN ;
@@ -70,8 +72,10 @@ VARIABLE THE-LINE  VARIABLE THE-SECTOR  VARIABLE ACT
   2DUP K.KIND !  SWAP 2 = IF SWAP S.CEIL @ ELSE SWAP LINTEL 40000 - THEN  SWAP K.HIGH ! ;
 
 \ --- floors ---
+: RUMBLE    ( mover -- ) LEVELTIME @ 7 AND IF DROP ELSE DSSTNMOV MOVER-SOUND THEN ;
 : FLOOR-THINK ( floor -- )
-  DUP DUP K.SECTOR @ S.FLOOR OVER K.HIGH @ MOVE-PLANE 2 = 0= IF DROP EXIT THEN
+  DUP DUP K.SECTOR @ S.FLOOR OVER K.HIGH @ MOVE-PLANE  OVER RUMBLE  2 = 0= IF DROP EXIT THEN
+  DUP DSPSTOP MOVER-SOUND
   DUP K.PIC @ ?DUP IF OVER K.SECTOR @ SWAP OVER S.FLOORPIC !  0 SWAP S.SPECIAL ! THEN  STOP ;
 : FLOOR-TO  ( goal sector direction speed -- floor ) ['] FLOOR-THINK MOVER SWAP OVER K.HIGH ! ;
 : FLOOR-UP  ( sector -- ) DUP LINTEL OVER S.CEIL @ MIN SWAP 1 10000 FLOOR-TO DROP ;
@@ -99,15 +103,17 @@ VARIABLE STAIR-Z
 \ --- lifts ---
 : LIFT-THINK ( lift -- )
   DUP K.DIR @ 0= IF DUP RUN-OUT? IF
-    DUP K.SECTOR @ S.FLOOR @ OVER K.LOW @ = IF 1 ELSE -1 THEN SWAP K.DIR ! ELSE DROP THEN EXIT THEN
+    DUP K.SECTOR @ S.FLOOR @ OVER K.LOW @ = IF 1 ELSE -1 THEN DSPSTART SET-OFF ELSE DROP THEN EXIT THEN
   DUP DUP K.SECTOR @ S.FLOOR  OVER DUP K.DIR @ 0< IF K.LOW ELSE K.HIGH THEN @ MOVE-PLANE
-  DUP 0= IF 2DROP EXIT THEN  2 =                                        ( lift there? )
-  OVER K.DIR @ 0< IF IF 69 OVER K.COUNT !  0 OVER K.DIR ! THEN DROP     \ 3 seconds
-  ELSE IF STOP ELSE -1 SWAP K.DIR ! THEN THEN ;
+  OVER K.SPEED @ 8000 = IF OVER RUMBLE THEN                             \ see LIFT-NEXT
+  DUP 0= IF 2DROP EXIT THEN
+  2 = IF DUP DSPSTOP MOVER-SOUND                                        \ it is there
+    DUP K.DIR @ 0< IF 69 OVER K.COUNT !  0 SWAP K.DIR ! ELSE STOP THEN  \ 3 seconds
+  ELSE DUP K.DIR @ 0< IF DROP ELSE -1 DSPSTART SET-OFF THEN THEN ;
 : LIFT      ( sector -- )
-  DUP -1 40000 ['] LIFT-THINK MOVER  OVER LOWEST OVER K.LOW !  SWAP S.FLOOR @ SWAP K.HIGH ! ;
+  DUP DSPSTART SECTOR-SOUND  DUP -1 40000 ['] LIFT-THINK MOVER  OVER LOWEST OVER K.LOW !  SWAP S.FLOOR @ SWAP K.HIGH ! ;
 : LIFT-NEXT ( sector -- ) \ up for good, with the floor of the sector in front of the line
-  DUP 1 8000 ['] LIFT-THINK MOVER  OVER S.FLOOR @ OVER K.LOW !  OVER NEXT-UP SWAP K.HIGH !
+  DUP DSSTNMOV SECTOR-SOUND  DUP 1 8000 ['] LIFT-THINK MOVER  OVER S.FLOOR @ OVER K.LOW !  OVER NEXT-UP SWAP K.HIGH !
   THE-LINE @ L.FRONT @ S.FLOORPIC @ OVER S.FLOORPIC !  0 SWAP S.SPECIAL ! ;
 
 \ --- lights ---
@@ -151,7 +157,9 @@ CREATE SWNAME S" SW1     " S, ALIGN
     DUP D.BOTTOM @ R@ = IF D.BOTTOM ELSE DROP 0 THEN THEN THEN  R> DROP ;
 \ A pressed button is a thinker that puts the old texture back after a second.
 \ It has its line in KIND, the place of the texture in SECTOR, and the texture in PIC
-: BUTTON-THINK ( k -- ) DUP RUN-OUT? IF DUP K.PIC @ OVER K.SECTOR @ ! RETIRE ELSE DROP THEN ;
+: BUTTON-THINK ( k -- ) 
+  DUP RUN-OUT? IF DUP K.PIC @ OVER K.SECTOR @ !  DUP K.KIND @ L.FRONT @ DSSWTCHN SECTOR-SOUND
+    RETIRE ELSE DROP THEN ;
 : PRESSED?  ( line -- f )
   THINKERS T.NEXT @ BEGIN DUP THINKERS = 0= WHILE
     DUP T.FN @ ['] BUTTON-THINK = IF 2DUP K.KIND @ = IF 2DROP -1 EXIT THEN THEN
@@ -162,7 +170,7 @@ CREATE SWNAME S" SW1     " S, ALIGN
 : PRESS     ( line back? -- ) \ change the picture of the switch
   0 BEGIN DUP #SWITCHES < WHILE                                         ( line back? i )
     >R OVER L.SIDES @ >SIDE SWITCHES R@ TH @ SHOWN ?DUP IF
-      DUP @ SWAP  SWITCHES R> 1 XOR TH @ OVER !  SWAP                   ( line back? address texture )
+      DSSWTCHN SOUND0  DUP @ SWAP  SWITCHES R> 1 XOR TH @ OVER !  SWAP                   ( line back? address texture )
       ROT IF BUTTON ELSE 2DROP DROP THEN EXIT THEN
   R> 1+ REPEAT 2DROP DROP ;
 
@@ -178,9 +186,11 @@ VARIABLE TOTALKILLS  VARIABLE TOTALITEMS  VARIABLE TOTALSECRETS
 : RUN-LIFT    ( line -- f ) ['] LIFT TAGGED ;
 : STAIRS      ( line -- f ) ['] STAIRS-FROM TAGGED ;
 : DONUTS      ( line -- f ) ['] DONUT TAGGED ;
-: DOOR-0      ( sector -- ) 0 DOOR ;
-: DOOR-1      ( sector -- ) 1 DOOR ;
-: DOOR-2      ( sector -- ) 2 DOOR ;
+: CREAK       ( sector -- sector ) \ unless it is open already
+  DUP LINTEL 40000 - OVER S.CEIL @ = 0= IF DUP DSDOROPN SECTOR-SOUND THEN ;
+: DOOR-0      ( sector -- ) CREAK 0 DOOR ;
+: DOOR-1      ( sector -- ) CREAK 1 DOOR ;
+: DOOR-2      ( sector -- ) DUP DSDORCLS SECTOR-SOUND 2 DOOR ;
 : RAISE-DOOR  ( line -- f ) ['] DOOR-0 TAGGED ;
 : OPEN-DOOR   ( line -- f ) ['] DOOR-1 TAGGED ;
 : CLOSE-DOOR  ( line -- f ) ['] DOOR-2 TAGGED ;
@@ -190,10 +200,10 @@ VARIABLE TOTALKILLS  VARIABLE TOTALITEMS  VARIABLE TOTALSECRETS
   DUP L.BACK @  OVER L.SPECIAL @ 1F < 0= >R                             ( line sector ; stays open? )
   R@ 0= OVER S.SPECIALDATA @ AND IF                                     \ turn it around
     S.SPECIALDATA @ K.DIR DUP @ -1 = IF 1 SWAP ! ELSE WHO @ M.PLAYER @ IF -1 SWAP ! ELSE DROP THEN THEN
-  ELSE R@ 1 AND DOOR  R@ IF 0 OVER L.SPECIAL ! THEN THEN  R> 2DROP 0 ;
+  ELSE DUP DSDOROPN SECTOR-SOUND  R@ 1 AND DOOR  R@ IF 0 OVER L.SPECIAL ! THEN THEN  R> 2DROP 0 ;
 : KEYED       ( line card a u -- 0 )
   ROT PLAYER P.CARDS SWAP TH @ IF 2DROP WHO @ M.PLAYER @ IF MANUAL EXIT THEN
-  ELSE WHO @ M.PLAYER @ IF SAY ELSE 2DROP THEN THEN DROP 0 ;
+  ELSE WHO @ M.PLAYER @ IF SAY DSOOF SOUND0 ELSE 2DROP THEN THEN DROP 0 ;
 : BLUE-DOOR   ( line -- 0 ) 0 S" You need a blue key to open this door" KEYED ;
 : YELLOW-DOOR ( line -- 0 ) 1 S" You need a yellow key to open this door" KEYED ;
 : RED-DOOR    ( line -- 0 ) 2 S" You need a red key to open this door" KEYED ;
@@ -207,9 +217,9 @@ VARIABLE TOTALKILLS  VARIABLE TOTALITEMS  VARIABLE TOTALSECRETS
   WHO @ DUP M.X @ SWAP DUP M.Y @ SWAP M.Z @                             ( old x y z )
   WHO @ R@ M.X @ R@ M.Y @ TELEPORT-TO 0= IF 2DROP DROP R> DROP 0 EXIT THEN
   WHO @ M.FLOOR @ DUP WHO @ M.Z !  WHO @ M.PLAYER @ IF DUP PLAYER P.VIEWHEIGHT @ + PLAYER P.VIEWZ ! THEN DROP
-  MT_TFOG SPAWN DROP
+  MT_TFOG SPAWN DSTELEPT SOUND
   R@ M.ANGLE @ FINE DUP FINECOSINE 14 * R@ M.X @ +  SWAP FINESINE 14 * R@ M.Y @ +
-  WHO @ M.Z @ MT_TFOG SPAWN DROP
+  WHO @ M.Z @ MT_TFOG SPAWN DSTELEPT SOUND
   WHO @ M.PLAYER @ IF 12 WHO @ M.REACTION ! THEN
   R> M.ANGLE @ WHO @ M.ANGLE !  WHO @ HALT -1 ;
 
@@ -250,7 +260,8 @@ CREATE SPECIALS 100 8 * ALLOT  SPECIALS 100 8 * 0 FILL
   DUP 1 MAY? 0= IF DROP WHO @ M.PLAYER @ EXIT THEN
   DUP DO-IT IF DUP SPENT DUP L.SPECIAL @ PRESS ELSE DROP THEN -1 ;
 : USE-PAST  ( cut -- f )
-  CUT.LINE @ DUP L.SPECIAL @ 0= IF OPENING OPENRANGE @ 0> EXIT THEN
+  CUT.LINE @ DUP L.SPECIAL @ 0= IF
+    OPENING OPENRANGE @ 0> DUP 0= IF PLAYER P.MO @ DSNOWAY SOUND THEN EXIT THEN
   DUP PLAYER P.MO @ DUP M.X @ SWAP M.Y @ ROT LINE-SIDE  PLAYER P.MO @ USE DROP 0 ;
 : USE-LINES ( -- ) \ what is up to 40 in front of the player
   PLAYER P.MO @ DUP M.X @ OVER M.Y @ ROT M.ANGLE @ FINE                 ( x y angle )
