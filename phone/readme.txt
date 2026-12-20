@@ -6,7 +6,7 @@ forth-os on a Nexus 5X
 
   beer.fth      a beer: tip the phone and drink
   vader.fth     the Imperial March, on the speaker and the vibration motor
-  tracker.fth   music tracker with a demo song, a tap stops and starts it
+  tracker.fth   music tracker with a demo song, a tap leaves
   ball.fth      a ball that rolls as you tilt the phone
   compass.fth   a compass: turn it in a figure of eight first, so it learns
   sensors.fth   all the phone feels: tilt, magnetism, height, light, battery
@@ -20,6 +20,16 @@ forth-os on a Nexus 5X
   teapot.fth    the same stick turns it; mandel.fth: the stick moves
   paint.fth     draw with a finger
   orbs.fth      a ray tracer at work
+  wifi.fth      choose a network, type its password, read web pages as text
+
+  Not tried on a real phone before this disk was made. If one hangs, the
+  phone restarts into its bootloader after some seconds; nothing is stored:
+
+  bt.fth        Bluetooth devices nearby, it only listens
+  new           camera, nfc, torch, nap (until power or volume is pressed)
+  sys           cores.fth smp.fth heat.fth: more CPU cores, from the prompt
+
+  10Quit leads to the prompt, a tap there leads back here.
 
 Type any Forth below the panels or, after F10, at the prompt:
 

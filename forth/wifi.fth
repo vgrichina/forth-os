@@ -322,9 +322,12 @@ VARIABLE DO-CHANNEL                               \ xt ( MHz -- )
   9 FOR >R OVER @ OVER @ = R> AND >R 4 + SWAP 4 + SWAP R> NEXT NIP NIP ;
 : BETTER?  ( i j -- f ) NET SWAP NET 2DUP TWINS? >R C + @ SWAP C + @ < R> AND ;
 : STRONGEST ( i -- i' ) #NETS FOR R@ 1- 2DUP BETTER? IF NIP ELSE DROP THEN NEXT ;
+: NET-TALKS ( -- a ) \ what else sends output over USB, see remote.fth
+  S" TALKING" FIND ?DUP 0= IF S" ECHO" FIND THEN 4 + @ EXECUTE ;
+NET-TALKS CONSTANT NET-TALK
 : .NETS    ( -- ) \ each network once: number, channel, strength, secrecy, name: on the screen only, not over USB
-  ECHO @ 0 ECHO !  #NETS 0 BEGIN 2DUP > WHILE
+  ECHO @ NET-TALK @ 0 ECHO ! 0 NET-TALK !  #NETS 0 BEGIN 2DUP > WHILE
     DUP NET DUP 3C + @ 0= 0= OVER 10 + @ 0= 0= AND >R OVER DUP STRONGEST = R> AND IF  \ heard, and with a name
       OVER 3 U.R SPACE  DUP 8 + @ 4 U.R SPACE  DUP C + @ 4 U.R SPACE  DUP 34 + @ DUP 2 AND IF DROP ." WPA2 " ELSE IF ." other" ELSE ." open " THEN THEN
       SPACE DUP 14 + SWAP 10 + @ TYPE CR ELSE DROP THEN
-  1+ REPEAT 2DROP ECHO ! ;
+  1+ REPEAT 2DROP NET-TALK ! ECHO ! ;

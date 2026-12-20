@@ -202,7 +202,7 @@ VARIABLE UP?                                      \ it can be started only once 
 : ASK      ( a max -- n ) \ typed, but neither shown nor sent over USB
   OVER + OVER >R BEGIN KEY DUP D = OVER A = OR 0= WHILE               ( a end c )
     DUP 8 = OVER 7F = OR IF DROP OVER R@ SWAP U< IF SWAP 1- SWAP 8 EMIT SPACE 8 EMIT THEN
-    ELSE >R 2DUP U< IF OVER R@ SWAP C! SWAP 1+ SWAP 2A EMIT THEN R> DROP THEN
+    ELSE >R 2DUP U< R@ 20 7F WITHIN AND IF OVER R@ SWAP C! SWAP 1+ SWAP 2A EMIT THEN R> DROP THEN
   REPEAT 2DROP R> - ;
 : .WHY     ( step -- )
   DUP 3 = OVER 4 = OR IF ." it does not answer; try nearer to it" ELSE DUP 6 = IF ." perhaps a wrong password" ELSE
@@ -210,8 +210,8 @@ VARIABLE UP?                                      \ it can be started only once 
 : TWICE    ( n net -- why ) \ with PASSWORD; a message can get lost
   2 FOR 2DUP PASSWORD ROT ROT WLAN-JOIN DUP 0= R@ 1 = OR IF R> DROP NIP NIP EXIT THEN DROP NEXT ;
 : JOIN     ( i -- ok? )
-  0 ECHO !  NET DUP 34 + @ 2 AND IF ." Password: " PASSWORD 40 ASK CR ELSE 0 THEN
-  SWAP TWICE  PASSWORD 40 BLANK  1 ECHO !
+  ECHO @ >R  0 ECHO !  NET DUP 34 + @ 2 AND IF ." Password: " PASSWORD 40 ASK CR ELSE 0 THEN
+  SWAP TWICE  PASSWORD 40 BLANK  R> ECHO !
   DUP IF .WHY 0 EXIT THEN DROP
   NET-ON DUP IF ." joined. A ping to the gateway takes " GATEWAY @ PING . ." ms" CR THEN ;
 : CHOSEN   ( -- i | -1 ) \ -1 unless it is the number of one that we heard

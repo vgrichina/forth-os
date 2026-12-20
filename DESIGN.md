@@ -441,6 +441,17 @@ The gauge (`light.fth`) lends its memory after 1.3 seconds, so the monitor asks 
 The magnetism here is not corrected for the phone's own metal; `demos/compass.fth` learns that while it is turned. The torch and the coloured light in `light.fth`
 have only run on the emulator.
 
+### Not tried on the phone yet
+
+These have only run on the emulator, against fake registers made from reading the kernel's source:
+`nfc.fth` (kind of a tag nearby), `camera.fth` (front camera, live picture), `bt.fth` (low energy scan),
+`nap.fth` (light off, CPU asleep), `heat.fth`, `cores.fth`, `smp.fth` (the other five cores). On the disk
+they are in `new` and `sys`. Nothing of them runs unless it is opened.
+
+A program's words are forgotten when it ends, but a radio chip starts only once. So `phone/sys/reside.fth`
+keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to
+physical 14000000..14400000.
+
 ### Forth while programs run
 
 `remote.fth` evaluates each line typed over USB whenever the running program asks for input, and answers
