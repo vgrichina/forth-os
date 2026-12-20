@@ -472,7 +472,8 @@ registration. Its memory is 9000000..F400000, its loader 1A000000, the files it 
 lost at power-off. MODEM-RUN is the only way to start it: it is off afterwards whatever happens, once per restart, and
 wants SIM-OUT first. S7 is its own rail; S1, S2 and L12 are shared and never switched off. On the phone its files,
 rails, clocks and its small loader work; the modem itself starts, reads its files and offers its
-services. Its mode has not been read yet. Two guards end it in time, also in a long copy or a hang: every
+services. Its mode has not been read: in 7.7 s it offers 28 services, GPS among them, but not those
+for mode, SIM and network. Two guards end it in time, also in a long copy or a hang: every
 5 ms TICK stops our program 500 ms before the limit, and the timer interrupt itself puts the modem into reset 50 ms before. Test: `node test/modem.js`.
 
 ### Not tried on the phone yet
