@@ -371,6 +371,21 @@ once per boot. Its buffers are at 3A40000 to 3AC0000. Source: Linux's ath10k.
 
 From the same kernel source, Mesa's freedreno (registers of the a4xx) and Google's contexthub.
 
+### Speaker and motor
+
+`sound64.fth` plays 16-bit samples: PCM -> audio processor (ADSP) -> SLIMbus -> codec (WCD9330)
+-> its amplifier. `adsp.fth` starts the ADSP with the firmware from the phone's own Android
+partition. Load rpm emmc ext4 files adsp sound64, then:
+
+    SOUND-ON .  TUNE  SOUND-OFF
+    5622 1 PCM-ON .   a u PCM   PCM-END      22050 Hz, mono
+
+The volume is kept far below Android's: LOUD is -16 dB, GAIN 3C (Android: 0 dB and 4). Known bug:
+after two rounds of SOUND-ON and SOUND-OFF the next plays too fast, until a restart.
+
+`buzz.fth` drives the vibration motor through the second power chip: `80 BUZZ`. It follows any
+frequency but is strong only near 226 Hz, and it takes a new one only when it starts.
+
 ## Limits
 
 Primary master ATA, first partition, no FAT12. No making or deleting of

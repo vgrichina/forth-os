@@ -46,7 +46,8 @@ risk, and only on a Nexus 5X.
 
 There are also drivers for its storage, motion sensors, GPU (a cube at 60 pictures a
 second, and Doom) and Wi-Fi (it joins a WPA2 network and fetches a web page), written from
-the source of Linux and Mesa. DESIGN.md says how to load them. Sound is being worked on.
+the source of Linux and Mesa. DESIGN.md says how to load them. The speaker and the vibration motor
+work, too: `demos/vader.fth` plays a march on either or both.
 
 ## Beer
 
