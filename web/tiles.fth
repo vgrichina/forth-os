@@ -1,0 +1,122 @@
+\ tiles.fth: the page on the GPU. It lies there in tiles, pictures of 168 x 100 pixels that PAINT-TO has drawn;
+\ to scroll and to zoom only moves them. After view.fth. The words GL-.. are those of gpu.fth, on the phone, or of its twin
+\ web-os/sys/gpu.fth, in a page: see gl.fth. BROWSE-GPU is BROWSE-FB with another xt for VIEWER.
+HEX  NATIVE-ON
+168 CONSTANT TILE-W   100 CONSTANT TILE-H    \ 3 side by side; a line of them is a multiple of 20 bytes
+24 CONSTANT #TILES                           \ 13.3 MB; the bar at the bottom has 3.3 more
+VARIABLE FEW   4 FEW !                       \ at most so many new ones in a picture,
+VARIABLE PATIENCE   HZ A0 / PATIENCE !       \ and none is begun after so long: scrolling goes on
+CREATE TILES #TILES 20 * ALLOT
+: TILE     ( i -- t ) 20 * TILES + ;
+: .IMAGE ; : .COL 4 + ; : .ROW 8 + ; : .ZOOM C + ;   \ of which zoom, 0: it is empty
+: .PAGE 10 + ; : .USED 14 + ; : .STALE 18 + ;        \ the last picture that wanted it, 1 less if beside the glass; shown, but to be drawn anew
+VARIABLE NOW                                 \ number of this picture, times 2
+VARIABLE COL   VARIABLE ROW
+: ALIVE?   ( t -- f ) DUP .PAGE @ PAGE# @ =  SWAP .ZOOM @ 0= 0= AND ;
+: FRESH?   ( t -- f ) DUP .ZOOM @ ZOOM @ =  SWAP .PAGE @ PAGE# @ = AND ;
+: THERE?   ( t -- f ) DUP .ROW @ ROW @ =  OVER .COL @ COL @ = AND  SWAP FRESH? AND ;
+: FIND-TILE ( -- t | 0 ) #TILES FOR R@ 1- TILE THERE? IF R> 1- TILE EXIT THEN NEXT 0 ;
+: OLDER    ( t1 t2 -- t ) OVER 0= IF NIP EXIT THEN 2DUP .USED @ SWAP .USED @ < IF SWAP THEN DROP ;
+: SPARE    ( -- t | 0 )                      \ the one not wanted for longest
+  0 #TILES FOR R@ 1- TILE DUP .USED @ NOW @ 1- < IF OLDER ELSE DROP THEN NEXT ;
+
+\ --- which are wanted: those on the glass, then as many rows as there is room for, all but one of them ahead ---
+VARIABLE TOP-ROW   VARIABLE ON-ROWS          \ on the glass
+VARIABLE LEFT-COL  VARIABLE ON-COLS   VARIABLE SPARE-ROWS
+VARIABLE DOWNWARD  -1 DOWNWARD !   VARIABLE FURTHEST
+: FLOOR    ( n size -- n ) OVER 0< IF SWAP 1+ SWAP / 1- ELSE / THEN ;
+: ROWS-IN  ( from length size -- first n ) >R OVER + 1- R@ FLOOR  SWAP R> FLOOR  SWAP OVER - 1+ ;
+: UNSCALED ( n -- n ) 10 LSHIFT SCALE @ 1- + SCALE @ / ;    \ so many of the page's pixels are on the glass
+: SEEN-H   ( -- n ) GLASS-H BAR-H - UNSCALED ;
+: ROWS     ( -- n ) PAGE-H GLASS-H MAX 1- TILE-H / 1+ ;
+: COLS     ( -- n ) PAGE-W GLASS-W MAX 1- TILE-W / 1+ ;
+: WITHIN-IT ( first n all -- first n ) >R OVER + R> MIN SWAP 0 MAX SWAP OVER - 0 MAX ;
+: ?TURNED  ( -- ) \ a finger that trembles does not turn it: that takes the height of a tile
+  VIEW-Y @ FURTHEST @ -  DOWNWARD @ 0= IF NEGATE THEN
+  DUP 0< IF NEGATE TILE-H > IF DOWNWARD @ 0= DOWNWARD ! ELSE EXIT THEN ELSE DROP THEN  VIEW-Y @ FURTHEST ! ;
+: LOOK-WHERE ( -- )
+  ?TURNED  VIEW-Y @ SEEN-H TILE-H ROWS-IN ROWS WITHIN-IT ON-ROWS ! TOP-ROW !
+  VIEW-X @ GLASS-W UNSCALED TILE-W ROWS-IN COLS WITHIN-IT ON-COLS ! LEFT-COL !
+  #TILES ON-COLS @ 1 MAX / ON-ROWS @ - 0 MAX SPARE-ROWS ! ;
+: BESIDE   ( n ahead? -- row ) DOWNWARD @ = IF TOP-ROW @ ON-ROWS @ + + ELSE TOP-ROW @ 1- SWAP - THEN ;
+: NTH-ROW  ( i -- row )                      \ in the order of wanting
+  DUP ON-ROWS @ < IF TOP-ROW @ + EXIT THEN
+  ON-ROWS @ -  DUP 0= OVER 1+ SPARE-ROWS @ < OR IF -1 ELSE DROP 0 0 THEN BESIDE ;
+: ALL-WANTED ( xt -- )
+  ON-ROWS @ SPARE-ROWS @ + DUP FOR
+    DUP R@ - NTH-ROW DUP ROW !  0 ROWS WITHIN IF
+      ON-COLS @ FOR LEFT-COL @ R@ + 1- COL ! OVER EXECUTE NEXT THEN NEXT 2DROP ;
+
+\ --- to make them ---
+VARIABLE MADE   VARIABLE ALL-MADE            \ in this picture; ever
+VARIABLE BEGUN  VARIABLE TILE-TIME           \ how long the last one took
+VARIABLE PAPER                               \ its first pixel: what is shown where there is no tile yet
+VARIABLE HOLES#                              \ places on the glass without one
+: ON-GLASS? ( -- f ) ROW @ TOP-ROW @ - ON-ROWS @ U< ;
+: STAMP    ( t -- ) NOW @ ON-GLASS? 0= + SWAP .USED ! ;
+: KEEP-IT  ( -- ) FIND-TILE ?DUP IF STAMP THEN ;
+: PAINT-TILE ( t -- )
+  TICKS >R >R  0 R@ .ZOOM !                  \ an error on the way leaves it empty
+  0 R@ .IMAGE @ GL-LEVEL ROT ROT  COL @ TILE-W *  ROW @ TILE-H *  PAINT-TO
+  0 R@ .IMAGE @ GL-LEVEL 2DROP DROP @ PAPER !
+  COL @ R@ .COL !  ROW @ R@ .ROW !  PAGE# @ R@ .PAGE !  R@ STAMP  0 R@ .STALE !  ZOOM @ R> .ZOOM !
+  1 MADE +!  1 ALL-MADE +!  TICKS R> - TILE-TIME ! ;
+: TIME?    ( -- f ) MADE @ DUP 0= SWAP FEW @ <  TICKS BEGUN @ - PATIENCE @ U< AND OR ;
+: MAKE-IT  ( -- )
+  FIND-TILE  DUP IF DUP .STALE @ 0= IF DROP EXIT THEN ELSE DROP SPARE THEN
+  DUP IF TIME? IF PAINT-TILE EXIT THEN -1 MORE ! THEN  DROP ;
+: ?HOLE    ( -- ) ON-GLASS? IF FIND-TILE 0= IF 1 HOLES# +! THEN THEN ;
+: REPAINT  ( y h -- )                        \ this strip of the page has changed; the old one is shown meanwhile
+  TILE-H ROWS-IN #TILES FOR
+    OVER R@ 1- TILE .ROW @ SWAP - OVER U< IF -1 R@ 1- TILE .STALE ! THEN NEXT 2DROP ;
+
+\ --- to show them: 2 triangles each, in pixels of the glass from its upper left corner ---
+VARIABLE CORNER>   VARIABLE INDEX>   VARIABLE CORNER#
+VARIABLE BAR-DEEP                              \ how much of the image's height, a float
+VARIABLE X0  VARIABLE Y0  VARIABLE X1  VARIABLE Y1     \ 10000 is a pixel
+: CORNER!  ( x y u v -- )
+  CORNER> @ 20 + DUP CORNER> !  20 - >R  R@ 10 + !  R@ C + !  GL-FLOAT R@ 4 + !  GL-FLOAT R@ !
+  0 R@ 8 + !  0 R@ 14 + !  0 R@ 18 + !  -1 R> 1C + ! ;
+CREATE TWO-TRIANGLES 0 , 1 , 2 , 2 , 1 , 3 ,
+: RECTANGLE ( image -- ) GL-USE
+  X0 @ Y0 @ 0 0 CORNER!  X1 @ Y0 @ 3F800000 0 CORNER!  X0 @ Y1 @ 0 BAR-DEEP @ CORNER!  X1 @ Y1 @ 3F800000 BAR-DEEP @ CORNER!
+  6 FOR R@ 1- 4 *  DUP TWO-TRIANGLES + @ CORNER# @ +  SWAP INDEX> @ + ! NEXT
+  INDEX> @ 6 GL-BATCH  18 INDEX> +!  4 CORNER# +! ;
+40 BUFFER GLASS
+: 2/F      ( n -- float ) 40000000 SWAP / GL-FLOAT 6800000 - ;    \ 2 / n
+: GLASS!   ( -- ) GLASS 40 ERASE
+  GLASS-W 2/F GLASS !  GLASS-H 2/F 80000000 OR GLASS 14 + !
+  BF800000 GLASS 30 + !  3F800000 GLASS 34 + !  3F800000 GLASS 3C + ! ;
+: ZOOMED   ( n t -- n ) .ZOOM @ DUP ZOOM @ = IF DROP ELSE >R ZOOM @ UM* R> UM/MOD NIP THEN ;
+: ACROSS!  ( t -- ) >R  R@ .COL @ TILE-W *  DUP R@ ZOOMED SWAP TILE-W + R> ZOOMED  VIEW-X @ - X1 !  VIEW-X @ - X0 ! ;
+: DOWN!    ( t -- ) >R  R@ .ROW @ TILE-H *  DUP R@ ZOOMED SWAP TILE-H + R> ZOOMED  VIEW-Y @ - Y1 !  VIEW-Y @ - Y0 ! ;
+: TO-SCALE ( a -- ) DUP @ SCALE @ * SWAP ! ;
+: SHOW-TILE ( t -- )
+  DUP ACROSS! DUP DOWN!
+  X1 @ 1 <  X0 @ GLASS-W UNSCALED < 0= OR  Y1 @ 1 < OR  Y0 @ SEEN-H < 0= OR IF DROP EXIT THEN
+  X0 TO-SCALE X1 TO-SCALE Y0 TO-SCALE Y1 TO-SCALE  .IMAGE @ RECTANGLE ;
+: SHOW-ALL ( fresh? -- )
+  #TILES FOR R@ 1- TILE DUP ALIVE? IF 2DUP FRESH? = IF SHOW-TILE ELSE DROP THEN ELSE DROP THEN NEXT DROP ;
+VARIABLE BAR-IMAGE   VARIABLE BAR-SEEN
+: SHOW-BAR ( -- )
+  BAR-H 0= IF EXIT THEN
+  BAR# @ BAR-SEEN @ = 0= IF BAR# @ BAR-SEEN !  0 BAR-IMAGE @ GL-LEVEL NIP NIP PAINT-BAR THEN
+  0 X0 !  GLASS-W 10 LSHIFT X1 !  GLASS-H 10 LSHIFT Y1 !  GLASS-H BAR-H - 10 LSHIFT Y0 !  
+  BAR-H 10 LSHIFT BAR-MOST / GL-FLOAT BAR-DEEP !  BAR-IMAGE @ RECTANGLE ;
+: BACKWARDS ( rgb -- bgr ) DUP FF AND 10 LSHIFT OVER FF00 AND OR SWAP 10 RSHIFT FF AND OR ;
+: SHOW-TILES ( -- )                          \ for VIEWER: the page at VIEW-X VIEW-Y and SCALE
+  2 NOW +!  0 MORE !  0 MADE !  0 HOLES# !  TICKS BEGUN !
+  LOOK-WHERE  ['] KEEP-IT ALL-WANTED  ['] MAKE-IT ALL-WANTED  ['] ?HOLE ALL-WANTED
+  3F800000 BAR-DEEP !  PAPER @ BACKWARDS GL-CLEAR  GL-SHADED GLASS GL-PLACE
+  #TILES 1+ DUP 80 * GL-FRESH DUP CORNER> ! GL-MESH  18 * GL-FRESH INDEX> !  0 CORNER# !
+  HOLES# @ IF 0 SHOW-ALL THEN                \ those of the zoom before are better than nothing
+  -1 SHOW-ALL  SHOW-BAR
+  GL-SHOWN 0= IF S" The GPU hangs" ERROR THEN ;
+: POOL     ( -- )                            \ GPU-OPEN has given back all images
+  -1 PAPER !  0 NOW !  0 FURTHEST !  -1 DOWNWARD !  GLASS!
+  #TILES FOR TILE-W TILE-H 1 10 GL-IMAGE  R@ 1- TILE  DUP 20 ERASE  -1 OVER .USED !  .IMAGE ! NEXT
+  GLASS-W BAR-MOST 1 30 GL-IMAGE BAR-IMAGE !  BAR# @ 1- BAR-SEEN ! ;
+NATIVE-OFF
+: BY-TILES ( -- ) ['] SHOW-TILES VIEWER ;
+: BROWSE-GPU ( -- )
+  GL-OPEN 0= IF ." The GPU does not start" CR EXIT THEN  POOL  ['] BY-TILES GL-OWN ;

@@ -1,0 +1,27 @@
+<!doctype html><title>Selectors, what wins, what is unknown</title>
+<style>
+q{display:block;height:5px;width:10px}q:where(:not([role='button']):not(.y)){width:21px}q:is(.y,.z.t,[lang]){width:32px}q:is(.y){height:6px}
+q:where(#w){width:43px}q{width:12px}:is(nav,aside).g,:is(nav,q).g{width:50px}q:is(.k .l){width:99px}.only:where(.z,.y):not(.t){height:9px}
+@charset "utf-8"; @import url(no.css);
+body { font-size: 10px; line-height: 10px; margin: 0 }
+div { height: 10px } div { width: 10px }
+#a { width: 20px } .b { width: 30px } div.b.c { width: 40px } [title] { width: 50px } [title=x] { width: 60px } [title^=ab] { width: 70px }
+section > div { width: 80px } section div div { width: 70px; height: 5px } h1 + div { width: 100px } h1 ~ p { width: 110px }
+#a.b { width: 120px !important } #a.b { width: 1px }
+p:first-child { width: 130px } li:nth-child(2n) { width: 140px } li:not(:first-child):last-child { width: 150px }
+p::after { content: "no"; display: none } p:hover { width: 5px } div:unknown(1,2) { width: 6px } a, }{ div { width: 7px } }
+:root { --x: 160px } .v { width: var(--x) } .v2 { width: var(--none, 170px) } .calc { width: calc((100px + 10px) * 2) }
+.bad { width: 180px; width: 17; width: red; colour: red; width 5px; ; color } .bad2 { width: 190px; background: url(data:image/png;base64,;}) }
+@media (min-width: 300px) { .m { width: 200px } } @media (min-width: 900px) { .m { width: 1px } } @media print { .m { width: 2px } }
+@media screen and (max-width: 400px) { .m2 { width: 210px } } @supports (display: flex) { .s { width: 220px } }
+@font-face { font-family: x; src: url(x) } @keyframes k { from { width: 1px } to { width: 2px } }
+.esc\:aped { width: 230px } /* comment { */ .after { width: 240px } .VW { width: 50vw } .rem { width: 10rem } .in { width: 1in }
+li { margin: 0; height: 10px } ul { margin: 0; padding: 0 } h1, p { margin: 0; height: 10px; font-size: 10px }
+.last { width: 250px
+</style>
+<div id=a></div><div class=b></div><div class="b c"></div><div title></div><div title=x></div><div title=abc></div>
+<section><div><div></div></div></section><h1>h</h1><div></div><p>p</p><div id=a class=b></div>
+<article><p>p</p></article><ul><li>1<li>2<li>3<li>4<li>5</ul>
+<div class=v></div><div class=v2></div><div class=calc></div><div class=bad></div><div class=bad2></div><div class=m></div><div class=m2></div><div class=s></div>
+<div class="esc:aped"></div><div class=after></div><div class=VW></div><div class=rem></div><div class=in></div><div style="width:33px;height:3px"></div><div class=last></div>
+<q></q><q class=y></q><q class=z></q><q class="z t"></q><q lang=en></q><q id=w></q><q role=button></q><nav class=g></nav><aside><q class=g></q></aside><q class="only y"></q><q class="only y t"></q><q class=l></q>

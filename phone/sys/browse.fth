@@ -1,0 +1,22 @@
+\ browse.fth: the house of the web browser, text and pixels, for browser.fth and pixels.fth. It stands on Wi-Fi's house
+\ and has one of its own, which stays until hardware.fth needs the place.
+INCLUDE /sys/reside.fth
+HEX
+S" wifi pcie wifi wpa wlan net time gzip url http page fetch " 0 HOUSE-IN
+: GONE?     ( -- f ) \ is the last word there still ours?
+  2 NOTE-OF @ 8 + S" BROWSER-PIXELS" ROT COUNT 3F AND ROT OVER = IF SAME? 0= ELSE 2DROP DROP -1 THEN ;
+: ?GONE     ( -- ) 2 NOTE-OF @ IF GONE? IF 0 2 NOTE-OF ! THEN THEN ;   ?GONE
+\ The words here see all of Wi-Fi's, and below them those of files and fingers, which are newer than the disk
+: LOWEST    ( entry -- entry ) BEGIN DUP @ 0 HOUSE DUP 100000 + WITHIN WHILE @ REPEAT ;
+: ON-WIFI   ( a u -- ) \ a house sees what is older than the newest DISK-AT: that is the one made after this
+  S" COMMANDER" FIND 0 NOTE-OF @ LOWEST !
+  LATEST @ @ >R  0 NOTE-OF @ LATEST @ !  -1 SEEN !
+  2 ['] HOUSE-IN CATCH  R> LATEST @ !  -1 SEEN !  THROW ;
+\ Later files use some names again (EDGE, NOTE, LEVEL), so the order matters: gl first, tls before text. gl and tiles only
+\ if there are words for the GPU
+: BROWSER-FILES ( -- a u )
+  S" GPU-OPEN" FIND IF
+    S" web gl crypto crypto64 random x509 tls html text page letters css layout get paint paint64 view canvas tiles session "
+  ELSE S" web crypto crypto64 random x509 tls html text page letters css layout get paint paint64 view canvas session " THEN ;
+VARIABLE DISK-AT                  \ the newest word when ON-WIFI runs
+BROWSER-FILES ON-WIFI

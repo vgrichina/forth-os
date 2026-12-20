@@ -1,0 +1,36 @@
+<!doctype html><title>Blocks: margins, padding, borders, widths</title>
+<style>
+body { font-size: 20px; line-height: 24px; margin: 10px }
+.box { border: 2px solid #336; padding: 5px 8px }
+.half { width: 50%; background: #eee }
+.mid { width: 120px; margin: 0 auto; background: #fc0 }
+.max { max-width: 200px; margin: 12px auto }
+.min { min-width: 280px; width: 10px; background: #cfc }
+.out { margin: -5px 0 -5px -10px; background: #ccf }
+.bb { box-sizing: border-box; width: 150px; padding: 10px; border: 5px solid red; height: 80px }
+.tall { height: 60px; background: #ddd }
+.tall2 { min-height: 70px }
+.hide { overflow: hidden; background: #efe }
+.em { font-size: 10px; width: 10em; margin: 2em; padding: .5em; line-height: 2 }
+</style>
+<h1>A heading that is so long that it takes two lines</h1>
+<p>One paragraph, and it goes on until it has to wrap somewhere near the edge of the page.
+<p>Two.</p>
+<div class=box><p>The margins of this stay in the box.</p><p>And of this too.</p></div>
+<div><p>The margins of this go through.</p></div>
+<div style="margin-top:30px"><div style="margin-top:50px"><p>Fifty, not more.</p></div></div>
+<div style="margin:20px 0"></div>
+<div class=half>half</div>
+<div class=mid>in the middle</div>
+<div class="max box">as wide as it may be, centered, and then the words wrap</div>
+<div class=min>at least</div>
+<div class=out>negative margins</div>
+<div class=bb>border-box</div>
+<div class=tall>tall</div><div class=tall2>at least tall</div>
+<div class=hide><p>Hidden overflow keeps margins in.</p></div>
+<div class=em>Ten em wide, with two lines or more</div>
+<hr>
+<blockquote>Quoted <div>a block in it</div> and after</blockquote>
+<center><div style="width:100px;background:#ccc">center</div>text</center>
+<div style="display:none">not here<p>nor here</div>
+<address>The end</address>

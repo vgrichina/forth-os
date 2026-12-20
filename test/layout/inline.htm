@@ -1,0 +1,38 @@
+<!doctype html><title>Lines: words, elements in them, breaks, spaces</title>
+<style>
+body { font-size: 20px; line-height: 30px; margin: 10px }
+.r { text-align: right } .c { text-align: center }
+mark { background: #ff0; padding: 0 5px; border: 1px solid #880 }
+.ib { display: inline-block; width: 60px; background: #cde; padding: 4px; line-height: 20px }
+.big { font-size: 40px; line-height: 50px } .small { font-size: 10px }
+.up { text-transform: uppercase } .cap { text-transform: capitalize }
+.pre { white-space: pre } .nowrap { white-space: nowrap } .wrap { white-space: pre-wrap } .line { white-space: pre-line }
+pre { font-size: 10px; line-height: 12px }
+.in { text-indent: 40px }
+</style>
+<p>Some <b>bold and <i>both</i></b>, <a href=x>a link of some words</a>, and   many    blanks
+ and a line end in the text.</p>
+<p class=r>to the right, with enough words that there is more than one line of it</p>
+<p class=c>in the <em>middle</em> of it all, and this also goes over two lines I think</p>
+<p>Here <mark>is something marked that goes over the edge</mark> and more.</p>
+<p>Boxes <span class=ib>one</span> and <span class=ib>two, with more in it</span> in a line <span class=ib>three</span></p>
+<p>Letters <span class=big>big</span> and <span class=small>small</span> on one line, and then normal ones again</p>
+<p>a<br>b<br><br>c</p>
+<p>Donaudampfschifffahrtsgesellschaft-kapitaen mother-in-law well-known things</p>
+<p class=up>upper case letters</p><p class=cap>every word of these</p>
+<p class=pre>a   b
+  c</p>
+<p>x <span class=nowrap>these words stay together</span> <span class=nowrap>and these as well</span></p>
+<div class=wrap>a  b
+c   and then it goes on so that the line has to wrap</div>
+<div class=line>a  b
+c</div>
+<pre>
+first line
+   second	tab
+last</pre>
+<p class=in>Indented by forty pixels, only the first line of them all</p>
+<p>entities &amp; &lt;b&gt; &#65;&nbsp;&nbsp;B &copy; and&shy;soft</p>
+<p><span>a</span><span> b</span> <span> c</span></p>
+<p>end
+<div style="font:120%/1.5 serif">Bigger <span style="font-size:75%">smaller <b style="font:bold 2em sans-serif">twice</b></span> in percent</div>

@@ -1,0 +1,191 @@
+#!/usr/bin/env node
+// Canvas mode of the browser on three machines: web/letters.fth, web/paint.fth. Run ./build.sh first.
+//   paint.js [js|arm|x86 ..]     without: all, beside each other
+//   SEE=file.ttf paint.js js     also draws with that font; the pictures of all are in build/paint-test
+const { spawn, execFileSync } = require('child_process'), fs = require('fs');
+process.chdir(__dirname + '/..');
+const DIR = 'build/paint-test'; fs.mkdirSync(DIR, { recursive: true });
+const own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
+const CPU = {
+  js: { files: 'core boot js lang web-os/host text font web-os/screen console web-os/ticks room source web-os/disk', data: 0x4000000 },
+  x86: { files: 'core boot x86 lang text font pc console guard room stitch86 stitch', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
+  arm: { files: 'core boot arm64 lang virt text font console trap stitch64 stitch', data: 0x4C000000,
+    qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] } };
+// Runs the words in text, which end with BYE, after files; data lies at DATA. Gives what it printed
+function run(cpu, id, files, text, data = Buffer.alloc(4), time = 90000) {
+  const c = CPU[cpu], d = `${DIR}/${cpu}-${id}`; fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(d + '/data', data);
+  fs.writeFileSync(d + '/quiet.fth', cpu === 'arm' ? 'HEX 118000 CONSTANT VGA : CRTC 2DROP ;\n' : '');
+  fs.writeFileSync(d + '/vars.fth', '0 VP !\nHEX\n' + (cpu === 'js' ? 'DISK? DROP\n' : ''));
+  fs.writeFileSync(d + '/test.fth', `HEX ${c.data.toString(16)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DATA\n${text}\n`);
+  const img = d + '/forth.img';
+  execFileSync('node', ['tools/cross.js', img, ...c.files.split(' ').flatMap(f => [...f === 'text' && cpu === 'arm' ? [d + '/quiet.fth'] : [], f.includes('/') ? f + '.fth' : `forth/${f}.fth`]),
+    d + '/vars.fth', ...files, d + '/test.fth', ...cpu === 'js' ? [] : ['forth/start.fth']]);
+  if (cpu === 'arm') { const vm = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(vm); fs.writeFileSync(img, Buffer.concat([vm, fs.readFileSync(img)])); }
+  const q = cpu === 'js' ? spawn('node', ['vm/js.js', img, d + '/data'], { stdio: ['pipe', 'pipe', 'pipe'], timeout: time }) :
+    spawn(c.qemu[0], [...c.qemu.slice(1), ...cpu === 'arm' ? ['-kernel', img] : ['-kernel', 'build/bootvm', '-initrd', img],
+      '-device', `loader,file=${d}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { stdio: ['pipe', 'pipe', 'pipe'], timeout: time });
+  return new Promise(done => { const b = []; for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); if (/ \?|CPU fault/.test(x)) setTimeout(() => q.kill(), 1500); });
+    q.on('close', () => { const s = Buffer.concat(b).toString('latin1').replace(/\r/g, ''); fs.writeFileSync(d + '/out', s); done(s); }); });
+}
+module.exports = { run, CPU, DIR };
+
+// A font of three letters, to know each pixel: em 1000; A a block of 500 x 700, B the same twice by reference, O a round one
+function font() {
+  const be = (n, ...v) => Buffer.concat(v.map(x => { const b = Buffer.alloc(n); n === 2 ? b.writeInt16BE(x << 16 >> 16) : b.writeUInt32BE(x >>> 0); return b; }));
+  const glyph = (box, ends, pts) => Buffer.concat([be(2, ends.length, ...box, ...ends, 0), Buffer.from(pts.map(p => p[2])),
+    ...[0, 1].map(k => be(2, ...pts.map((p, i) => p[k] - (i ? pts[i - 1][k] : 0))))]);
+  const A = glyph([100, 0, 600, 700], [3], [[100, 0, 1], [100, 700, 1], [600, 700, 1], [600, 0, 1]]);
+  const B = be(2, -1, 100, 0, 1300, 700, 0x23, 1, 0, 0, 3, 1, 700, 0);
+  const O = glyph([0, 0, 800, 800], [3, 7], [[0, 0, 0], [0, 800, 0], [800, 800, 0], [800, 0, 0], [300, 300, 1], [500, 300, 1], [500, 500, 1], [300, 500, 1]]);
+  const g = [A, A, B, O].map(x => Buffer.concat([x, Buffer.alloc(-x.length & 3)])), at = [0]; for (const x of g) at.push(at.at(-1) + x.length);
+  const map = be(2, 4, 40, 0, 6, 4, 1, 2, 66, 79, -1, 0, 65, 79, -1, -64, -76, 1, 0, 0, 0);
+  const tables = { cmap: Buffer.concat([be(2, 0, 1, 3, 1), be(4, 12), map]), glyf: Buffer.concat(g), head: Buffer.concat([Buffer.alloc(18), be(2, 1000), Buffer.alloc(30), be(2, 1, 0)]),
+    hhea: Buffer.concat([be(4, 0x10000), be(2, 800, -200), Buffer.alloc(26), be(2, 4)]), hmtx: be(2, 700, 100, 700, 100, 1400, 100, 800, 0), loca: be(4, ...at), maxp: be(2, 1, 0, 4, 0) };
+  const names = Object.keys(tables); let p = 12 + 16 * names.length; const dir = [be(4, 0x10000), be(2, names.length, 0, 0, 0)], body = [];
+  for (const n of names) { const t = tables[n], l = t.length + (-t.length & 3); dir.push(Buffer.from(n), be(4, 0, p, t.length)); body.push(t, Buffer.alloc(l - t.length)); p += l; }
+  const f = Buffer.concat([...dir, ...body]); return Buffer.concat([f, Buffer.alloc(Math.max(0, 0x1004 - f.length))]);
+}
+
+const W = 160, H = 120, hex = n => (n < 0 ? '-' : '') + Math.abs(n).toString(16).toUpperCase();
+// The paint list: kind face size x y w h color, then text or thickness
+const LIST = [[1, 0, 0, 0, 0, W, H, 0xF0E8D0], [1, 0, 0, -20, -10, 40, 30, 0xFF0000], [1, 0, 0, 150, 100, 400, 400, 0x00FF00], [1, 0, 0, 70, 20, 1, 1, 0x0000FF],
+  [4, 0, 0, 60, 30, 50, 20, 0x123456, 3], [4, 0, 0, -5, 60, 1000, 9, 0x808000, 1], [4, 0, 0, 120, 5, 4, 4, 0x112233, 9], [1, 0, 0, 30, 90, 0, 20, 0], [1, 0, 0, 30, 90, 20, -5, 0],
+  [1, 0, 0, -500, -500, 100, 100, 0], [1, 0, 0, 5000, 5000, 100, 100, 0], [1, 0, 0, 0, 0x7FFFFFF0, 100, 100, 0], [1, 0, 0, 110, 70, 0x7FFFFFFF, 2, 0x445566],
+  [3, 0, 0, 5, 100, 20, 15, 0], [2, 0, 16, 22, 2, 0, 0, 0, 'Wie geht (es)?'], [2, 1, 30, -8, 35, 0, 0, 0xCC0000, 'jBold'], [2, 2, 23, 100, 45, 0, 0, 0x0000CC, 'fit Wrap over the edge'],
+  [2, 4, 13, 30, 100, 0, 0, 0x007700, 'mono 12'], [2, 3, 60, 40, 80, 0, 0, 0x990099, 'gy'], [2, 0, 16, -4000, 10, 0, 0, 0, 'far left'], [2, 0, 16, 10, 10, 0, 0, 0, '']];
+const texts = LIST.map((r, i) => 'CREATE T' + i + ' ' + [...typeof r[8] === 'string' ? r[8] : ''].map(c => { const n = c.charCodeAt(0); return hex(n) + ' C, 0 C,'; }).join(' ')).join('\n');
+const list = 'CREATE LIST\n' + LIST.map((r, i) => [hex(r[0]) + ' C,', hex(r[1]) + ' C,', hex(r[2]) + ' C,', '0 C,', ...r.slice(3, 8).map(n => hex(n) + ' ,'),
+  typeof r[8] === 'string' ? 'T' + i + ' , ' + hex(r[8].length) + ' ,' : '0 , ' + hex(r[8] || 0) + ' ,'].join(' ')).join('\n');
+// Stands for layout.fth
+const LAYOUT = texts.replace(/(.{1,200}) /g, '$1\n') + '\n' + list + `
+VARIABLE N#   VARIABLE 'LIST  LIST 'LIST !
+: PAINT-LIST 2DROP 'LIST @ N# @ ;\n`;
+const FORTH = `VARIABLE BAD
+3000000 CONSTANT FULL  3100000 CONSTANT PART
+: HEXES   ( a n -- ) FOR COUNT DUP 4 RSHIFT .DIGIT F AND .DIGIT NEXT DROP ;
+: DUMP-IT ( a -- ) ." PIXELS" CR ${hex(H)} FOR DUP ${hex(W * 4)} HEXES CR ${hex(W * 4)} + NEXT DROP ." END" CR ;
+: SHOT    ( n -- ) N# !  FULL ${hex(W * 4)} ${hex(W)} ${hex(H)} 0 0 PAINT-TO ;
+: ?SAME   ( a b -- a' b' ) 2DUP @ SWAP @ = 0= IF 1 BAD +! THEN 4 + SWAP 4 + SWAP ;
+: ?GUARD  ( a n -- ) FOR DUP @ 5A5A5A5A = 0= IF 10000 BAD +! THEN 4 + NEXT DROP ;
+VARIABLE PW VARIABLE PH VARIABLE PX VARIABLE PY
+: PITCH PW @ 4 * 20 + ;
+: CHECK   ( w h x y -- ) \\ the same as that part of FULL, and nothing beside it is touched
+  PY ! PX ! PH ! PW !  PART PITCH PH @ 2 + * 4 / FOR 5A5A5A5A OVER ! 4 + NEXT DROP
+  PART PITCH + 10 + PITCH PW @ PH @ PX @ PY @ PAINT-TO
+  PART PITCH 4 / 4 + ?GUARD
+  PH @ FOR  PH @ R@ - DUP 1+ PITCH * PART + 10 +  SWAP PY @ + ${hex(W * 4)} * PX @ 4 * + FULL +  PW @ FOR ?SAME NEXT DROP 8 ?GUARD NEXT ;
+`;
+let seed = 7; const rnd = n => (seed = seed * 1103515245 + 12345 & 0x7FFFFFFF, (seed >> 8) % n);
+const PARTS = [[W, H, 0, 0], ...[0, 1, 2, 3].flatMap(i => [[40, 60, i * 40, 0], [40, 60, i * 40, 60]]),
+  ...Array.from({ length: 60 }, () => { const w = 1 + rnd(50), h = 1 + rnd(40); return [w, h, rnd(W - w), rnd(H - h)]; })];
+const pixels = s => [...s.matchAll(/PIXELS\n([^]*?)END/g)].map(m => Buffer.from(m[1].replace(/\s/g, ''), 'hex'));
+let bad = 0; const say = (name, ok, more = '') => { if (!ok) bad++; console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  ' + more)); };
+// What the boxes must look like
+function boxes(n) {
+  const b = Buffer.alloc(W * H * 4, 255), fill = (x, y, w, h, c) => { for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) for (let i = Math.max(0, x); i < Math.min(W, x + w); i++) b.writeUInt32BE((c << 8 | 255) >>> 0, (j * W + i) * 4); };
+  const frame = (x, y, w, h, c, t) => { t = Math.min(t, w, h); fill(x, y, w, t, c); fill(x, y + h - t, w, t, c); fill(x, y, t, h, c); fill(x + w - t, y, t, h, c); };
+  for (const [k, , , x, y, w, h, c, t] of LIST.slice(0, n)) if (k === 1) fill(x, y, w, h, c); else if (k === 4) frame(x, y, w, h, c, t); else { fill(x, y, w, h, 0xEEEEEE); frame(x, y, w, h, 0xBBBBBB, 1); }
+  return b;
+}
+async function test(cpu) {
+  const BOXES = LIST.findIndex(r => r[0] === 2), arm = cpu === 'arm', f = font(), data = Buffer.concat([Buffer.alloc(4), f]); data.writeUInt32LE(f.length);
+  const out = await run(cpu, 'paint', ['web/letters.fth', `${DIR}/list.fth`, 'web/paint.fth'], FORTH + `
+${hex(BOXES)} SHOT FULL DUMP-IT  ${hex(LIST.length)} SHOT FULL DUMP-IT
+${arm ? fs.readFileSync('web/paint64.fth', 'latin1') : ''}
+0 BAD ! ${PARTS.map(p => p.map(hex).join(' ') + ' CHECK').join('\n')} ." PARTS " BAD @ .
+${arm ? `: RAMP ( to -- ) 101 FOR R@ 100 FOR R@ OVER + FF AND 1010101 * ROT DUP >R ! R> 4 + SWAP NEXT DROP NEXT DROP ;
+10100 BUFFER INKS  : INKS! INKS 101 FOR 100 FOR R@ 1- OVER C! 1+ NEXT NEXT DROP ; INKS!   \\ all inks by all bytes
+: BOTH ( color w -- ) BOX-W ! INK! 101 BOX-H ! 400 BOX-LINE ! INKS BOX-FROM ! 100 BOX-PITCH !
+  FULL RAMP PART RAMP  FULL BOX ! BOX BLEND-PLAIN PART BOX ! BOX BLEND-FAST  FULL PART 10100 FOR ?SAME NEXT 2DROP ;
+0 BAD ! 3C80C0 100 BOTH FFFFFF FB BOTH 0 7 BOTH 12FE01 9 BOTH ." MIXED " BAD @ . CR` : ''}
+DATA 4 + DATA @ 0 FONT+ DROP
+CREATE AB 41 C, 0 C, 4F C, 0 C, 42 C, 0 C,
+CREATE FONT-LIST2 2 C, 0 C, 64 C, 0 C, 0 , 0 , 0 , 0 , 0 , AB , 3 ,  FONT-LIST2 'LIST !
+1 SHOT FULL DUMP-IT  41 0 64 ADVANCE . 4F 0 64 ADVANCE . 0 64 RISE . 0 64 TALL-AS . ." WIDE" CR
+BYE`, data);
+  const [b, all, f1] = pixels(out), ppm = (n, p) => p && fs.writeFileSync(`${DIR}/${cpu}-${n}.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...p].filter((_, i) => i % 4 < 3))]));
+  ppm('all', all); ppm('font', f1);
+  if (!f1) return say(cpu + ' ran to the end', false, out.slice(-400).replace(/[0-9A-F]{60,}/g, '..'));
+  const ref = boxes(BOXES), off = b.findIndex((x, i) => x !== ref[i]);
+  say(cpu + ' boxes, cut at all edges', off < 0, `pixel ${(off >> 2) % W},${off / 4 / W | 0}`);
+  say(cpu + ' letters drawn', all.filter((x, i) => x !== b[i]).length > 5000 && all.every((x, i) => i % 4 < 3 || x === 255));
+  say(cpu + ` ${PARTS.length} parts and tiles are the same as the whole, nothing beside them touched`, /PARTS 0 /.test(out), out.match(/PARTS.*/)?.[0]);
+  if (arm) say('arm fast blending is the plain one', /MIXED 0 /.test(out), out.match(/MIXED.*/)?.[0]);
+  const dark = (x, y) => f1[(y * W + x) * 4];                   // the base line is at 80
+  say(cpu + ' a TrueType font: block', dark(9, 40) === 255 && dark(10, 40) === 0 && dark(59, 40) === 0 && dark(60, 40) === 255 && dark(30, 9) === 255 && dark(30, 10) === 0 && dark(30, 79) === 0 && dark(30, 80) === 255);
+  say(cpu + ' a TrueType font: curves with a hole', dark(72, 2) === 255 && dark(110, 10) === 0 && dark(110, 40) === 255 && dark(91, 40) === 0);
+  say(cpu + ' a TrueType font: widths', /46 50 50 64 WIDE/.test(out), out.match(/.*WIDE/)?.[0]);
+  return all.toString('latin1') + f1.toString('latin1');
+}
+fs.writeFileSync(DIR + '/list.fth', LAYOUT);
+
+// --- web/view.fth with a page made up here: a row of 20 CSS pixels for each number; row i is the link i of the page ---
+fs.writeFileSync(DIR + '/nofiles.fth', 'HEX : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n');
+fs.writeFileSync(DIR + '/rows.fth', `HEX NATIVE-ON
+VARIABLE ZOOM  VARIABLE CSS-W  VARIABLE LAID# 0 LAID# !
+: ROW ( -- n ) 14 ZOOM @ * ;   : #ROWS 100 ;
+: LAYOUT CSS-W ! 1 LAID# +! ;   : PAGE-H #ROWS ROW * ;   : PAGE-W CSS-W @ ZOOM @ * ;
+CREATE RECS 80 40 * ALLOT   CREATE NUMS #ROWS 6 * ALLOT   VARIABLE REC>
+: DIGITS ( i -- a ) DUP 6 * NUMS + >R  DUP 8 RSHIFT F AND 41 + R@ C!  DUP 4 RSHIFT F AND 41 + R@ 2 + C!  F AND 41 + R@ 4 + C!  R> ;
+: CELL+! ( n -- ) REC> @ !  4 REC> +! ;
+: A-ROW ( i -- ) \\ a box over the whole width in its own color, and a word
+  1 CELL+! 0 CELL+! DUP ROW * CELL+! PAGE-W CELL+! ROW CELL+! DUP 112233 * FFFFFF AND 808080 OR CELL+! 0 CELL+! 0 CELL+!
+  10 ZOOM @ * 10 LSHIFT 2 + CELL+! DUP 7 AND 14 * ZOOM @ * CELL+! DUP ROW * CELL+! 0 CELL+! 0 CELL+! 0 CELL+! DIGITS CELL+! 3 CELL+! ;
+: PAINT-LIST ( y h -- a n ) RECS REC> !  OVER + 1- ROW / #ROWS 1- MIN SWAP ROW / SWAP
+  BEGIN 2DUP > 0= WHILE OVER A-ROW SWAP 1+ SWAP REPEAT 2DROP  RECS REC> @ OVER - 5 RSHIFT ;
+: NTH-LINK ( i -- node | 0 ) 1+ #NODES @ 1- FOR #NODES @ R@ - DUP TAG-OF T a = IF SWAP 1- SWAP OVER 0= IF NIP R> DROP EXIT THEN THEN DROP NEXT DROP 0 ;
+: LINK-AT-XY ( x y -- node | 0 ) ROW / SWAP 64 ZOOM @ * < IF NTH-LINK ELSE DROP 0 THEN ;
+: NODE-Y ( node -- y ) 0 SWAP FOR R@ TAG-OF T a = IF 1+ THEN NEXT 1- 0 MAX ROW * ;
+NATIVE-OFF
+`);
+const A = '<title>A</title>' + Array.from({ length: 256 }, (_, i) => `<a id=r${i} href="${i === 3 ? "#r100" : i === 5 ? "http://gone.test/x" : i === 6 ? "mailto:x" : "/b" + i}">x</a>`).join('\n');
+async function view(cpu) {
+  const out = await run(cpu, 'view', [DIR + '/nofiles.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', DIR + '/rows.fth', 'web/paint.fth', ...cpu === 'arm' ? ['web/paint64.fth'] : [], 'web/view.fth'], `
+${cpu === 'x86' ? 'VARIABLE TICKS0 : TICKS 1000 TICKS0 +! TICKS0 @ ; F4240 CONSTANT HZ' : ''}
+: GET-IT ( url u -- a u ) 2DUP ADDRESS! URL-PARSE 2DROP  URL-HOST DROP S" gone" SAME? IF S" nobody there" CANNOT THEN  DATA 4 + DATA @ ;  ' GET-IT 'GET !
+3000000 CONSTANT STRAIGHT   VARIABLE BAD   VARIABLE SHOWS 0 SHOWS !
+: ?ROW ( a b -- ) GLASS-W FOR 2DUP @ SWAP @ = 0= IF 1 BAD +! THEN 4 + SWAP 4 + SWAP NEXT 2DROP ;
+VARIABLE QUICK 0 QUICK !
+: ?GLASS ( -- ) 1 SHOWS +!  QUICK @ IF EXIT THEN  STRAIGHT RING-LINE GLASS-W SEEN-H VIEW-X @ VIEW-Y @ PAINT-TO  SEEN-H FOR R@ 1- DUP ROW-AT SWAP RING-LINE * STRAIGHT + ?ROW NEXT
+  STRAIGHT RING-LINE PAINT-BAR  BAR-H FOR R@ 1- DUP SEEN-H + ROW-AT SWAP RING-LINE * STRAIGHT + ?ROW NEXT ;
+' ?GLASS 'TO-GLASS !
+VARIABLE #F 0 #F !   : F# #F @ ;  ' F# 'TOUCH !
+: ONCE ( -- ) FINGERS? GLIDE ?SHOW 8 MS ;
+: FINGER ( x y -- ) TOUCHES 4 + ! TOUCHES ! 1 #F ! ONCE ;   : UP 0 #F ! ONCE ;   : TAP-AT FINGER UP ;
+: TWO ( x y x y -- ) TOUCHES C + ! TOUCHES 8 + ! TOUCHES 4 + ! TOUCHES ! 2 #F ! ONCE ;
+: WHERE ( -- ) BASE @ DECIMAL VIEW-X @ . VIEW-Y @ . ZOOM @ . BASE ! PAGE-ADDRESS TYPE ."  bad " BAD @ . CR ;
+0 BAD !  S" http://t.test/a" OPEN-URL DROP
+' SHOW-CANVAS 'SHOW !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED ! USUAL ZOOM ! HAVE-PAGE 0 NOTICE! LAY 0 ARRIVED -1 MORE ! ONCE
+DECIMAL
+." 1 " WHERE  500 1000 FINGER 500 900 FINGER 503 600 FINGER 500 500 FINGER 500 500 FINGER 150 MS 500 500 FINGER UP ." 2 " WHERE
+: SETTLE 400 FOR SPEED @ IF ONCE THEN NEXT ;  1 QUICK !
+500 800 FINGER 500 770 FINGER 500 740 FINGER 500 710 FINGER 500 680 FINGER UP VIEW-Y @ DUP 489 > SWAP 600 < . . SETTLE VIEW-Y @ 700 > SPEED @ . . ." GLIDE" CR
+500 800 FINGER 500 770 FINGER 500 740 FINGER 500 710 FINGER UP SPEED @ 0 > . 100 800 TAP-AT SPEED @ . VIEW-Y @ 900 > . ." STOPPED " WHERE
+0 QUICK !
+HEX C7 DO-KEY ONCE ." 3 " WHERE  CF DO-KEY ONCE ." 4 " WHERE  D0 DO-KEY ONCE ." 5 " WHERE  C9 DO-KEY ONCE ." 6 " WHERE  C8 DO-KEY ONCE ." 7 " WHERE DECIMAL
+648 1850 TAP-AT ." 8 " WHERE  432 1850 TAP-AT ." 9 " WHERE
+HEX C7 DO-KEY DECIMAL 100 210 TAP-AT ." 10 " WHERE HEX C7 DO-KEY DECIMAL
+300 600 300 1200 TWO 300 500 300 1300 TWO SCALE @ . ." PINCHED" CR 1 #F ! ONCE 300 100 FINGER UP ." 11 " WHERE
+500 500 FINGER 100 500 FINGER 90 500 FINGER 100 MS UP ." 12 " WHERE  300 600 300 1400 TWO 300 900 300 910 TWO UP ." 13 " WHERE  300 600 300 1200 TWO 300 700 300 1100 TWO UP ." 14 " WHERE  300 600 300 1000 TWO 300 500 300 1100 TWO UP ." 14b " WHERE
+VIEW-Y @ 10 60 * - NEGATE 45 + 100 SWAP TAP-AT ." 15 " WHERE  108 1850 TAP-AT ." 16 " WHERE
+HEX C7 DO-KEY DECIMAL 100 330 TAP-AT NOTICE @ . BAR-H . ." 17 " WHERE  100 1720 TAP-AT NOTICE @ . ." 18 " WHERE  100 390 TAP-AT NOTICE @ . ." 19 " WHERE
+300 1850 TAP-AT BAR-H . ." 20 " WHERE  1160 DUP 120 + 3 128 * + 60 + CONSTANT ROW4 DROP
+: KEYP ( c -- ) 40 FOR DUP KEYS-AT R@ 1- + C@ = IF R@ 1- 10 /MOD 128 * 1160 + 120 + 60 + SWAP 108 * 50 + SWAP TAP-AT THEN NEXT DROP ;
+: TEXTP ( a u -- ) FOR COUNT KEYP NEXT DROP ;
+S" t.testx/z" TEXTP  700 1860 TAP-AT 324 1860 TAP-AT S" Q" TEXTP  TYPED-ADDRESS TYPED-N @ TYPE SPACE ." TYPED " CR 1000 1860 TAP-AT TYPING @ . ." 21 " WHERE
+108 1850 TAP-AT ." 22 " WHERE 1000 1850 TAP-AT LEAVING @ . SHOWS @ 30 > . ." LEFT " BAD @ . CR BYE
+`, Buffer.concat([Buffer.from(new Uint32Array([A.length]).buffer), Buffer.from(A)]));
+  fs.writeFileSync(DIR + '/' + cpu + '-view.txt', out); 
+  const p = (n, x, y, z, page) => n + ' ' + x + ' ' + y + ' ' + z + ' ' + page, a = 'http://t.test/a', b = 'http://t.test/b';
+  const lines = out.replace(/ bad 0 *$/gm, '').split('\n').map(x => x.trimEnd()), has = (what, ...want) => { const w = want.filter(x => !lines.includes(x)); say(cpu + ' view: ' + what, !w.length, w.join(' | ') + '\n' + out.slice(-2500)); };
+  has('a finger takes the page along', p(2, 0, 400, 3, a)); has('it glides on and stops', '-1 -1 0 -1 GLIDE');
+  say(cpu + ' view: a finger stops it and opens nothing', /^-1 0 -1 STOPPED .*t.test\/a bad/m.test(out), out.slice(-2500));
+  has('Home, End and not beyond, page up, up', p(3, 0, 0, 3, a), p(4, 0, 13584, 3, a), p(5, 0, 13584, 3, a), p(6, 0, 11888, 3, a), p(7, 0, 11768, 3, a)); has('buttons Down and Up', p(8, 0, 13464, 3, a), p(9, 0, 11768, 3, a));
+  has('a link to a #part', p(10, 0, 6000, 3, a)); has('two fingers zoom, around the place between them', '87381 PINCHED', p(11, 100, 300, 4, a), p(12, 110, 300, 4, a), p(13, 0, 0, 2, a), p(14, 0, 0, 2, a), p('14b', 0, 400, 3, a));
+  has('a link, Back, and the place there', p(15, 0, 0, 3, b + 10), p(16, 0, 399, 3, a)); has('what went wrong, and on', '2 216 ' + p(17, 0, 0, 3, a), '0 ' + p(18, 0, 0, 3, a), '2 ' + p(19, 0, 0, 3, a));
+  has('an address from the keyboard', '760 ' + p(20, 0, 0, 3, a), 't.testx/Q TYPED', '0 ' + p(21, 0, 0, 3, 'https://t.testx/Q'), p(22, 0, 0, 3, a)); has('Close; the glass always shows what PAINT-TO draws', '-1 -1 LEFT 0');
+}
+if (require.main === module) Promise.all((process.argv.length > 2 ? process.argv.slice(2) : ['js', 'arm', 'x86']).map(c => Promise.all([test(c), c === 'x86' ? 0 : view(c)]).then(r => r[0]))).then(r => {
+  if (r.length > 1) say('all machines give the same pixels', r.every(x => x && x === r[0]));
+  console.log(bad ? bad + ' failed' : 'all passed'); process.exit(bad ? 1 : 0); });

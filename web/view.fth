@@ -1,0 +1,223 @@
+\ view.fth: a page in pixels, as layout.fth and paint.fth make it, for fingers and keys. After text.fth, whose pages,
+\ addresses and way back it uses.
+\   VIEWER ( xt -- )   shows the page we have, until Close. xt ( -- ) puts what VIEW-X VIEW-Y and SCALE say on the glass
+\   SHOW-CANVAS        is such a word: the CPU draws. tiles.fth has the one for a GPU
+\ One finger: scroll, or tap a link. Two: zoom. Keys: arrows, page up and down, Home, End; Backspace: back; g: an
+\ address; + and -: zoom; Esc, q: leave. The machine gives 'TOUCH 'IDLE 'HANDS and 'TO-GLASS, see canvas.fth in phone/web
+\ and web-os/sys.
+HEX  NATIVE-OFF
+438 CONSTANT GLASS-W   780 CONSTANT GLASS-H
+3 CONSTANT USUAL                   \ ZOOM to begin with: so the glass is 168 (360) of CSS's pixels wide
+VARIABLE VIEW-X   VARIABLE VIEW-Y  \ what of the page is in the upper left corner
+VARIABLE SCALE                     \ 10000 is 1; another only while two fingers zoom: glass = (page - VIEW) * SCALE
+VARIABLE MORE                      \ xt sets this if it has not finished: then it is called again at once
+VARIABLE PAGE#                     \ one more with each page, or if it is laid out anew at the same ZOOM
+VARIABLE BAR#                      \ one more if the bar looks different; maybe BAR-H is another then too
+VARIABLE 'SHOW
+VARIABLE 'TOUCH                    \ ( -- n ) that many fingers, at TOUCHES
+CREATE TOUCHES 0 , 0 , 0 , 0 ,     \ x y x y
+VARIABLE 'IDLE                     \ ( -- ) what has to go on meanwhile
+VARIABLE 'HANDS                    \ ( xt -- ) runs it while the fingers are ours
+: NO-FINGERS 0 ;   ' NO-FINGERS 'TOUCH !   : NOTHING ;   ' NOTHING 'IDLE !   ' EXECUTE 'HANDS !
+VARIABLE LEAVING
+
+\ --- the bar at the bottom: buttons, above them what is loading or went wrong; or a keyboard for an address ---
+VARIABLE NOTICE                    \ 0, 1: loading HINT, 2: NOTE
+VARIABLE TYPING                    \ is it the keyboard?
+VARIABLE HINT   VARIABLE HINT#
+90 CONSTANT BUTTONS-H   48 CONSTANT NOTICE-H   78 CONSTANT FIELD-H   80 CONSTANT KEY-H
+FIELD-H KEY-H 5 * + CONSTANT BAR-MOST
+: BAR-H     ( -- n ) TYPING @ IF BAR-MOST ELSE BUTTONS-H NOTICE @ IF NOTICE-H + THEN THEN ;
+: CHANGED-BAR ( -- ) 1 BAR# +! ;
+: NOTICE!   ( n -- ) NOTICE ! CHANGED-BAR ;
+NATIVE-ON
+: INKED     ( x y w h color -- ) INK! FILL-AREA ;
+: WRITE-ON  ( a u x y size color -- )
+  INK! R-SIZE ! R-Y ! R-X ! 0 R-FACE !
+  FOR COUNT DUP 0 R-SIZE @ GLYPH-OF LETTER  0 R-SIZE @ ADVANCE R-X +! NEXT DROP ;
+VARIABLE LONG   VARIABLE C-X   VARIABLE C-Y   VARIABLE C-W   VARIABLE C-SIZE
+: LENGTH    ( a u size -- w )
+  C-SIZE !  0 LONG !  FOR COUNT 0 C-SIZE @ ADVANCE LONG +! NEXT DROP  LONG @ ;
+: CENTERED  ( a u x y w size -- ) \ black
+  C-SIZE ! C-W ! C-Y ! C-X !
+  2DUP C-SIZE @ LENGTH C-W @ SWAP - 2 / C-X @ +  C-Y @ C-SIZE @ 0 WRITE-ON ;
+: BUTTON    ( a u i -- ) \ one of five
+  D8 *  BAR-H BUTTONS-H - 30 + D8 28 CENTERED ;
+: BUTTONS-ON ( -- )
+  0 BAR-H BUTTONS-H - GLASS-W BUTTONS-H F2F2F2 INKED  0 BAR-H BUTTONS-H - GLASS-W 2 AAAAAA INKED
+  S" Back" 0 BUTTON S" Address" 1 BUTTON S" Up" 2 BUTTON S" Down" 3 BUTTON S" Close" 4 BUTTON
+  NOTICE @ 0= IF EXIT THEN
+  0 0 GLASS-W NOTICE-H NOTICE @ 1 = IF 2060A0 ELSE B02020 THEN INKED
+  NOTICE @ 1 = IF S" Loading " HINT @ HINT# @ ELSE NOTE @ NOTE# @ NEW-ADDRESS NEW-ADDRESS# @ THEN
+  2SWAP 14 C 24 FFFFFF WRITE-ON  R-X @ 14 + C 24 FFFFFF WRITE-ON ;
+VARIABLE SHIFTED
+: KEYS-AT   ( -- a ) \ 4 rows of 10
+  SHIFTED @ IF S" !@#$%^&*()QWERTYUIOPASDFGHJKL_ZXCVBNM?=+" ELSE S" 1234567890qwertyuiopasdfghjkl-zxcvbnm./:" THEN DROP ;
+VARIABLE TYPED-N                   \ letters at TYPED-ADDRESS
+: FIELD     ( -- ) \ its end, if it is too long
+  0 0 GLASS-W FIELD-H FFFFFF INKED
+  TYPED-ADDRESS TYPED-N @ 2DUP 30 LENGTH  GLASS-W 30 - SWAP - 18 MIN 20 30 0 WRITE-ON  R-X @ 2 + 1C 4 40 2060A0 INKED
+  TYPED-N @ 0= IF S" Address" 28 20 30 AAAAAA WRITE-ON THEN ;
+: KEY-FACE  ( x y w -- ) >R 5 + SWAP 5 + SWAP R> A - KEY-H A - FFFFFF INKED ;
+: WIDE-KEY  ( a u i -- ) D8 * FIELD-H KEY-H 4 * +  2DUP D8 KEY-FACE  24 + D8 28 CENTERED ;
+: LETTER-KEY ( i -- )
+  DUP KEYS-AT + 1 ROT  A U/MOD KEY-H * FIELD-H + SWAP 6C * SWAP                   ( a u x y )
+  2DUP 6C KEY-FACE  20 + 6C 34 CENTERED ;
+: KEYBOARD  ( -- )
+  0 0 GLASS-W BAR-H C8CCD4 INKED  FIELD  28 FOR R@ 1- LETTER-KEY NEXT
+  S" Cancel" 0 WIDE-KEY S" Shift" 1 WIDE-KEY S" .com" 2 WIDE-KEY S" Delete" 3 WIDE-KEY S" Go" 4 WIDE-KEY ;
+: PAINT-BAR ( a line -- ) \ as PAINT-TO does it; GLASS-W wide, BAR-H high
+  BOX-LINE ! TO !  GLASS-W ALL-W !  BAR-H ALL-H !  0 AT-X !  0 AT-Y !
+  TYPING @ IF KEYBOARD ELSE BUTTONS-ON THEN ;
+
+\ --- canvas: the lines of the page on the glass lie in a ring, so that scrolling paints only the new ones. Line y is
+\ at y modulo its height; behind it is the bar, and both together are as high as the glass ---
+2000000 CONSTANT RING   GLASS-W 4 * CONSTANT RING-LINE
+VARIABLE R-TOP   VARIABLE R-END    \ what of the page is in it
+VARIABLE R-PAGE  VARIABLE R-ZOOM   VARIABLE R-X0   VARIABLE R-H   VARIABLE R-BAR            \ and of which
+VARIABLE 'TO-GLASS                 \ ( -- ) shows all of ROW-AT
+' NOTHING 'TO-GLASS !
+VARIABLE PAINTED                   \ ticks it took to paint
+: SEEN-H    ( -- n ) GLASS-H BAR-H - ;
+: RING-AT   ( y -- a ) R-H @ MOD RING-LINE * RING + ;
+: ROW-AT    ( row of the glass -- a ) DUP R-H @ < IF VIEW-Y @ + RING-AT ELSE RING-LINE * RING + THEN ;
+: ROWS-ON   ( y h -- ) \ not across the end of the ring
+  OVER RING-AT ROT ROT >R >R  RING-LINE GLASS-W R> R> SWAP VIEW-X @ SWAP PAINT-TO ;
+: STRIP-ON  ( y h -- )
+  OVER R-H @ MOD R-H @ SWAP - 2DUP > IF                           ( y h first )
+    >R OVER R@ ROWS-ON  R@ - SWAP R> + SWAP ELSE DROP THEN  ?DUP IF ROWS-ON ELSE DROP THEN ;
+: SAME!     ( n a -- f ) DUP @ >R OVER SWAP ! R> = ;
+: FILL-RING ( -- )
+  PAGE# @ R-PAGE SAME!  ZOOM @ R-ZOOM SAME! AND  VIEW-X @ R-X0 SAME! AND  SEEN-H R-H SAME! AND
+  VIEW-Y @ R-END @ < AND  VIEW-Y @ R-H @ + R-TOP @ > AND IF
+    VIEW-Y @ R-TOP @ < IF VIEW-Y @ R-TOP @ OVER - STRIP-ON THEN
+    VIEW-Y @ R-H @ + DUP R-END @ > IF R-END @ SWAP OVER - STRIP-ON ELSE DROP THEN
+  ELSE VIEW-Y @ R-H @ STRIP-ON THEN
+  VIEW-Y @ DUP R-TOP ! R-H @ + R-END ! ;
+: SHOW-CANVAS ( -- ) \ while two fingers zoom the picture stays as it is
+  0 MORE !  SCALE @ 10000 = 0= IF EXIT THEN
+  TICKS  FILL-RING  BAR# @ R-BAR SAME! 0= IF R-H @ RING-LINE * RING + RING-LINE PAINT-BAR THEN
+  TICKS SWAP - PAINTED !  'TO-GLASS @ EXECUTE ;
+NATIVE-OFF
+
+\ --- where we are ---
+: LAST-Y    ( -- y ) PAGE-H SEEN-H - 0 MAX ;
+: KEEP-IN   ( -- ) VIEW-Y @ LAST-Y MIN 0 MAX VIEW-Y !  VIEW-X @ PAGE-W GLASS-W - 0 MAX MIN 0 MAX VIEW-X ! ;
+: BY        ( x y -- ) VIEW-Y +! VIEW-X +! KEEP-IN ;
+: LAY       ( -- ) GLASS-W USUAL / LAYOUT ;
+VARIABLE 'SHEETS                   \ ( -- ) gets the style sheets that the page links to: SHEETS of get.fth, if it is there
+: SHEETS?   ( -- ) S" AT-HAND" FIND IF S" SHEETS" FIND 4 + @ ELSE ['] NOTHING THEN 'SHEETS ! ;   SHEETS?   \ css.fth has a SHEETS too
+: LAY-NEW   ( -- ) 'SHEETS @ EXECUTE LAY ;
+: ARRIVED   ( y -- ) 1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
+: TARGET-Y  ( -- y ) TARGET @ ?DUP IF NODE-Y ELSE 0 THEN ;
+: SHOW-NOW  ( -- ) BEGIN 'SHOW @ EXECUTE MORE @ 0= UNTIL ;
+: ANEW      ( ok? -- ) \ after OPEN-URL: another page, or the same one and what went wrong
+  DUP IF 0 ELSE 2 THEN NOTICE!  LAY-NEW  IF TARGET-Y ELSE TOP-LINE @ ZOOM @ * THEN ARRIVED ;
+: LEAVE-HERE ( url u -- url u ) \ the place on the page is kept for the way back, in CSS's pixels
+  VIEW-Y @ ZOOM @ / TOP-LINE !  2DUP HINT# ! HINT !  1 NOTICE! SHOW-NOW ;
+: NODE-URL  ( node -- url u | 0 0 )
+  S" href" ATTR-OF IF TO-HREF BASE-URL BASE-URL# @ 2SWAP URL-JOIN ELSE 0 0 THEN ;
+: HERE?     ( url u -- url u f ) \ is it a place on this page? As in TO-LINK
+  U-HASH @ U-END @ < DUP IF DROP
+    URL-BUF U-HASH @ OVER -  PAGE-ADDRESS OVER + S" #" TO-ANY PAGE-ADDRESS DROP SWAP OVER -
+    ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN THEN ;
+: FOLLOW    ( node -- )
+  NODE-URL DUP 0= IF 2DROP 0 NEW-ADDRESS# ! S" a bad address" NOTE# ! NOTE ! 2 NOTICE! EXIT THEN
+  HERE? IF 2DROP URL-HASH AIM-AT TARGET-Y VIEW-Y ! KEEP-IN 0 NOTICE! EXIT THEN
+  LEAVE-HERE OPEN-URL ANEW ;
+: GO-BACK   ( -- )
+  0 NOTICE!  THE-PAGE @ DUP NO-PAGE = IF DROP EXIT THEN  @ IF BACK-PAGE LAY-NEW TOP-LINE @ ZOOM @ * ARRIVED THEN ;
+: ASK       ( -- ) 0 TYPED-N ! 0 SHIFTED ! 0 NOTICE ! 1 TYPING ! CHANGED-BAR ;
+: ASKED     ( -- ) 0 TYPING ! CHANGED-BAR KEEP-IN ;
+: GO-TYPED  ( -- ) ASKED TYPED-ADDRESS TYPED-N @ DUP IF LEAVE-HERE OPEN-TYPED ANEW ELSE 2DROP THEN ;
+: BY-PAGE   ( n -- ) SEEN-H 50 - * 0 SWAP BY ;
+
+\ --- zoom: SCALE goes into ZOOM, and what was at P-X P-Y on the page stays at FX FY on the glass ---
+VARIABLE P-X   VARIABLE P-Y
+VARIABLE FX   VARIABLE FY          \ where a finger was, or the place between two
+: PINCH-OFF ( -- ) \ the page is laid out for the new size; ZOOM is whole
+  ZOOM @ DUP SCALE @ * 8000 + 10 RSHIFT  10000 SCALE !             ( old new )
+  2DUP = 0= IF DUP ZOOM ! LAY THEN
+  2DUP P-X @ * SWAP / FX @ - VIEW-X !  P-Y @ * SWAP / FY @ - VIEW-Y !  KEEP-IN ;
+: ZOOM-BY   ( n -- ) \ in the middle
+  GLASS-W 2 / DUP FX ! VIEW-X @ + P-X !  SEEN-H 2 / DUP FY ! VIEW-Y @ + P-Y !
+  ZOOM @ + 2 MAX 9 MIN 10 LSHIFT ZOOM @ / 1+ SCALE !  PINCH-OFF ;
+
+\ --- keys ---
+: TYPED     ( c -- )
+  DUP D = OVER A = OR IF DROP GO-TYPED EXIT THEN  DUP 1B = IF DROP ASKED EXIT THEN
+  DUP 8 = OVER 7F = OR IF DROP TYPED-N @ 1- 0 MAX TYPED-N ! ELSE
+    DUP 20 7F WITHIN TYPED-N @ FF < AND IF TYPED-ADDRESS TYPED-N @ + C! 1 TYPED-N +! ELSE DROP THEN THEN CHANGED-BAR ;
+: DO-KEY    ( c -- )
+  TYPING @ IF TYPED EXIT THEN
+  DUP C8 = OVER 6B = OR IF 0 -78 BY THEN           DUP D0 = OVER 6A = OR IF 0 78 BY THEN
+  DUP C9 = OVER 62 = OR IF -1 BY-PAGE THEN         DUP D1 = OVER 20 = OR IF 1 BY-PAGE THEN
+  DUP C7 = IF 0 VIEW-Y ! THEN                      DUP CF = IF LAST-Y VIEW-Y ! THEN
+  DUP 8 = OVER 7F = OR OVER CB = OR IF GO-BACK THEN
+  DUP 67 = IF ASK THEN                             DUP 2B = IF 1 ZOOM-BY THEN  DUP 2D = IF -1 ZOOM-BY THEN
+  DUP 1B = OVER 71 = OR OVER C4 = OR SWAP F = OR IF -1 LEAVING ! THEN ;
+
+\ --- fingers ---
+CREATE BUTTON-CODES 8 C, 67 C, C9 C, D1 C, 1B C, ALIGN
+: TAP-KEYS  ( x y -- )
+  FIELD-H - DUP 0< IF 2DROP EXIT THEN  KEY-H / 4 MIN DUP 4 < IF A * SWAP 6C / + KEYS-AT + C@ TYPED EXIT THEN
+  DROP D8 /  DUP 0= IF 1B TYPED THEN  DUP 1 = IF SHIFTED @ 0= SHIFTED ! CHANGED-BAR THEN
+  DUP 2 = IF 2E TYPED 63 TYPED 6F TYPED 6D TYPED THEN  DUP 3 = IF 8 TYPED THEN  4 = IF D TYPED THEN ;
+: TAP-BAR   ( x y -- ) \ y from its top
+  TYPING @ IF TAP-KEYS EXIT THEN
+  BAR-H BUTTONS-H - < IF DROP 0 NOTICE! KEEP-IN EXIT THEN  D8 / 4 MIN BUTTON-CODES + C@ DO-KEY ;
+CREATE AROUND                      \ a finger is wider than a letter: x y
+  0 , 0 , 0 , -C , 0 , C , -C , 0 , C , 0 , 0 , -18 , 0 , 18 , -18 , 0 , 18 , 0 , -18 , -18 , 18 , -18 , -18 , 18 , 18 , 18 ,
+: LINK-NEAR ( x y -- node | 0 )
+  D FOR  2DUP D R@ - 8 * AROUND + DUP @ >R 4 + @ + SWAP R> + SWAP
+    LINK-AT-XY ?DUP IF R> DROP NIP NIP EXIT THEN NEXT 2DROP 0 ;
+: TAP       ( x y -- )
+  DUP SEEN-H < 0= IF SEEN-H - TAP-BAR EXIT THEN
+  TYPING @ IF 2DROP ASKED EXIT THEN
+  VIEW-Y @ + SWAP VIEW-X @ + SWAP LINK-NEAR ?DUP IF FOLLOW THEN ;
+VARIABLE HELD                      \ 0 nobody, 1 may be a tap, 2 takes the page along, 3 two fingers, 4 is done
+VARIABLE SPEED                     \ up the page, pixels a second, when it goes up
+VARIABLE WHEN                      \ it moved last
+VARIABLE REST                      \ 1/1000 of pixels still to go
+: MSEC      ( ticks -- n ) TICKS SWAP - HZ 3E8 / / 1 MAX 64 MIN ;
+: XY        ( i -- n ) 4 * TOUCHES + @ ;
+: START     ( -- ) 0 XY FX ! 1 XY FY !  TICKS WHEN !
+  SPEED @ 0= IF 1 ELSE 4 THEN  1 XY SEEN-H < 0= IF DROP 1 THEN  HELD !  0 SPEED ! ; \ one that stops the page is no tap
+: FAR?      ( -- f ) 0 XY FX @ - ABS  1 XY FY @ - ABS MAX 18 > ;
+: DRAG      ( -- )
+  FX @ 0 XY - FY @ 1 XY -  2DUP OR 0= IF 2DROP WHEN @ MSEC 50 > IF 0 SPEED ! THEN EXIT THEN
+  DUP 3E8 * WHEN @ MSEC / SPEED @ + 2 / SPEED !  TICKS WHEN !
+  BY  0 XY FX ! 1 XY FY ! ;
+: GLIDE     ( -- )
+  SPEED @ 0= HELD @ OR IF EXIT THEN
+  WHEN @ MSEC  TICKS WHEN !  DUP SPEED @ * REST @ +  DUP 3E8 / SWAP OVER 3E8 * - REST !      ( ms pixels )
+  VIEW-Y @ >R  DUP 0 SWAP BY  VIEW-Y @ R> = AND IF 0 SPEED ! THEN                           \ the end of the page
+  SPEED @ * 190 / SPEED @ SWAP -  DUP ABS 28 < IF DROP 0 THEN SPEED ! ;
+VARIABLE P-APART                   \ how far two fingers were from each other when they came
+: APART     ( -- n ) 0 XY 2 XY - ABS  1 XY 3 XY - ABS  2DUP MAX ROT ROT MIN 3 * 8 / +  1 MAX ;     \ nearly
+: MID-X     ( -- x ) 0 XY 2 XY + 2 / ;
+: MID-Y     ( -- y ) 1 XY 3 XY + 2 / ;
+: PINCH-ON  ( -- ) APART P-APART !  VIEW-X @ MID-X + P-X !  VIEW-Y @ MID-Y + P-Y !  0 SPEED !  3 HELD ! ;
+: PINCH     ( -- )
+  MID-X FX ! MID-Y FY !  APART 10 LSHIFT P-APART @ /  20000 ZOOM @ / MAX 90000 ZOOM @ / MIN SCALE !
+  P-X @ FX @ 10 LSHIFT SCALE @ / - VIEW-X !  P-Y @ FY @ 10 LSHIFT SCALE @ / - VIEW-Y ! ;
+: LIFTED    ( -- )
+  HELD @ 0 HELD !  DUP 1 = IF FX @ FY @ TAP THEN
+  DUP 2 = IF WHEN @ MSEC 40 > IF 0 SPEED ! THEN  0 REST !  TICKS WHEN ! THEN  3 = IF PINCH-OFF THEN ;
+: ?MOVED    ( -- ) FAR? IF FY @ SEEN-H < IF 2 ELSE 4 THEN HELD !  0 XY FX ! 1 XY FY ! THEN ;
+: FINGERS?  ( -- )
+  'TOUCH @ EXECUTE  DUP 0= IF DROP HELD @ IF LIFTED THEN EXIT THEN
+  1 > IF HELD @ 3 = IF PINCH ELSE 1 XY 3 XY MAX SEEN-H < IF PINCH-ON ELSE 4 HELD ! THEN THEN EXIT THEN
+  HELD @  DUP 0= IF START THEN  DUP 1 = IF ?MOVED THEN  DUP 2 = IF DRAG THEN  3 = IF PINCH-OFF 4 HELD ! THEN ;
+
+\ --- the loop. The prompt over USB or the serial line lives in INKEY ---
+CREATE WATCHED VIEW-X , VIEW-Y , SCALE , ZOOM , PAGE# , BAR# ,   CREATE WAS 18 ALLOT       \ shown again if one changes
+: ?SHOW     ( -- )
+  MORE @  6 FOR R@ 1- 4 * DUP WATCHED + @ @ SWAP WAS + SAME! 0= OR NEXT  IF 'SHOW @ EXECUTE THEN ;
+: VIEW-LOOP ( -- )
+  BEGIN 'IDLE @ EXECUTE  FINGERS? GLIDE ?SHOW
+    INKEY ?DUP IF DUP 1B = IF DROP ESCAPED-KEY THEN DO-KEY THEN  LEAVING @ UNTIL ;
+: VIEWER    ( xt -- )
+  'SHOW !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED !  USUAL ZOOM !  HAVE-PAGE  NOTE# @ IF 2 ELSE 0 THEN NOTICE!
+  LAY-NEW TARGET-Y ARRIVED  -1 MORE !  ['] VIEW-LOOP 'HANDS @ EXECUTE  VIEW-Y @ ZOOM @ / TOP-LINE ! ;
+DECIMAL

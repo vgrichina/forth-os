@@ -78,15 +78,17 @@ CODE STITCHER
       n.x = -1;
       for (const m of body) if (!m.x) { m.x = 2; m.to = list[i + 1]; }
       return [n, ...body]; }); };
+  const long = new Set();                       /* not short: so nobody looks again and again */
   const short = (x, outer) => {
     const cells = native(x) ? text(x) ? 0 : at(x - 4) : x;
-    if (!cells || outer.includes(cells)) return;
+    if (!cells || long.has(cells) || outer.includes(cells)) return;
     let body;
     try { body = expand(cells, [...outer, cells]); } catch (e) { return; }     /* a text among the cells */
     let deep = 0;
-    return body.length < 40 && body.every(n => {
+    const ok = body.length < 40 && body.every(n => {
       deep += (n.x === 10) - (n.x === 11);
-      return deep >= (n.x === 12) && n.x !== cells && !own(n.x); }) && body; };
+      return deep >= (n.x === 12) && n.x !== cells && !own(n.x); });
+    return ok ? body : void long.add(cells); };
 
   J.text = (cells, xt, links) => {
     const list = expand(cells, [cells]), labels = [], blocks = [], names = [];
