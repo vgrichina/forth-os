@@ -1,4 +1,4 @@
-\ The rear camera, live. Nothing is stored. A tap ends it. It uses what the front one, camera.fth, is made of.
+\ The rear camera, live. Nothing is stored. Keys and taps as in camera.fth. It uses what the front one, camera.fth, is made of.
 \ A Sony IMX377, 2 x 2 pixels made one, then 2 x 2 colors made one: 1008 x 752 on the screen.
 \ What to type, the harmless first:
 \     REAR-ID?     the sensor's answer: 32
@@ -6,7 +6,7 @@
 \     REAR-WIRES?  packets from the sensor, and how many of them were damaged on the four wires
 \     REAR-SIZE?   bytes of a picture
 \     REAR-GLANCE  how bright it is, as numbers
-\     REAR         live until a key or a tap
+\     REAR         live
 \ There is no REAR-BARS?: no public source says how to ask this sensor for a pattern.
 \ The lens motor, its supply L23, the memory at 51 and the distance meter at 29 (7 bits) on the same bus
 \ are left alone: the lens stays where its springs hold it.
@@ -93,12 +93,12 @@ CREATE REAR-SETUP
   304510 ,                         \ black as the front sensor's, so that BLACK is right for both
   0 ,
 2418 CONSTANT REAR-FRAME
-VARIABLE REAR-LIGHT  10000 REAR-LIGHT !    \ lines that a pixel collects light, times the gain, 10 is 1
-: REAR-EXPOSE ( -- )               \ the gain is 800 / (800 - register), up to 22
-  REAR-LIGHT @ 40 MAX 320000 MIN DUP REAR-LIGHT !
-  DUP 4 RSHIFT REAR-FRAME 8 - MIN >R  R@ / 10 MAX 168 MIN  8000 SWAP / 800 SWAP -  REAR-FRAME R> -
-  1 302D REAR!                     \ these together
-  DUP FF AND 300B REAR!  8 RSHIFT 300C REAR!  DUP FF AND 3009 REAR!  8 RSHIFT 300A REAR!  0 302D REAR! ;
+VARIABLE REAR-LIGHT  10000 REAR-LIGHT !    \ see SHARE
+: REAR-HALF! ( n register -- ) OVER FF AND OVER REAR!  1+ SWAP 8 RSHIFT SWAP REAR! ;
+: REAR-EXPOSE ( -- )               \ the sensor counts the lines without light; its gain is 800 / (800 - register), up to 22
+  REAR-LIGHT @ REAR-FRAME 8 - 168 SHARE  1 302D REAR!      \ these together
+  LASTING @ 8 + REAR-FRAME MAX DUP 30F7 REAR-HALF!  LASTING @ - 300B REAR-HALF!
+  800 8000 EYE-LOUD @ / - 3009 REAR-HALF!  0 302D REAR! ;
 : REAR-START ( -- )
   REAR-ID 32 = S" This is no IMX377" ?EYE
   REAR-SETUP BEGIN DUP @ WHILE DUP @ DUP FF AND SWAP 8 RSHIFT DUP FFFF = IF DROP MS ELSE REAR! THEN 4 + REPEAT DROP
@@ -152,55 +152,87 @@ CREATE REAR-LANES  0 , 4 , 28 , 18 , 8 ,
   10268 CAM@ 1 AND IF 0 ELSE REAR# THEN REAR-RAM + PHYS  DUP REAR# FORGET-ALL ;
 \ Lines of red green red green .., then green blue green blue ..; two pixels are 3 bytes: upper 8 bits
 \ of each, then the lowest. A cell of four pixels makes one of the 1008 x 752 shown, 30 pixels and 8 lines from the edge
-\ What CELLS needs, simpler than camera.fth: 8 of the 12 bits, no averages over time
-4 CONSTANT BLACK                   \ what no light gives: 10 of 10 bits, see 4009, without the lowest two
-\ Colors: a byte to a byte, through a curve as screens want it, with more or less blue and red so
-\ that all is grey on average. TONES has a cell for each blue, each red, each sum of two greens.
-1000 BUFFER TONES
-100 BUFFER CURVE
-VARIABLE BLUE-GAIN   VARIABLE RED-GAIN   \ 100 is 1
-: CURVE!    ( -- )                 \ the root of n * FF
-  0 100 FOR  100 R@ - FF *  BEGIN OVER 1+ DUP * OVER > 0= WHILE SWAP 1+ SWAP REPEAT DROP
-    DUP 100 R@ - CURVE + C!  NEXT DROP  100 BLUE-GAIN !  100 RED-GAIN ! ;
-: TONE      ( n gain -- c ) SWAP BLACK - 0 MAX * 8 RSHIFT FF MIN CURVE + C@ ;
-: TONES!    ( -- )
-  100 FOR R@ 1-  DUP BLUE-GAIN @ TONE 10 LSHIFT FF000000 OR  OVER 4 * TONES + !
-    DUP RED-GAIN @ TONE  SWAP 4 * TONES 400 + + ! NEXT
-  200 FOR R@ 1-  DUP 1 RSHIFT 100 TONE 8 LSHIFT  SWAP 4 * TONES 800 + + ! NEXT ;
-: BALANCE   ( mean gain -- )       \ half of the way each time
-  >R  GREENS @ BLACK - 1 MAX 100 *  SWAP BLACK - 1 MAX /  80 MAX 400 MIN  R@ @ + 1 RSHIFT R> ! ;
 3F0 CONSTANT REAR-W   2F0 CONSTANT REAR-H
 : REAR-FIRST ( picture -- a ) REAR-PITCH 8 * + 2D + ;
+: FIRST-TEN  ( a -- n ) DUP C@ 2 LSHIFT  SWAP 2 + C@ 2 RSHIFT 3 AND OR BLACK - ;
+: SECOND-TEN ( a -- n ) DUP 1+ C@ 2 LSHIFT  SWAP 2 + C@ 6 RSHIFT OR BLACK - ;
 : REAR-MEANS ( picture -- )        \ 60 x 64 cells
-  REAR-FIRST  0 BLUES !  0 GREENS !  0 REDS !
-  3C FOR 40 FOR  DUP C@ REDS +!  DUP 1+ C@ GREENS +!  DUP REAR-PITCH + 1+ C@ BLUES +!  30 + NEXT
-  REAR-PITCH 18 * + C00 - NEXT DROP
-  BLUES @ F00 / BLUES !  GREENS @ F00 / GREENS !  REDS @ F00 / REDS ! ;
+  REAR-FIRST  LOOK-FRESH
+  3C FOR 40 FOR  DUP REAR-PITCH + SECOND-TEN  OVER SECOND-TEN  ROT DUP >R FIRST-TEN  LOOK-AT  R> 30 + NEXT
+  REAR-PITCH 18 * + C00 - NEXT DROP  LOOKED-AT ;
 : REAR-ADJUST ( picture -- )       \ as ADJUST
-  REAR-MEANS  BLUES @ BLUE-GAIN BALANCE  REDS @ RED-GAIN BALANCE  TONES!
-  REAR-LIGHT @ DUP 38 * GREENS @ BLACK - 1 MAX /  OVER 2* MIN  OVER 1 RSHIFT MAX
-  SWAP 2DUP - ABS OVER 8 / > IF DROP REAR-LIGHT ! REAR-EXPOSE ELSE 2DROP THEN ;
-\ ldp w3,w2,[x23],#8; ldr w1,[x23],#4; add x1,x20,x1; add x2,x20,x2; add x3,x20,x3; add x4,x20,x22;
-\ add x5,x4,#400; add x6,x4,#800; mov w7,#1008; 1: ldrb w9,[x1,#1]; ldrb w11,[x2,#1]; ldrb w8,[x1],#3;
-\ ldrb w10,[x2],#3; ldr w11,[x4,x11,lsl #2]; ldr w8,[x5,x8,lsl #2]; add w9,w9,w10; ldr w9,[x6,x9,lsl #2];
-\ orr w8,w8,w11; orr w8,w8,w9; str w8,[x3],#4; subs w7,w7,#1; b.ne 1b; ldr w22,[x23],#4   ( reds blues to tones -- )
+  REAR-MEANS  100 300 GREY BLUE-GAIN BALANCE  120 380 GREY 8 + RED-GAIN BALANCE
+  REAR-LIGHT @ REAR-FRAME 8 - 168 MOST RELIGHT  DUP REAR-LIGHT @ = IF DROP ELSE REAR-LIGHT ! REAR-EXPOSE THEN ;
+: REAR-AFRESH ( -- ) 1C0 BLUE-GAIN !  200 RED-GAIN !  -1 EYE-FRESH ! ;
+\ For CELLS: 0 black, gains of red, green, blue, 1000 is 1; 8 where the curve begins, A how soon colors are full, C noise
+\ and how much less in full light; 10 how much color: an IMX378's, the next newer sensor, at 4500 K (libcamera, BSD);
+\ 1C least part of the difference; 20 the curve. See KINDS and FILM
+30 BUFFER REAR-FILM
+CREATE REAR-COLORS  1785 , -2D8 ,  -5DB , -862 ,  -91 , 19A4 ,
+REAR-RAM A00000 + PHYS CONSTANT REAR-KNOWN   \ averages over time, 17A0 bytes a line; out of the VFE's reach
+: REAR-FILM! ( -- )
+  OURS! OURS* 1 RSHIFT DUP 3 * 2 RSHIFT PAIR REAR-FILM C + !
+  200  RED-GAIN @ OURS* 4 LSHIFT PAIR REAR-FILM !  OURS @ 4 LSHIFT  BLUE-GAIN @ OURS* 4 LSHIFT PAIR REAR-FILM 4 + !
+  7DFF  7 FULL-AT PAIR REAR-FILM 8 + !  REAR-COLORS REAR-FILM 10 + COLORS!
+  EYE-FRESH @ IF 7FFF ELSE 1000 THEN REAR-FILM 1C + !  0 EYE-FRESH !  FILM 40 + REAR-FILM 20 + 8 MOVE ;
+\ 16 cells at a time, as on a line: black, gains, less color in the dark, color, the first curve, average, the second.
+\ ldp w5,w3,[x23],#8; ldp w2,w1,[x23],#8; add x1,x20,x1 .. add x3,x20,x3; add x5,x20,x5; add x4,x20,x22;
+\ ldp q12,q13,[x4]; ldr q15,[x4,#32]; movi v31,#0; dup v28,v12.h[0]; dup v27,v12.h[4]; dup v29,v12.h[5];
+\ mvni v26,#128,lsl #8; dup v10,v12.h[6]; dup v11,v13.h[6]; movi v14.16b,#15; mov w7,#63;
+\ 1: ld3 {v0.16b-v2.16b},[x1],#48; ld3 {v3.16b-v5.16b},[x2],#48; and v6.16b,v2.16b,v14.16b; ushr v7.16b,v2.16b,#4;
+\ and v8.16b,v5.16b,v14.16b; ushr v9.16b,v5.16b,#4; EIGHT to v18 v20 v22; EIGHT with ushll2 to v19 v21 v23;
+\ ldp q0,q1,[x5]; ldp q2,q3,[x5,#32]; ldp q4,q5,[x5,#64]; sqsub v18,v18,v0 .. sqsub v23,v23,v5; for v16 of v18 v20 v22 v2
+\ and for v17 of v19 v21 v23 v3: shadd v,a,c; shadd v,v,b; rev32 v24,v; shadd v,v,v24; rev64 v24.4s,v.4s;
+\   shadd v,v,v24; sqabs v,v    how much four cells together differ; sqrdmulh v24,d,v12.h[7]; sub v24,v10,v24;
+\   uqsub v,v,v24; sqshl v,v,#4; smax v,v,v11; then sqrdmulh v18,v18,v16; add v18,v18,v0 .. sqrdmulh v23,v23,v17; add v23,v23,v5;
+\ stp q18,q19,[x5],#32; stp q20,q21,[x5],#32; stp q22,q23,[x5],#32; TONE v18 .. v23 with v24 v25, see PAINT-LINE;
+\ sqrshrun v16.8b,v18,#7; sqrshrun2 v16.16b,v19,#7; so v17 of v20 v21, v18 of v22 v23; movi v19.16b,#255;
+\ st4 {v16.16b-v19.16b},[x3],#64; subs w7,w7,#1; b.ne 1b; ldr w22,[x23],#4
+\ EIGHT: ushll v16,v0.8b,#7; ushll v30,v6.8b,#3; orr v16,v16,v30; so v17 of v1 v7, v24 of v3 v8, v25 of v4 v9;
+\   uhadd v17,v17,v24; for v16 v17 v25 and n 1 2 3: uqsub v,v,v28; sqrdmulh v,v,v12.h[n]; sqshl v,v,#3;
+\   sqshl v30,v17,v29; sqsub v16,v16,v17; sqsub v25,v25,v17; sqrdmulh v16,v16,v30; sqrdmulh v25,v25,v30;
+\   COLOR as in PAINT-LINE, of v16 v25 v17; for each: smax v,v,v31; uqsub v,v27,v; then the curve as in LEARN-LINE
+\ ( reds blues to known film -- )
 CODE CELLS
-  28C10AE3 B84046E1 8B010281 8B020282 8B030283 8B160284 91100085 91200086 52807E07 39400429 3940044B 38403428
-  3840344A B86B788B B86878A8 0B0A0129 B86978C9 2A0B0108 2A090108 B8004468 710004E7 54FFFE81 B84046F6 ;
+  28C10EE5 28C106E2 8B010281 8B020282 8B030283 8B050285 8B160284 AD40348C 3DC0088F 4F00841F 4E02059C 4E12059B
+  4E16059D 6F04A41A 4E1A058A 4E1A05AB 4F00E5EE 528007E7 4CDF4020 4CDF4043 4E2E1C46 6F0C0447 4E2E1CA8 6F0C04A9
+  2F0FA410 2F0BA4DE 4EBE1E10 2F0FA431 2F0BA4FE 4EBE1E31 2F0FA478 2F0BA51E 4EBE1F18 2F0FA499 2F0BA53E 4EBE1F39
+  6E780631 6E7C2E10 4F5CD210 4F137610 6E7C2E31 4F6CD231 4F137631 6E7C2F39 4F7CD339 4F137739 4E7D4E3E 4E712E10
+  4E712F39 6E7EB610 6E7EB739 4F4DD212 4F5DD33E 4E7E0E52 4F137652 4E710E52 4F6DD214 4F7DD33E 4E7E0E94 4F137694
+  4E710E94 4F4DDA16 4F5DDB3E 4E7E0ED6 4F1376D6 4E710ED6 4E7F6652 6E722F72 4F4FD25E 6E7E8758 6E72B652 4F5FD25E
+  6E7E8718 6E72B652 6E72B652 4F6FD25E 6E7E8718 6E72B652 6E72B652 4F7FD25E 4E7E2F12 4E7F6694 6E742F74 4F4FD29E
+  6E7E8758 6E74B694 4F5FD29E 6E7E8718 6E74B694 6E74B694 4F6FD29E 6E7E8718 6E74B694 6E74B694 4F7FD29E 4E7E2F14
+  4E7F66D6 6E762F76 4F4FD2DE 6E7E8758 6E76B6D6 4F5FD2DE 6E7E8718 6E76B6D6 6E76B6D6 4F6FD2DE 6E7E8718 6E76B6D6
+  6E76B6D6 4F7FD2DE 4E7E2F16 6F0FA410 6F0BA4DE 4EBE1E10 6F0FA431 6F0BA4FE 4EBE1E31 6F0FA478 6F0BA51E 4EBE1F18
+  6F0FA499 6F0BA53E 4EBE1F39 6E780631 6E7C2E10 4F5CD210 4F137610 6E7C2E31 4F6CD231 4F137631 6E7C2F39 4F7CD339
+  4F137739 4E7D4E3E 4E712E10 4E712F39 6E7EB610 6E7EB739 4F4DD213 4F5DD33E 4E7E0E73 4F137673 4E710E73 4F6DD215
+  4F7DD33E 4E7E0EB5 4F1376B5 4E710EB5 4F4DDA17 4F5DDB3E 4E7E0EF7 4F1376F7 4E710EF7 4E7F6673 6E732F73 4F4FD27E
+  6E7E8758 6E73B673 4F5FD27E 6E7E8718 6E73B673 6E73B673 4F6FD27E 6E7E8718 6E73B673 6E73B673 4F7FD27E 4E7E2F13
+  4E7F66B5 6E752F75 4F4FD2BE 6E7E8758 6E75B6B5 4F5FD2BE 6E7E8718 6E75B6B5 6E75B6B5 4F6FD2BE 6E7E8718 6E75B6B5
+  6E75B6B5 4F7FD2BE 4E7E2F15 4E7F66F7 6E772F77 4F4FD2FE 6E7E8758 6E77B6F7 4F5FD2FE 6E7E8718 6E77B6F7 6E77B6F7
+  4F6FD2FE 6E7E8718 6E77B6F7 6E77B6F7 4F7FD2FE 4E7E2F17 AD4004A0 AD410CA2 AD4214A4 4E602E52 4E612E73 4E622E94
+  4E632EB5 4E642ED6 4E652EF7 4E760650 4E740610 6E600A18 4E780610 4EA00A18 4E780610 4E607A10 4F7CD858 6E788558
+  6E782E10 4F147610 4E6B6610 4E770671 4E750631 6E600A38 4E780631 4EA00A38 4E780631 4E607A31 4F7CD878 6E788558
+  6E782E31 4F147631 4E6B6631 6E70B652 4E608652 6E71B673 4E618673 6E70B694 4E628694 6E71B6B5 4E6386B5 6E70B6D6
+  4E6486D6 6E71B6F7 4E6586F7 AC814CB2 AC8154B4 AC815CB6 6E72B658 6E72B719 6E798718 4F1F1712 6E73B678 6E73B719
+  6E798718 4F1F1713 6E74B698 6E74B719 6E798718 4F1F1714 6E75B6B8 6E75B719 6E798718 4F1F1715 6E76B6D8 6E76B719
+  6E798718 4F1F1716 6E77B6F8 6E77B719 6E798718 4F1F1717 2F098E50 6F098E70 2F098E91 6F098EB1 2F098ED2 6F098EF2
+  4F07E7F3 4C9F0070 710004E7 54FFDF61 B84046F6 ;
 : REAR-DEVELOP ( picture to -- )
-  SWAP REAR-FIRST SWAP  REAR-H FOR
-    2DUP OVER REAR-PITCH + SWAP TONES CELLS  REAR-W 4 * +  SWAP REAR-PITCH 2* + SWAP NEXT 2DROP ;
+  VECTORS-ON REAR-FILM!  SWAP REAR-FIRST SWAP  REAR-H FOR
+    2DUP OVER REAR-PITCH + SWAP  REAR-H R@ - 17A0 * REAR-KNOWN + REAR-FILM CELLS
+    REAR-W 4 * +  SWAP REAR-PITCH 2* + SWAP NEXT 2DROP ;
 
 \ --- on the screen ---
-: SHOW-REAR ( -- )
-  0 CLEAR  -1 BACKS  EYE-SHOWN REAR-W REAR-H TEXTURE  CORNERS 6 TRIANGLES  NEXT-SHOWN S" The GPU" ?EYE ;
+: SHOW-REAR ( -- ) EYE-SHOWN REAR-W REAR-H SHOW-PICTURE ;
 : REAR-WATCH ( -- )
   0 EYE-SHOWS !  BEGIN
     REAR-NEXT  EYE-SHOWS @ 3 AND 0= IF DUP REAR-ADJUST THEN  EYE-SHOWN REAR-DEVELOP SHOW-REAR
-  1 EYE-SHOWS +!  INKEY UNTIL ;
+  1 EYE-SHOWS +!  EYE-ENDS? UNTIL ;
 : REAR-LIVE. ( -- ) 0 REAR-ON REAR-WATCH ;
 : REAR-LIVE ( -- ) ['] REAR-LIVE. REAR-THEN-OFF ;
-: REAR      ( -- ) GPU-OPEN S" The GPU does not start" ?EYE  CURVE! EYE-CORNERS  ['] REAR-LIVE OWN ;
+: REAR      ( -- ) GPU-OPEN S" The GPU does not start" ?EYE  REAR-AFRESH EYE-CORNERS SIGN-CORNERS EYE-SIGN!
+  ['] REAR-LIVE OWN  EYE-SAYS ;
 
 \ --- trying it, step by step; only numbers ---
 : REAR-ID.  ( -- ) CSI-ON REAR-CLOCKS REAR-WAKE REAR-ID U. ;
@@ -224,9 +256,9 @@ CODE CELLS
   0 REAR-ON  REAR-NEXT DROP  REAR-RAM PHYS PAINT  REAR-RAM REAR# + PHYS PAINT
   4 FOR REAR-NEXT DROP NEXT  REAR-NEXT EXTENT U.  REAR-NEXT EXTENT U. ;
 : REAR-SIZE? ( -- ) ['] REAR-SIZE. REAR-THEN-OFF ;
-: REAR-GLANCE. ( -- )              \ average blue, green, red; the light; times the bus was too slow
-  CURVE!  0 EYE-LOST !  0 REAR-ON  20 FOR REAR-NEXT R@ 3 AND IF DROP ELSE REAR-ADJUST THEN NEXT
-  REAR-NEXT REAR-MEANS  BLUES @ U. GREENS @ U. REDS @ U. CR REAR-LIGHT @ U. EYE-LOST @ U. ;
+: REAR-GLANCE. ( -- )              \ see .LIGHT
+  REAR-AFRESH  0 EYE-LOST !  0 REAR-ON  40 FOR REAR-NEXT R@ 3 AND IF DROP ELSE REAR-ADJUST THEN NEXT
+  REAR-NEXT REAR-MEANS  REAR-LIGHT @ .LIGHT ;
 : REAR-GLANCE ( -- ) ['] REAR-GLANCE. REAR-THEN-OFF ;
 NATIVE-OFF
 0 ECHO !  REAR
