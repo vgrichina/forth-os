@@ -11,6 +11,9 @@ forth-os on a Nexus 5X
   compass.fth   a compass: turn it in a figure of eight first, so it learns
   hardware.fth  every part of the phone, what works, and buttons to try it; also
                 the brightness of the display and the volume
+  voice.fth     voice notes: the red button records and stops, a tap on a note plays
+                it, DEL twice deletes it. A restart loses them: fetch them before
+                with tools/get.js
   sensors.fth   all the phone feels: tilt, magnetism, height, light, battery
   cube.fth      drawn by the GPU
   doom.fth      left half walks, right half fires, buttons at the right edge

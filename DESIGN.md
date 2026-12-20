@@ -403,6 +403,11 @@ GAIN 3C, seven steps under 04; what a step is in dB we do not know. TONE is half
 LOUD can not go above 0. SPEAKER-ON writes the stock limits of the amplifier and reads them back
 before it switches on. Nothing louder than LOUD -10, GAIN 3C has been tried.
 
+`voice.fth` gives programs the microphone at 16 kHz: 207 weights, 69 dB down from 8 kHz on, DC removed, the gain found by
+itself. `' WORD VOICE-ON`, then VOICE-DO calls WORD ( a n -- ) with 1024 samples at a time; SPEAK is the way back.
+`phone/voice.fth` keeps notes with it as /notes/NOTEnn.WAV, 2:11 at most. The microphone is on only while it records.
+`test/voice.js` plays the ADSP.
+
 `mic.fth` hears whether it works: `3 MIC-ON .  1F4 RECORD .  0 1F4 LEVEL . .  370 0 1F4 STRENGTH .
 MIC-OFF`, with the sound on. 1 is the microphone for calls, 3 the one for hands-free. Since the phone
 lies among people, it records 5 seconds at most, only during a test, and gives out only a level and the

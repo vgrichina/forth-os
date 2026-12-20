@@ -71,7 +71,7 @@ Drivers load one by one and may fail without taking the prompt along: see [SAFE-
 
 The same commander as on the PC, with a disk in memory. Tap a file to select it and again to
 open it: a beer, a music tracker, a march, a ball to roll, a cube, a compass, a monitor for the sensors, a page that shows
-and tries every part of the phone, the front camera, a ray tracer that shares its work among four CPU cores, snake, rogue,
+and tries every part of the phone, both cameras, a voice recorder, a ray tracer that shares its work among four CPU cores, snake, rogue,
 the games and demos of the PC, and Doom and Quake if
 `build/doom1.wad` and `build/quake/pak0.pak` are there. The volume keys
 show the keyboard. What you save is gone after a restart.
