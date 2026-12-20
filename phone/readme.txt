@@ -11,6 +11,7 @@ forth-os on a Nexus 5X
   compass.fth   a compass: turn it in a figure of eight first, so it learns
   hardware.fth  every part of the phone, what works, and buttons to try it; also
                 the brightness of the display and the volume
+  say.fth       type something, the phone says it, like a robot
   voice.fth     voice notes: the red button records and stops, a tap on a note plays
                 it, DEL twice deletes it. A restart loses them: fetch them before
                 with tools/get.js
@@ -26,6 +27,8 @@ forth-os on a Nexus 5X
   paint.fth     draw with a finger
   orbs.fth      a ray tracer at work
   wifi.fth      choose a network, type its password, read web pages as text
+  time.fth      gets the date and time from three servers on the net. Then the clock at
+                the top and new files have it. 60 TIME-ZONE: one hour east of UTC
 
   Not tried on a real phone before this disk was made. If one hangs, the
   phone restarts into its bootloader after some seconds; nothing is stored:

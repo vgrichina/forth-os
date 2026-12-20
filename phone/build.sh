@@ -12,6 +12,7 @@ start=START-UP; [ "$1" != safe ] || { out=../build/safe; start=SAFE; shift; }
 sed -e 's/S" DOOM" FIND/S" COMMANDER" FIND/' -e '/^0 VP/s/ MAIN$/ : START MAIN ;/' show.fth > $G/show.fth
 sed "s/^START-UP/$start/" parts.fth > $G/parts.fth
 sed -n '/--- a faster FIND/,/^NATIVE-OFF/p' load.fth > $G/fastfind.fth
+sed "s/^[0-9A-F]* CONSTANT BUILT/$(printf %X $(date +%s)) CONSTANT BUILT/" clock.fth > $G/clock.fth
 sed '/^\\ --- a system saved/,$d' fat.fth > $G/fat.fth                         # no SAVE here
 sed '/^\\ mov edx,ebx; pop eax/,/RELEASE ;/d' ../disk/sys/write.fth > $G/write.fth  # SECTOR! is in ramdisk.fth
 # A line from \ PART on is a part that may fail, see parts.fth; a word after its name runs first
@@ -21,15 +22,16 @@ node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.f
   '\ PART sound' $sound mix64.fth  '\ PART mic' $mic \
   '\ PART gpu NATIVE-ON' gpu.fth  '\ PART sensors NATIVE-ON' sensors.fth  '\ PART motor NATIVE-ON' buzz.fth \
   '\ PART cores NATIVE-ON' heat.fth cores.fth smp.fth \
-  '\ PART disk' ramdisk.fth $G/fat.fth  '\ PART commander' nctap.fth  '\ PART start' $G/show.fth
+  '\ PART disk' $G/clock.fth ramdisk.fth $G/fat.fth  '\ PART commander' nctap.fth  '\ PART start' $G/show.fth
 (dd if=../build/bootvm64 bs=4096 conv=sync 2>/dev/null; cat $G/forth.img) > $G/forth.bin
 cd ..
 
 put() { d=$1; shift; for f; do [ ! -f "$f" ] || files="$files $d/=$f"; done; }
 files="$(ls phone/*.fth) phone/readme.txt disk/hello.fth disk/demo.mod disk/teapot.fth disk/mandel.fth disk/paint.fth disk/orbs.fth"
-put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/camera.fth forth/voice.fth forth/nap.fth forth/heat.fth build/nc/write.fth disk/sys/keep.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
+put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/camera.fth forth/voice.fth forth/say.fth forth/nap.fth forth/heat.fth build/nc/write.fth disk/sys/keep.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
+put say build/say/words.bin build/say/words.txt            # made by tools/words.js, if it was run
 put new phone/new/*.fth
-put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth
+put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth forth/time.fth
 put bt phone/bt/*.fth forth/bt.fth
 put games phone/games/*.fth disk/games/snake.fth disk/games/rogue.fth disk/games/cogward.fth disk/games/coggfx.fth disk/games/embers.fth
 put doom phone/doom/*.fth $(ls doom/*.fth | grep -v -e /doom.fth -e x86 -e pc.fth) forth/gpudoom.fth build/doom1.wad   # not the PC's part
