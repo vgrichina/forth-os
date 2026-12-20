@@ -114,14 +114,15 @@ move files over USB.
 
 ## Being built
 
-A web browser, and HTTPS for it and for programs: `web/` has gzip, URLs, HTTP and the encryption, and a first HTML
-parser; TLS itself is not finished. Only tested on the emulators so far.
+A web browser, and HTTPS for it and for programs: `web/` has gzip, URLs, HTTP and the encryption, an HTML
+parser and a text mode; TLS itself is not finished. Only tested on the emulators so far.
 
 ## More
 
 - [DESIGN.md](DESIGN.md) explains how it all works, file by file.
 - [SAFE-MODE.md](SAFE-MODE.md): starting and recovering when a driver fails.
 - [BROWSER.md](BROWSER.md): the browser and HTTPS.
+- [SPEECH.md](SPEECH.md): listening and speaking with two small networks, a design.
 
 Most of the code was written by Claude, some of it from inside the box.
 
