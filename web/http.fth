@@ -11,25 +11,35 @@
 \ sizes. For events ("data: ...") give ' EVENT-LINES, and ' SHOW ON-LINE ! to see whole lines. It follows
 \ no redirect, so that a key goes to one host only. Head lines are
 \ wiped once they are sent, and no message has any of them, or an address. Nothing is stored, no cookies.
+\ Head lines go only over https, to a server that has proved its name. Two exceptions, each with its own name:
+\   ]HTTP-PLAIN ( body u xt -- ok? )      as ]HTTP, but also over http://, for a server at home
+\   GET-UNVERIFIED ( url u -- a u )       one GET that tells them nothing, to whoever answers. It is over
+\                                         after that question; where a redirect leads must be proved again
+\ And no redirect leads from https to http.
 \
-\ The stream is four words. For http they are TCP's, for https those that web/tls.fth brings:
+\ The stream is five words. For http they are TCP's, for https those that web/tls.fth brings:
 \   open  ( host u port -- ok? )   u letters, a name or 1.2.3.4; nothing is open before
 \   send  ( a u -- ok? )           all of it, or 0
 \   get   ( a u -- n )             what is there, 1 to u bytes; waits for the first one. 0: they are
 \                                  done, with a proper end. -1: broken, or silent for TIME-LIMIT ms
-\   close ( -- )                   never fails, also when nothing is open
+\   close ( -- )                   never fails, also when nothing is open, or something else is
+\   idle? ( -- f )                 is it open, with nothing waiting: good for another question?
 \ To add TLS, loaded after this file:
-\   CREATE SECURE ' TLS-OPEN , ' TLS-SEND , ' TLS-GET , ' TLS-CLOSE ,    SECURE TLS !
-\ and TLS-OPEN .. call TCP-DIAL TCP-SEND TCP-GET TCP-HANG-UP of net.fth, which have the same stack pictures.
+\   CREATE SECURE ' TLS-OPEN , ' TLS-SEND , ' TLS-GET , ' TLS-CLOSE , ' TLS-IDLE? ,    SECURE TLS !
+\ with five more behind them for GET-UNVERIFIED. The first five refuse a server that has not proved its name.
+\ TLS-OPEN .. call TCP-DIAL TCP-SEND TCP-GET TCP-HANG-UP of net.fth, which have the same stack pictures.
 \ One https stream is open at a time, so TLS needs only one state. It may THROW or COMPLAIN: we close then.
 HEX
-CREATE BARE ' TCP-DIAL , ' TCP-SEND , ' TCP-GET , ' TCP-HANG-UP ,
+: TCP-IDLE? ( -- f ) TCP-STATE @ 2 = TCP# @ 0= AND ;
+CREATE BARE ' TCP-DIAL , ' TCP-SEND , ' TCP-GET , ' TCP-HANG-UP , ' TCP-IDLE? ,
 VARIABLE TLS   0 TLS !                            \ such a table, or 0: https not yet
 VARIABLE WIRE  BARE WIRE !                        \ the one in use
+VARIABLE ANYBODY?  0 ANYBODY? !                   \ is this request the exception?
 : STREAM-OPEN  ( host u port -- ok? ) WIRE @ @ EXECUTE ;
 : STREAM-SEND  ( a u -- ok? ) WIRE @ 4 + @ EXECUTE ;
 : STREAM-GET   ( a u -- n | 0 | -1 ) WIRE @ 8 + @ EXECUTE ;
 : STREAM-CLOSE ( -- ) WIRE @ C + @ EXECUTE ;
+: STREAM-IDLE? ( -- f ) WIRE @ 10 + @ EXECUTE ;
 
 \ --- links: a connection stays open for the next request to the same place ---
 CREATE LINKS #TCP 120 * ALLOT                     \ TCP's own port, https?, port, length and name
@@ -38,17 +48,18 @@ VARIABLE NEXT-LINK                                \ which one goes when all are 
 : LINK     ( -- a ) LINK# @ 120 * LINKS + ;
 : USE-LINK ( i -- ) DUP LINK# ! TCP-USE ;
 : OPEN?    ( -- f ) TCP-STATE @ 0= 0= TCP-OURS @ LINK @ = AND ;
-: HANG-UP  ( -- ) OPEN? IF LINK 4 + @ IF TLS @ ELSE BARE THEN WIRE ! STREAM-CLOSE THEN 0 LINK ! ;
+: ITS-WIRE ( -- ) LINK 4 + @ IF TLS @ ELSE BARE THEN WIRE ! ;
+: HANG-UP  ( -- ) OPEN? IF ITS-WIRE STREAM-CLOSE TCP-HANG-UP THEN 0 LINK ! ;
 : FITS?    ( -- f ) \ does it lead to the host of the address, and is it still good?
-  OPEN? TCP-STATE @ 2 = AND  LINK 4 + @ URL-SECURE? = AND  LINK 8 + @ URL-PORT = AND  LINK C + @ URL-HOST NIP = AND
-  IF LINK 10 + URL-HOST SAME?  LINK 4 + @ TCP# @ 0= OR AND ELSE 0 THEN ;
+  OPEN?  LINK 4 + @ URL-SECURE? = AND  LINK 8 + @ URL-PORT = AND  LINK C + @ URL-HOST NIP = AND
+  IF LINK 10 + URL-HOST SAME?  ITS-WIRE STREAM-IDLE? AND ELSE 0 THEN ;
 : LINK-UP  ( -- reused? )
   OUR-IP @ 0= IF S" not joined to a network" COMPLAIN THEN
-  TCP-DO  #TCP FOR R@ 1- USE-LINK FITS? IF LINK 4 + @ IF TLS @ ELSE BARE THEN WIRE ! R> DROP -1 EXIT THEN
+  TCP-DO  #TCP FOR R@ 1- USE-LINK FITS? IF R> DROP -1 EXIT THEN
     LINK 4 + @ URL-SECURE? AND OPEN? AND IF HANG-UP THEN NEXT          \ one https at a time
   1 NEXT-LINK +!  NEXT-LINK @ #TCP U/MOD DROP USE-LINK
   #TCP FOR TCP-STATE @ IF R@ 1- USE-LINK THEN NEXT  HANG-UP
-  BARE URL-SECURE? IF TLS @ ?DUP 0= IF S" https: not yet" COMPLAIN THEN NIP THEN WIRE !
+  BARE URL-SECURE? IF TLS @ ?DUP 0= IF S" https: not yet" COMPLAIN THEN NIP ANYBODY? @ IF 14 + THEN THEN WIRE !
   URL-HOST URL-PORT STREAM-OPEN 0= IF S" no such host, or it does not answer" COMPLAIN THEN
   TCP-OURS @ LINK !  URL-SECURE? LINK 4 + !  URL-PORT LINK 8 + !
   URL-HOST DUP LINK C + !  LINK 10 + SWAP BYTES>  0 ;
@@ -58,11 +69,12 @@ VARIABLE NEXT-LINK                                \ which one goes when all are 
 VARIABLE GET-LIMIT  1D4C0 GET-LIMIT !             \ ms for a whole page: 2 minutes
 VARIABLE ASK-LIMIT  927C0 ASK-LIMIT !             \ for ]HTTP: 10
 VARIABLE MS-LEFT   VARIABLE LAST-TICKS
-: SPEND    ( -- )
-  TICKS LAST-TICKS @ - HZ 3E8 / 0 SWAP UM/MOD NIP ?DUP IF NEGATE MS-LEFT +! TICKS LAST-TICKS ! THEN
-  MS-LEFT @ 0< IF S" it takes too long" COMPLAIN THEN ;
+: LIMIT    ( ms -- ) MS-LEFT !  TICKS LAST-TICKS ! ;                       \ from now on
+: LATE?    ( -- f ) \ TLS asks too, as it may read for long without anything for us
+  TICKS LAST-TICKS @ - HZ 3E8 / 0 SWAP UM/MOD NIP ?DUP IF NEGATE MS-LEFT +! TICKS LAST-TICKS ! THEN  MS-LEFT @ 0< ;
 : FILL     ( -- n ) \ the next piece into IN-BUF. 0: no more, -1: broken
-  SPEND IN-BUF DUP IN-AT ! IN-ROOM STREAM-GET DUP 0 MAX IN-BUF + IN-END ! ;
+  IN-BUF DUP IN-AT ! IN-ROOM STREAM-GET DUP 0 MAX IN-BUF + IN-END !
+  LATE? IF S" it takes too long" COMPLAIN THEN ;
 : FILLED   ( -- ) FILL DUP 0= IF S" it ended too early" COMPLAIN THEN
   0< IF S" the connection broke, or it was silent for too long" COMPLAIN THEN ;
 : IN-C     ( -- c ) IN-AT @ IN-END @ = IF FILLED THEN  IN-AT @ C@ 1 IN-AT +! ;
@@ -81,7 +93,8 @@ VARIABLE HTTP-CODE   CREATE METHOD 10 ALLOT        \ its length, GET or so
 VARIABLE FIELD   VARIABLE FIELD#
 : HTTP-FIELD ( name u -- a u | 0 0 )
   FIELD# ! FIELD !  HEAD BEGIN DUP HEAD HEAD# @ + < WHILE
-    DUP FIELD @ FIELD# @ SAME? OVER FIELD# @ + C@ 3A = AND IF FIELD# @ + 1+ TRIMMED EXIT THEN
+    FIELD# @ OVER HEAD HEAD# @ + SWAP - U<      ( is there so much left? )
+    IF DUP FIELD @ FIELD# @ SAME? OVER FIELD# @ + C@ 3A = AND ELSE 0 THEN IF FIELD# @ + 1+ TRIMMED EXIT THEN
     BEGIN COUNT A = UNTIL REPEAT DROP 0 0 ;
 : HAS?     ( a u word u -- f ) \ anywhere in it
   FIELD# ! FIELD !  FIELD# @ - 1+ 0 MAX
@@ -104,7 +117,7 @@ CREATE ENDS 22 C, 3B C, 20 C,
 VARIABLE KIND                                     \ 0 none or done, 1 so many bytes, 2 chunks, 3 until they close
 VARIABLE LEFT   VARIABLE FIRST?   VARIABLE KEEP?  \ KEEP?: the link can be used again after it
 : FRAME    ( -- ) \ KIND, from the head
-  0 LEFT !  1 FIRST? !  S" connection" HTTP-FIELD S" close" HAS? 0= HEAD 7 + C@ 31 = AND KEEP? !
+  0 LEFT !  1 FIRST? !  S" connection" HTTP-FIELD S" close" HAS? 0= HEAD 7 + C@ 31 = AND ANYBODY? @ 0= AND KEEP? !
   HTTP-CODE @ DUP CC = SWAP 130 = OR METHOD COUNT S" HEAD" HAS? OR IF 0 KIND ! EXIT THEN
   S" transfer-encoding" HTTP-FIELD DUP IF S" chunked" HAS? 0= IF S" unknown way of sending" COMPLAIN THEN 2 KIND ! EXIT THEN
   2DROP S" content-length" HTTP-FIELD DUP 0= IF 2DROP 3 KIND ! 0 KEEP? ! EXIT THEN
@@ -123,7 +136,7 @@ VARIABLE LEFT   VARIABLE FIRST?   VARIABLE KEEP?  \ KEEP?: the link can be used 
   ELSE LEFT @ 0= KIND @ 0= OR IF 0 KIND ! 0 0 EXIT THEN  IN-AT @ IN-END @ = IF FILLED THEN THEN
   IN-AT @ IN-END @ OVER -  KIND @ 3 = 0= IF LEFT @ MIN DUP NEGATE LEFT +! THEN  DUP IN-AT +! ;
 VARIABLE ON-PIECE                                 \ xt ( a u -- )
-: DONE-WITH ( -- ) KEEP? @ 0= IF HANG-UP THEN ;
+: DONE-WITH ( -- ) KEEP? @ IN-AT @ IN-END @ = AND 0= IF HANG-UP THEN ;   \ also if more came than they said
 : UNPACK-BODY ( kind -- ) ['] BODY 'MORE !  ON-PIECE @ 'SPILL !  INFLATE ;
 : TAKE-BODY ( -- )
   S" content-encoding" HTTP-FIELD  DUP 0= KIND @ 0= OR KIND @ 1 = LEFT @ 0= AND OR IF 2DROP
@@ -139,6 +152,7 @@ VARIABLE ON-PIECE                                 \ xt ( a u -- )
 2000 CONSTANT MINE-ROOM   CREATE MINE MINE-ROOM ALLOT   VARIABLE MINE#    \ the caller's lines
 4800 CONSTANT ASK-ROOM    CREATE ASK-BUF ASK-ROOM ALLOT   VARIABLE ASK#
 VARIABLE SENT-BODY   VARIABLE SENT-BODY#
+: GET?     ( -- f ) METHOD C@ 3 = METHOD COUNT S" GET" HAS? AND SENT-BODY# @ 0= AND ;
 : A+       ( a u -- ) \ | is the end of a line
   FOR COUNT ASK# @ ASK-BUF + SWAP DUP 7C = IF DROP D OVER C! 1+ 1 ASK# +! A THEN SWAP C! 1 ASK# +! NEXT DROP ;
 : A+DATA   ( a u -- ) DUP >R ASK-BUF ASK# @ + SWAP BYTES> R> ASK# +! ;
@@ -154,10 +168,11 @@ VARIABLE SENT-BODY   VARIABLE SENT-BODY#
 : OUT      ( -- )
   ASKED  SENT-BODY# @ ASK-ROOM ASK# @ - > 0= IF SENT-BODY @ SENT-BODY# @ A+DATA SENT
   ELSE SENT SENT-BODY @ SENT-BODY# @ STREAM-SEND DROP THEN  ASK-BUF ASK-ROOM BLANK ;
-: AGAIN?   ( -- f ) METHOD COUNT S" GET" HAS? SENT-BODY# @ 0= AND ;   \ a POST may have been done already
 : TALK     ( -- ) \ asks, and takes the head of the answer
+  ANYBODY? @ GET? MINE# @ 0= AND 0= AND IF S" only for a GET without lines of ours" COMPLAIN THEN
   BEGIN LINK-UP  0 IN-AT ! 0 IN-END !  OUT FILL 0 > IF DROP HEAD-IN FRAME EXIT THEN
-    HANG-UP AGAIN? AND 0= UNTIL  S" no answer" COMPLAIN ;   \ an old link may have died: a new one then
+    HANG-UP GET? AND 0= UNTIL  S" no answer" COMPLAIN ;     \ an old link may have died: a new one then,
+                                                  \ but a POST may have been done already
 
 \ --- the two words for it ---
 CREATE AT-URL URL-ROOM ALLOT   VARIABLE AT-URL#   0 AT-URL# !
@@ -173,28 +188,36 @@ VARIABLE ROOM-AT   VARIABLE ROOM#   VARIABLE ROOM-USED   0 ROOM# !
 : REDIRECT? ( -- f ) \ then PAGE-URL is the new one
   HTTP-CODE @ DUP 12D 130 WITHIN SWAP 133 135 WITHIN OR 0= IF 0 EXIT THEN
   PAGE-URL S" location" HTTP-FIELD DUP 0= IF 2DROP 2DROP 0 EXIT THEN
-  URL-JOIN DUP 0= IF S" it sends us nowhere" COMPLAIN THEN PAGE-URL! -1 ;
+  URL-SECURE? >R  URL-JOIN DUP 0= IF S" it sends us nowhere" COMPLAIN THEN
+  R> URL-WEB? AND URL-SECURE? 0= AND IF S" it leads from https to plain http" COMPLAIN THEN  PAGE-URL! -1 ;
 : GETTING  ( -- )
-  B FOR WEB-URL TALK REDIRECT? 0= IF TAKE-BODY R> DROP EXIT THEN LEAVE-BODY NEXT S" too many redirects" COMPLAIN ;
-: ASKING-FOR ( -- ) WEB-URL MINE# @ MINE-ROOM > IF S" too many lines for the head" COMPLAIN THEN TALK TAKE-BODY ;
+  B FOR WEB-URL TALK REDIRECT? 0= IF TAKE-BODY R> DROP EXIT THEN LEAVE-BODY 0 ANYBODY? ! NEXT S" too many redirects" COMPLAIN ;
+: ASKING-PLAIN ( -- ) WEB-URL MINE# @ MINE-ROOM > IF S" too many lines for the head" COMPLAIN THEN TALK TAKE-BODY ;
+: ASKING-FOR ( -- )
+  WEB-URL MINE# @ URL-SECURE? 0= AND IF S" lines for the head go only over https" COMPLAIN THEN ASKING-PLAIN ;
 : GUARDED  ( xt ms -- ) \ what goes wrong ends up in WHY; Ctrl-C goes on, and both close the link
-  MS-LEFT !  TICKS LAST-TICKS !  0 WHY# !  0 HTTP-CODE !  0 HEAD# !  0 LINK# !
-  CATCH  MINE MINE-ROOM BLANK  ASK-BUF ASK-ROOM BLANK  0 MINE# !  0 SENT-BODY# !
+  LIMIT  0 WHY# !  0 HTTP-CODE !  0 HEAD# !  0 LINK# !
+  CATCH  MINE MINE-ROOM BLANK  ASK-BUF ASK-ROOM BLANK  0 MINE# !  0 SENT-BODY# !  0 ANYBODY? !
   DUP IF LINK# @ USE-LINK HANG-UP THEN  DUP TROUBLE = IF DROP ELSE THROW THEN ;
 : METHOD!  ( a u -- ) F MIN DUP METHOD C! METHOD 1+ SWAP BYTES> ;
-: GET      ( url u -- a u )
+: GET-IT   ( url u -- a u )
   PAGE-URL!  S" GET" METHOD!  0 MINE# ! 0 SENT-BODY# !  0 ROOM-USED !  ['] >REGION ON-PIECE !
   ['] GETTING GET-LIMIT @ GUARDED  ROOM-AT @ ROOM-USED @ ;
-: HTTP[    ( method u url u -- ) PAGE-URL! METHOD! 0 MINE# ! ;
+: GET      ( url u -- a u ) 0 ANYBODY? ! GET-IT ;
+: GET-UNVERIFIED ( url u -- a u ) -1 ANYBODY? ! GET-IT ;
+: HTTP[    ( method u url u -- ) PAGE-URL! METHOD! 0 MINE# ! 0 ANYBODY? ! ;
 : MINE,    ( c -- ) MINE# @ MINE-ROOM < IF MINE MINE# @ + C! ELSE DROP THEN 1 MINE# +! ;
-: +HEAD    ( value u name u -- ) \ no ends of lines inside
-  FOR COUNT MINE, NEXT DROP  3A MINE, 20 MINE,  FOR COUNT DUP 20 < IF DROP ELSE MINE, THEN NEXT DROP  D MINE, A MINE, ;
+: +HEAD    ( value u name u -- ) \ no ends of lines inside, and no : in the name
+  FOR COUNT DUP 21 7F WITHIN OVER 3A = 0= AND IF MINE, ELSE DROP THEN NEXT DROP  3A MINE, 20 MINE,
+  FOR COUNT DUP 20 < IF DROP ELSE MINE, THEN NEXT DROP  D MINE, A MINE, ;
 VARIABLE ON-LINE   ' 2DROP ON-LINE !              \ xt ( a u -- )
 4000 CONSTANT LINE-ROOM   CREATE LINE-BUF LINE-ROOM ALLOT   VARIABLE LINE#    \ a longer line comes in parts
 : LINE-OUT ( -- ) LINE-BUF LINE# @ 0 LINE# ! ON-LINE @ EXECUTE ;
 : EVENT-LINES ( a u -- )
   FOR COUNT DUP A = IF DROP LINE-OUT ELSE DUP D = IF DROP ELSE
     LINE# @ LINE-ROOM = IF LINE-OUT THEN LINE-BUF LINE# @ + C! 1 LINE# +! THEN THEN NEXT DROP ;
-: ]HTTP    ( body u xt -- ok? )
-  ON-PIECE ! SENT-BODY# ! SENT-BODY !  0 LINE# !  ['] ASKING-FOR ASK-LIMIT @ GUARDED
+: SENDS    ( body u xt how -- ok? )
+  >R ON-PIECE ! SENT-BODY# ! SENT-BODY !  0 LINE# !  R> ASK-LIMIT @ GUARDED
   LINE# @ IF LINE-OUT THEN  WHY NIP 0= ;
+: ]HTTP    ( body u xt -- ok? ) ['] ASKING-FOR SENDS ;
+: ]HTTP-PLAIN ( body u xt -- ok? ) ['] ASKING-PLAIN SENDS ;

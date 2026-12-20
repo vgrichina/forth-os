@@ -343,7 +343,7 @@ VARIABLE CURVE
 \ A signature as certificates and TLS have it: 30 u 02 u r 02 u s, with nothing left to choose
 VARIABLE DER-END   VARIABLE RS#
 : DER-INT ( a to -- a' ok? ) \ a positive number into RS# bytes
-  DUP RS# @ WIPE  >R
+  DUP RS# @ WIPE  >R  DER-END @ OVER - 2 < IF R> DROP 0 EXIT THEN
   DUP C@ 2 =  OVER 1+ C@ 1- 7F U< AND  OVER DUP 1+ C@ + 2 + DER-END @ SWAP U< 0= AND 0= IF R> DROP 0 EXIT THEN
   1+ COUNT  OVER C@ 80 U< 0= IF R> 2DROP 0 EXIT THEN                  \ negative
   OVER C@ 0= OVER 1 > AND IF 1- SWAP 1+ SWAP  OVER C@ 80 U< IF R> 2DROP 0 EXIT THEN THEN   \ a 0 too many
@@ -352,7 +352,8 @@ VARIABLE DER-END   VARIABLE RS#
 VARIABLE RS-TO
 : DER>RS ( a u to bytes -- ok? ) \ r and s into bytes each, 20 or 30
   RS# ! RS-TO !  2DUP + DER-END !
-  OVER C@ 30 = OVER 8 80 WITHIN AND >R  OVER 1+ C@ 2 + = R> AND  IF 2 + RS-TO @ DER-INT ELSE 0 THEN
+  DUP 8 80 WITHIN 0= IF 2DROP 0 EXIT THEN
+  OVER C@ 30 = >R  OVER 1+ C@ 2 + = R> AND  IF 2 + RS-TO @ DER-INT ELSE 0 THEN
   IF RS-TO @ RS# @ + DER-INT ELSE 0 THEN  SWAP DER-END @ = AND ;
 
 \ --- AES-128 without tables, as those tell the key by what is in the cache. Two blocks at once: bit n of all

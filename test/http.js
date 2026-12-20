@@ -215,12 +215,20 @@ tests.http = async (cpu) => {
   await GT(at + 'heads', 'many lines C8'); await b.say('S" x-99" HTTP-FIELD NIP .', '96');
   // an interface: a method, lines, a body, pieces as they come
   await b.do(`: SHOW TYPE ; : KEY$ S" sk-secret" ; : J S" POST" S" ${at}echo" HTTP[ S" application/json" S" content-type" +HEAD KEY$ S" x-api-key" +HEAD ;`.slice(0, 250));
-  await b.say(`J S" {'a':1}" ' SHOW ]HTTP . HTTP-CODE @ .`, "{'a':1}-1 C9", 'POST'); const p = asked.at(-1);
+  // lines for the head go over https, unless somebody wants it otherwise
+  let before = asked.length; await b.say(`J S" {'a':1}" ' SHOW ]HTTP . WHY TYPE`, /^0 lines for the head go only over https/); await b.say('MINE MINE-ROOM FOR COUNT IF 1 N +! THEN NEXT DROP'.replace(/^/, ': LEFT-IN 0 N ! ') + ' N @ . ; LEFT-IN', '0', 'and they are wiped'); b.is('not asked', asked.length, before);
+  await b.say(`S" POST" S" ${at}echo" HTTP[ S" plain" ' SHOW ]HTTP . HTTP-CODE @ .`, 'plain-1 C9', 'without lines it goes');
+  await b.say(`J S" {'a':1}" ' SHOW ]HTTP-PLAIN . HTTP-CODE @ .`, "{'a':1}-1 C9", 'POST'); const p = asked.at(-1);
   b.is('as the server saw it', [p.method, p.body, p.headers['x-api-key'], p.headers['content-type'], p.headers['content-length'], p.headers['accept-encoding']].join(), "POST,{'a':1},sk-secret,application/json,7,");
   await b.say(': ZEROS ( a u -- n ) 0 ROT ROT FOR COUNT IF SWAP 1+ SWAP THEN NEXT DROP ; MINE MINE-ROOM ZEROS . ASK-BUF ASK-ROOM ZEROS .', '0 0', 'the key is wiped');
   await b.say(`: BIG S" PUT" S" ${at}echo" HTTP[ BLOB 0 + 13880 ['] SUM+N ]HTTP ; 0 N ! 0 SUM ! BIG . N @ U.`, '-1 13880', 'a large body'); b.is('its length there', asked.at(-1).body.length, 80000);
-  await b.say(`S" POST" S" ${at}x/to?307" HTTP[ S" v" S" authorization" +HEAD S" x" ' SHOW ]HTTP . HTTP-CODE @ .`, 'look there-1 133', 'no redirect with a key'); b.is('it stayed', asked.at(-1).url, '/x/to?307');
-  await b.say(`S" GET" S" ${at}none" HTTP[ S" a|b" S" x" +HEAD 0 0 ' SHOW ]HTTP .`, '-1'); b.is('a | stays in a line', asked.at(-1).headers.x, 'a|b');
+  await b.say(`S" POST" S" ${at}x/to?307" HTTP[ S" v" S" authorization" +HEAD S" x" ' SHOW ]HTTP-PLAIN . HTTP-CODE @ .`, 'look there-1 133', 'no redirect with a key'); b.is('it stayed', asked.at(-1).url, '/x/to?307');
+  await b.say(`S" GET" S" ${at}none" HTTP[ S" a|b" S" x" +HEAD 0 0 ' SHOW ]HTTP-PLAIN .`, '-1'); b.is('a | stays in a line', asked.at(-1).headers.x, 'a|b');
+  // a name cannot end its line, nor begin the value; a value cannot end it
+  await b.do('CREATE ODD 41 C, 3A C, 20 C, 42 C, D C, A C, 43 C, 9 C, 44 C, 0 C, 7F C, 45 C, CREATE ODD2 76 C, D C, A C, 77 C, 3A C, 78 C,');
+  await b.say(`S" GET" S" ${at}none" HTTP[ ODD2 6 ODD C +HEAD 0 0 ' SHOW ]HTTP-PLAIN .`, '-1'); b.is('an odd name', asked.at(-1).raw.slice(6).join('|'), 'ABCDE|vw:x');
+  // what was asked for ends where the head ends
+  await b.do(': ZS FOR 5A OVER C! 1+ NEXT DROP ; HEAD HEAD# @ + 20 ZS HEAD HEAD# @ + 4 + 3A SWAP C! CREATE BEHIND A C, A C, 5A C, 5A C, 5A C, 5A C,'); await b.say('BEHIND 1+ 5 HTTP-FIELD . .', '0 0', 'a field behind the end'); await b.say('HEAD 4000 HTTP-FIELD . . HEAD 7FFFFFFF HTTP-FIELD . . HEAD FFFFFFFF HTTP-FIELD . .', '0 0 0 0 0 0', 'names far too long');
   await b.do(`VARIABLE E0 : EV TYPE ." /" E0 @ SINCE-T 12C / . ; ' EV ON-LINE !`);
   await b.say(`TICKS E0 ! S" GET" S" ${at}events" HTTP[ 0 0 ' EVENT-LINES ]HTTP .`, /^event: tick\/0 data: {"n":0}\/0 \/\d event: tick\/\d data: {"n":1}\/\d \/\d event: tick\/\d data: {"n":2}\/\d \/\d event: tick\/[1-9] data: {"n":3}\/[1-9] \/[1-9] data: \[DONE\]\/[1-9] -1$/, 'events as they come');
   // servers with bad manners: each answers with these pieces, an x is a wait
