@@ -11,7 +11,8 @@ const init = words('phone/sys/init.fth').filter(w => /^sys\//.test(w)).map(file)
 const older = new Map(boot.flatMap(f => [...makes(f)].map(n => [n, f])));
 const again = new Map(init.flatMap(f => [...makes(f)].filter(n => older.has(n) && !MEANT.includes(n)).map(n => [n, f])));
 let failed = 0;
-for (const d of ['phone', 'phone/new', 'phone/games', 'demos']) for (const f of fs.readdirSync(d).filter(f => /fth$/.test(f)).map(f => d + '/' + f)) {
+const LATER = ['forth/matmul.fth', 'forth/nn.fth'];  // will be loaded by programs
+for (const f of [...['phone', 'phone/new', 'phone/games', 'demos'].flatMap(d => fs.readdirSync(d).filter(f => /fth$/.test(f)).map(f => d + '/' + f)), ...LATER.filter(fs.existsSync)]) {
   const own = new Set(), bad = new Set();      // the file and what it includes, in order
   const go = f => { const w = words(f), mine = makes(f);
     w.forEach((n, i) => { const g = /^INCLUDED?$/.test(w[i - 1]) && file(n); if (g) return go(g);
