@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Boot in QEMU, type repl.in over serial, compare with repl.out, for each CPU.
+// Boot in QEMU, type repl.in over serial, compare with repl.out, on A32.
 // trap.in then does what only a machine with Ctrl-C and CPU faults survives.
 // Run ./build.sh first.
 const { spawn } = require('child_process');
@@ -7,6 +7,7 @@ const fs = require('fs');
 process.chdir(__dirname + '/..');
 const arm = ["qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-kernel", "build/virt32.img"];
 
+// UDF, push and mov r4,#7, and the fault address relative to 40011000.
 function adapt(s) {
   return s.replace("00000000", "E7F000F0").replace("B81FCEF6 528000F6", "E5254004 E3A04007").replaceAll("FF7F000", "FFEF000");
 }
