@@ -106,7 +106,7 @@ VARIABLE #NOT-OK
   701 SM ORIGIN + 1 BLOCKS FORGET-MAP  SM SMEM !  SM 40000 ERASE    \ as SMEM-ON does on the phone
   SM 1FF000 + 100 ERASE  434F5424 SM 1FF000 + !  2 SM 1FF008 + !
   10000 SM 1FF020 + !  20000 SM 1FF02C + !   20000 SM 1FF050 + !  10000 SM 1FF05C + !
-  54525024 SM 10000 + !  20 SM 1000C + !   54525024 SM 20000 + !  20 SM 2000C + !
+  54525024 SM 10000 + !  20 SM 1000C + !   54525024 SM 20000 + !  20 SM 2000C + !  8000 SM 20010 + !
   1 SM D0 1A30 + + !  31000 SM D4 1A30 + + !  10 SM D8 1A30 + + !  5 SM 31000 + !  9 SM 31004 + !   \ its sizes: not the usual ones
   1 SM C0 + !  30000 SM C4 + !  1000 SM C8 + !  0 SMEM-LOCK ! ;  \ the general heap: 55 and 14D are for us to make
 CREATE F-CH 14 ALLOT               \ the channel as the modem sees it
@@ -114,6 +114,9 @@ VARIABLE F-OPEN
 : MAKE-CH  ( -- )
   55 SMEM-ITEM 28 = SWAP 30000 SM + = AND NOT-OK  14D SMEM-ITEM B8 = SWAP 30028 SM + = AND NOT-OK
   SM 3003C + @ 49 = NOT-OK  SM C4 + @ 300E0 = NOT-OK  SM C8 + @ F20 = NOT-OK  SMEM-LOCK @ 0= NOT-OK
+  SM 20020 + >R  R@ @ 1ACA5A5 = R@ 4 + @ 158 = AND R@ 8 + @ 4 = AND R@ 10 + @ 504D5324 = AND R@ 14 + @ 101 = AND
+  R@ 18 + @ 10000 = AND R> 1C + @ 10 = AND NOT-OK  SM 2000C + @ 188 = NOT-OK
+  1B3 158 ITEM, DUP 8 + 1 SWAP !  DUP C + 10010 SWAP !  DUP 14 + S" slave-kernel" ROT SWAP MOVE  DUP 24 + 6 SWAP !  4 + 101 SWAP !
   9 SM 30004 + !                   \ it runs, its channels are ready
   D 800 ITEM, DUP S" IPCRTR" ROT SWAP MOVE  3 OVER 14 + !  0 SWAP 18 + !
   11 28 ITEM, DUP F-CH 4 + ! 14 + DUP F-CH !  1 SWAP !
@@ -259,7 +262,9 @@ VARIABLE BUSY  0 BUSY !
 : T-COPY FRESH COPY-TEST CLEAN? S" copy: gone afterwards" CHECK
   FRESH M-MAP COPIES-IN S" copy: good" CHECK  3 COPY# 20 + @ 20000 = S" copy: the small one" CHECK
   1 NOISY ! COPIES-IN 0= S" copy: refused when two readings differ" CHECK ;
-: T-FILES FRESH 1 WITH-SCRIPT ! MODEM-TEST F-STEP @ 100 = S" files: all was asked" CHECK AFTER
+: T-FILES FRESH 1 WITH-SCRIPT ! MODEM-TEST F-STEP @ 100 = S" files: all was asked" CHECK
+  ITS-BITS 6 = 1AC MODEM-ITEM DROP DUP C + @ 10010 = SWAP 14 + S" master-kernel" SAME AND AND S" the second greeting" CHECK
+  #NOTES @ 7 > S" what changed was noted" CHECK AFTER
   F-ODD @ 0= S" it is asked nothing else" CHECK  F-ONLINE @ 0= S" never online" CHECK ;
 : T-LOUD FRESH 0 F-MODE ! MODEM-TEST FIRST-MODE @ 0= F-MODE @ 1 = AND S" online at the start: low power at once" CHECK AFTER ;
 : T-STUBBORN FRESH 0 F-MODE ! 1 STUBBORN ! ['] MODEM-TEST CATCH 0= 0= S" it refuses low power: off" CHECK AFTER ;

@@ -44,6 +44,32 @@ FD484180 PHYS CONSTANT SMEM-LOCK
   DUP EVEN 55 SWAP SMEM-NEW  * EVEN 14D SWAP SMEM-NEW
   55 SMEM-ITEM SIZES NIP EVEN = 0= SWAP 0= OR  14D SMEM-ITEM SIZES * EVEN = 0= SWAP 0= OR OR IF S" no room for a greeting" ERROR THEN
   49 14D SMEM-ITEM DROP SIZES DROP 4 * + ! DSB ;
+\ The second greeting, "SMP2P": an item of ours and one of its own in the part of the shared
+\ memory that is only for us two. Head: $SMP, version and kinds, from and to, room for 10
+\ entries and how many are used, flags; then entries: a name of 10 and a cell of bits
+: MODEM-PART? ( -- f ) IN-PART @ 0= IF PART-AT @ >R  1 PART-OF IF PART-AT @ IN-PART ! THEN  R> PART-AT ! THEN  IN-PART @ 0= 0= ;
+: MODEM-ITEM ( type -- a u | 0 0 ) PART-AT @ >R  IN-PART @ PART-AT !  SHARED  R> PART-AT ! ;
+: PART-NEW ( type u -- ) \ as alloc_item_secure does it; what is there already stays
+  OVER MODEM-ITEM NIP IF 2DROP EXIT THEN
+  ['] LOCKED? 64 M-WAIT 0= IF S" the shared memory is locked" ERROR THEN
+  DUP 7 + -8 AND  IN-PART @ 10 + @ IN-PART @ C + @ - OVER 10 + U< IF 2DROP DROP ELSE
+    IN-PART @ DUP C + @ + >R  R@ OVER 10 + ERASE       ( type u room )
+    DUP R@ 4 + !  DUP ROT - R@ 8 + !  SWAP 10 LSHIFT A5A5 OR R> ! DSB
+    10 + IN-PART @ C + +! DSB
+  THEN  0 SMEM-LOCK ! DSB ;
+: RING-2   ( -- ) DSB 4000 F900D008 PHYS ! ;
+: GREETING-2 ( -- )
+  MODEM-PART? 0= IF EXIT THEN  1AC 154 PART-NEW  1AC MODEM-ITEM 154 < IF DROP EXIT THEN
+  504D5324 OVER !  10000 OVER 8 + !  10 OVER C + !  0 OVER 10 + ! DSB  101 SWAP 4 + ! RING-2 ;
+: GREET-2  ( -- ) \ when its item is there, agree on the kinds and add our entry, of bits 0: do not stop
+  IN-PART @ 0= IF EXIT THEN  1B3 MODEM-ITEM 14 < IF DROP EXIT THEN  4 + @    ( its kinds )
+  DUP FF AND 1 = OVER 200 U< AND 0= IF DROP EXIT THEN
+  1AC MODEM-ITEM 154 < IF 2DROP EXIT THEN  DUP C + @ 10 = 0= IF 2DROP EXIT THEN >R
+  R@ 4 + !  7473616D R@ 14 + !  6B2D7265 R@ 18 + !  656E7265 R@ 1C + !  6C R@ 20 + !  DSB   \ master-kernel
+  10010 R> C + ! RING-2 ;
+: ITS-BITS ( -- n | -1 ) \ slave-kernel: 1 it failed, 2 ready, 4 power and clocks are its own now, 8 stopped
+  IN-PART @ 0= IF -1 EXIT THEN  1B3 MODEM-ITEM 154 < IF DROP -1 EXIT THEN
+  14 + 10 FOR DUP @ 76616C73 = IF 10 + @ R> DROP EXIT THEN 14 + NEXT DROP -1 ;
 \ Bits that say how far each side is, ours and then its: 1 it runs, 8 its channels are ready
 : GREET    ( -- )
   SMEM @ 0= IF EXIT THEN
@@ -169,11 +195,47 @@ VARIABLE TOLD                      \ has it heard of our file service?
 VARIABLE LINKED
 : TALK     ( -- ) \ open the channel when it appears, then see to letters, up to the answer
   LINKED @ 0= IF
-    IN-PART @ 0= IF 1 PART-OF 0= IF EXIT THEN PART-AT @ IN-PART ! THEN
+    IN-PART @ 0= IF MODEM-PART? 0= IF EXIT THEN  IN-PART @ PART-AT ! THEN
     S" IPCRTR" CH-FIND 0< IF EXIT THEN
     S" IPCRTR" MODEM-CH CH-OPEN 0= IF EXIT THEN  -1 LINKED !  ." channel after " MS-UP .D ." ms " THEN
   10 BEGIN DUP IF ONE ANSWERED @ 0= AND ELSE 0 THEN WHILE 1- REPEAT DROP ;
-: SERVE    ( -- ) PET GREET  ['] TALK WITH-MODEM ;
+
+\ --- how far it got: what changes in some places, with the time; we only read them ---
+\ 0 our state, 1 its state, 2 free room of all, 3 and 4 of us two, 5 a crash note,
+\ 6 its bits above, 7 what waits for us at the interrupt controller: 1000000 its watchdog,
+\ 2000000 a channel, 4000000 its state, 8000000 the second greeting
+: W-OURS   ( -- n ) 55 SMEM-ITEM DROP @ ;
+: W-ITS    ( -- n ) 55 SMEM-ITEM DROP 4 + @ ;
+: W-ROOM   ( -- n ) SMEM @ C4 + @ ;
+: W-PART   ( -- n ) IN-PART @ DUP IF C + @ THEN ;
+: W-PART2  ( -- n ) IN-PART @ DUP IF 10 + @ THEN ;
+: W-CRASH  ( -- n ) 1A5 SMEM-ITEM NIP ;
+: W-RINGS  ( -- n ) GICD 204 + @ F000000 AND ;
+CREATE WATCHES ' W-OURS , ' W-ITS , ' W-ROOM , ' W-PART , ' W-PART2 , ' W-CRASH , ' ITS-BITS , ' W-RINGS ,
+20 BUFFER WERE   40 CONSTANT MOST-NOTES   MOST-NOTES C * BUFFER NOTES   VARIABLE #NOTES
+\ Its three ways to the memory say when they are idle. For each 100 ms: looks, and how often busy
+280 BUFFER LOOKS                   \ looks and three times busy, 28 times
+VARIABLE HEAP-WAS
+: NOTES-0  ( -- ) 0 #NOTES !  WERE 8 FOR 5A5A5A5A OVER ! 4 + NEXT DROP  LOOKS 280 ERASE  W-ROOM HEAP-WAS ! ;
+: BUSY?    ( -- )
+  MS-UP 64 / 27 MIN 10 * LOOKS + 1 OVER +!
+  M-PORTS 188 + @ 1 AND 0= 1 AND OVER 4 + +!  M-PORTS 208 + @ 1 AND 0= 1 AND OVER 8 + +!
+  M-PORTS 288 + @ 1 AND 0= 1 AND SWAP C + +! ;
+: WATCH    ( -- )
+  SMEM @ 0= IF EXIT THEN  BUSY?
+  8 FOR R@ 1- DUP 4 * WATCHES + @ EXECUTE          ( which value )
+    OVER 4 * WERE + 2DUP @ = IF 2DROP DROP ELSE
+      OVER SWAP !  #NOTES @ MOST-NOTES < IF
+        #NOTES @ C * NOTES + >R  R@ 8 + !  R@ 4 + !  MS-UP R> !  1 #NOTES +!
+      ELSE 2DROP THEN THEN NEXT ;
+: .NOTES   ( -- ) \ numbers only, but the crash note: where in its program it stopped
+  ." ms, which, value:" CR  NOTES #NOTES @ FOR DUP @ .D DUP 4 + @ . DUP 8 + @ U. ."  | " C + NEXT DROP CR
+  ." each 100 ms: looks, ways busy:" CR
+  LOOKS 28 FOR DUP @ IF DUP @ U. DUP 4 + @ U. DUP 8 + @ U. DUP C + @ U. ." | " THEN 10 + NEXT DROP CR
+  ." new for all:" 1E8 FOR R@ 1- 10 * D0 + SMEM @ + DUP @ SWAP 4 + @ HEAP-WAS @ U< 0= AND IF R@ 1- U. THEN NEXT CR
+  IN-PART @ IF ." between us, type and size:" CR PART-AT @ >R IN-PART @ PART-AT ! .SHARED R> PART-AT ! THEN
+  1A5 SMEM-ITEM 50 MIN FOR DUP C@ DUP 1F > OVER 7F < AND IF EMIT ELSE DROP THEN 1+ NEXT DROP CR ;
+: SERVE    ( -- ) PET GREET GREET-2 WATCH  ['] TALK WITH-MODEM ;
 
 \ --- starting it ---
 VARIABLE STARTED  0 STARTED !      \ once until the phone restarts: the channels do not start again
@@ -186,7 +248,7 @@ VARIABLE GUARDED  0 GUARDED !      \ only under MODEM-RUN, which switches off wh
   ?SIM-OUT  GUARDED @ 0= IF S" only with MODEM-RUN" ERROR THEN
   STARTED @ IF S" only once until the phone restarts" ERROR THEN
   0 ADMITTED ! 0 LINKED ! 0 TOLD ! 0 HEARD ! 0 #SERVICES ! 0 #ASKED ! 0 #REFUSED ! 0 #WRITTEN ! 0 ANSWERED !
-  GREETING  MBA-IN M-READ-LIST  M-POWER DUP IF DROP 1 DATA-ON ! 124F8 M-DATA THEN DUP IF DROP LOADER THEN
+  GREETING GREETING-2 NOTES-0  MBA-IN M-READ-LIST  M-POWER DUP IF DROP 1 DATA-ON ! 124F8 M-DATA THEN DUP IF DROP LOADER THEN
   0= IF S" no start" ERROR THEN
   0 MBOX 18 + !  OPEN-AT OPEN-SIZE + MBOX 10 + ! DSB  1 MBOX 8 + ! DSB
   ['] LIST-OK? 2710 M-WAIT DROP  MBA-SAYS 3 = 0= IF .MBOX S" the list of pieces is refused" ERROR THEN
@@ -242,7 +304,7 @@ VARIABLE FIRST-MODE
 \ Run it; then, whatever happened: off, look whether the storage is as before, forget all copies
 : MODEM-RUN ( xt -- )
   0 BY !  1 GUARDED !  CATCH >R  0 GUARDED !  0 NEWS-TO !  M-SURELY-OFF  MDM-AT 32 M-UNMAP
-  STARTED @ IF CR .TRAFFIC .COPIES THEN  ['] M-FORGET CATCH DROP  R> THROW ;
+  STARTED @ IF CR .TRAFFIC .NOTES .COPIES THEN  ['] M-FORGET CATCH DROP  R> THROW ;
 : UIM?     ( -- f ) B SERVICE ;
 : .SIM     ( -- ) \ how many places for a card, and the state of the first: 0 empty, 1 a card, 2 an error
   ['] UIM? TIME-LEFT SERVE-FOR 0= IF ." no SIM service in time" CR EXIT THEN
