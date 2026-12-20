@@ -27,6 +27,8 @@ forth-os on a Nexus 5X
   paint.fth     draw with a finger
   orbs.fth      a ray tracer at work
   wifi.fth      choose a network, type its password, read web pages as text
+  browser.fth   web pages as text, over https too: a tap opens a link, a drag scrolls,
+                Back, Address and Close are in the bottom line
   time.fth      gets the date and time from three servers on the net. Then the clock at
                 the top and new files have it. 60 TIME-ZONE: one hour east of UTC
 

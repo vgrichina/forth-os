@@ -34,6 +34,8 @@ put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/pho
 put say build/say/words.bin build/say/words.txt            # made by tools/words.js, if it was run
 put new phone/new/*.fth
 put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth forth/time.fth web/gzip.fth web/url.fth web/http.fth
+node tools/roots.js build/nc/roots.bin                     # whom the browser trusts
+put web web/html.fth web/text.fth web/crypto.fth web/crypto64.fth web/random.fth web/x509.fth web/tls.fth web/page.fth web/start.htm build/nc/roots.bin
 put sys web/models.fth web/models.txt
 put bt phone/bt/*.fth forth/bt.fth
 put games phone/games/*.fth disk/games/snake.fth disk/games/rogue.fth disk/games/cogward.fth disk/games/coggfx.fth disk/games/embers.fth
