@@ -31,7 +31,7 @@ if(args[0]==='--need'){
   const e=elf(args.shift()), sym=e['.symtab'], b=sym.data
   for(let i=16;i<b.length;i+=16)
     if(!b.readUInt16LE(i+14) && b[i+12]>>4===1) need.add(str(e[sym.link].data,b.readUInt32LE(i)))
-} else for(const s of '__cpu_online_mask __get_free_pages __sw_hweight32 arm_heavy_mb cpu_bit_bitmap cpu_down free_pages get_zeroed_page idmap_pgd init_uts_ns ioremap iounmap kernel_restart memcpy of_machine_is_compatible of_property_read_string of_root param_ops_bool register_syscore_ops set_cpus_allowed_ptr strcmp unregister_syscore_ops'.split(' ')) need.add(s)
+} else for(const s of '__cpu_online_mask __get_free_pages __sw_hweight32 arm_heavy_mb cpu_bit_bitmap cpu_down free_pages get_zeroed_page init_uts_ns ioremap iounmap kernel_restart memcpy of_machine_is_compatible of_property_read_string of_root param_ops_bool register_syscore_ops set_cpus_allowed_ptr strcmp unregister_syscore_ops'.split(' ')) need.add(s)
 need.delete('__this_module') // made by modpost
 for(const path of args){
   const b=elf(path).__versions?.data

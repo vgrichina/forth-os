@@ -8,7 +8,6 @@
 #include <linux/sched.h>
 #include <linux/syscore_ops.h>
 #include <linux/utsname.h>
-#include <asm/idmap.h>
 
 #if defined(CONFIG_ARM_LPAE) || defined(CONFIG_THUMB2_KERNEL)
 #error Requires A32 short descriptors
@@ -100,12 +99,12 @@ static int __init malbec_init(void)
 		return -ENODEV;
 	/* Ours in full: the loader wrote this module through the same tables. */
 	live = (u32 *)current->active_mm->pgd;
-	if (!idmap_pgd || !short_table() || !live[slot] ||
+	if (!short_table() || !live[slot] ||
 	    ((unsigned long)leave_linux & 0xfffff) > 0xff000)
 		return -EINVAL;
 	BUILD_BUG_ON(sizeof(image) > PAGE_SIZE);
 	page = (void *)get_zeroed_page(GFP_KERNEL);
-	table = (u32 *)__get_free_pages(GFP_KERNEL, 2);
+	table = (u32 *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, 2);
 	wdt = ioremap(0x10007000, 0x1000);
 	err = -ENOMEM;
 	if (!page || !table || !wdt)
@@ -116,13 +115,10 @@ static int __init malbec_init(void)
 	    p >= TASK_SIZE || (virt_to_phys(table) & 0x3fff))
 		goto out;
 	memcpy(page, image, sizeof(image));
-	memcpy(table, idmap_pgd, 16384);
-	/* The early idmap predates module allocation. Keep the live
-	 * module entry, section or page table, until bx r1. No stack or
-	 * data after TTBR0. */
+	/* All else faults. The live module entry, section or page table, is
+	 * needed until bx r1, the identity section until the MMU is off.
+	 * No stack, data or vectors after TTBR0. */
 	table[slot] = live[slot];
-	if (table[p >> 20])
-		goto out;
 	table[p >> 20] = (p & 0xfff00000) | 0x1140e;
 
 	err = set_cpus_allowed_ptr(current, cpumask_of(0));
