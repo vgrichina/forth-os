@@ -115,7 +115,8 @@ move files over USB.
 ## Being built
 
 A web browser, and HTTPS for it and for programs: `web/` has gzip, URLs, HTTP and the encryption, an HTML
-parser and a text mode; TLS itself is not finished. Only tested on the emulators so far.
+parser, style sheets and layout. A page can be read as text, as numbers at the prompt, as pixels drawn by the CPU,
+or as tiles on the GPU. No pictures, scripts or forms yet. Tested on the emulators and in web-os, little on a phone.
 
 ## More
 

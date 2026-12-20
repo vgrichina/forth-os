@@ -1,8 +1,8 @@
-# A web browser: a design
+# A web browser
 
-Not built yet. One line of stages, each leaves plain data in memory. A mode is the place where one stops, and who
-reads the result. Little memory, no copies, all of it Forth and short machine code. Sizes and line counts here are
-estimates.
+One line of stages, each leaves plain data in memory. A mode is the place where one stops, and who reads the result.
+Little memory, no copies, all of it Forth and short machine code. All modes work in the emulators and in web-os, without
+pictures and JavaScript. [What is built](#what-is-built) comes first, then the design with its first estimates.
 
     URL
      |
@@ -31,7 +31,94 @@ connection, plain HTTP, an 8 x 16 font, screen, touch, keyboard, textured triang
 No JavaScript at first. News, wikis, documentation and blogs mostly work without, applications do not. Nodes are
 made so that it can come later.
 
+## What is built
+
+| file | what |
+|---|---|
+| `web/url.fth` `html.fth` `text.fth` | addresses; nodes, `PARSE`, `SELECT`, `EACH`; text mode, links |
+| `web/letters.fth` | TrueType letters, their widths |
+| `web/css.fth` `classes.fth` | sheets, a style for each node; the common classes of Tailwind |
+| `web/layout.fth` | boxes, lines, the paint list |
+| `web/get.fth` | `GET`, `SHEETS` |
+| `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
+
+They are loaded in the order url html text letters css classes layout get paint view, then what a machine needs. `web-os/browser.fth`
+and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
+
+At the prompt, with a file or a page of the network:
+
+    S" /web/start.htm" GET PARSE       GET ( a u -- a u ) the page's text, kept in memory; or it says why not, and the text is empty
+    SHEETS                             fetches the sheets the page links to, and what they @import; 16 at most
+    S" a" SELECT EACH .HREF
+    S" li" SELECT EACH .TEXT
+    360 LAYOUT                         width in pixels of CSS
+    .BOXES                             of each element with a box: node, name, x y w h
+    .LINES                             each piece of text: y x w h, and the letters
+    PAGE-W . PAGE-H .
+    0 280 PAINT-LIST ( a n )           what lies from y 0 on, 280 high: records of 20 bytes, hex
+    x y LINK-AT-XY ( n | 0 )           the link there
+    n NODE-Y ( y )                     where a node begins, for #names
+
+CSS pixels go in, pixels of the glass come out: `ZOOM` is how many for one, 3 on the phone. `LAYOUT` can be called again for another
+width without a new `PARSE`.
+
+On the PC the dictionary below the stacks (0 to E0000) is too small for all these files beside the others: `2D00000 DP !` first.
+400000 is fat.fth's, 800000 is the page's region.
+
+A record of the paint list, the order is the order to paint in:
+
+    0 kind  1 face  2 size, W  4 x  8 y  C w, W  10 h  14 color  18 a  1C count
+    kind 1  a filled box
+         2  letters: a and count are the text, face has 1 bold, 2 italic, 4 monospace
+         3  a picture: 18 is its node
+         4  a line around a box, 1C thick
+    The first record is the paper: the whole strip in the color of the page.
+
+**What of CSS.** Selectors by name, class, id and attribute, all four ways to stand beside and in each other, `:not`, `:is`, `:where`,
+`:nth-child` and its like, `:link`, `:root`; lists, specificity, `!important`, inheritance. `@media` by width, light not dark, no mouse;
+`@import`, `@supports`, `@layer` (all layers are one). `var()` with fallbacks, of variables that stand at :root, html, body or *; `calc()`
+from left to right. All units but `lh` and those of containers. Colors by name, hex, `rgb`, `hsl`, `light-dark`: a color it cannot read is left
+out, it never gets black.
+Layout: blocks, margins that collapse, floats, lines with sub, super and inline blocks, lists, tables with spans, flex rows and columns,
+`text-align`, `white-space`, `max-width`, `box-sizing`, borders.
+
+**classes.fth.** Many pages have no style of their own but the classes of Tailwind, whose sheet is made by a script that we do not
+run. Without it such a page is a heap of words. If a `<script src>` has "tailwind" in its address, the common classes count before
+the page's own sheets: display, flex, spaces and sizes in steps (`p-4`), sizes and colors of letters, background, borders,
+`max-w-..`, `sm:` and `md:` for what shows and hides. Not: `hover:` and other states, `lg:` and up, `[12px]` in brackets, shadows, round
+corners, columns of a grid, gradients, negative margins, a config of the page. About 4000 rules, kept only while LAYOUT runs.
+
+**What it does not do.**
+
+- Grids are one column with their gap. No `align-self`, `order`, `flex-direction` the other way round.
+- `position` moves nothing: `absolute` and `fixed` stand where they are in the text, and are hidden if they were put away beside the page.
+- No `::before` and `::after`, no animation, shadow, round corner, background picture; an icon made by a mask shows nothing.
+- No `oklch`, `lab`, `color-mix`: such a color is left out. `opacity` only if 0.
+- No pictures: their place is kept if the page gives a width and height. Emoji show as "?".
+- More than 30 boxes in each other, hex: from there on only the text.
+
+**How good.** `test/layout.js` asks headless Chrome for each box and each line of our pages in `test/layout`, at 360 and 500 pixels, with a font
+made by the test. All are within 2 pixels, plus 1 for each 400 down the page (4 for `old.htm`, without a doctype). 433 broken pages
+(cut, shuffled, with rubbish in them, thousands of levels deep) give no fault, no endless loop, an empty stack. Saved real pages, kept in
+build/, have no line over another and about Chrome's height.
+
+**How fast**, milliseconds, one page after another, QEMU and Node on a Mac that had other work; the phone is not measured:
+
+| page | nodes | arm64: parse, layout | web-os: parse, layout | behind the page |
+|---|---|---|---|---|
+| Hacker News | 1204 | 0.5, 9 | 13, 42 | 34 KB |
+| Lobsters | 2260 | 1.1, 18 | 16, 50 | 50 KB |
+| berrry.io (Tailwind) | 480 | 0.3, 12 | 8, 39 | 20 KB |
+| Wikipedia, "Forth" | 5975 | 5.6, 55 | 37, 126 | 157 KB |
+
+In web-os the first page takes three to four times as long, as it is compiled on the way. On large sheets most time goes to finding the rules of
+each node, else to the lines. "Behind the page" are nodes, styles, boxes and lines.
+
 ## Data
+
+As first planned; built are: styles of 5C bytes, hex, rules of 14 and their settings, gone after LAYOUT, and one list of records of 14 bytes for boxes,
+pieces of lines and pictures together. So a line needs not be laid out again when it is painted.
+
 
 Nothing is copied that can be pointed at. The page's text stays as it came. Records lie in arrays, without
 allocations one by one. One region for each page: to leave it is to set a pointer back.
@@ -126,6 +213,8 @@ To read for ideas: BearSSL (TLS without allocations), TweetNaCl, stb_image, lite
 MIT: ideas only, no code.
 
 ## Order
+
+Steps 1 to 5, the framebuffer and the better font of 6, 7, and flexbox and tables of 8 are built.
 
 | step | lines | what one has then |
 |---|---|---|
