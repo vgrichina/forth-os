@@ -208,6 +208,8 @@ VECTOR AHEAD   VECTOR ASIDE   VECTOR ABOVE
 
 \ --- drawing: coarse squares, then finer, then smooth the edges ---
 VARIABLE PX   VARIABLE PY   VARIABLE SQ   VARIABLE STOP?
+: LOOK-KEY ( -- ) STOP? @ 0= IF INKEY STOP? ! THEN ;
+: GLIMPSE ( -- ) PX @ 63 AND 0= IF LOOK-KEY THEN ; \ often, as a row takes long and a tap does not
 : SQUARE  ( rgb -- )
   SQ @ FOR PX @ PY @ R@ 1- + PIXEL OVER SQ @ SWAP FILLC NEXT DROP ;
 : KNOWN?  ( -- f ) \ drawn by the pass before
@@ -216,10 +218,10 @@ VARIABLE PX   VARIABLE PY   VARIABLE SQ   VARIABLE STOP?
   SQ !  0 PY !
   BEGIN PY @ 480 < STOP? @ 0= AND WHILE
     0 PX !
-    BEGIN PX @ 640 < WHILE
-      KNOWN? 0= IF PX @ S>F PY @ S>F COLOUR SQUARE THEN  SQ @ PX +!
+    BEGIN PX @ 640 < STOP? @ 0= AND WHILE
+      GLIMPSE  KNOWN? 0= IF PX @ S>F PY @ S>F COLOUR SQUARE THEN  SQ @ PX +!
     REPEAT
-    SQ @ PY +!  INKEY STOP? !
+    SQ @ PY +!  LOOK-KEY
   REPEAT ;
 : DIFFER? ( rgb rgb -- f )
   0 3 FOR
@@ -234,7 +236,7 @@ VARIABLE RB   VARIABLE GG        \ sums of red and blue, of green
   0 PY !
   BEGIN PY @ 479 < STOP? @ 0= AND WHILE
     0 PX !
-    BEGIN PX @ 639 < WHILE
+    BEGIN PX @ 639 < STOP? @ 0= AND WHILE  GLIMPSE
       PX @ PY @ PIXEL DUP @  OVER 4 + @ OVER DIFFER?
       SWAP >R OVER 2560 + @ R> DIFFER? OR IF
         0 RB ! 0 GG !
@@ -243,7 +245,7 @@ VARIABLE RB   VARIABLE GG        \ sums of red and blue, of green
       ELSE DROP THEN
       1 PX +!
     REPEAT
-    1 PY +!  INKEY STOP? !
+    1 PY +!  LOOK-KEY
   REPEAT ;
 : PAINTING 16 PASS 8 PASS 4 PASS 2 PASS 1 PASS SMOOTH ;
 : PICTURE GRAPHICS PAINTING STOP? @ 0= IF BEGIN INKEY UNTIL THEN ;
