@@ -1,4 +1,4 @@
-\ crypto.fth: what TLS 1.3 needs: SHA-2, HMAC, HKDF, X25519, AES-128-GCM, and checking signatures of
+\ crypto.fth: what TLS 1.3 needs: SHA-2, HMAC, HKDF, X25519, AES-128-GCM, CBC-ESSIV, and checking signatures of
 \ RSA, P-256 and P-384. Plain Forth for any CPU; NATIVE-ON first. crypto64.fth then puts machine code in
 \ place of the slow parts. a u is bytes at an address, highest first, as they are sent.
 \
@@ -8,6 +8,8 @@
 \   X25519 ( to secret point -- ok? )    X25519-BASE ( to secret -- )
 \   GCM-KEY ( key schedule -- )          GCM-SEAL ( schedule nonce aad u text u -- )
 \   GCM-OPEN ( schedule nonce aad u text u -- ok? )     a schedule has GCM-SIZE bytes
+\   ESSIV-KEY ( key schedule -- )        16-byte key, ESSIV-SIZE bytes of schedule, WIPE when done
+\   ESSIV-ENCRYPT ESSIV-DECRYPT ( schedule sector-lo sector-hi addr -- ) 512 bytes in place, no authentication
 \   P256-VERIFY P384-VERIFY ( public hash u r s -- ok? )   DER>RS ( a u to bytes -- ok? )
 \   RSA-PKCS1? RSA-PSS? ( modulus u exponent u signature u hash u bits-of-hash -- ok? )
 \   RANDOM ( a u -- ok? )
@@ -394,9 +396,10 @@ VARIABLE SM   VARIABLE SN
     R@ 1- 4 * BITS +  DUP @ DUP NEXT-ROW ROR# 10 SWAP ROR# 8 XOR  OVER 4 - @ NEXT-ROW XOR     ( top a n )
     36 R@ RSHIFT 1 AND IF ROT SWAP OVER XOR ROT ELSE SWAP THEN ! NEXT DROP ;
 : ADD-ROUND ( key -- key' ) BITS 8 FOR OVER @ OVER XOR! 4 + SWAP 4 + SWAP NEXT DROP ;
-: AES2   ( keys -- ) \ two blocks in BITS, each cell a column
-  ORTHO ADD-ROUND  9 FOR SUB-BYTES SHIFT-ROWS MIX-COLUMNS ADD-ROUND NEXT
+: AES-ROUNDS ( keys middle-rounds -- ) \ two blocks in BITS, each cell a column
+  >R ORTHO ADD-ROUND R> FOR SUB-BYTES SHIFT-ROWS MIX-COLUMNS ADD-ROUND NEXT
   SUB-BYTES SHIFT-ROWS ADD-ROUND DROP ORTHO ;
+: AES2 ( keys -- ) 9 AES-ROUNDS ;
 
 \ --- GCM. A schedule: 0 the number H in 4 masked forms for each cell, 40 H, 50 the 11 keys, 100 the same as
 \ AES2 wants them. Nothing of a key is kept elsewhere ---
@@ -440,18 +443,66 @@ VARIABLE 'GHASH   VARIABLE 'CTR
 : PLAIN  ( -- ) PLAIN ['] PLAIN-GHASH 'GHASH !  ['] PLAIN-CTR 'CTR !  ['] BLOCKS256 'BLOCKS256 ! ;
 PLAIN
 : SUB-WORD ( n -- n ) BITS 20 WIPE  BITS !  ORTHO SUB-BYTES ORTHO  BITS @ 63636363 XOR ;
+: AES-STEP ( dest stride first -- dest' ) \ expand four words from the previous key and a transformed word
+  >R SWAP R> 4 FOR                         ( stride dest word )
+    >R 2DUP SWAP - @ R> XOR DUP >R OVER ! 4 + R>
+  NEXT DROP SWAP DROP ;
+: AES-CORE ( rc dest -- rc dest word ) DUP 4 - @ ROR# 8 SUB-WORD >R OVER R> XOR ;
+: AES128-EXPAND ( key raw -- )
+  DUP >R 10 BYTES  1 R> 10 + A FOR
+    AES-CORE 10 SWAP AES-STEP
+    SWAP 2* DUP 100 AND IF 11B XOR THEN SWAP NEXT 2DROP ;
+: AES-PACK ( raw dest rounds -- ) \ duplicate each key and fold SubBytes' missing constant into keys 1..rounds
+  1+ >R OVER BITS 10 BYTES
+  R> FOR
+    BITS BITS 10 + 10 BYTES ORTHO BITS OVER 20 BYTES 20 +
+    R@ 1 > IF SWAP 10 + DUP BITS 10 BYTES SWAP
+      4 FOR 63636363 R@ 1- 4 * BITS + XOR! NEXT THEN
+  NEXT 2DROP ;
 : GCM-KEY ( key schedule -- )
-  >R  R@ 50 + 10 BYTES  1 R@ 60 +  A FOR                           ( constant a )
-    DUP 4 - @ ROR# 8 SUB-WORD OVER 10 - @ XOR SWAP >R OVER XOR R> SWAP OVER ! 4 +
-    3 FOR DUP 4 - @ OVER 10 - @ XOR OVER ! 4 + NEXT
-    SWAP 2* DUP 100 AND IF 11B XOR THEN SWAP NEXT 2DROP
-  R@ 100 +  B FOR                                                   ( to )
-    B R@ - 10 * 50 +  R> R@ SWAP >R +  BITS 10 BYTES
-    R@ B = 0= IF 4 FOR 63636363 R@ 1- 4 * BITS + XOR! NEXT THEN
-    BITS BITS 10 + 10 BYTES  ORTHO  BITS OVER 20 BYTES  20 + NEXT DROP
+  >R R@ 50 + AES128-EXPAND  R@ 50 + R@ 100 + A AES-PACK
   BITS 20 WIPE  R@ 100 + AES2
   4 FOR  4 R@ - 4 * BITS + NET@  R> R@ SWAP >R  2DUP 40 + R@ 1- 4 * + !  R@ 1- 10 * + MASKED NEXT
   R> DROP  WIRES 1F0 WIPE ;
+\ --- AES-128-CBC with ESSIV-SHA256. AES-256 encrypts the zero-extended LE64 sector number.
+\ Packed data keys followed by packed IV keys. All sizes and counts here are hexadecimal.
+340 CONSTANT ESSIV-SIZE
+CREATE AES-RAW F0 ALLOT   CREATE CBC-IV 10 ALLOT
+: ESSIV-KEY ( key schedule -- )
+  >R DUP AES-RAW AES128-EXPAND  AES-RAW R@ A AES-PACK
+  10 AES-RAW SHA256
+  1 AES-RAW 20 + 7 FOR
+    AES-CORE 20 SWAP AES-STEP
+    R@ 1 > IF DUP 4 - @ SUB-WORD 20 SWAP AES-STEP THEN
+    SWAP 2* SWAP NEXT 2DROP
+  AES-RAW R> 160 + E AES-PACK  AES-RAW F0 WIPE WIRES 1F0 WIPE ;
+: ESSIV-IV ( schedule lo hi -- schedule )
+  BITS 20 WIPE BITS 4 + ! BITS !
+  DUP 160 + D AES-ROUNDS BITS CBC-IV 10 BYTES ;
+: AES-PLANE ( i -- n ) 7 AND 4 * BITS + @ ;
+: INV-LINEAR ( -- ) \ inverse of the linear part of the affine S-box map
+  8 FOR R@ 2 - AES-PLANE R@ 4 - AES-PLANE XOR R@ 7 - AES-PLANE XOR
+    R@ 1- 4 * BITS + 20 + ! NEXT BITS 20 + BITS 20 BYTES ;
+: UNROUND ( key -- previous ) \ round keys already cancel the affine constant
+  SHIFT-ROWS SHIFT-ROWS SHIFT-ROWS INV-LINEAR SUB-BYTES INV-LINEAR 20 - ;
+\ ShiftRows and MixColumns each have order four. Their cubes undo them.
+: AES2-DEC ( keys -- )
+  ORTHO 140 + DUP ADD-ROUND DROP UNROUND
+  9 FOR DUP ADD-ROUND DROP MIX-COLUMNS MIX-COLUMNS MIX-COLUMNS UNROUND NEXT
+  ADD-ROUND DROP ORTHO ;
+: CBC-XOR ( from to -- ) 4 FOR OVER @ OVER XOR! 4 + SWAP 4 + SWAP NEXT 2DROP ;
+: ESSIV-ENCRYPT ( schedule lo hi addr -- )
+  >R ESSIV-IV R> 20 FOR
+    DUP BITS 10 BYTES CBC-IV BITS CBC-XOR OVER AES2
+    BITS OVER 10 BYTES BITS CBC-IV 10 BYTES 10 +
+  NEXT 2DROP CBC-IV 10 WIPE WIRES 1F0 WIPE ;
+: ESSIV-DECRYPT ( schedule lo hi addr -- )
+  >R ESSIV-IV R> 1E0 + 10 FOR \ backwards so both chaining blocks are still ciphertext
+    DUP BITS 20 BYTES OVER AES2-DEC
+    R@ 1 = IF CBC-IV ELSE DUP 10 - THEN BITS CBC-XOR
+    DUP BITS 10 + CBC-XOR BITS OVER 20 BYTES 20 -
+  NEXT 2DROP CBC-IV 10 WIPE WIRES 1F0 WIPE ;
+
 VARIABLE GK   VARIABLE G-TEXT   VARIABLE G-TEXT#   VARIABLE G-AAD   VARIABLE G-AAD#
 : G-CRYPT ( -- )
   GK @ G-TEXT @ G-TEXT# @ 4 RSHIFT 'CTR @ EXECUTE
