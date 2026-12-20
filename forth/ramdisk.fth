@@ -18,12 +18,12 @@ MOVE-IN CONSTANT DISK
 \ --- what programs expect of a PC ---
 : CRTC     ( n register -- ) 2DROP ;
 : PIT      ( -- n ) TICKS ;
-\ The clock chip says how long the phone has been on
+\ The clock chip tells the time of clock.fth, and how long the phone has been on until that is known
 VARIABLE SECONDS-ON   VARIABLE SINCE-TICK   VARIABLE CLOCK-REG
 : ELAPSE   ( -- ) \ TICKS starts over every 223 seconds
   TICKS SINCE-TICK @ - HZ / DUP SECONDS-ON +!  HZ * SINCE-TICK +! ;
 : BCD      ( n -- bcd ) A U/MOD 4 LSHIFT + ;
 : PC!      ( c port -- ) 70 = IF CLOCK-REG ! ELSE DROP THEN ;
 : PC@      ( port -- c )
-  71 = 0= IF 0 EXIT THEN  ELAPSE SECONDS-ON @ 3C /
+  71 = 0= IF 0 EXIT THEN  TIME-FROM IF CLOCK-REG @ DIAL BCD EXIT THEN  ELAPSE SECONDS-ON @ 3C /
   CLOCK-REG @ 2 = IF 3C MOD BCD ELSE CLOCK-REG @ 4 = IF 3C / BCD ELSE DROP 1 THEN THEN ;

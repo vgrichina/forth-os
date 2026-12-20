@@ -92,11 +92,11 @@ VARIABLE N  VARIABLE T0  VARIABLE SUM  CREATE BUF2 10000 ALLOT
 const sum = b => { let s = 0; for (const c of b) s = (Math.imul(s, 31) + c) >>> 0; return s; };
 
 fs.mkdirSync(dir, { recursive: true });
-function image(cpu) {
+function image(cpu, files = ['gzip', 'url', 'http'].map(f => `../web/${f}.fth`)) {
   const x86 = cpu === 'x86', w = (n, t) => { fs.writeFileSync(`${dir}/${cpu[0]}-${n}.fth`, t); return `../${dir}/${cpu[0]}-${n}.fth`; };
   const cut = fs.readFileSync(NET, 'latin1').split('\\ --- all of it')[0].replace(/^: NET-ON.*$/m, '');   // what is only for the phone
   const list = [...(x86 ? 'core boot x86 lang text pc console guard stitch86 stitch' : 'core boot arm64 lang virt console trap stitch64 stitch').split(' ').map(f => f + '.fth'),
-    w('0', '0 VP !\nNATIVE-ON\n'), 'wpa.fth', w('driver', driver(cpu)), w('net', cut), ...process.env.NET ? [] : ['gzip', 'url', 'http'].map(f => `../web/${f}.fth`),
+    w('0', '0 VP !\nNATIVE-ON\n'), 'wpa.fth', w('driver', driver(cpu)), w('net', cut), ...process.env.NET ? [] : files,
     w('words', words), w('1', 'NATIVE-OFF\n'), 'start.fth'];
   process.chdir('forth'); execFileSync('node', ['../tools/cross.js', `../${dir}/${cpu}.img`, ...list]); process.chdir('..');
   if (!x86) { const vm = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(vm); fs.writeFileSync(`${dir}/arm.img`, Buffer.concat([vm, fs.readFileSync(`${dir}/arm.img`)])); }
@@ -306,7 +306,8 @@ tests.gzip = async (cpu) => {
   await b.say(`BLOB 8 + 0 THERE 10 UNPACK . WHY TYPE`, /^0 (this is not|the packed data)/); await b.say(`S" 123456789" 2DUP 0 -1 0 2DROP DROP -1 ROT ROT CRC+ -1 XOR U. S" 123456789" -1 ROT ROT CRC-PLAIN -1 XOR U. S" Wikipedia" 1 ROT ROT ADLER+ U. 2DROP`, 'CBF43926 CBF43926 11E60398'); return b;
 };
 
-(async () => {
+module.exports = { image, box, sleep, dir };
+if (require.main === module) (async () => {
   for (const c of cpus) image(c);
   let bad = 0, t0 = Date.now();
   const run = async ([c, p]) => {

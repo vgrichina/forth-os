@@ -27,6 +27,8 @@ forth-os on a Nexus 5X
   paint.fth     draw with a finger
   orbs.fth      a ray tracer at work
   wifi.fth      choose a network, type its password, read web pages as text
+  time.fth      gets the date and time from three servers on the net. Then the clock at
+                the top and new files have it. 60 TIME-ZONE: one hour east of UTC
 
   Not tried on a real phone before this disk was made. If one hangs, the
   phone restarts into its bootloader after some seconds; nothing is stored:
