@@ -15,7 +15,7 @@ const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'nc64', what); f
   try {
     await c.running(); await sleep(1000); await c.event(0x101); await c.event(0x201);
     await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
-    await sleep(6000);
+    await sleep(6000); await type("0 CONSOLE !\r");
     if (steps.length) for (const s of steps) {
       if (s === 'PIC') { const b = p.read(0x60000000, 1080 * 3 * 1920), o = Buffer.alloc(b.length);
         for (let y = 0, k = 0; y < 1080; y++) for (let x = 0; x < 1920; x++) { const i = (x * 1080 + 1079 - y) * 3; o[k++] = b[i + 2]; o[k++] = b[i + 1]; o[k++] = b[i]; }

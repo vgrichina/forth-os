@@ -23,7 +23,7 @@ const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'doomnc', what);
   try {
     await c.running(); await sleep(500); await c.event(0x101); await c.event(0x201);
     await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
-    await wait(panels, 'the commander starts');
+    await wait(panels, 'the commander starts'); await type('0 CONSOLE !\r');
     // the touch chip always has an answer: what we put in FINGERS
     await type(': YES -1 ; : CHIP S" LOOK-TAP" FIND @ LATEST @ >R LATEST ! S" LOOK" FIND R> LATEST ! CELLS-OF [\'] YES OVER ! 0 SWAP 4 + ! ; CHIP\r'); await type(' ');
     fingers = parseInt((await type('HEX FINGERS ORIGIN + U. DECIMAL\r')).split('\n')[1], 16); await type(' ');

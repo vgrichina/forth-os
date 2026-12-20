@@ -434,6 +434,19 @@ x86 code. Changes are gone after a restart.
 `nctap.fth` turns a finger into a key, TAP-KEY, for programs that have turned ECHO off; the commander
 gets F1 and runs POINT, which finds the file under TAP-CELL.
 
+### Forth while programs run
+
+`remote.fth` evaluates each line typed over USB whenever the running program asks for input, and answers
+over USB only. So a game goes on while one looks at it and changes it:
+
+    FRAMES @ .
+    : T2 ... ;   ' T2 ' TOUCH REPLACE
+
+REPLACE makes an old word do what a new one does, for all its callers, except where the stitcher has
+copied a short word into them: then replace the caller. A word made while a program runs goes when that
+ends, so do not replace a word of the system with it. `TYPE-IN text` types at the program instead;
+`0 CONSOLE !` sends it all that is typed, until Ctrl-\. Ctrl-C ends the program, as ever.
+
 ## Limits
 
 Primary master ATA, first partition, no FAT12. No making or deleting of

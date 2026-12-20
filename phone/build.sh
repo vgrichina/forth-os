@@ -13,7 +13,7 @@ sed -n '/--- a faster FIND/,/^NATIVE-OFF/p' load.fth > $G/fastfind.fth
 sed '/^\\ --- a system saved/,$d' fat.fth > $G/fat.fth                         # no SAVE here
 sed '/^\\ mov edx,ebx; pop eax/,/RELEASE ;/d' ../disk/sys/write.fth > $G/write.fth  # SECTOR! is in ramdisk.fth
 node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.fth text.fth font.fth glass.fth \
-  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth $G/fastfind.fth \
+  touch.fth usb.fth console.fth trap.fth keys.fth stitch64.fth stitch.fth $G/fastfind.fth remote.fth \
   watchdog.fth rpm.fth emmc.fth ext4.fth files.fth $G/pet.fth $sound mix64.fth $mic $G/pet.fth \
   $G/native.fth gpu.fth sensors.fth buzz.fth $G/forth.fth ramdisk.fth $G/fat.fth nctap.fth $G/show.fth
 (dd if=../build/bootvm64 bs=4096 conv=sync 2>/dev/null; cat $G/forth.img) > $G/forth.bin

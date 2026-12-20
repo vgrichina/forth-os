@@ -48,7 +48,7 @@ const session = async after => {            // phone.js gives an emulator 90 sec
   try {
     for (let i = 0; i < 5 && !await c.running(); i++); await sleep(1000); await c.event(0x101); await c.event(0x201);
     await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
-    check(await until(panels, 15000), 'quakenc: the commander shows quake.fth');
+    check(await until(panels, 15000), 'quakenc: the commander shows quake.fth'); await line('0 CONSOLE !');
     pakAt = 0x70000000 + p.read(0x70000000, 48 << 20).indexOf(fs.readFileSync('build/quake/pak0.pak').subarray(0, 4096));
     // nc.fth has a LOOK of its own
     await line(': NO-CHIP -1 ;'); await line(': OLD-LOOK LATEST @ >R S" DISK-AT" FIND @ LATEST ! -1 SEEN ! S" LOOK" FIND 4 + @ R> LATEST ! -1 SEEN ! ;');
