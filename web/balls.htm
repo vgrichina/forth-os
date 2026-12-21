@@ -22,7 +22,7 @@ function move(b, t) {
   if (b.x < b.r || b.x > W - b.r) { b.vx *= -0.9; b.x = b.x < b.r ? b.r : W - b.r; }
   if (b.y < b.r || b.y > H - b.r) { b.vy *= -0.85; b.y = b.y < b.r ? b.r : H - b.r; } }
 function hit(a, b) { // two of them: what goes along the line between them is changed for the other's
-  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, over = a.r + b.r - d; if (over <= 0) return;
+  const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, over = a.r + b.r - d; if (over <= 0) return;
   const nx = dx / d, ny = dy / d, ma = a.r * a.r, mb = b.r * b.r, v = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
   a.x -= nx * over / 2; a.y -= ny * over / 2; b.x += nx * over / 2; b.y += ny * over / 2;
   if (v > 0) { const p = 1.9 * v / (ma + mb); a.vx -= p * mb * nx; a.vy -= p * mb * ny; b.vx += p * ma * nx; b.vy += p * ma * ny; } }
