@@ -1,5 +1,6 @@
 \ glsl64.fth: the machine code of glsl.fth and glslcpu.fth for AArch64: single floats in a cell, and four pixels at once.
 HEX
+LATEST @ CONSTANT BEFORE-GLSL        \ see GLSL-ALONE
 \ mrs x0,cpacr_el1; orr x0,x0,#300000; msr cpacr_el1,x0; isb   ( -- ) floats may be used on this core
 CODE FLOATS-ON D5381040 B26C0400 D5181040 D5033FDF ;
 CODE PICK   B8765AF6 ;                                     \ ldr w22,[x23,w22,uxtw #2]

@@ -571,7 +571,7 @@ VARIABLE OUTPUT                      \ slot of gl_Position, before gl_PointSize,
   KW main TS> @ FIND-FN DUP 0= IF S" main is missing" OOPS THEN  DUP 4 + @ OVER 18 + @ OR IF S" main is not void" OOPS THEN
   TS> @ VS> @ INLINE DROP
   OUTPUT @ 0 STAGE @ IF 4 RESULTS  #KILLED VALUE @ DUP FALSE = IF DROP ELSE 0 0 0 #KILL FRESH DROP THEN
-  ELSE 5 RESULTS  V> @ BEGIN DUP WHILE 1- DUP 2 LSHIFT OUT-SLOTS + @ VALUE @ OVER 8 + RESULT REPEAT DROP THEN ;
+  ELSE 4 RESULTS  OUTPUT @ 4 + VALUE @ DUP FALSE = IF DROP ELSE 4 RESULT THEN  V> @ BEGIN DUP WHILE 1- DUP 2 LSHIFT OUT-SLOTS + @ VALUE @ OVER 8 + RESULT REPEAT DROP THEN ;
 
 \ --- only what is needed, in the memory that stays: 14 bytes for a node: op a b c d ---
 VARIABLE AGAIN
