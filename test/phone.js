@@ -17,6 +17,8 @@ let failed = 0;
 const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'phone', what); failed |= !ok; return ok; };
 const until = async (f, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(1)) if (await f()) return true; return false; };
 
+// No emulator stays behind when a time limit ends the test
+for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
 function phone(name, kernel = 'build/phone.bin', ramdisk, more = [], ms = 90000) {
   const file = `build/test-${name}.ram`;
   fs.rmSync(file, { force: true });
@@ -29,6 +31,7 @@ function phone(name, kernel = 'build/phone.bin', ramdisk, more = [], ms = 90000)
     ...ramdisk ? ['-device', `loader,file=${ramdisk},addr=0x42a00000,force-raw=on`] : [],
     ...Object.entries(registers).flatMap(([at, n]) => ['-device', `loader,addr=${at},data=${n},data-len=4`]), ...more],
     { stdio: ['ignore', 'ignore', 'inherit'], timeout: ms });
+  process.on('exit', () => q.kill());
   const read = (at, n) => { const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, at - 0x40000000); return b; };
   const write = (at, b) => fs.writeSync(fd, b, 0, b.length, at - 0x40000000);
   return { read, write, get: at => read(at, 4).readUInt32LE(0),
