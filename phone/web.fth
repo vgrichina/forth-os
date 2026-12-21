@@ -1,6 +1,6 @@
 \ web.fth: the browser's words at the prompt, see BROWSER.md. Type INCLUDE /web.fth once: opened by a tap they are
 \ forgotten when it ends. Join a network first, with wifi.fth. Only the words below are added. If Forth has one of that
-\ name, as PARSE, a typed line gets the browser's and a file still gets Forth's. After hardware.fth: once more.
+\ name, as PARSE, a typed line gets the browser's and a file still gets Forth's. After browser.fth: once more.
 BASE @  LATEST @  DP @
 : ITS-HOUSE ( -- ) S" /sys/browse.fth" INCLUDED ;
 ' ITS-HOUSE CATCH                    \ all that this has defined goes again, or a later house would stand on its DISK-AT
@@ -10,7 +10,7 @@ WEB-HOME 8 + @ CONSTANT WEB-MARK     \ the start of its name
 : WEB?     ( -- f ) DISK 48 + @ WEB-HOME =  WEB-HOME 8 + @ WEB-MARK = AND ;
 : ?WEB     ( -- ) WEB? 0= IF S" The browser's house is gone: INCLUDE /web.fth" ERROR THEN ;
 : IN-WEB   ( a u -- entry | 0 )
-  LATEST @ >R  WEB-HOME LATEST !  -1 SEEN !  FIND  R> LATEST !  -1 SEEN !  DUP 2C00000 - 100000 U< AND ;
+  LATEST @ >R  WEB-HOME LATEST !  -1 SEEN !  FIND  R> LATEST !  -1 SEEN !  DUP 4000000 - 800000 U< AND ;
 : BY-HAND? ( -- f ) SRC @ TIB = SRC @ TYPED-IN - 400 U< OR ;      \ a typed line, here or over USB
 : WEB-OR   ( older xt -- ) \ entry or 0, and the browser's
   OVER 0= BY-HAND? WEB? AND OR IF NIP STATE @ IF COMPILE ?WEB , ELSE ?WEB EXECUTE THEN EXIT THEN

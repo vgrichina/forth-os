@@ -213,10 +213,16 @@ The phone's memory, where it differs from the PC's, as offsets from the base:
     400000   files being read, Doom, Quake, up to 29FFFFF; 297F000 says that the disk has moved
     2A00000  Wi-Fi, 2B00000 Bluetooth, 2C00000 the hardware page, 1 MB each
     2D00000  the dictionary once the disk part is loaded, 6.5 MB
-    337F000  the screen; the disk's 64 MB are at physical 30000000
+    337F000  the screen
+    4000000  the browser, 8 MB, up to 47FFFFF; the disk's 64 MB are at physical 30000000
 
 If the dictionary is full, the word that does not fit is an error and gone again (room.fth, on all systems). A new place
 for a dictionary needs a line in ROOMS there.
+
+The browser is behind the screen because calls and addresses reach 128 MB, and because the stock kernel has ordinary
+memory there: physical 4000000 to 5000000, between what the secure firmware takes for the GPU and what modem, sound and
+the firmware itself have. ramdisk.fth maps 4000000 to 4A00000 of it, the rest is free and not mapped. cores.fth, tasks.fth and
+trap.fth know the place, too.
 
 ## Native code
 
@@ -556,7 +562,7 @@ with a 64 KB ring indexed by sequence number and 4 ranges out of order; `web/htt
 TCP's or TLS's.
 
 A program's words are forgotten when it ends, but a radio chip goes on, and takes seconds to start. So `phone/sys/reside.fth`
-keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to
+keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each, and the browser's at 4000000. The camera writes to
 physical 14000000..14400000.
 
 ### Tasks

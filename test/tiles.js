@@ -22,6 +22,7 @@ VARIABLE PX  VARIABLE PLINE  VARIABLE PW  VARIABLE ASKED 0 ASKED !
   FOR PX @ OVER PW @ FOR 2DUP ! 4 + SWAP 1+ SWAP NEXT 2DROP  PLINE @ +  800 PX +! NEXT DROP ;
 438 CONSTANT GLASS-W  780 CONSTANT GLASS-H  2F8 CONSTANT BAR-MOST
 : PAINT-BAR ( a line -- ) BAR-H FOR OVER GLASS-W FOR R@ BAR# @ 18 LSHIFT + OVER ! 4 + NEXT DROP  SWAP OVER + SWAP NEXT 2DROP ;
+VARIABLE OVER# 0 OVER# !  VARIABLE #STUCK 0 #STUCK !  VARIABLE EYE-Y  VARIABLE EYE-H  : STUCK-AT 0 ;  : STUCK-BY ;  : BURIED? DROP 0 ;  : ?STAYS ;  2000000 CONSTANT RING  10E0 CONSTANT RING-LINE  VARIABLE R-ZOOM  VARIABLE R-BAR
 VARIABLE 'REDRAW  VARIABLE TO-DO  : VIEWER ( xt -- ) TO-DO @ EXECUTE ;
 NATIVE-OFF
 `;
@@ -40,7 +41,7 @@ VARIABLE ARENA>  VARIABLE FRESH>  VARIABLE HUNG 0 HUNG !
 : LEVEL ( n image -- a w h line ) SWAP DROP >R R@ .PIXELS @ R@ .WIDE @ R@ .TALL @ R> .LINE @ ;
 : /FLOOR ( n d -- n ) OVER 0< IF SWAP 1+ SWAP / 1- ELSE / THEN ;
 VARIABLE USED  VARIABLE MESHED  VARIABLE PLACED  VARIABLE CLEARED  VARIABLE SHADE
-: USE USED ! ;  : MESH MESHED ! ;  : PLACE PLACED ! ;  : SHADED 1 SHADE ! ;
+: USE USED ! ;  : MESH MESHED ! ;  : PLACE PLACED ! ;  : SHADED 1 SHADE ! ;  : BLEND DROP ;
 VARIABLE STEP 1 STEP !  : LINES ( -- n ) 780 STEP @ / ;             \\ only every so many of the glass, to be quick
 : CELLS! ( n a cells -- ) FOR 2DUP ! 4 + NEXT 2DROP ;
 : CLEAR ( rrggbb -- ) DROP 7FFFFFFF CLEARED !  LINES FOR 7FFFFFFF R@ STEP @ * 1- 10E0 * SHOWN-AT + 438 CELLS! NEXT  0 SHADE ! ;
@@ -184,7 +185,7 @@ async function page() {
 
 // --- the whole browser, loaded from the disk as web-os/browser.fth does. BOTH is an xt for VIEWER: the tiles, and when they
 // are all there the same view by SHOW-CANVAS, at 8000000 for us, above the disk; cell 3F00000 counts these
-const STORY = '<!DOCTYPE html><title>Tiles</title><style>body{margin:8px;background:#fffbe8}h2{color:#a02020}.b{background:#d0e8ff;border:2px solid #2060a0;padding:6px}</style><h1>Tiles and canvas</h1><img src="/web/red.png" width=120 height=30><p>and <img src="/web/grn.png"> in a line' +
+const STORY = '<!DOCTYPE html><title>Tiles</title><style>body{margin:8px;background:#fffbe8}h2{color:#a02020}.b{background:#d0e8ff;border:2px solid #2060a0;padding:6px}.top{position:fixed;top:0;left:0;right:0;height:26px;background:#345;color:#fff;z-index:9}.foot{position:fixed;bottom:12px;right:9px;border:3px solid #a03;padding:3px;color:#050}.b{position:sticky;top:26px}.c{overflow:hidden;height:30px;width:120px;position:relative}.c i{position:absolute;left:70px;top:10px;width:99px;height:99px;background:#7c4}</style><div class=top>What <a href="#p7">stays</a> here</div><div class=foot>See through</div><h1>Tiles and canvas</h1><div class=c>cut off <i></i></div><img src="/web/red.png" width=120 height=30><p>and <img src="/web/grn.png"> in a line' +
   Array.from({ length: 60 }, (_, i) => '<h2 id=p' + i + '>Part ' + i + '</h2><p>The same page in <b>two</b> <i>modes</i>: ' + 'words of many lengths, '.repeat(3 + i % 5) + '<a href="#p' + (i * 7 % 60) + '">a link</a>.</p>' + (i % 3 ? '' : '<div class=b>A box with <code>code</code>.</div><ul><li>one<li>two</ul>')).join('');
 const BOTH = `HEX
 VARIABLE FULL-ONES 0 FULL-ONES !
@@ -225,7 +226,7 @@ async function view() {
     const check = async (name, good = () => true) => {
       await sleep(150); for (let last = -1, same = 0, end = Date.now() + 20000; same < 20 && Date.now() < end; await sleep(20)) { const n = (await state())[0]; same = n && n === last && !await js('I[0x3F00038 >> 2]') ? same + 1 : 0; last = n; }
       const [n, y, zoom, high, x] = await state();
-      const [wrong, most, ink, green] = await js('(() => { let wrong = 0, most = 0, ink = 0, green = 0; for (let i = 0; i < 1080 * 1920; i++) { const a = 0x8000000 + i * 4, b = ((1919 - (i / 1080 | 0)) * 1080 + i % 1080) * 4; let d = 0; for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(U[a + k] - glass[b + k])); if (d) wrong++; if (d > most) most = d; if (U[a] < 128) ink++; if (U[a] === 0 && U[a + 1] === 200 && !U[a + 2]) green++; } return [wrong, most, ink, green]; })()');
+      const [wrong, most, ink, green] = await js('(() => { let wrong = 0, most = 0, ink = 0, green = 0, near = 0; for (let i = 0; i < 1080 * 1920; i++) { const a = 0x8000000 + i * 4, b = ((1919 - (i / 1080 | 0)) * 1080 + i % 1080) * 4; let d = 0; for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(U[a + k] - glass[b + k])); if (d > 1) wrong++; else if (d) near++; if (d > most) most = d; if (U[a] < 128) ink++; if (U[a] === 0 && U[a + 1] === 200 && !U[a + 2]) green++; } return [near > 1500 ? near : wrong, most, ink, green]; /* half transparent letters: WebGL may round the other way */ })()');
       say(n > 0 && !wrong && ink > 5000 && good(y, zoom, high, x), 'view:', name + ', at', x, y, 'of', high, 'zoom', zoom + ':', wrong, 'pixels differ, by', most, 'at most;', ink, 'dark', green, 'green'); return green; };
     // fingers on the picture: places one after the other, then none
     const fingers = async (...steps) => { const r = await js('(r => [r.left, r.top, r.width, r.height])(face.getBoundingClientRect())');
