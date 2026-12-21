@@ -34,7 +34,7 @@ async function onPhone() {
   const word = async s => (await line(s)).match(/(-?[0-9A-F]+(?: +-?[0-9A-F]+)*)\s+ok/)?.[1], num = async s => parseInt(await word(s), 16) | 0;
   const glass = (x, y) => [2, 1, 0].map(i => p.read(0x60000000 + y * 3240 + x * 3 + i, 1)[0]).join();
   const down = (...xy) => { const b = Buffer.alloc(16); for (let i = 0; i < xy.length; i += 2) { b[i * 4] = 1; b.writeUInt16LE(xy[i], i * 4 + 1); b.writeUInt16LE(xy[i + 1], i * 4 + 3); } p.write(at, b); };
-  const tap = async (x, y) => { down(x, y); await sleep(60); down(); };
+  const tap = async (x, y) => { down(x, y); await sleep(100); down(); };
   const drag = async (from, to) => { down(500, from); await sleep(80); for (let i = 0; i <= 8; i++) { down(500, Math.round(from + (to - from) * i / 8)); await sleep(16); } await sleep(100); down(); await sleep(50); };
   const paper = async (color, ms = 20000) => until(async () => { await sleep(10); return glass(1070, 1500) === color; }, ms);
   const BACK = [108, 1860], CLOSE = [970, 1860];
@@ -69,15 +69,15 @@ async function onPhone() {
     say(await waits('1.png'), 'and the picture is asked for again'); hold = ''; letGo(); await sleep(1500); say(glass(150, 150) === '200,0,1' && glass(150, 450) === '200,0,3', 'the pictures come', glass(150, 150), glass(150, 450)); await gap('pictures coming');
     say(await word('TASK-LIST'.replace('TASK-LIST', DEEP)) === deep, 'the stacks are as deep as before');
     // a tap while one loads
-    hold = '1.png'; await to('/two'); await paper(TWO); await to('/pics'); await waits('1.png'); forget(); let t = Date.now(); await tap(300, 25); await until(async () => { await sleep(1); return asked.includes('/two'); }, 9000); say(asked[0] === '/two', 'a tap on a link while a picture loads: asked for after', Date.now() - t - 60, 'ms', asked.join()); say(await paper(TWO), 'the page is there after', Date.now() - t - 60, 'ms');
+    hold = '1.png'; await to('/two'); await paper(TWO); await to('/pics'); await waits('1.png'); forget(); let t = Date.now(); await tap(300, 25); await until(async () => { await sleep(1); return asked.includes('/two'); }, 9000); say(asked[0] === '/two', 'a tap on a link while a picture loads: asked for after', Date.now() - t - 100, 'ms', asked.join()); say(await paper(TWO), 'the page is there after', Date.now() - t - 100, 'ms');
     // Back while one loads
-    await to('/pics'); await waits('1.png'); t = Date.now(); await tap(...BACK); say(await paper(TWO), 'Back while a picture loads, after', Date.now() - t - 60, 'ms'); await gap('all that');
+    await to('/pics'); await waits('1.png'); t = Date.now(); await tap(...BACK); say(await paper(TWO), 'Back while a picture loads, after', Date.now() - t - 100, 'ms'); await gap('all that');
     // a page that does not end
     hold = '/pics'; await drag(1200, 500); const y2 = await num('VIEW-Y @ U.'); forget(); t = Date.now(); await to('/pics'); await waits('/pics'); console.log('     asked for after', Date.now() - t, 'ms'); await sleep(1300);
     say(await num('OPENING? @ .') === -1 && glass(5, 1740) === '32,96,160', 'the bar says what loads', glass(5, 1740)); fs.writeFileSync(D + '/bar.ppm', Buffer.concat([Buffer.from('P6 1080 1920 255\n'), Buffer.from(p.read(0x60000000, 3240 * 1920)).map((_, i, a) => a[i - i % 3 + 2 - i % 3])]));
     console.log('     it says:', (await line('HINT HINT# @ TYPE')).split('\n')[1]);
     await drag(500, 700); const y3 = await num('VIEW-Y @ U.'); say(y3 < y2 && glass(1070, 1500) === TWO, 'the old page moves meanwhile', y2, y3); t = Date.now(); await tap(...BACK); await until(async () => { await sleep(5); return held[0].gone; }, 9000);
-    t = Date.now() - t - 60; const y4 = await num('VIEW-Y @ U.'), d4 = await word(DEEP); say(held[0].gone && glass(1070, 1500) === TWO && y4 === y3, 'Back stops it, after', t, 'ms, and the old page stays where it is', held[0].gone, glass(1070, 1500), y4); say(d4 === deep, 'the stacks are as deep as before', d4); await gap('a page that does not end');
+    t = Date.now() - t - 100; const y4 = await num('VIEW-Y @ U.'), d4 = await word(DEEP); say(held[0].gone && glass(1070, 1500) === TWO && y4 === y3, 'Back stops it, after', t, 'ms, and the old page stays where it is', held[0].gone, glass(1070, 1500), y4); say(d4 === deep, 'the stacks are as deep as before', d4); await gap('a page that does not end');
     forget(); hold = ''; await to('/pics?again'); say(await paper(PICS), 'and the next page comes'); await gap('that page');
     hold = '/two'; await to('/two'); await waits('/two'); t = Date.now(); say(await close(), 'Close while a page loads, after', times.at(-1)[1], 'ms'); say(await tls() === '0', 'TLS is off');
     await until(async () => { await sleep(20); return closed === links; }, 5000); say(closed === links, 'and every connection closed', links, closed);
@@ -91,7 +91,7 @@ async function onPhone() {
         case 1: { await line('0 VIEW-Y !'); hold = ''; await tap(300, 25); ok = await paper(TWO); break; }
         case 2: case 4: { hold = ''; await tap(...BACK); ok = await until(async () => { await sleep(5); return held.every(h => h.gone); }, 9000); break; }
         case 3: case 5: { hold = ''; await line('LONGEST @ U.'); worst = Math.max(worst, await num('LONGEST @ U.')); ok = await close() && await tls() === '0'; await open(); break; } }
-      if (what !== 3 && what !== 5) await until(async () => { await sleep(20); return (d = await word(DEEP)) === deep; }, 3000); if (!ok || d && d !== deep) { wrong++; say(false, 'round', i, 'kind', what, 'late', late, 'stacks', d, 'asked', asked.join(' ')); if (wrong > 5) break; } }
+      if (what !== 3 && what !== 5) await until(async () => { await sleep(20); return (d = await word(DEEP)) === deep; }, 3000); if (!ok || d && d !== deep) { wrong++; console.log('     ', JSON.stringify(await line('HELD @ . WISH @ . OPENING? @ . HASTE @ . PAINT-END @ . LONGEST @ . FX @ . FY @ .')), 'worked', ok, 'held back', held.map(h => h.gone).join()); say(false, 'round', i, 'kind', what, 'late', late, 'stacks', d, 'asked', asked.join(' ')); if (wrong > 5) break; } }
     say(!wrong, ROUNDS, 'times scroll, tap, Back or Close during a load, stacks level, TLS 0'); await gap('in the last of them'); console.log('     Close took at most', Math.max(...times.map(x => x[1])), 'ms');
     hold = ''; await close(); say(await tls() === '0', 'TLS is off at the end'); await until(async () => { await sleep(20); return closed === links; }, 5000); say(closed === links, 'every connection is closed', links, closed);
   } catch (e) { say(false, e.stack, text80().replace(/.{80}/g, '$&\n')); } finally { c.stop(); await sleep(50); p.stop(); server.close(); server.closeAllConnections(); }
