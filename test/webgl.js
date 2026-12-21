@@ -78,11 +78,18 @@ const WATCH = `: IN-USE ( physical bytes -- ) SWAP PHYS WIDE-ROOM -  DUP WIDE-RO
   DUP ROT + 1- C RSHIFT SWAP C RSHIFT  2DUP < IF 2DROP EXIT THEN  BEGIN DUP PAGE-MAP + C@ 0= IF ." FREED " U. DROP EXIT THEN 2DUP = 0= WHILE 1+ REPEAT 2DROP ;
 VARIABLE R>'   : CELL ( i -- n ) R>' @ + 2 LSHIFT RING + @ ;
 : SEEN-ONE ( header n -- )              \\ the cells behind it are CELL 0 ..
-  OVER 1E RSHIFT 3 = IF  OVER 8 RSHIFT FF AND DUP 38 = IF DROP DUP 6 = IF 4 CELL 5 CELL IN-USE THEN ELSE
+  OVER 1E RSHIFT 3 = IF  OVER 8 RSHIFT FF AND DUP 38 = IF DROP ." DREW " 2 CELL U. DUP 6 = IF 4 CELL 5 CELL IN-USE THEN ELSE
       30 = IF 0 CELL 100000 AND 0= 0= 1 CELL 3 AND 1 = AND 0 CELL 12 RSHIFT F AND 4 = AND IF 2 BEGIN 2DUP > WHILE DUP 4 + CELL OVER 2 + CELL 9 RSHIFT 1 MAX IN-USE 8 + REPEAT DROP THEN THEN THEN
   ELSE OVER 7FFF AND DUP 220A = IF DROP 0 BEGIN 2DUP > WHILE DUP 1+ CELL OVER 2 + CELL ?DUP IF IN-USE ELSE DROP THEN 4 + REPEAT DROP ELSE 20A6 = IF 0 CELL 1 IN-USE THEN THEN THEN 2DROP ;
 : WATCH ( -- ) 0 R>' !  BEGIN R>' @ RING> @ < WHILE 0 CELL DUP 10 RSHIFT 3FFF AND 1+  1 R>' +!  DUP >R SEEN-ONE R> R>' +! REPEAT 0 RING> ! ;
 : ERR. WATCH ERR. ;
+\\ The way back of a picture, with a pattern where the GPU would have drawn: lines turned, not a byte too many
+VARIABLE HOLE   : HOLE@ ( i -- n ) 2 LSHIFT HOLE @ + @ ;
+: WAY-BACK ( -- )
+  10 10 13 WG-NEW DUP 0= IF ." no context " THEN  4000 WG-CLEAR  HERE HOLE !  101 FOR 5A5A5A5A HERE R@ 1- 2 LSHIFT + ! NEXT
+  100 FOR R@ 1- DUP F AND 2 LSHIFT OVER 4 RSHIFT 80 * + BACK + ! NEXT
+  HOLE @ 3FF 2 PICK WG-PIXELS  WG-GETERROR 502 = 0= IF ." short room was not refused " THEN  0 HOLE@ 5A5A5A5A = 0= IF ." wrote all the same " THEN
+  HOLE @ 400 2 PICK WG-PIXELS  WG-GETERROR IF ." error " THEN  0 100 FOR R@ 1- DUP HOLE@ SWAP F0 XOR = 0= - NEXT ." way back, wrong: " .  100 HOLE@ 5A5A5A5A = 0= IF ." wrote too far " THEN WG-GONE ;
 `;
 // Calls that no sane page makes, by chance: any of the words with any numbers, and objects of any kind
 function hostile(names, seed, n) {
@@ -114,7 +121,11 @@ const alike = (a, b) => a === b || typeof a === 'number' && typeof b === 'number
 
 // The words of the web page, web-os/sys/webgl.fth: the image for JavaScript in a Worker of Chrome, its main thread taken for Node's
 async function onWeb(text, bytes) {
-  const node = await run('js', 'webgl', ['web-os/sys/webgl.fth'], text, bytes); if (!node.includes('NOT OPEN')) console.log('Node:', node.slice(0, 600));
+  fs.writeFileSync(D + '/image.fth', `HEX
+: IMAGE ( w h levels kind -- image ) 2DROP HERE >R SWAP , ,  R@ @ 1F + -20 AND 2 LSHIFT R@ 4 + @ * ALLOT R> ;
+: LEVEL ( n image -- a w h line ) NIP DUP 8 + SWAP DUP @ SWAP 4 + @ OVER 1F + -20 AND 2 LSHIFT ;
+`);     // gpu.fth's, without a glass
+  const node = await run('js', 'webgl', [D + '/image.fth', 'web-os/sys/webgl.fth'], text, bytes); if (!node.includes('NOT OPEN')) console.log('Node:', node.slice(0, 600));
   const image = fs.readFileSync(DIR + '/js-webgl/forth.img').toString('base64'); let out = '';
   await chrome(async ask => {
     await ask(`window.vmText = ${JSON.stringify(fs.readFileSync('vm/js.js', 'utf8'))}; window.un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)); window.image = un64('${image}'); window.parts = []; 1`);
@@ -129,8 +140,9 @@ async function onWeb(text, bytes) {
 }
 
 // Where we differ and mean it: masks are the caller's to take as unsigned; Chrome keeps a stride that it refused; draws beyond a buffer's end
-// are refused here, Chrome draws with zeros (both allowed); a new size of level 0 lets the smaller levels go
-const KNOWN = [/ (8CA4|8CA5|B93|B98) WG-GETPARAMETER/, /1 8624 WG-ATTRIB\?/, /DE1 1 0 0 0 0 1 1 WG-COPYTEXSUBIMAGE2D/];
+// are refused here, Chrome draws with zeros (both allowed); a new size of level 0 lets the smaller levels go;
+// mediump is as exact as highp; there are 16 units for textures, not 32
+const KNOWN = [/8DF[01] WG-PRECISION/, /DATA 998 \+  1 11 WG-UNIFORM/, / (8CA4|8CA5|B93|B98) WG-GETPARAMETER/, /1 8624 WG-ATTRIB\?/, /DE1 1 0 0 0 0 1 1 WG-COPYTEXSUBIMAGE2D/];
 async function main() {
   const [mode = '.', only] = process.argv.slice(2), phone = mode.startsWith('phone'), web = mode === 'web', list = [], body = f => { const s = f.toString(); return s.slice(s.indexOf('{') + 1, s.lastIndexOf('}')); };
   for (const [name, f, o = {}] of TESTS) list.push({ name, source: body(f), more: {}, ...o });
@@ -140,16 +152,18 @@ async function main() {
   const text = tests.filter(t => phone ? t.picture : true).map(t => { t.lines = record(names, t, data, t.want, phone || web); return `${hex(t.flags ?? 0x33)} FRESH' ." TEST ${t.name} " CR\n` + t.lines.join('\n'); }).join('\n');
   if (mode === 'phone') { fs.writeFileSync(D + '/calls.fth', text + '\n." ENDED "\n'); fs.writeFileSync(D + '/help.fth', 'HEX\n' + HELP); fs.writeFileSync(D + '/data.bin', data.all); return console.log(`${text.length} bytes of calls, ${data.at} of data`); }
   const said = phone ? '' : data.add(Buffer.from(text, 'latin1')) + hex(text.length) + ' EVALUATE';
-  const out = phone ? fs.readFileSync(mode.slice(6), 'latin1') : web ? await onWeb(HELP + '6000000 CONSTANT PIX  0 0 WG-OPEN 0= IF ." NOT OPEN " BYE THEN\n' + said + '\n." ENDED " .S BYE', data.all) : await run('arm', 'webgl', ['test/gpulist.fth', 'web/glsl64.fth', 'web/glslpre.fth', 'web/glsl.fth', 'web/glsla4.fth', 'web/glslgpu.fth', 'web/webgl.fth'], HELP + WATCH + '1800000 CONSTANT PIX  2000000 1800000 WG-OPEN 0= IF ." NOT OPEN " THEN\n' + said + '\n." ENDED " .S BYE', data.all, 60000);
+  const out = phone ? fs.readFileSync(mode.slice(6), 'latin1') : web ? await onWeb(HELP + '6000000 CONSTANT PIX  0 0 WG-OPEN 0= IF ." NOT OPEN " BYE THEN\n' + said + '\n." ENDED " .S BYE', data.all) : await run('arm', 'webgl', ['test/gpulist.fth', 'web/glsl64.fth', 'web/glslpre.fth', 'web/glsl.fth', 'web/glsla4.fth', 'web/glslgpu.fth', 'web/webgl.fth'], HELP + WATCH + '1800000 CONSTANT PIX  2000000 1800000 WG-OPEN 0= IF ." NOT OPEN " THEN\n' + said + '\nWAY-BACK ." ENDED " .S BYE', data.all, 60000);
   fs.writeFileSync(D + '/seen.json', JSON.stringify(tests.map(t => [t.name, t.lines, t.want])));
   const parts = out.split('TEST ').slice(1); let calls = 0, refused = 0;
   for (const t of tests.filter(t => t.lines)) { const p = parts.find(p => p.startsWith(t.name + ' ')); if (!p) { fail(t.name, 'did not run'); continue; }
     const lines = p.split('@').slice(1).map(s => (s.match(/^[^]*?E[0-9A-F]+ *(?=\n)/)?.[0] ?? s.split('\n')[0]).replace(/\n/g, ' ')), handles = new Map; let wrong = 0, seen = '';
     t.lines.forEach((l, i) => { const w = t.want?.[i]; if (/OUTSIDE|FREED/.test(lines[i]) && wrong++ < 6) fail(t.name, l.slice(5, 150), 'shows the GPU', lines[i]); if (lines[i] == null) { if (!wrong++) fail(t.name, 'ended at', l, p.slice(-300)); return; } calls++; if (!w) return;
       const o = parse(lines[i], handles); let r = o.r; if (/LOG S\./.test(l)) r = +!!r; if (/GETPARAMETER/.test(l) && typeof r === 'string' || /READPIXELS|LOCATION DUP/.test(l)) r = w[0]; if (/EXTENSION/.test(l)) r = r ? 'there' : null; if (/KEEP OUT/.test(l)) return;
+      const n = l.match(/ (\w+) (?:140\d \w+ )?(\w+) WG-DRAW/); if (!phone && !web && t.picture && n && !/^0+$/.test(n[1]) && n[2] !== '0' && !w[1] && !o.e && !/viewport/.test(t.name) && !lines[i].includes(`DREW ${n[1]} `) && wrong++ < 6) fail(t.name, `call ${i}:`, l.slice(5, 150), 'drew nothing');
       if (o.d) { seen = `${o.d[0]} pixels more than 3 away, at most ${o.d[1]}`; if (o.d[0] * 1000 > (t.more.loose ?? t.loose ?? 5) * 4096) { wrong++; fail(t.name, seen); } }
-      if ((!alike(r, w[0]) || o.e !== w[1]) && (KNOWN.some(k => k.test(l)) || /WG-DRAW/.test(l) && o.e === 0x502 && w[1] === 0 && ++refused <= 6 ? 0 : wrong++ < 6)) fail(t.name, `call ${i}:`, l.slice(5, 150), 'gives', JSON.stringify(r)?.slice(0, 90), hex(o.e), 'and Chrome', JSON.stringify(w[0])?.slice(0, 90), hex(w[1])); });
+      if ((!alike(r, w[0]) || o.e !== w[1]) && (KNOWN.some(k => k.test(l)) || /WG-DRAW/.test(l) && o.e === 0x502 && w[1] === 0 && /drawing wrongly|instances/.test(t.name) && ++refused ? 0 : wrong++ < 6)) fail(t.name, `call ${i}:`, l.slice(5, 150), 'gives', JSON.stringify(r)?.slice(0, 90), hex(o.e), 'and Chrome', JSON.stringify(w[0])?.slice(0, 90), hex(w[1])); });
     if (!wrong && seen) console.log(t.name + ':', seen); }
+  if (!phone && !web && !/way back, wrong: 0 +ENDED/.test(out)) fail('the way back of a picture:', out.slice(-200));
   if (!out.includes('ENDED')) fail('did not end:', out.slice(-600)); else if (!phone) console.log('stack', out.split('ENDED')[1].trim());
   console.log(`${tests.length} tests, ${calls} calls, ${refused} draws refused that Chrome did`); console.log(bad ? bad + ' wrong' : 'all right'); process.exitCode = bad ? 1 : 0;
 }

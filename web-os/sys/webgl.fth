@@ -55,13 +55,14 @@ CODE (AFTER)  J.wg.go((g, c) => { c.drew = 0; if (c.flags & 32) return; const f 
   g.bindFramebuffer(g.FRAMEBUFFER, f); if (s) g.enable(g.SCISSOR_TEST); g.colorMask(...m); g.clearColor(...cc); g.clearDepth(z); g.depthMask(d); g.clearStencil(t); g.stencilMaskSeparate(g.FRONT, w); g.stencilMaskSeparate(g.BACK, W); }) ;
 CODE (PICTURE)  -- image wh { const c = J.wg.on, image = c ? c.image : 0, wh = c ? c.was : 0 } ;
 CODE (PICTURE!) image wh -- { const c = J.wg.on; if (c) { c.image = image; c.was = wh; } } ;
+CODE (WRONG)  { const c = J.wg.on; if (c) c.error ||= 1282 } ;
 CODE (ON?)  -- c { const c = J.wg.on ? J.wg.on.c : 0 } ;
 : (FRAME)   ( -- new? )
   (DREW?) 0= IF 0 EXIT THEN  WG-SIZE? 10 LSHIFT OR  (PICTURE) ROT DUP >R = 0= IF DROP WG-SIZE? 1 10 IMAGE THEN  DUP R> (PICTURE!)
   DUP 0= IF EXIT THEN  0 SWAP LEVEL DROP 2DROP 1 (READ-ALL) (AFTER) -1 ;
 : WG-FRAME  ( c -- new? ) (ON?) >R WG-ON (FRAME) R> WG-ON ;
 : WG-IMAGE  ( c -- image | 0 ) (ON?) >R WG-ON (PICTURE) DROP R> WG-ON ;
-: WG-PIXELS ( to c -- ) (ON?) >R WG-ON 0 (READ-ALL) R> WG-ON ;
+: WG-PIXELS ( to bytes c -- ) (ON?) >R WG-ON  WG-SIZE? * 2 LSHIFT < IF DROP (WRONG) ELSE 0 (READ-ALL) THEN R> WG-ON ;
 
 \ --- objects ---
 CODE WG-CREATEBUFFER -- h { const h = J.wg.go(g => J.wg.keep(g.createBuffer())) } ;            CODE WG-CREATETEXTURE -- h { const h = J.wg.go(g => J.wg.keep(g.createTexture())) } ;

@@ -16,8 +16,8 @@
 \                                picture, if it drew; and the next one starts empty, but with preserveDrawingBuffer
 \   WG-IMAGE ( c -- image | 0 )  the picture for GL-USE, RECTANGLE of tiles.fth, no copy: colors times alpha. Its lowest line is
 \                                the first: v goes from 1 at the top to 0. Ask again after each WG-FRAME: there are two
-\   WG-PIXELS ( to c -- )        the same as w * h * 4 bytes R G B A, the highest line first: for toDataURL, drawImage, the
-\                                canvas mode; waits for the GPU
+\   WG-PIXELS ( to bytes c -- )  the same as w * h * 4 bytes R G B A, the highest line first: for toDataURL, drawImage, the
+\                                canvas mode; waits for the GPU. bytes: the room at to; too little is error 502, nothing is written
 \   WG-TIDY ( -- )               when a page is closed: all contexts, textures and shaders go
 \   WG-ASIDE                     the glass can be drawn at any time between two words here: CLEAR of gpu.fth notices
 \
@@ -35,7 +35,7 @@
 \   WG-TEXIMAGE2D ( target level inner w h border format type a u -- )           a = 0: null
 \   WG-TEXSUBIMAGE2D ( target level x y w h format type a u -- )
 \   WG-TEXPICTURE ( target level inner format type a w h premul? -- )  from a picture, canvas or ImageData: R G B A, the
-\   WG-TEXSUBPICTURE ( target level x y format type a w h premul? -- )   highest line first; premul?: colors are times alpha
+\   WG-TEXSUBPICTURE ( target level x y format type a w h premul? -- )   highest line first; premul?: colors are times alpha. They read w * h * 4 bytes at a: the caller knows that so many are there
 \   WG-COPYTEXIMAGE2D ( target level inner x y w h border -- )   WG-COPYTEXSUBIMAGE2D ( target level tx ty x y w h -- )
 \   WG-TEXPARAMETER ( target name n -- )       texParameteri; for texParameterf make the float whole
 \   WG-GENERATEMIPMAP ( target -- )
@@ -766,7 +766,7 @@ VARIABLE PLAIN-UNITS   VARIABLE CUBE-UNITS
   SAY-TARGET SAY-TESTS SAY-COLORS SAY-SHAPE  .VIEW 4S@ .RANGE S@ .RANGE 4 + S@ SAY-VIEW  E00 20F8 GPU-SAY  Y0 @ Y1 @ SAY-BOX
   NEWS' SAY-PROGRAM  DRAWN' -1 ;
 : (ARRAYS) ( mode first n instances -- )
-  P1 ?READY  P2 P3 OR P4 OR 0< ?VALUE  ALL-SET  P3 P4 AND 0= IF EXIT THEN
+  P1 ?READY  P2 P3 OR P4 OR 0< ?VALUE  ALL-SET  P3 0= P4 0= OR IF EXIT THEN
   P2 P3 P4 GLSL-ENOUGH? 0= ?OP  P1 P3 P4 GO? IF P2 GLSL-INPUTS P1 P3 P4 GLSL-GO THEN ;
 : WG-DRAWARRAYS 4 ARGS ['] (ARRAYS) GUARD ;
 : GO-INDEXED ( mode n instances shift a -- )   \ indices of 1 << shift bytes from a on
@@ -774,7 +774,7 @@ VARIABLE PLAIN-UNITS   VARIABLE CUBE-UNITS
 : (ELEMENTS) ( mode n type offset instances -- )
   P1 ?READY  P2 P4 OR P5 OR 0< ?VALUE
   P3 1405 = .EXT S@ 1 AND AND IF 2 ELSE P3 1403 = IF 1 ELSE P3 1401 = 0= ?ENUM 0 THEN THEN  >R
-  1 R@ LSHIFT 1- P4 AND ?OP  .INDICES S@ 1 LIVE DUP 0= ?OP  ALL-SET  P2 P5 AND 0= IF R> 2DROP EXIT THEN
+  1 R@ LSHIFT 1- P4 AND ?OP  .INDICES S@ 1 LIVE DUP 0= ?OP  ALL-SET  P2 0= P5 0= OR IF R> 2DROP EXIT THEN
   P2 1000000 U< 0= ?OP  DUP 14 + @ P4 - P2 R@ LSHIFT < ?OP  DUE OVER 1C + !                                ( b ) ( r: shift )
   DUP R@ P4 P2 BIGGEST'  DUP FFFFFF U< 0= ?OP  0 SWAP 1+ P5 GLSL-ENOUGH? 0= ?OP
   P1 P2 P5 GO? IF 0 GLSL-INPUTS  >R P1 P2 P5 R> R> SWAP 10 + @ P4 + GO-INDEXED ELSE R> 2DROP THEN ;
@@ -808,7 +808,7 @@ VARIABLE ALL-CTX                     \ how many there have been
 : START    ( -- )                    \ the state as a new context has it
   CTX @ .STATE + STATE# .STATE - ERASE
   START-AS BEGIN DUP 4 + @ WHILE  DUP 8 + @ OVER 4 + @ FOR OVER @ R@ 1- 2 LSHIFT + OVER SWAP S! NEXT DROP  C + REPEAT DROP
-  0 0 WG-SIZE? .VIEW SET4  0 0 WG-SIZE? .SCISSOR SET4  10 FOR ONE .ARRAYS R@ 1- 30 * + 2C + S! NEXT ;
+  0 0 WG-SIZE? .VIEW SET4  0 0 WG-SIZE? .SCISSOR SET4  10 FOR .ARRAYS R@ 1- 30 * +  ONE OVER 2C + S!  4 OVER 8 + S!  1406 SWAP C + S! NEXT ;
 : FREE-CTX ( -- c | 0 )
   8 FOR 1 ALL-CTX +!  ALL-CTX @ 7 AND C LSHIFT STATES + .ID + @ 0= IF R> DROP ALL-CTX @ EXIT THEN NEXT 0 ;
 : UNBIND   ( h field n -- )          \ this handle in n cells of the state: 0
@@ -827,7 +827,7 @@ VARIABLE ALL-CTX                     \ how many there have been
 : WG-DELETE 2 ARGS ['] (DELETE) GUARD ;
 : (IS?)    ( h kind -- f )
   P1 P2 LIVE ?DUP 0= IF 0 EXIT THEN
-  P2 3 = IF 28 + @ 0= YES? EXIT THEN  P2 4 = IF 24 + @ 0= YES? EXIT THEN  C + @ YES? ;
+  P2 3 = P2 4 = OR IF DROP 1 ELSE C + @ YES? THEN ;
 : WG-IS? 2 ARGS ['] (IS?) GUARD1 ;
 \ all that a context has
 : (GONE)   ( -- )
@@ -881,14 +881,15 @@ CREATE CORNERS' BF800000 , BF800000 , 40400000 , BF800000 , BF800000 , 40400000 
 : WG-FRAME ( c -- new? ) ['] FRAME' WITH ;
 : IMAGE'   ( -- image | 0 ) CTX @ 0= IF 0 EXIT THEN  .GONE S@ .TIMES S@ OPENED# @ = 0= OR DEAD @ OR .PICTURE 10 + S@ 0= OR IF 0 ELSE .PICTURE S. THEN ;
 : WG-IMAGE ( c -- image | 0 ) ['] IMAGE' WITH ;
-VARIABLE TO'
+VARIABLE TO'   VARIABLE TO#
 : (PIXELS) ( -- )
+  .WH S@ .WH 4 + S@ * 2 LSHIFT TO# @ > ?OP
   .DREW S@ IF .TARGET S@ 0 .TARGET S! TARGET! .TARGET S! ALL-OF FIRST-CLEAR BACK ELSE FRONT' THEN  WAIT-ALL
   .WH 4 + S@ FOR  .WH S@ LINE-FOR R@ 1- * OVER +  TO' @  .WH S@ 2 LSHIFT POUR
     .DREW S@ .FLAGS S@ 11 AND 1 = AND IF .WH S@ FOR TO' @ R@ 1- 2 LSHIFT + DUP @ TIMES-A SWAP ! NEXT THEN
     .WH S@ 2 LSHIFT TO' +! NEXT DROP ;
 : PIXELS'  ( -- ) ['] (PIXELS) GUARD ;
-: WG-PIXELS ( to c -- ) SWAP TO' ! ['] PIXELS' WITH ;
+: WG-PIXELS ( to bytes c -- ) SWAP TO# ! SWAP TO' ! ['] PIXELS' WITH ;
 
 \ --- questions ---
 : WG-GETERROR ( -- n ) CTX @ 0= IF 0 EXIT THEN  LOST? DROP  .ERROR S@ 0 .ERROR S! ;
