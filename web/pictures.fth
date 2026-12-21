@@ -82,8 +82,11 @@ VARIABLE MINE                      \ the one it is about
 \ --- which one? ---
 VARIABLE 'REDRAW   ' 2DROP 'REDRAW !    \ ( y h -- ) this part of the page looks different now
 VARIABLE IN-Y   VARIABLE IN-H
-: EACH-PICTURE ( y h xt -- ) \ xt ( record -- ) of those to be painted there
-  >R PAINT-LIST R> ROT ROT FOR DUP C@ 3 = IF 2DUP >R >R SWAP EXECUTE R> R> THEN 20 + NEXT 2DROP ;
+VARIABLE 'EACH
+: EACH-OF  ( list n dy -- ) SWAP FOR OVER C@ 3 = IF 2DUP SWAP 8 + +!  2DUP >R >R DROP 'EACH @ EXECUTE R> R> THEN SWAP 20 + SWAP NEXT 2DROP ;
+: EACH-PICTURE ( y h xt -- ) \ xt ( record -- ) of those to be painted there, and of what stays on the glass
+  'EACH ! PAINT-LIST 0 EACH-OF
+  #STUCK @ FOR R@ OVER# !  R@ STUCK-AT SWAP R@ STUCK-BY - SWAP PAINT-LIST R@ STUCK-BY EACH-OF NEXT  0 OVER# ! ;
 : WANTED?  ( e -- f )
   DUP >STATE @ DUP 0= IF 2DROP -1 EXIT THEN  DUP 2 = IF DROP >RANK @ 2 = EXIT THEN  1 = OVER >PIXELS @ AND 0= IF DROP 0 EXIT THEN
   DUP >W @ OVER >W0 @ <  SWAP DUP >BOX-W @ SWAP >MADE-FOR @ > AND ;

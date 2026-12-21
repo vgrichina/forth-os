@@ -59,7 +59,7 @@ const list = 'CREATE LIST\n' + LIST.map((r, i) => [hex(r[0]) + ' C,', hex(r[1]) 
   typeof r[8] === 'string' ? 'T' + i + ' , ' + hex(r[8].length) + ' ,' : '0 , ' + hex(r[8] || 0) + ' ,'].join(' ')).join('\n');
 // Stands for layout.fth
 const LAYOUT = texts.replace(/(.{1,200}) /g, '$1\n') + '\n' + list + `
-VARIABLE N#   VARIABLE 'LIST  LIST 'LIST !
+VARIABLE N#   VARIABLE 'LIST  LIST 'LIST !   VARIABLE OVER# 0 OVER# !
 : PAINT-LIST 2DROP 'LIST @ N# @ ;\n`;
 const FORTH = `VARIABLE BAD
 3000000 CONSTANT FULL  3100000 CONSTANT PART
@@ -150,7 +150,7 @@ fs.writeFileSync(DIR + '/list.fth', LAYOUT);
 // --- web/view.fth with a page made up here: a row of 20 CSS pixels for each number; row i is the link i of the page ---
 fs.writeFileSync(DIR + '/nofiles.fth', 'HEX : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n');
 fs.writeFileSync(DIR + '/rows.fth', `HEX NATIVE-ON
-VARIABLE ZOOM  VARIABLE CSS-W  VARIABLE LAID# 0 LAID# !
+VARIABLE ZOOM  VARIABLE CSS-W  VARIABLE LAID# 0 LAID# !  VARIABLE OVER# 0 OVER# !  VARIABLE #STUCK 0 #STUCK !  VARIABLE EYE-Y  VARIABLE EYE-H  : STUCK-AT 0 ;  : STUCK-BY ;
 : ROW ( -- n ) 14 ZOOM @ * ;   : #ROWS 100 ;
 : LAYOUT CSS-W ! 1 LAID# +! ;   : PAGE-H #ROWS ROW * ;   : PAGE-W CSS-W @ ZOOM @ * ;
 CREATE RECS 80 40 * ALLOT   CREATE NUMS #ROWS 6 * ALLOT   VARIABLE REC>

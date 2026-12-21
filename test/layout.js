@@ -9,7 +9,7 @@ const { spawn } = require('child_process'), fs = require('fs'), os = require('os
 const { run, CPU } = require('./paint.js');
 process.chdir(__dirname + '/..');
 const DIR = 'build/layout'; fs.mkdirSync(DIR + '/pages', { recursive: true });
-const FILES = ['html', 'letters', 'css', 'classes', 'layout'].map(f => `web/${f}.fth`);
+const FILES = ['html', 'letters', 'css', 'rules', 'classes', 'layout', 'places'].map(f => `web/${f}.fth`);
 const own = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')).sort();
 let bad = 0;
 
@@ -74,7 +74,7 @@ const ASK = `(async () => { await document.fonts.load('20px T'); await document.
     if (s.display !== 'inline' || e.tagName === 'IMG') line('B', e, e.getBoundingClientRect()); }
   const W = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (W.nextNode()) { R.selectNodeContents(W.currentNode); for (const r of R.getClientRects()) if (r.width) line('L', W.currentNode.parentNode, r); }
-  return { out, h: document.documentElement.getBoundingClientRect().height, font: document.fonts.check('20px T') }; })()`;
+  return { out, h: Math.max(document.documentElement.getBoundingClientRect().height, document.documentElement.scrollHeight > innerHeight ? document.documentElement.scrollHeight : 0), font: document.fonts.check('20px T') }; })()`;
 
 const parts = s => { const b = {}, l = []; let h = 0;
   for (const x of s) { const [k, i, ...r] = x; if (k === 'B') { if (i && !b[i]) b[i] = r; } else if (r[2] > 0) l.push([i, ...r]); } return { b, l }; };
@@ -84,7 +84,7 @@ async function boxes(cpus) {
   const pages = own.map(f => numbered(fs.readFileSync('test/layout/' + f, 'utf8'))), want = [];
   const asked = chrome(async send => {
     for (const p of pages) for (const w of [360, 500]) {
-      await send('Emulation.setDeviceMetricsOverride', { width: w, height: 640, deviceScaleFactor: 1, mobile: false });
+      await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.floor(w * 16 / 9), deviceScaleFactor: 1, mobile: false });
       const { frameTree } = await send('Page.getFrameTree');
       await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: (/<head>/.test(p) ? p.replace('<head>', `<head><style>${FACES}</style>`) : p.replace('<title', `<style>${FACES}</style><title`)).replace(/(<script[^>]*) src=/, '$1 not=') });
       const r = await send('Runtime.evaluate', { expression: ASK, returnByValue: true, awaitPromise: true });
@@ -135,7 +135,7 @@ async function words(cpus) {
     const mem = `${DIR}/md-${cpu}.fth`;
     fs.writeFileSync(mem, `HEX ${CPU[cpu].data.toString(16)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DISK
 : SECTOR SWAP 9 LSHIFT DISK + SWAP 200 MOVE ; : 2SWAP ROT >R ROT R> ; : BYTES> MOVE ;\n: NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n${cpu === 'arm' ? ': NOTE-READ 2DROP DROP ;\n' : cpu === 'arm' ? '' : '2D00000 DP !\n'}`);
-    const s = await run(cpu, 'words', [...cpu === 'arm' ? [] : cpu === 'x86' ? ['forth/source.fth'] : [], mem, DIR + '/fat.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', 'web/classes.fth', 'web/layout.fth', 'web/get.fth'],
+    const s = await run(cpu, 'words', [...cpu === 'arm' ? [] : cpu === 'x86' ? ['forth/source.fth'] : [], mem, DIR + '/fat.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', 'web/rules.fth', 'web/classes.fth', 'web/layout.fth', 'web/places.fth', 'web/get.fth'],
 `SP@ VARIABLE WAS WAS !
 : ID. ( n -- ) DUP . NAME-OF TYPE SPACE ;
 : KINDS ( a n -- ) FOR DUP C@ . DUP 1+ C@ . DUP 2 + W@ . DUP 4 + 5 FOR DUP @ . 4 + NEXT DROP DUP 1C + @ . CR 20 + NEXT DROP CR ;
@@ -270,6 +270,10 @@ function broken(many) {
     'spans': '<table border=99999 cellpadding=99999 cellspacing=-5><tr><td colspan=99999999 rowspan=99999999>a<td colspan=0 rowspan=0>b<td colspan=-1>c<tr><td width=999999999>d<td width=200%>e</table>',
     'long word': '<p>' + x('abcdefghij', 20000), 'long text': '<p>' + x('some words ', 20000), 'many cells': '<table>' + x('<tr>' + x('<td>ab', 40), 150), 'wide table': '<table><tr>' + x('<td>ab', 3000), 'uneven table': '<table>' + x('<tr><td rowspan=3 colspan=2>a<td>b', 800),
     'many floats': x('<i style="float:left;width:7px">a</i>b ', 3000), 'many blocks': x('<p>a', 8000), 'all displays': ['table', 'table-row', 'table-cell', 'inline-flex', 'list-item', 'inline-block', 'flex', 'grid', 'contents', 'none', 'run-in'].map(d => `<span style="display:${d}">a<div>b</div><td>c`).join(''),
+    'positions': css('*{position:absolute;inset:-99999999px 99999999px;z-index:99999999999;transform:translate(99999999px,-1e30%);overflow:hidden}p{position:fixed;top:1e9px;height:1e9px}b{position:sticky;top:-1e9%;z-index:-9999999999}'),
+    'deep absolute': '<style>i{position:absolute;left:1px;top:100%;z-index:1;overflow:hidden}</style>' + x('<i>a', 1000), 'many absolute': '<style>i{position:absolute;left:1px}i i{z-index:2}</style>' + x('<i>a<i>b</i></i>', 3000),
+    'many fixed': '<style>i{position:fixed;bottom:0}b{position:sticky;top:0;display:block;overflow:hidden}</style>' + x('<i>a</i><b>c</b>', 2000), 'deep fixed': x('<div style="position:fixed;z-index:3">a', 400), 'deep sticky': x('<div style="position:sticky;top:3px;transform:translatex(1px)">a', 400),
+    'transform': css('.a{transform:translate(;translate:1px 2px 3px 4px 5px}b{transform:translate(1px,2px,3px) rotate(1deg) translate3d(}p{transform:' + x('translate(1px) ', 3000) + ';inset:' + x('1px ', 3000) + ';--x:1px;top:var(--x);--x:' + x('a', 9000) + '}'),
     'nothing': '', 'a nought': 'a\0b<style>a{\0}b\0{color:\0}</style><p>c', 'style only': '<style>p{', 'bytes': Array.from({ length: 3000 }, () => String.fromCharCode(rnd(256))).join(''),
     'pictures': '<img width=99999999 height=99999999><img width=-5 height=-5><img width=0 height=0><img width=100% height=50%><img style="width:1e9px;height:auto">', 'many classes': css(Array.from({ length: 4000 }, (_, i) => `.c${i}{color:#${(i + 4096).toString(16)}}`).join('')) + `<p class="${Array.from({ length: 4000 }, (_, i) => 'c' + i).join(' ')}">x` };
   const bits = ['{', '}', '/*', '*/', '"', "'", '(', ')', 'url(', 'calc(', 'var(--', '@media (max-width:', '<style>', '</style>', '<table>', '<td>', '</div>', '<div style="', 'float:left;', 'display:flex;', 'width:-1px;', '\\', '!', ';', ':', ',', '>', '<', '\0', '\xff', '&', '#', '<!--', '9999999999', '<tr>', '<li>', '%', 'em'];
@@ -290,12 +294,13 @@ async function damage(cpus) {
 : GUARDS ( -- ) 40 FOR 5A5AA5A5 WEB-END R@ 4 * + 4 - !  NEXT ;
 : GUARDS? ( -- f ) -1 40 FOR WEB-END R@ 4 * + 4 - @ 5A5AA5A5 = AND NEXT ;
 VARIABLE SP   VARIABLE #BAD
-: LOOK   ( a n -- ) DUP IF FOR DUP C@ DUP 1 < SWAP 4 > OR IF 1 #BAD +! THEN
+: LOOK   ( a n -- ) DUP IF FOR DUP C@ DUP 1 < SWAP 5 > OR IF 1 #BAD +! THEN
     DUP C@ 2 = IF DUP 18 + @ OVER 1C + @ 2 * OURS? 0= IF 1 #BAD +! THEN THEN  20 + NEXT ELSE DROP THEN DROP ;
 : TRY    ( a u n -- ) >R DECIMAL R@ . HEX  PARSE GUARDS  SP@ SP !
   R> 1 AND IF 168 ELSE 20 THEN LAYOUT  0 #BAD !
   0 400 PAINT-LIST LOOK  PAGE-H 2 / 100 PAINT-LIST LOOK  PAGE-H 200 - 400 PAINT-LIST LOOK  -5000 7FFFFFF0 PAINT-LIST LOOK
   20 FOR R@ 7 * R@ 11 * LINK-AT-XY DUP 0 < SWAP #NODES @ < 0= OR IF 1 #BAD +! THEN NEXT
+  #STUCK @ FOR R@ OVER# ! R@ STUCK-AT 0 < IF 1 #BAD +! THEN R@ STUCK-BY - 800 PAINT-LIST LOOK NEXT 0 OVER# !
   #NODES @ NODE-Y DROP  -1 NODE-Y DROP
   #BAD @ .  GUARDS? .  SP@ SP @ = .  PAGE-H 0 < .  CR ;
 : ALL    FONTS 0 BEGIN DUP ${N} < WHILE DUP >R BYTES@ R@ TRY R> 1+ REPEAT DROP ." DONE" CR ;

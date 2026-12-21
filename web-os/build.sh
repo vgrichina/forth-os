@@ -31,7 +31,7 @@ for f in snake rogue asteroids cogward coggfx embers; do put games disk/games/$f
 for f in defs trig wad map draw render things info play1 sound play2 play3 play4 play5 hud game; do put doom doom/$f.fth; done
 put doom web-os/doom/js.fth $W/doom/pc.fth doom/LICENSE
 for f in math pak bsp world model vm space rules physics sound client hud fly menu; do put quake quake/$f.fth; done
-put web web/gl.fth web/url.fth web/html.fth web/text.fth web/letters.fth web/css.fth web/classes.fth web/layout.fth web/get.fth web/gzip.fth web/png.fth web/paint.fth web/pictures.fth web/view.fth web/tiles.fth web/start.htm
+put web web/gl.fth web/url.fth web/html.fth web/text.fth web/letters.fth web/css.fth web/rules.fth web/classes.fth web/layout.fth web/places.fth web/get.fth web/gzip.fth web/png.fth web/paint.fth web/pictures.fth web/view.fth web/tiles.fth web/start.htm
 put quake web-os/quake/js.fth $W/quake/main.fth quake/LICENSE
 node tools/ramfat.js $W/disk.img /dev/null $files; rm $W/disk.img.kernel; rm -r $W/sys $W/doom $W/quake $W/voice.fth
 cp vm/js.js web-os/index.html web-os/sw.js build/js.img $W

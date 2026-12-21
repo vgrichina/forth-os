@@ -95,15 +95,21 @@ VARIABLE MUCH   VARIABLE ROW1   VARIABLE ROW2   VARIABLE DEEPER   VARIABLE LEFT1
 : PICTURE   ( record -- ) \ or its gray place
   R-W @ 1- FFFF U< R-H @ 1- FFFF U< AND IF DUP 18 + @ 'PIXELS @ EXECUTE ?DUP IF >R ROT 14 + @ R> SWAP PIXELS-ON EXIT THEN THEN
   DROP  EEEEEE INK! R-X @ R-Y @ R-W @ R-H @ FILL-AREA  BBBBBB INK! 1 FRAME ;
+CREATE ALL-OF 14 ALLOT             \ TO AT-X AT-Y ALL-W ALL-H as PAINT-TO was given them
+: ONLY-IN   ( -- ) \ R-X R-Y R-W R-H: nothing beside it is touched by the records after this one
+  ALL-OF 4 + @ >R  R-X @ R@ MAX DUP AT-X !  R-X @ R-W @ + ALL-OF C + @ R@ + MIN OVER - 0 MAX ALL-W !  R> - 4 *            ( bytes )
+  ALL-OF 8 + @ >R  R-Y @ R@ MAX DUP AT-Y !  R-Y @ R-H @ + ALL-OF 10 + @ R@ + MIN OVER - 0 MAX ALL-H !  R> - BOX-LINE @ * +  ALL-OF @ + TO ! ;
 : DRAW      ( record -- )
   DUP 4 + @ R-X !  DUP 8 + @ R-Y !  DUP C + @ R-W !  DUP 10 + @ R-H !
   DUP 14 + @ INK!  DUP C@
   DUP 1 = IF R-X @ R-Y @ R-W @ R-H @ FILL-AREA THEN
   DUP 2 = IF OVER 1+ C@ R-FACE !  OVER 2 + W@ R-SIZE !  OVER DUP 18 + @ SWAP 1C + @ LETTERS THEN
   DUP 3 = IF OVER PICTURE THEN
+  DUP 5 = IF ONLY-IN THEN
   4 = IF 1C + @ FRAME ELSE DROP THEN ;
 : PAINT-TO  ( a line w h x y -- )
   AT-Y ! AT-X ! ALL-H ! ALL-W ! BOX-LINE ! TO !
-  FFFFFF INK!  AT-X @ AT-Y @ ALL-W @ ALL-H @ FILL-AREA
+  TO @ ALL-OF !  AT-X @ ALL-OF 4 + !  AT-Y @ ALL-OF 8 + !  ALL-W @ ALL-OF C + !  ALL-H @ ALL-OF 10 + !
+  OVER# @ 0= IF FFFFFF INK!  AT-X @ AT-Y @ ALL-W @ ALL-H @ FILL-AREA THEN                 \ what stays on the glass goes over the page
   AT-Y @ ALL-H @ PAINT-LIST FOR DUP DRAW 20 + NEXT DROP ;
 NATIVE-OFF

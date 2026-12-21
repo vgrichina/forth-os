@@ -15,17 +15,21 @@ const TWO = '<!DOCTYPE html><title>Two</title><link rel=stylesheet href="/web/tw
 // pictures: one with its size in the page, one without, so that all below it moves when it comes
 const PICS = '<!DOCTYPE html><title>Pictures</title><style>body{margin:0;background:#fffbe8}img{display:block}</style><img src="/web/red.png" width=100 height=50><img src="/web/grn.png"><div style="height:20px;background:#0000c8"></div><p>words</p>' + '<p>more</p>'.repeat(60);
 { const { png } = require('./pictures.js'); fs.writeFileSync(D + '/red.png', png(200, 100, 200, 0, 0)); fs.writeFileSync(D + '/grn.png', png(80, 40, 0, 200, 0)); fs.writeFileSync(D + '/pic.htm', PICS); }
+// what stays on the glass: above, below, and a heading that sticks under the first; a menu beside the page is not there. A link in it is hit wherever the page is
+const FIXED = '<!DOCTYPE html><title>Fixed</title><style>body{margin:0;background:#fffbe8}.top{position:fixed;top:0;left:0;right:0;height:30px;background:#c86400}.top a{display:block;width:90px;height:30px}.foot{position:fixed;bottom:10px;right:10px;width:40px;height:20px;background:#0000c8}.menu{position:fixed;top:0;left:-200px;width:200px;height:500px;background:#ff0000}h2{position:sticky;top:30px;height:20px;line-height:20px;margin:0;background:#00c800}.cut{position:relative;height:40px;overflow:hidden}.cut i{position:absolute;left:100px;top:20px;width:50px;height:90px;background:#c80000}</style><div class=menu>Menu</div><div class=top><a href="/web/two.htm">two</a></div><div style="height:60px"></div><div class=cut><i></i></div><h2>Sticks</h2>' + '<p>words of the page</p>'.repeat(80) + '<div class=foot></div>';
+fs.writeFileSync(D + '/fix.htm', FIXED);
+const AT_TOP = [[1000, 45, '200,100,0'], [1000, 1700, '0,0,200'], [400, 250, '200,0,0'], [400, 320, '0,200,0'], [2, 1000, '255,251,232']], LOWER = [[1000, 45, '200,100,0'], [1000, 1700, '0,0,200'], [1000, 120, '0,200,0'], [2, 1000, '255,251,232'], [1000, 160, '255,251,232']];
 const PLACES = [[150, 75, '200,0,0'], [5, 75, '0,0,255'], [320, 75, '255,251,232'], [120, 210, '0,200,0'], [235, 210, '0,0,255'], [260, 210, '255,251,232'], [500, 300, '0,0,200']];
 fs.writeFileSync(D + '/two.css', 'body { background: #e8ffe8 }'); fs.writeFileSync(D + '/pix.htm', PAGE); fs.writeFileSync(D + '/two.htm', TWO);
 
 
 // --- web-os: its own build, as web-os/build.sh would be with the browser's files, and a server for it ---
 async function web() {
-  const W = D + '/page', WEB = 'gl gzip url html text letters css classes layout get png paint pictures view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
+  const W = D + '/page', WEB = 'gl gzip url html text letters css rules classes layout places get png paint pictures view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
   if (!b.includes('web-os/browser.fth')) b = b.replace('web-os/race.fth', 'web-os/race.fth web-os/browser.fth');
   if (!/^put web /m.test(b)) b = b.replace(/^node tools\/ramfat/m, `put web ${WEB} web/start.htm\nnode tools/ramfat`);
-  b = b.replace(/^node tools\/ramfat/m, `put web ${D}/pix.htm ${D}/two.htm ${D}/two.css ${D}/pic.htm ${D}/red.png ${D}/grn.png\nnode tools/ramfat`);
+  b = b.replace(/^node tools\/ramfat/m, `put web ${D}/pix.htm ${D}/fix.htm ${D}/two.htm ${D}/two.css ${D}/pic.htm ${D}/red.png ${D}/grn.png\nnode tools/ramfat`);
   fs.writeFileSync(D + '/build.sh', b); execFileSync('sh', [D + '/build.sh'], { stdio: ['ignore', 'ignore', 'inherit'] });
   fs.mkdirSync(D + '/tools', { recursive: true }); fs.writeFileSync(D + '/tools/web.js', fs.readFileSync('tools/web.js', 'latin1').replace("'../build/page'", "'../page'"));
   fs.writeFileSync(W + '/served.html', TWO.replace('The second page', 'From the server').replace('/web/two.css', '/sheet.html')); fs.writeFileSync(W + '/sheet.html', 'body { background: #e8ffe8 }');
@@ -57,6 +61,10 @@ async function web() {
     await keys('q'); await type('where'); await see('leaves by q', '0 0 3 ', '/web/pix.htm');
     await type('browse-fb'); await up('again'); await still(); await keys('g'); for (const c of '/web/two.htm') await keys(c === '/' ? '/' : c); await keys('ret'); await still(); say((await look())[1] === '232,255,232', 'web: an address typed', (await look())[1]); await shot('canvas-two');
     await tap(108, 1860); say((await look())[2] === top[2], 'web: Back'); await keys('q'); await type('where'); await see('the page before', '/web/pix.htm');
+    for (const how of ['browse-fb', 'browse-gpu']) { await type('s" /web/fix.htm" browse-on'); await up('what stays'); await still(); const places = async list => (await js(`${JSON.stringify(list)}.map(([x, y]) => [...glass(x, y, 1, 1)].slice(0, 3).join())`)).join(' '), good = list => list.map(p => p[2]).join(' ');
+      if (how === 'browse-gpu') { await keys('q'); await sleep(300); await type('0 top-line ! browse-gpu'); await listens(); await sleep(2000); } else { say(await places(AT_TOP) === good(AT_TOP), 'web: fixed, sticky and cut boxes', await places(AT_TOP)); }
+      await drag(1200, 500); await drag(1200, 500); await sleep(500); await shot('canvas-fixed-' + how); if (how !== 'browse-gpu') say(await places(LOWER) === good(LOWER), 'web: they stay while the page goes', await places(LOWER));
+      await tap(100, 45); await sleep(500); await keys('q'); await sleep(300); await type('where'); await see('a link in a fixed box, ' + how, '/web/two.htm'); }
     await type('s" /web/pic.htm" browse-on'); await up('pictures'); await still(); await sleep(1000); await still();
     { const got = await js(`${JSON.stringify(PLACES)}.map(([x, y]) => [...glass(x, y, 1, 1)].slice(0, 3).join())`); say(got.join(' ') === PLACES.map(p => p[2]).join(' '), 'web: pictures, and the page laid out for them', got.join(' ')); await shot('canvas-pictures'); await keys('q'); await sleep(200); }
     // the same page by the GPU; a tap on a link to a #part, before and after the window has another size
@@ -79,7 +87,7 @@ async function phone() {
 CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ what canvas.fth would get without this file
 : LOOK 1FF8000 FINGERS 10 MOVE -1 ;   : RNG-ON -1 ;   : ONLINE? C0A80002 OUR-IP ! -1 ;   : NET-TIME 0 ;   : TCP-DO ;
 : FAKE-GET ( url u -- a u ) 2DUP ADDRESS! URL-PARSE 2DROP  URL-SECURE? IF S" signed by nobody whom we trust" CANNOT THEN
-  BUF> @ >R WEB-ROOM DROP BUF> !  URL-HOST DROP C@ 71 = IF U-QUERY @ U-PATH @ - 5 > IF U-PATH @ U-QUERY @ OVER - ELSE S" /web/pic.htm" THEN ELSE URL-HOST DROP C@ 74 = IF URL-HOST DROP DUP 8 + C@ 2F = SWAP 9 + C@ 77 = AND IF S" /web/two.css" ELSE S" /web/two.htm" THEN ELSE S" /web/pix.htm" THEN THEN PARENT LOOKUP FETCH R> BUF> !  2DUP HTML-TEXT? 0= PLAIN ! ;   ' FAKE-GET 'GET !
+  BUF> @ >R WEB-ROOM DROP BUF> !  URL-HOST DROP C@ 71 = IF U-QUERY @ U-PATH @ - 5 > IF U-PATH @ U-QUERY @ OVER - ELSE S" /web/pic.htm" THEN ELSE URL-HOST DROP C@ 74 = IF URL-HOST DROP DUP 8 + C@ 2F = SWAP 9 + C@ 77 = AND IF S" /web/two.css" ELSE S" /web/two.htm" THEN ELSE URL-HOST DROP C@ 66 = IF S" /web/fix.htm" ELSE S" /web/pix.htm" THEN THEN THEN PARENT LOOKUP FETCH R> BUF> !  2DUP HTML-TEXT? 0= PLAIN ! ;   ' FAKE-GET 'GET !
 `);
   // the system, as phone/build.sh fake makes it, without its disk
   const N = D + '/nc', b0 = fs.readFileSync('phone/build.sh', 'latin1'); fs.mkdirSync(N, { recursive: true });
@@ -90,7 +98,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
   const sys = ['phone/sys', 'disk/sys'].flatMap(p => fs.readdirSync(p).filter(n => p + n !== 'disk/sysinit.fth' && n !== 'write.fth' && (/^(init|reside)\./.test(n) || init.includes(n))).map(n => `sys/=${p}/${n}`));
   const find = (n, ...dirs) => dirs.map(p => `${p}/${n}.fth`).find(f => fs.existsSync(f));
   execFileSync('node', ['tools/ramfat.js', D + '/nc.rd', N + '/forth.bin', `sys/=${N}/write.fth`, ...sys, `sys/=${D}/browse.fth`, ...names('wifi').map(n => 'wifi/=' + find(n, 'phone/wifi', 'forth', 'web')),
-    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/pic.htm`, `web/=${D}/red.png`, `web/=${D}/grn.png`, `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/pixels.fth']);
+    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/fix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/pic.htm`, `web/=${D}/red.png`, `web/=${D}/grn.png`, `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/pixels.fth']);
   const p = phone('canvas', D + '/nc.rd.kernel', D + '/nc.rd', [], 240000), c = computer(p), R = 0x40081000, at = R + 0x1FF8000;
   const screen = () => { const v = p.read(R + 0x118000, 4000); let s = ''; for (let i = 0; i < 2000; i++) s += (i % 80 ? '' : '\n') + String.fromCharCode(v[i * 2] > 31 && v[i * 2] < 127 ? v[i * 2] : 32); return s.slice(1); };
   const line = async (s, ms = 30000) => { await c.type(s + '\r'); let h; await until(async () => { await sleep(20); return /( ok|\.\.|\?( line \S+)?)\r?\n/.test(h = c.heard()); }, ms); if (/\?( line \S+)?\r?\n|fault/.test(h)) console.log('     said:', h.replace(/\r/g, '')); return h.replace(/\r/g, ''); };
@@ -123,6 +131,10 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     const speed = [await word('DECIMAL HZ .'), await word('0 DRAWN .'), await word('SENT-IN @ .'), await word('STEPS .'), await word('LAYS .')].map(Number); await line('HEX'); console.log('     here: the whole glass in', (speed[1] / speed[0] * 1e3).toFixed(1), 'ms, to the panel', (speed[2] / speed[0] * 1e3).toFixed(1), 'ms,', (100 * speed[0] / speed[3]).toFixed(0), 'pictures a second while it scrolls; laid out in', (speed[4] / speed[0] * 1e3).toFixed(1), 'ms');
     await line('0 VIEW-Y !'); say(same(await still(), top), 'phone: back at the top the same picture');
     b = await to('http://two.test/'); say(px(b, 5, 1700) === '232,255,232', 'phone: a style sheet the page links to', px(b, 5, 1700)); say(same(await tap(108, 1860), top), 'phone: Back from there');
+    { const places = (b, list) => list.map(([x, y]) => px(b, x, y)).join(' '), good = list => list.map(p => p[2]).join(' '); b = await to('http://fix.test/'); shot('fixed', b); say(places(b, AT_TOP) === good(AT_TOP), 'phone: fixed, sticky and cut boxes', places(b, AT_TOP)); const first = b;
+      for (let y = 1300; y >= 500; y -= 100) { down(500, y); await sleep(30); } await sleep(100); down(); b = await still(); shot('fixed-lower', b); say(places(b, LOWER) === good(LOWER), 'phone: they stay while the page goes', places(b, LOWER));
+      await line('0 VIEW-Y !'); say(same(await still(), first), 'phone: and back at the top nothing of them is left behind'); for (let y = 1300; y >= 500; y -= 100) { down(500, y); await sleep(30); } await sleep(100); down(); await still();
+      b = await tap(100, 45); say(px(b, 5, 1700) === '232,255,232', 'phone: a link in a fixed box'); await tap(108, 1860); say(same(await tap(108, 1860), top), 'phone: Back twice'); }
     await to('http://q.test/'); await sleep(1500); b = await still(); shot('pictures', b); { const got = PLACES.map(([x, y]) => px(b, x, y)); say(got.join(' ') === PLACES.map(p => p[2]).join(' '), 'phone: pictures, and the page laid out for them', got.join(' ')); } say(same(await tap(108, 1860), top), 'phone: Back from the pictures');
     down(400, 700, 700, 1000); await sleep(100); down(300, 600, 800, 1100); await sleep(100); down(); b = await still(); shot('large', b); say(+(await word('ZOOM @ U.')) > 3, 'phone: two fingers make it larger', await word('ZOOM @ U.'));
     await tap(108, 1860); await line('ZOOM @ 3 - NEGATE ZOOM-BY 0 VIEW-X ! 0 VIEW-Y !'); say(same(await still(), start), 'phone: Back, and the usual size: the start page again');

@@ -2,13 +2,14 @@
 \   360 LAYOUT .BOXES .LINES       of the page that PARSE has made; the number is the width in pixels of CSS
 \   PAGE-W PAGE-H   y h PAINT-LIST   x y LINK-AT-XY   node NODE-Y
 \ All in pixels of the glass, ZOOM for one of CSS. What cannot be done as the page says is done so that it can be read:
-\ grids are stacks of blocks, positions are left out, too wide boxes get narrower.
+\ grids are stacks of blocks, too wide boxes get narrower.
 HEX
 NATIVE-ON
 \ --- what comes out: records of 14 bytes, in the order in which they are drawn ---
 \ 0 node (3 bytes) and kind (1), 4 y, 8 x, A w (2 each), then kind 0, a box: C height, 10 the first record after all in it.
-\ 1 text: C its place in the page, 10 how long; 2 a picture: as a box; 3 the mark of a list item: C its number
-VARIABLE BOXES                     \ the first; they end at LAID>
+\ 1 text: C its place in the page, 10 how long; 2 a picture: as a box; 3 the mark of a list item: C its number;
+\ 4 here an absolute box would be if it says nothing: afterwards a text without letters
+VARIABLE BOXES   VARIABLE BOXES>   \ the first; behind the last
 VARIABLE WIDEST   VARIABLE PAGE-END
 : PAGE-W   ( -- n ) WIDEST @ ;
 : PAGE-H   ( -- n ) PAGE-END @ ;
@@ -31,12 +32,15 @@ VARIABLE WIDEST   VARIABLE PAGE-END
 CREATE STATE-AT 80 ALLOT
 : KEPT-CELLS:      ( "names ;" -- ) \ a cell for each
   STATE-AT BEGIN >IN @ PARSE-NAME DROP C@ 3B = 0= WHILE >IN ! DUP CONSTANT 4 + REPEAT 2DROP ;
-KEPT-CELLS: Y M+ M- CX CW HOST-NODE FLOATS0 UNSET0 RUNS0 RUNS> PEN LINE? LINE-X LINE-W AFTER-BLANK? TRAIL SHIFTED-BY B-RUN B-TO B-W B-PEN B-BLANK B-FROM BASE1 DECOS0 ITEM# WAIT0 ;
+KEPT-CELLS: Y M+ M- CX CW HOST-NODE FLOATS0 UNSET0 RUNS0 RUNS> PEN LINE? LINE-X LINE-W AFTER-BLANK? TRAIL SHIFTED-BY B-RUN B-TO B-W B-PEN B-BLANK B-FROM BASE1 DECOS0 ITEM# WAIT0
+HOST-H RAISED-BY ;
 \ Y: here goes the next, if the margins M+ and M- come to it. CX CW: left and width of the block we are in, HOST-NODE its node
 \ PEN: how far the line is; LINE? it has begun, at LINE-X, LINE-W wide. BLANK?: a blank more does not count, TRAIL its width
-\ SHIFT: letters go up by this, for sup. B-: where the line can be broken. BASE1: base line of the last line
-68 CONSTANT /NOW
+\ SHIFTED-BY: letters go up by this, for sup; RAISED-BY: the same, but the line does not mind. HOST-H: the block's height inside, if it is known
+\ B-: where the line can be broken. BASE1: base line of the last line
+70 CONSTANT /NOW
 VARIABLE APART                     \ the margins of the next box do not join those of what is in it
+VARIABLE HIGH-IS                   \ 0, or how high the next box is, with its border
 VARIABLE FITTED   -1 FITTED !      \ too wide boxes get narrower
 VARIABLE 'PICTURE                  \ ( node -- w h ) of the picture itself in pixels of CSS, 0 0 if not known
 : NO-PICTURE DROP 0 0 ;   ' NO-PICTURE 'PICTURE !
@@ -44,10 +48,14 @@ VARIABLE 'PICTURE                  \ ( node -- w h ) of the picture itself in pi
 \ --- lengths of the style in STY ---
 : STYLE-AT ( n -- ) STYLE-OF STY ! ;
 : DISPLAY-OF    ( n -- display ) STYLE-OF .SHOW + C@ ;
+: FLOWS?   ( n -- f ) STYLE-OF DUP .SHOW + C@ 0= 0= SWAP .PLACE + C@ 2 4 WITHIN 0= AND ;       \ is it to be seen, and in the flow?
 : PART-OF-LINE     ( value whole -- n ) OVER C000 < IF DROP 4000 - ELSE OVER FFFD > IF 2DROP 0 ELSE SWAP E000 - SWAP 640 SCALE THEN THEN ;
 : LEN      ( prop -- n ) SW@ CW @ PART-OF-LINE ;       \ percent are of the width of the block we are in; 0 if it is auto
 : FIXED?   ( prop -- f ) SW@ C000 < ;
 : GIVEN?   ( prop -- f ) SW@ FFFE < ;
+: SHIFTS?  ( -- f ) .MOVE STY @ + @ 40004000 = 0= ;
+VARIABLE SORT?                     \ the order of painting is not that of the page, or something is cut off
+: ?SORT    ( -- ) .PLACE S@ .HOW S@ 44 AND OR SHIFTS? OR IF -1 SORT? ! THEN ;
 : BORDER-W ( side -- n ) .BORDER + S@ DUP 80 AND IF 7F AND ELSE DROP 0 THEN ;     \ 0 top, 1 right, 2 bottom, 3 left
 : PADDED   ( side -- n ) DUP BORDER-W SWAP 2* .PADDING + LEN 0 MAX + ;            \ with the border
 : PADS-X   ( -- n ) 1 PADDED 3 PADDED + ;
@@ -57,8 +65,9 @@ VARIABLE 'PICTURE                  \ ( node -- w h ) of the picture itself in pi
   .HOW S@ 1 AND 0= IF PADS-X + ELSE PADS-X MAX THEN ;
 : CLAMPED  ( w -- w ) \ with min-width and max-width; w with the border
   .MAX-WIDE GIVEN? IF .MAX-WIDE LEN OUTSIDE MIN THEN  .MIN-WIDE GIVEN? IF .MIN-WIDE LEN OUTSIDE MAX THEN ;
-: ROW-HIGH     ( prop -- n ) \ the same for a height; 0 if it is not given in pixels
-  DUP FIXED? IF SW@ 4000 - .HOW S@ 1 AND 0= IF PADS-Y + ELSE PADS-Y MAX THEN ELSE DROP 0 THEN ;
+: HIGH?    ( prop -- f ) SW@ DUP C000 <  SWAP FFFE < HOST-H @ 0= 0= AND OR ;       \ percent only if we know of what
+: ROW-HIGH     ( prop -- n ) \ the same for a height; 0 if it is not given
+  DUP HIGH? IF SW@ HOST-H @ PART-OF-LINE .HOW S@ 1 AND 0= IF PADS-Y + ELSE PADS-Y MAX THEN ELSE DROP 0 THEN ;
 
 \ --- letters of the style in STY ---
 VARIABLE FACE#   VARIABLE SIZE#   VARIABLE TALL#   VARIABLE UP#  \ from the base line to the top of the letters, of the line
@@ -141,10 +150,10 @@ VARIABLE RN-AT                        \ the part we look at
   RUNS> @ RUNS# 1- > IF RUNS? IF PEN @ TRAIL @ - USED ! RUNS> @ RUNS0 @ - OUT-LINE FRESH-LINE START-LINE THEN THEN
   RUNS> @ RUNS# 1- MIN RUN-AT RN-AT !  RN-AT @ RUNS @ - 28 / 1+ RUNS> !
   20 RN! 10 RN! 8 RN! 4 RN! 0 RN!  PEN @ C RN!  0 24 RN!
-  UP-LINE @ SHIFTED-BY @ + 14 RN!  DOWN-LINE @ SHIFTED-BY @ - 18 RN!  UP# @ SHIFTED-BY @ + NEGATE 1C RN! ;
+  UP-LINE @ SHIFTED-BY @ + 14 RN!  DOWN-LINE @ SHIFTED-BY @ - 18 RN!  UP# @ SHIFTED-BY @ + RAISED-BY @ + NEGATE 1C RN! ;
 : OPEN-DECO ( node -- ) \ the box of an element in the line
   STY @ >R DUP STYLE-AT LETTERS-OF  DUP 0 0 0 2 PART+  1 24 RN!
-  0 PADDED UP# @ + SHIFTED-BY @ + DUP NEGATE 1C RN!  14 RN!  TALL# @ UP# @ - 2 PADDED + SHIFTED-BY @ - 18 RN!  DROP  R> STY ! LETTERS-OF ;
+  0 PADDED UP# @ + SHIFTED-BY @ + DUP RAISED-BY @ + NEGATE 1C RN!  14 RN!  TALL# @ UP# @ - 2 PADDED + SHIFTED-BY @ - 18 RN!  DROP  R> STY ! LETTERS-OF ;
 : REOPEN   ( n -- ) \ the first n of them, in a new line
   0 BEGIN 2DUP > WHILE DUP DECOS0 @ + 4 * DECOS + @ OPEN-DECO 1+ REPEAT 2DROP ;
 : END-LINE ( -- )
@@ -239,12 +248,12 @@ VARIABLE PW   VARIABLE PH   VARIABLE RW   VARIABLE RH           \ size here; tha
 : NO-WIDER ( w auto? -- ) OVER PW @ < IF SWAP PW ! IF BY-RATIO THEN ELSE 2DROP THEN ;
 : PICTURE-SIZE ( n -- w h )
   DUP S" width" 0 ATTR# RW !  DUP S" height" 0 ATTR# RH !
-  RW @ 0= RH @ 0= OR  .HIGH FIXED? .WIDE GIVEN? AND 0= AND IF DUP 'PICTURE @ EXECUTE RH ! RW ! THEN
-  .HIGH FIXED? IF .HIGH ROW-HIGH PADS-Y - ELSE -1 THEN PH !  .WIDE GIVEN? IF .WIDE LEN OUTSIDE PADS-X - ELSE -1 THEN PW !
+  RW @ 0= RH @ 0= OR  .HIGH HIGH? .WIDE GIVEN? AND 0= AND IF DUP 'PICTURE @ EXECUTE RH ! RW ! THEN
+  .HIGH HIGH? IF .HIGH ROW-HIGH PADS-Y - ELSE -1 THEN PH !  .WIDE GIVEN? IF .WIDE LEN OUTSIDE PADS-X - ELSE -1 THEN PW !
   PW @ 0< IF PH @ 0< IF RW @ ZOOM @ * PW !  RH @ ZOOM @ * PH !  RW @ 0= IF TAG-OF T svg = IF SIZE# @ DUP PW ! PH ! THEN ELSE DROP THEN
       ELSE DROP RH @ IF PH @ RW @ RH @ SCALE ELSE PH @ THEN PW ! THEN
     ELSE DROP PH @ 0< IF 0 PH ! BY-RATIO THEN THEN
-  .MAX-WIDE GIVEN? IF .MAX-WIDE LEN OUTSIDE PADS-X - .HIGH FIXED? 0= NO-WIDER THEN
+  .MAX-WIDE GIVEN? IF .MAX-WIDE LEN OUTSIDE PADS-X - .HIGH HIGH? 0= NO-WIDER THEN
   .MAX-HIGH FIXED? IF .MAX-HIGH ROW-HIGH PADS-Y - DUP PH @ < IF PH !  .WIDE GIVEN? 0= RH @ AND IF PH @ RW @ RH @ SCALE PW ! THEN ELSE DROP THEN THEN
   FITTED @ IF CW @ PADS-X - 0 MAX -1 NO-WIDER THEN  PW @ PH @ ;
 : VALUE-OF ( n -- a u ) \ what stands in the input
@@ -265,7 +274,7 @@ VARIABLE WHICH                     \ the node ALONE-M is for
   DUP T textarea = IF DROP  DUP S" cols" 14 ATTR# 30 WIDTH-OF *  SWAP S" rows" 2 ATTR# LINE-H * ELSE
   T select = IF DROP ['] M-OPTIONS ALONE-M NIP 14 ZOOM @ * + LINE-H ELSE
   DUP BUTTON? IF DROP ['] M-VALUE ALONE-M NIP ELSE S" size" 14 ATTR# SIZE# @ * 8D 100 SCALE THEN LINE-H THEN THEN
-  .HIGH FIXED? IF DROP .HIGH ROW-HIGH PADS-Y - THEN  .WIDE GIVEN? IF NIP .WIDE LEN OUTSIDE PADS-X - SWAP THEN
+  .HIGH HIGH? IF DROP .HIGH ROW-HIGH PADS-Y - THEN  .WIDE GIVEN? IF NIP .WIDE LEN OUTSIDE PADS-X - SWAP THEN
   SWAP .MAX-WIDE GIVEN? IF .MAX-WIDE LEN OUTSIDE PADS-X - MIN THEN  FITTED @ IF CW @ PADS-X - 0 MAX MIN THEN SWAP ;
 : PICTURE? ( n -- f ) TAG-OF IN{ img svg embed } ;
 : FORM?    ( n -- f ) TAG-OF IN{ input select textarea } ;
@@ -284,7 +293,7 @@ VARIABLE M-DEPTH
   DUP CHILD SWAP NEXT-OF 'M-WALK @ EXECUTE ;
 : MEASURE-IN ( n -- least most ) \ whatever width it should have
   M-DEPTH @ 20 > IF DROP 0 100 EXIT THEN  1 M-DEPTH +!
-  DUP >R WHICH ! ['] M-INSIDE ALONE-M  R> STYLE-AT  PADS-X + SWAP PADS-X + SWAP  -1 M-DEPTH +! ;
+  HOST-H @ >R 0 HOST-H !  DUP >R WHICH ! ['] M-INSIDE ALONE-M  R> R> HOST-H ! STYLE-AT  PADS-X + SWAP PADS-X + SWAP  -1 M-DEPTH +! ;
 : MEASURE  ( n -- least most )
   DUP STYLE-AT  DUP REPLACED? IF OWN-SIZE DROP PADS-X + DUP EXIT THEN
   .WIDE FIXED? IF DROP .WIDE LEN OUTSIDE CLAMPED DUP EXIT THEN
@@ -294,7 +303,7 @@ VARIABLE M-DEPTH
 : M-ONE    ( n -- )
   DUP TAG-OF  DUP T #text = IF DROP M-TEXT EXIT THEN
   DUP 4 < IF 2DROP EXIT THEN  T br = IF DROP M-END EXIT THEN  DUP STYLE-AT
-  .SHOW S@ 0= IF DROP EXIT THEN
+  .SHOW S@ 0= OUT? OR IF DROP EXIT THEN
   DUP LIKE-LETTERS? IF S" alt" ATTR-OF IF 2 M-STRING THEN EXIT THEN
   .SHOW S@ @INLINE = .FLOAT S@ 0= AND OVER REPLACED? 0= AND IF
     MARGINS-X PADS-X + M-ADD  DUP CHILD SWAP NEXT-OF 'M-WALK @ EXECUTE EXIT THEN
@@ -315,11 +324,11 @@ VARIABLE LEVEL#                    \ so many boxes are in each other: the stacks
   DUP STYLE-AT  DUP REPLACED? IF OWN-SIZE DROP PADS-X + EXIT THEN
   .WIDE GIVEN? IF DROP .WIDE LEN OUTSIDE ELSE MEASURE CW @ MARGINS-X - MIN MAX THEN CLAMPED  FITTED @ IF CW @ DUP MARGINS-X - MAX MIN THEN ;
 
-\ --- boxes. What each needs until it is done is in a frame of 40 bytes ---
+\ --- boxes. What each needs until it is done is in a frame of 48 bytes ---
 VARIABLE FR
 : FR@      ( offset -- n ) FR @ + @ ;
 : FR!      ( n offset -- ) FR @ + ! ;
-: FR+      ( -- old roof ) FR @ ROOF @  40 BORROW FR ! ;
+: FR+      ( -- old roof ) FR @ ROOF @  48 BORROW FR ! ;
 : FR-      ( old roof -- ) ROOF ! FR ! ;
 VARIABLE 'WALK-NODES                     \ ( first end -- ) lay out these nodes
 VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
@@ -342,14 +351,26 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
   DUP LAID> @ U< IF DUP Y-OF SWAP NODE-AT STYLE-AT LETTERS-OF UP# @ + ELSE DROP C FR@ Y-OF  OVER STYLE-AT LETTERS-OF  0 PADDED + UP-LINE @ + THEN
   OVER STYLE-AT LETTERS-OF UP# @ -                                                             ( n y )
   3 SWAP CX @ SIZE# @ 3 * 8 / - 0 RECORD,  ITEM# @ SWAP C + ! ;
+: GIVEN-BY ( prop -- n ) \ top, right, bottom, left
+  .INSET - DUP .INSET + SW@  SWAP 2 AND IF CW @ ELSE HOST-H @ THEN PART-OF-LINE ;
+: EITHER   ( prop -- n ) \ from the start side, or up to the end side
+  DUP GIVEN? IF GIVEN-BY ELSE .INSET - 4 XOR .INSET + DUP GIVEN? IF GIVEN-BY NEGATE ELSE DROP 0 THEN THEN ;
+: PUSHED   ( rec -- ) \ what is in it goes where position: relative and transform say
+  DUP Y-OF NOWHERE = SHIFTS? .PLACE S@ 1 = OR 0= OR IF DROP EXIT THEN  >R
+  R@ LAID> @  .PLACE S@ 1 = IF .INSET 6 + EITHER .INSET EITHER ELSE 0 0 THEN                 ( from to dx dy )
+  .MOVE 2 + SW@ R@ H-OF PART-OF-LINE +  SWAP .MOVE SW@ R> W-OF PART-OF-LINE + SWAP MOVED ;
+: IN-CLOSE ( h -- h' ) \ overflow: hidden cuts what is more
+  .HOW S@ 40 AND 0 FR@ DISPLAY-OF @TD = 0= AND 0= IF EXIT THEN
+  3C FR@ .HIGH HIGH? OR IF DROP 2C FR@ EXIT THEN  .MAX-HIGH HIGH? IF .MAX-HIGH ROW-HIGH MIN .MIN-HIGH ROW-HIGH MAX THEN ;
 : BOX      ( n x w -- ) \ at Y; margins are up to who calls
-  FR+ >R >R  8 FR! 4 FR! 0 FR!  APART @ 10 FR!  0 APART !
+  FR+ >R >R  8 FR! 4 FR! 0 FR!  APART @ 10 FR!  0 APART !  HIGH-IS @ 3C FR!  0 HIGH-IS !  HOST-H @ 40 FR!  RAISED-BY @ 44 FR!
   CX @ 14 FR!  CW @ 18 FR!  HOST-NODE @ 1C FR!  FLOATS0 @ 20 FR!  DECOS0 @ 24 FR!  ITEM# @ 30 FR!  SHIFTED-BY @ 34 FR!
   0 FR@ STYLE-AT  LAID> @ C FR!
   0 FR@  DUP PICTURE? 2 AND  NOWHERE 4 FR@ 8 FR@ RECORD, UNSET,
   0 PADDED DUP 10 FR@ OR IF SETTLE THEN Y +!  2 PADDED 28 FR!
-  .MIN-HIGH ROW-HIGH .HIGH ROW-HIGH MAX  0 FR@ DISPLAY-OF @TD = IF DROP 0 THEN  0 FR@ PICTURE? IF DROP 0 FR@ OWN-SIZE NIP PADS-Y + THEN 2C FR!
+  .MIN-HIGH ROW-HIGH .HIGH ROW-HIGH MAX  0 FR@ DISPLAY-OF @TD = IF DROP 0 THEN  0 FR@ PICTURE? IF DROP 0 FR@ OWN-SIZE NIP PADS-Y + THEN  3C FR@ ?DUP IF NIP THEN 2C FR!
   .HOW S@ 2 AND .HIGH SW@ 4000 = .MAX-HIGH SW@ 4000 = OR AND 38 FR!                      \ closed: there is something in it, but not to see
+  .HIGH HIGH? 3C FR@ OR IF 2C FR@ PADS-Y - 0 MAX ELSE 0 THEN HOST-H !  0 RAISED-BY !
   4 FR@ 3 PADDED + CX !  8 FR@ PADS-X - 0 MAX CW !  0 FR@ HOST-NODE !
   #DECOS @ DECOS0 !  0 SHIFTED-BY !  10 FR@ IF #FLOATS @ FLOATS0 ! THEN
   0 FR@ LIST? IF 0 FR@ S" start" 1 ATTR# 1- ITEM# ! THEN
@@ -358,10 +379,10 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
   0 FR@ DISPLAY-OF @TD = QUIRKS @ AND IF 0 M+ ! THEN
   10 FR@ IF SETTLE  Y @ 3 FLOATS-END Y !  FLOATS0 @ #FLOATS ! THEN
   0 FR@ DISPLAY-OF @ITEM = IF 0 FR@ MARK-OF THEN
-  14 FR@ CX !  18 FR@ CW !  1C FR@ HOST-NODE !  20 FR@ FLOATS0 !  24 FR@ DECOS0 !  30 FR@ ITEM# !  34 FR@ SHIFTED-BY !
-  28 FR@ 2C FR@ OR IF SETTLE THEN
-  C FR@  DUP Y-OF NOWHERE = IF 0 ELSE Y @ 28 FR@ + OVER Y-OF - 2C FR@ MAX  2DUP SWAP Y-OF + Y ! THEN
-  OVER C + !  LAID> @ SWAP 10 + !  FRESH-LINE  R> R> FR- ;
+  14 FR@ CX !  18 FR@ CW !  1C FR@ HOST-NODE !  20 FR@ FLOATS0 !  24 FR@ DECOS0 !  30 FR@ ITEM# !  34 FR@ SHIFTED-BY !  40 FR@ HOST-H !  44 FR@ RAISED-BY !
+  28 FR@ 2C FR@ OR IF SETTLE THEN  0 FR@ STYLE-AT
+  ?SORT  C FR@  DUP Y-OF NOWHERE = IF 0 ELSE Y @ 28 FR@ + OVER Y-OF - 2C FR@ MAX IN-CLOSE  2DUP SWAP Y-OF + Y ! THEN
+  OVER C + !  LAID> @ OVER 10 + !  PUSHED  FRESH-LINE  R> R> FR- ;
 
 : CROSSED  ( -- n ) \ align-items, in a flex column
   HOST-NODE @ STYLE-OF DUP .SHOW + C@ B D WITHIN OVER .FLEX + C@ 1 AND AND IF .CROSS + C@ ELSE DROP 0 THEN ;
@@ -432,19 +453,24 @@ VARIABLE FL-W   VARIABLE FL-H   VARIABLE FL-Y
   R@ REPLACED? A-BASE @ NOWHERE = OR .HOW S@ 2 AND OR IF DUP ELSE A-BASE @ 0 MARGIN + THEN                          ( height up )
   R@ FORM? IF DROP 0 MARGIN 0 PADDED + UP-LINE @ + THEN
   .RISE S@ DUP 3 = IF DROP 1 24 RN! ELSE DUP 5 = IF DROP 2 24 RN! ELSE 4 = IF DROP DUP 2 / SIZE# @ 2 RSHIFT + ELSE RAISED + THEN THEN THEN
-  SHIFTED-BY @ +  DUP 14 RN!  DUP NEGATE 0 MARGIN + 1C RN!  - 18 RN!
+  SHIFTED-BY @ +  DUP 14 RN!  DUP RAISED-BY @ + NEGATE 0 MARGIN + 1C RN!  - 18 RN!
   0 AFTER-BLANK? !  0 TRAIL !  R> DROP  LINE-WRAPS? IF 0 MARKED THEN ;
-: ANY-BOX? ( -- f ) .BACK STY @ + @ FF000000 = 0=  0 BORDER-W 1 BORDER-W 2 BORDER-W 3 BORDER-W OR OR OR 0= 0= OR ;
+: ANY-BOX? ( -- f ) .BACK STY @ + @ FF000000 = 0=  0 BORDER-W 1 BORDER-W 2 BORDER-W 3 BORDER-W OR OR OR 0= 0= OR .PLACE S@ OR ;
 : CLOSE-DECO ( node -- )
   -1 #DECOS +!  RUNS> @ RUNS0 @ - FOR R@ 1- PART#  20 RN. 2 = 24 RN. AND IF DUP 0 RN. = IF PEN @ C RN. - 10 RN!  0 24 RN! THEN THEN NEXT DROP ;
 : INLINE   ( n -- )
   DUP STYLE-AT LETTERS-OF  SHIFTED-BY @ >R  RAISED SHIFTED-BY +!  3 MARGIN PEN +!
+  RAISED-BY @ >R  ?SORT  .PLACE S@ 1 = IF .INSET EITHER NEGATE RAISED-BY +! THEN
   ANY-BOX? #DECOS @ DEEPEST < AND DUP >R IF DUP OPEN-DECO  DUP #DECOS @ 4 * DECOS + !  1 #DECOS +! THEN
   PADS-X IF START-LINE THEN  3 PADDED PEN +!  DUP CHILD OVER NEXT-OF 'WALK-NODES @ EXECUTE
-  DUP STYLE-AT LETTERS-OF  1 PADDED PEN +!  R> IF DUP CLOSE-DECO THEN  1 MARGIN PEN +!  R> SHIFTED-BY !  DROP ;
+  DUP STYLE-AT LETTERS-OF  1 PADDED PEN +!  R> IF DUP CLOSE-DECO THEN  1 MARGIN PEN +!  R> RAISED-BY !  R> SHIFTED-BY !  DROP ;
+VARIABLE #ABS                      \ boxes that wait to be placed
+: HOLDER,  ( n -- ) \ an absolute or fixed one: here it would be
+  1 #ABS +!  LINE? @ IF 4  .CLEAR S@ 4 = IF Y @ LINE-X @ PEN @ + ELSE Y @ LINE-H + CX @ THEN 0 RECORD, DROP
+  ELSE 4 HERE-Y CX @ 0 RECORD,  FR @ IF C FR@ Y-OF NOWHERE = ELSE 0 THEN IF UNSET, ELSE DROP THEN THEN ;
 : NODE-IN  ( n -- )
   DUP TAG-OF  DUP T #text = IF DROP TEXT-IN EXIT THEN  4 < IF DROP EXIT THEN
-  DUP STYLE-AT  .SHOW S@ 0= IF DROP EXIT THEN
+  DUP STYLE-AT  .SHOW S@ 0= IF DROP EXIT THEN  OUT? IF HOLDER, EXIT THEN
   DUP TAG-OF T br = IF DROP .CLEAR S@ NEW-LINE CLEAR-TO EXIT THEN  DUP TAG-OF T wbr = IF DROP 0 MARKED EXIT THEN
   DUP LIKE-LETTERS? IF DUP TEXT-NODE !  S" alt" ATTR-OF IF 2 STRING THEN EXIT THEN
   .FLOAT S@ IF FLOAT-BOX EXIT THEN
@@ -481,7 +507,7 @@ VARIABLE ROW-NODE                  \ <tr> of the row, or 0
 1C CONSTANT COLS-WIDE   20 CONSTANT MORE-ROWS   24 CONSTANT TASK                             \ of the cell we are at
 : FOR-CELLS ( first end xt -- ) \ xt ( n -- ), its column is at COL, COLS-WIDE columns wide
   TASK T!  0 COL T!  BEGIN 2DUP < WHILE
-    OVER TAG-OF 3 > IF OVER DISPLAY-OF IF
+    OVER TAG-OF 3 > IF OVER FLOWS? IF
       BEGIN COL T@ COLS# < IF COL T@ SPAN-OF @ ELSE 0 THEN WHILE -1 COL T@ SPAN-OF +!  1 COL T+! REPEAT
       COL T@ COLS# < IF
         OVER S" colspan" 1 ATTR# 1 MAX COLS# COL T@ - MIN COLS-WIDE T!  OVER S" rowspan" 1 ATTR# 1- DUP 0< IF DROP 7FFF THEN MORE-ROWS T!
@@ -564,7 +590,9 @@ VARIABLE ITEMS   VARIABLE #ITEMS   VARIABLE FGAP
 VARIABLE I1   VARIABLE I2   VARIABLE FREE-W   VARIABLE SHARES    \ the line has items I1 to I2 - 1
 VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CROSS
 : ITEM     ( i -- a ) 1+ 20 * ITEMS @ SWAP - ;
-: ITEM?    ( n -- f ) DUP TAG-OF DUP T #text = IF DROP BLANK-NODE? 0= ELSE 4 < IF DROP 0 ELSE DISPLAY-OF THEN THEN ;
+: ITEM?    ( n -- f ) DUP TAG-OF DUP T #text = IF DROP BLANK-NODE? 0= ELSE 4 < IF DROP 0 ELSE FLOWS? THEN THEN ;
+: ?HOLDER  ( n -- ) \ of a flex box
+  DUP TAG-OF 3 > IF DUP STYLE-AT .SHOW S@ OUT? AND IF HOLDER, EXIT THEN THEN DROP ;
 : ITEM-LEAST ( n least -- n least ) \ it may get smaller than its width, but not than what is in it
   OVER STYLE-AT .WIDE FIXED? IF OVER REPLACED? 0= IF DROP DUP MEASURE-IN DROP CLAMPED THEN THEN ;
 : ITEM,    ( n -- )
@@ -572,7 +600,7 @@ VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CRO
   STYLE-AT  .BASIS GIVEN? IF DROP .BASIS LEN OUTSIDE ELSE .WIDE GIVEN? IF DROP .WIDE LEN OUTSIDE THEN THEN CLAMPED
   FITTED @ IF CW @ MARGINS-X - MIN THEN  R@ 8 + @ .HOW S@ 2 AND IF DROP 0 THEN OVER MIN MARGINS-X + R@ 8 + !  DUP R@ 1C + !  MARGINS-X + R@ 4 + !
   .GROW S@ R@ C + !  .SHRINK S@ R@ 10 + !  0 R@ 14 + !  0 R> 18 + !  1 #ITEMS +! ;
-: ITEMS,   ( n -- ) DUP NEXT-OF SWAP CHILD BEGIN 2DUP > WHILE DUP ITEM? IF DUP ITEM, THEN NEXT-OF REPEAT 2DROP ;
+: ITEMS,   ( n -- ) DUP NEXT-OF SWAP CHILD BEGIN 2DUP > WHILE DUP ITEM? IF DUP ITEM, ELSE DUP ?HOLDER THEN NEXT-OF REPEAT 2DROP ;
 : EACH-ITEM ( xt -- ) \ xt ( item -- )
   >R I1 @ BEGIN DUP I2 @ < WHILE DUP ITEM R@ EXECUTE 1+ REPEAT DROP R> DROP ;
 : TAKEN    ( item -- ) 4 + @ NEGATE FREE-W +! ;
@@ -602,7 +630,7 @@ VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CRO
   1 AUTO? IF #AUTO @ FLEX-X +! THEN  R> 4 + @ FGAP @ + AIR @ + FLEX-X +! ;
 : FLEX-LINE ( i j -- )
   I2 ! I1 !  FLEXED LAY-ITEMS FREE-NOW  0 #AUTO !  ['] AUTOS EACH-ITEM  0 LH !  ['] TALLEST EACH-ITEM
-  HOST-NODE @ STYLE-AT  .CROSS S@ BOX-CROSS !  I1 @ 0= I2 @ #ITEMS @ = AND IF .HIGH ROW-HIGH .MIN-HIGH ROW-HIGH MAX PADS-Y - LH @ MAX LH ! THEN
+  HOST-NODE @ STYLE-AT  .CROSS S@ BOX-CROSS !  I1 @ 0= I2 @ #ITEMS @ = AND IF 2C FR@ PADS-Y - LH @ MAX LH ! THEN
   SPREAD  ['] PLACE-ITEM EACH-ITEM  LH @ Y +!  HOST-NODE @ STYLE-AT ;
 : LINE-TO  ( wrap? i -- j ) \ so many fit
   SWAP 0= IF DROP #ITEMS @ EXIT THEN
@@ -613,7 +641,7 @@ VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CRO
     DUP IF FGAP @ Y +! THEN  2DUP LINE-TO  SWAP OVER FLEX-LINE REPEAT 2DROP ;
 : FLEX-COLUMN ( n -- )
   -1 SWAP DUP NEXT-OF SWAP CHILD BEGIN 2DUP > WHILE                                      ( first? end n )
-    DUP ITEM? IF  ROT 0= IF SETTLE FGAP @ Y +! THEN 0 ROT ROT  DUP BLOCK SETTLE THEN NEXT-OF REPEAT 2DROP DROP ;
+    DUP ITEM? IF  ROT 0= IF SETTLE FGAP @ Y +! THEN 0 ROT ROT  DUP BLOCK SETTLE ELSE DUP ?HOLDER THEN NEXT-OF REPEAT 2DROP DROP ;
 : FLEX     ( n -- )
   SETTLE FRESH-LINE  ITEMS @ >R #ITEMS @ >R FGAP @ >R ROOF @ DUP >R ITEMS !  0 #ITEMS !
   DUP STYLE-AT .GAP SW@ 4000 - FGAP !
@@ -626,130 +654,5 @@ VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CRO
       MEASURE MARGINS-X + M-PEN +!  MARGINS-X + M-WORD +!  OVER M-PEN +!  DUP IF M-BREAK ELSE OVER M-WORD +! THEN ELSE DROP THEN
     R> R> NEXT-OF REPEAT 2DROP DROP NEGATE DUP M-PEN +! M-WORD +! ;
 ' M-FLEX 'M-FLEX !
-
-\ --- the page ---
-40 CONSTANT CHUNK                  \ records; of each chunk of them we keep where it starts and ends on the page
-VARIABLE CHUNKS   VARIABLE #CHUNKS
-VARIABLE LAST-NODE                 \ STY and LETTERS-OF are for this one
-: OF-REC   ( rec -- ) NODE-AT DUP LAST-NODE @ = IF DROP ELSE DUP LAST-NODE ! STYLE-AT LETTERS-OF THEN ;
-: REC-H    ( rec -- h ) DUP KIND-OF 1 AND IF OF-REC TALL# @ ELSE H-OF THEN ;
-: REC-END  ( rec -- y ) DUP Y-OF SWAP REC-H + ;
-VARIABLE TOPMOST   VARIABLE LOWEST
-: A-CHUNK  ( from to -- ) \ what they cover
-  7FFFFFFF TOPMOST !  NOWHERE LOWEST !
-  BEGIN 2DUP < WHILE SWAP
-    DUP REC-END LOWEST @ MAX LOWEST !  DUP Y-OF TOPMOST @ MIN TOPMOST !  DUP X-OF OVER W-OF + WIDEST @ MAX WIDEST !  14 + SWAP REPEAT 2DROP
-  TOPMOST @ L, LOWEST @ L, ;
-: INDEX    ( -- )
-  -1 LAST-NODE !  LAID> @ DUP CHUNKS !  BOXES @ BEGIN 2DUP > WHILE
-    2DUP CHUNK 14 * + MIN  2DUP 8 ROOM? A-CHUNK  NIP REPEAT 2DROP  LAID> @ CHUNKS @ - 3 RSHIFT #CHUNKS ! ;
-: LAY-ALL  ( -- )
-  0 BOXES !  0 CHUNKS !  STYLES  LAID> @ 3 + -4 AND DUP LAID> ! BOXES !
-  STATE-AT 80 ERASE  VW @ ZOOM @ * DUP CW ! WIDEST !
-  2000 BUDGET !  0 M-DEPTH !  0 LEVEL# !  0 #FLOATS !  0 #UNSET !  0 #WAITS !  0 #DECOS !  0 APART !  400 200 * BUDGET !
-  RUNS# 2* 28 * BORROW RUNS !  FRESH-LINE
-  1 #NODES @ WALK-NODES  END-LINE SETTLE ;
-VARIABLE LISTS                     \ records to paint start here
-VARIABLE PAPER                     \ the node whose background is that of the whole page, or -1: white
-: FIND-PAPER ( -- ) \ <html> or <body>
-  -1 PAPER !  0 BEGIN 1+ DUP #NODES @ < WHILE
-    DUP TAG-OF IN{ html body } IF DUP STYLE-OF .BACK + @ FE000000 AND 0= IF PAPER ! EXIT THEN  DUP TAG-OF T body = IF DROP EXIT THEN THEN REPEAT DROP ;
-: LAYOUT   ( css-width -- )
-  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH DUP FULL = 0= AND THROW                        \ no more room: the page ends there
-  WEB-END -4 AND ROOF !  Y @ PAGE-END !
-  BOXES @ ?DUP IF LAID> @ SWAP - 14 / 14 * BOXES @ + LAID> !  ['] INDEX CATCH DROP ELSE TREE-END DUP LAID> ! DUP BOXES ! CHUNKS ! 0 #CHUNKS ! THEN
-  LAID> @ LISTS !  BOXES @ TREE-END = IF -1 PAPER ! ELSE FIND-PAPER THEN ;
-: FOR-BOXES ( xt -- ) \ xt ( rec -- )
-  >R BOXES @ BEGIN DUP CHUNKS @ < WHILE DUP R@ EXECUTE 14 + REPEAT DROP R> DROP ;
-: .BOX     ( rec -- )
-  DUP KIND-OF 1 AND IF DROP EXIT THEN
-  DUP NODE-AT DUP . DUP TAG-OF T #text = IF DROP ." #text" ELSE NAME-OF TYPE THEN SPACE  DUP X-OF .  DUP Y-OF .  DUP W-OF .  H-OF . CR ;
-: .BOXES   ( -- ) ['] .BOX FOR-BOXES ;
-: .LETTERS-LINE    ( rec -- ) \ y x w h and the text
-  DUP KIND-OF 1 = IF DUP Y-OF .  DUP X-OF .  DUP W-OF .  DUP REC-H .  DUP H-OF SWAP END-OF TYPE CR ELSE DROP THEN ;
-: .LINES   ( -- ) -1 LAST-NODE ! ['] .LETTERS-LINE FOR-BOXES ;
-VARIABLE BEST-Y
-: NODE-Y   ( node -- y ) \ its place, or that of the next one that has one
-  7FFFFFFF BEST-Y !  PAGE-H SWAP  BOXES @ BEGIN DUP CHUNKS @ < WHILE
-    2DUP NODE-AT SWAP < 0= IF DUP NODE-AT BEST-Y @ < IF DUP NODE-AT BEST-Y !  ROT DROP DUP Y-OF ROT ROT THEN THEN 14 + REPEAT 2DROP ;
-: LINK-OF  ( node -- node | 0 ) \ the link it is in
-  DUP BEGIN DUP 0 > WHILE
-    DUP TAG-OF T a = IF 2DUP NEXT-OF < IF DUP S" href" ATTR-OF IF 2DROP NIP EXIT THEN THEN THEN 1- REPEAT 2DROP 0 ;
-: LINK-AT-XY ( x y -- node | 0 )
-  -1 LAST-NODE !  0 BEST-Y !  BOXES @ BEGIN DUP CHUNKS @ < WHILE                            ( x y rec )
-    2DUP Y-OF < 0= IF 2DUP REC-END < IF
-      >R OVER R@ X-OF < 0= IF OVER R@ X-OF R@ W-OF + < IF R@ NODE-AT LINK-OF ?DUP IF BEST-Y ! THEN THEN THEN R> THEN THEN
-    14 + REPEAT 2DROP DROP BEST-Y @ ;
-
-\ --- what is to be painted: records of 20 bytes behind the boxes, the letters down from the end ---
-VARIABLE PAINT>   VARIABLE #PAINT       \ the last one
-VARIABLE FIRST-Y   VARIABLE LAST-Y
-: O!       ( n offset -- ) PAINT> @ + ! ;
-: OUT,     ( x y w h color kind -- )
-  20 PAINT> +!  20 ROOM?  20 LAID> +!  1 #PAINT +!  0 O!  14 O!  10 O!  C O!  8 O!  4 O!  0 18 O!  0 1C O! ;
-: A-COLOR? ( color -- f ) FE000000 AND 0= ;
-: FILL,    ( x y w h color -- ) \ only what is in the strip
-  DUP A-COLOR? 0= IF DROP 2DROP 2DROP EXIT THEN >R
-  ROT SWAP OVER +  LAST-Y @ MIN SWAP FIRST-Y @ MAX SWAP OVER -                          ( x w y h )
-  DUP 0 > IF ROT SWAP R> 1 OUT, ELSE 2DROP 2DROP R> DROP THEN ;
-: TINT-OF     ( side -- color ) DUP BORDER-W IF 4 * .TINT + STY @ + @ DUP FF000000 = IF DROP .INK STY @ + @ THEN ELSE DROP FE000000 THEN ;
-: ALL-ALIKE? ( -- f ) \ are the four borders?
-  3 FOR R@ BORDER-W 0 BORDER-W = R@ TINT-OF 0 TINT-OF = AND 0= IF R> DROP 0 EXIT THEN NEXT -1 ;
-VARIABLE BX   VARIABLE BY   VARIABLE BW   VARIABLE BH
-: EDGES-OF    ( -- )
-  ALL-ALIKE? IF 0 TINT-OF A-COLOR? IF BX @ BY @ BW @ BH @ 0 TINT-OF 4 OUT, 0 BORDER-W 1C O! THEN EXIT THEN
-  BX @ BY @ BW @ 0 BORDER-W 0 TINT-OF FILL,  BX @ BY @ BH @ + 2 BORDER-W - BW @ 2 BORDER-W 2 TINT-OF FILL,
-  BX @ BY @ 3 BORDER-W BH @ 3 TINT-OF FILL,  BX @ BW @ + 1 BORDER-W - BY @ 1 BORDER-W BH @ 1 TINT-OF FILL, ;
-: RIM      ( side -- n ) \ border and padding; percent: never mind
-  DUP BORDER-W SWAP 2* .PADDING + DUP FIXED? IF SW@ 4000 - 0 MAX + ELSE DROP THEN ;
-: PAINT-BOX ( rec -- )
-  DUP X-OF BX ! DUP Y-OF BY ! DUP W-OF BW ! DUP H-OF BH !
-  DUP NODE-AT PAPER @ = .HOW S@ 8 AND OR 0= IF BX @ BY @ BW @ BH @ .BACK STY @ + @ FILL, THEN
-  0 BORDER-W 1 BORDER-W OR 2 BORDER-W OR 3 BORDER-W OR IF EDGES-OF THEN
-  DUP KIND-OF 2 = IF
-    BX @ 3 RIM +  BY @ 0 RIM +  BW @ 3 RIM - 1 RIM - 0 MAX  BH @ 0 RIM - 2 RIM - 0 MAX  .HOW S@ 4 RSHIFT 3 OUT,  NODE-AT 18 O! ELSE DROP THEN ;
-VARIABLE LET>   VARIABLE LETS      \ where the next letter goes, and the first
-: FOR-LETTERS ( n -- ) 2* 7 + -4 AND BORROW DUP LET> ! LETS ! ;
-: LET,     ( c -- ) LET> @ W!  2 LET> +! ;
-: LETTER,  ( c -- ) \ blanks in a row are one
-  DUP BLANK-W IF DROP 0 WW !  SPACES-OF @ 1 AND 0=  LET> @ LETS @ = IF 0 ELSE LET> @ 2 - W@ 20 = THEN AND 0= IF 20 LET, THEN EXIT THEN
-  DUP UNDRAWN? IF DROP ELSE AS-SHOWN DUP FFFF > IF DROP FFFD THEN LET, 1 WW ! THEN ;
-: OUT-LETTERS ( x y w -- ) TALL# @ .INK STY @ + @ 2 OUT,  FACE# @ PAINT> @ 1+ C!  SIZE# @ PAINT> @ 2 + W!  LETS @ 18 O!  LET> @ LETS @ - 1 RSHIFT 1C O! ;
-: RULED    ( rec up -- ) \ a line over or under its letters, so far from the base line
-  >R  DUP X-OF  OVER Y-OF UP# @ + R> - ROT W-OF  SIZE# @ 7 + E / 1 MAX  .INK STY @ + @ FILL, ;
-: PAINT-TEXT ( rec -- )
-  DUP END-OF DUP 0= IF 2DROP EXIT THEN FOR-LETTERS  0 WW !  .SPACES S@ SPACES-OF !  .CAPITALS S@ CAPITALS !
-  DUP NODE-AT DUP TAG-OF T #text = IF FLAGS-OF 1 AND ELSE DROP 2 THEN                  ( rec how )
-  OVER H-OF ROT DUP >R END-OF ROT ['] LETTER, DECODED  R>
-  DUP X-OF OVER Y-OF ROT DUP >R W-OF OUT-LETTERS  R>
-  .LINED S@ DUP 1 AND IF OVER SIZE# @ 8 / 1 MAX NEGATE RULED THEN  2 AND IF SIZE# @ 4 / RULED ELSE DROP THEN ;
-: DIGITS,  ( n -- ) A /MOD ?DUP IF RECURSE THEN 30 + LET, ;
-: LETTERS, ( n -- ) 1- 1A /MOD ?DUP IF RECURSE THEN 61 + LET, ;
-CREATE ROMANS 3E8 , 6D , 384 , 6D63 , 1F4 , 64 , 190 , 6463 , 64 , 63 , 5A , 6378 , 32 , 6C , 28 , 6C78 , A , 78 , 9 , 7869 , 5 , 76 , 4 , 7669 , 1 , 69 ,
-: ROMAN,   ( n -- ) \ lower case; two letters in a cell are in their order
-  ROMANS BEGIN OVER WHILE 2DUP @ < IF 8 + ELSE
-    DUP 4 + @ DUP FF > IF DUP 8 RSHIFT LET, FF AND THEN LET,  SWAP OVER @ - SWAP THEN REPEAT 2DROP ;
-: TOO-BIG      ( -- ) LETS @ BEGIN DUP LET> @ < WHILE DUP W@ UPC OVER W! 2 + REPEAT DROP ;
-: PAINT-MARK ( rec -- )
-  30 FOR-LETTERS  DUP H-OF .MARK S@                                                    ( rec n mark )
-  DUP 3 < IF NIP DUP 0= IF DROP 2022 ELSE 1 = IF 25CB ELSE 25A0 THEN THEN LET, ELSE
-    OVER 1 F9F WITHIN 0= IF DROP 3 THEN
-    DUP 3 = IF DROP DUP 0< IF 2D LET, NEGATE THEN DIGITS, ELSE
-    DUP >R 6 < IF LETTERS, ELSE ROMAN, THEN R> 1 AND IF TOO-BIG THEN THEN  2E LET, THEN
-  0 LETS @ BEGIN DUP LET> @ < WHILE DUP W@ WIDTH-OF ROT + SWAP 2 + REPEAT DROP          ( rec w )
-  OVER X-OF OVER - ROT Y-OF ROT OUT-LETTERS ;
-: PAINT-REC ( rec -- )
-  DUP Y-OF LAST-Y @ < 0= IF DROP EXIT THEN  DUP REC-END FIRST-Y @ > 0= IF DROP EXIT THEN
-  DUP OF-REC  .HIDDEN S@ IF DROP EXIT THEN
-  DUP KIND-OF DUP 1 = IF DROP PAINT-TEXT ELSE 3 = IF PAINT-MARK ELSE PAINT-BOX THEN THEN ;
-: PAINT-CHUNK ( rec -- ) CHUNK FOR DUP CHUNKS @ < IF DUP PAINT-REC 14 + THEN NEXT DROP ;
-: PAPER-COLOR ( -- color ) PAPER @ 0< IF FFFFFF ELSE PAPER @ STYLE-OF .BACK + @ THEN ;
-: PAINT-ALL ( -- )
-  0 FIRST-Y @ PAGE-W LAST-Y @ FIRST-Y @ - PAPER-COLOR 1 OUT,
-  0 BEGIN DUP #CHUNKS @ < WHILE
-    DUP 8 * CHUNKS @ + DUP @ LAST-Y @ < SWAP 4 + @ FIRST-Y @ > AND IF DUP CHUNK 14 * * BOXES @ + PAINT-CHUNK THEN 1+ REPEAT DROP ;
-: PAINT-LIST ( y h -- a n )
-  OVER + LAST-Y !  FIRST-Y !  LISTS @ DUP LAID> ! 20 - PAINT> !  0 #PAINT !  WEB-END -4 AND ROOF !  -1 LAST-NODE !
-  ['] PAINT-ALL CATCH DUP FULL = 0= AND THROW  LISTS @ #PAINT @ ;
 NATIVE-OFF
 DECIMAL
