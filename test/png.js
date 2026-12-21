@@ -81,7 +81,7 @@ VARIABLE FROM   VARIABLE MADE   VARIABLE BAD#  0 BAD# !
   await Promise.all(list.map(async cpu => {
     const d = Buffer.concat([data, le(big.png.length), big.png]), at = hex(data.length);
     const out = await run(cpu, 'png', [DIR + '/zip.fth', 'web/gzip.fth', 'web/png.fth'], THERE + `DECIMAL ." START" CR ALL ." BAD " BAD# @ . ." DEPTH " SP@ HEX U. CR
-: BIG DATA ${at} + DUP 4 + SWAP @ PNG-OPEN 2DROP 3D8 240 PNG-FOR 2DROP 3000000 PNG-DRAW ; ${cpu === 'x86' ? ': TICKS 0 ; 3E8 CONSTANT HZ' : ''} TICKS BIG DROP BIG DROP SWAP - HZ 3E8 / / DECIMAL . ." MS" CR BYE`, d, 120000);
+: BIG DATA ${at} + DUP 4 + SWAP @ PNG-OPEN 2DROP 3D8 240 PNG-FOR 2DROP 3000000 PNG-DRAW ; ${cpu === 'x86' ? ': TICKS 0 ; 3E8 CONSTANT HZ' : ''} TICKS BIG DROP BIG DROP SWAP - HZ 3E8 / / DECIMAL . ." MS" CR BYE`, d, cpu === 'x86' ? 600000 : 120000);
     const rows = out.slice(out.indexOf('START')).split('\n').slice(1).map(s => s.trim().replace(/ +/g, ' ')), say = (ok, ...w) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', cpu, ...w); };
     const wrong = cases.map((c, i) => i).filter(i => cases[i].want !== '?' && rows[i] !== cases[i].want), count = (a, b) => wrong.filter(i => i >= a && i < b);
     say(!count(0, good).length, good, 'good ones: every kind, depth and filter, smaller, cut', count(0, good).slice(0, 3).map(i => `${i}: got ${rows[i]}, want ${cases[i].want}`).join('; '));

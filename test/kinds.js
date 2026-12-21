@@ -151,8 +151,10 @@ VARIABLE FROM   VARIABLE MADE   VARIABLE BAD#  0 BAD# !   VARIABLE OUT>
 : ALL    DATA FROM ! BEGIN FROM @ @ 1+ WHILE ONE REPEAT ;
 `;
 const START = 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\nNATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\n';
-const FILES = [DIR + '/kinds0.fth', 'web/gzip.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', 'web/png.fth', 'web/jpeg.fth', 'web/gif.fth', 'web/vp8.fth', 'web/webp.fth', 'web/svg.fth', 'web/kinds.fth'];
-fs.writeFileSync(DIR + '/kinds0.fth', START); module.exports = { chrome, DECODE, ENCODE, scene, gif, THERE, FILES }; if (require.main !== module) return;
+const FILES = [DIR + '/kinds0.fth', 'web/gzip.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', DIR + '/junk.fth', 'web/png.fth', 'web/jpeg.fth', 'web/gif.fth', 'web/vp8.fth', 'web/webp.fth', 'web/svg.fth', 'web/kinds.fth'];
+fs.writeFileSync(DIR + '/kinds0.fth', START);
+// the decoders are compiled where memory is full of junk: a variable or table that nobody fills before the first picture shows
+fs.writeFileSync(DIR + '/junk.fth', 'HEX : JUNK HERE 40000 FOR 5AA5C33C OVER ! 4 + NEXT DROP ;  JUNK\n'); module.exports = { chrome, DECODE, ENCODE, scene, gif, THERE, FILES }; if (require.main !== module) return;
 (async () => {
   const words = process.argv.slice(2), cpus = ['js', 'arm', 'x86'].filter(c => words.includes(c)), kinds = Object.keys(MAKERS).filter(k => words.includes(k)); if (!cpus.length) cpus.push('js', 'arm', 'x86'); if (!kinds.length) kinds.push(...Object.keys(MAKERS));
   const cases = [], hurt = {};
@@ -180,7 +182,8 @@ fs.writeFileSync(DIR + '/kinds0.fth', START); module.exports = { chrome, DECODE,
     const nos = cases.map((c, i) => c.no ? i : -1).filter(i => i >= 0); say(nos.every(i => rows[i]?.join(' ').trim() === '0 0 0'), cpu, nos.length, 'that must be refused', nos.filter(i => rows[i]?.join(' ').trim() !== '0 0 0').map(i => cases[i].name + ': ' + rows[i]?.slice(0, 3)).join('; '));
     const hurts = cases.map((c, i) => c.hurt ? i : -1).filter(i => i >= 0);
     say(rows.length > cases.length && rows[cases.length].join(' ') === 'BAD 0 DEPTH F0000', cpu, hurts.length, 'damaged ones: nothing written beside,', hurts.filter(i => rows[i]?.[0] !== '0').length, 'still shown', rows[cases.length]?.join(' ') ?? out.slice(-300));
-    const all = JSON.stringify(rows.slice(0, cases.length).map(r => r.slice(0, 4))); first ??= all; say(all === first, cpu, 'the same pixels as the first machine');
+    const all = rows.slice(0, cases.length).map(r => r.slice(0, 4).join(' ')); first ??= all; const other = all.map((r, i) => r === first[i] ? -1 : i).filter(i => i >= 0);
+    say(!other.length && all.length === first.length, cpu, 'the same pixels as the first machine', other.length ? other.length + ' are not: ' + other.slice(0, 5).map(i => `${i} ${cases[i].kind} ${cases[i].hurt ? 'damaged' : cases[i].name}: ${all[i]}, not ${first[i]}`).join('; ') : '');
   }));
   process.exit(bad ? 1 : 0);
 })();

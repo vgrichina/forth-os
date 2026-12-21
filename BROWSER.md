@@ -131,7 +131,7 @@ All say PAUSE every row or so, and an SVG between its elements and in its rows, 
 - `position` moves nothing: `absolute` and `fixed` stand where they are in the text, and are hidden if they were put away beside the page.
 - No `::before` and `::after`, no animation, shadow, round corner, background picture; an icon made by a mask shows nothing.
 - No `oklch`, `lab`, `color-mix`: such a color is left out. `opacity` only if 0.
-- No AVIF, no motion in pictures; an SVG that needs text, masks or clip paths looks wrong. Emoji and symbols that no font has are left out, without a gap.
+- No AVIF, no motion in pictures; an SVG that needs text, masks or clip paths looks wrong. Where a line of an SVG runs back over itself its edge is up to half a pixel too fat. Emoji and symbols that no font has are left out, without a gap.
 - More than 30 boxes in each other, hex: from there on only the text.
 
 **How good.** `test/layout.js` asks headless Chrome for each box and each line of our pages in `test/layout`, at 360 and 500 pixels, with a font

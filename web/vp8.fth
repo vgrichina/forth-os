@@ -287,6 +287,7 @@ VARIABLE V-WIDE
   ROT V-WIDE !  DUP 1+ V-WIDE @ * SPARE,  DUP V-WIDE @ 7F V-FILL                                    ( border rows a )
   V-WIDE @ + ROT + SWAP  OVER 1- SWAP FOR 81 OVER C! V-WIDE @ + NEXT DROP ;
 : V-MEMORY ( -- )
+  V-COEFS 40 ZEROS                                                          \ each block leaves them so
   V-H @ 1+ V-ROW * DUP SPARE, DUP V-SQUARES ! SWAP ZEROS  V-W @ 9 * DUP SPARE, DUP V-TOPS ! SWAP ZEROS
   V-W @ 10 * 20 + V-LINE !  V-LINE @ 10 V-H @ 10 * V-PLANE V-Y !
   V-LINE @ 1 RSHIFT 8 V-H @ 8 * V-PLANE V-U !  V-LINE @ 1 RSHIFT 8 V-H @ 8 * V-PLANE V-V ! ;
