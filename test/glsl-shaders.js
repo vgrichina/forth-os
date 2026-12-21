@@ -74,7 +74,7 @@ void main() {
   for (int i = 0; i < 64; i++) { float h = map(o + d * t); if (h < .002 || t > 12.) break; t += h; }
   vec3 c = vec3(.4, .6, .9);
   if (t < 12.) { vec3 p = o + d * t, n = normal(p); c = vec3(.9, .5, .3) * (.2 + .8 * max(dot(n, normalize(vec3(.7, .9, -.6))), 0.)); }
-  gl_FragColor = vec4(c, 1.); }`, { time: 1 }, { loose: 20 }),
+  gl_FragColor = vec4(c, 1.); }`, { time: 1 }, { loose: 0 }),
   frag('noise', P + `varying vec2 v;
 float hash(vec2 p) { p = fract(p * vec2(.3183, .3678) + .1); p += dot(p, p + 19.19); return fract(p.x * p.y); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -84,7 +84,10 @@ void main() { float f = fbm(v * 5.); gl_FragColor = vec4(vec3(f, f * .9, sqrt(f)
   frag('mandelbrot', P + `varying vec2 v; uniform vec2 at; uniform float zoom;
 void main() { vec2 c = at + (v - .5) * zoom, z = vec2(0.); float n = 0.;
   for (int i = 0; i < 100; i++) { z = vec2(z.x * z.x - z.y * z.y, 2. * z.x * z.y) + c; if (dot(z, z) > 4.) break; n += 1.; }
-  gl_FragColor = n > 99. ? vec4(0., 0., 0., 1.) : vec4(fract(n * .05), n / 50., .4, 1.); }`, { at: [-.6, 0], zoom: 2.6 }, { loose: 20 }),
+  gl_FragColor = n > 99. ? vec4(0., 0., 0., 1.) : vec4(fract(n * .05), n / 50., .4, 1.); }`, { at: [-.6, 0], zoom: 2.6 }, { loose: 0 }),
+  frag('loops in a loop', P + `varying vec2 v; uniform float w[4];
+void main() { float s = 0.; for (int i = 20; i > 2; i -= 2) { float q = v.x; for (int j = 3; j <= 90; j += 3) { if (q > 2.) continue; q += w[j - j / 4 * 4] * v.y * .1; if (float(j) > v.y * 100.) break; q = fract(q * 1.1) + .1; } s += q * float(i) / 100.; }
+  gl_FragColor = vec4(s, fract(s * 3.), s * .3, 1.); }`, { 'w[0]': [.3, .5, .9, .1] }, { loose: 5 }),
   frag('julia, a counted loop', P + `varying vec2 v; uniform vec2 k;
 void main() { vec2 z = v * 3. - 1.5; float m = 1e9; for (int i = 0; i < 40; ++i) { vec2 s = vec2(z.x * z.x - z.y * z.y, 2. * z.x * z.y) + k; z = clamp(s, -8., 8.); m = min(m, dot(z, z)); }
   gl_FragColor = vec4(sqrt(m), m * 4., 1. - m, 1.); }`, { k: [-.3, .2] }, { loose: 10 }),
