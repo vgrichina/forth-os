@@ -117,7 +117,7 @@ for (const [name, word] of Object.entries({ moveTo: 'K-MOVE', lineTo: 'K-LINE', 
   strokeRect: 'K-STROKE-RECT', translate: 'K-SHIFT', rotate: 'K-TURN', scale: 'K-SCALE', transform: 'K-TRANSFORM', setTransform: 'K-SET-TRANSFORM' })) Words.prototype[name] = function (...a) { this.floats(word, a); };
 
 // --- running it ---
-const files = cpu => ['web/html.fth', 'web/letters.fth', 'web/css.fth', 'web/classes.fth', 'web/layout.fth', 'web/paint.fth', ...cpu === 'arm' ? ['web/paint64.fth', 'web/canvas64.fth'] :
+const files = cpu => ['web/html.fth', 'web/letters.fth', 'web/css.fth', 'web/rules.fth', 'web/classes.fth', 'web/layout.fth', 'web/grid.fth', 'web/places.fth', 'web/paint.fth', ...cpu === 'arm' ? ['web/paint64.fth', 'web/canvas64.fth'] :
   [cpu === 'js' ? 'web/canvasjs.fth' : 'web/canvas86.fth', 'web/canvaspl.fth'], 'web/path2d.fth', 'web/canvas2d.fth'];
 const DUMP = `VARIABLE LAST   VARIABLE MANY
 : RUN ( -- ) MANY @ IF LAST @ U. MANY @ . CR THEN ;
@@ -134,7 +134,7 @@ async function ours(cpu, names, dump) {
   const parts = [start, ...names.map(n => `${hex(W)} ${hex(H)} K-NEW DUP KAN ! K-ON ." NAME ${n}" CR\n${words(n)}\nHASH ${dump ? 'DUMP-IT' : ''} SP@ KSP @ - . ." DEPTH" CR KAN @ K-GONE\n`)], texts = [];
   for (const p of parts) if (texts.length && texts.at(-1).length + p.length < 60000) texts[texts.length - 1] += p; else texts.push(texts.length ? 'HEX\n' + p : p);  // a file is at most 64 KB
   const top = `${DIR}/top.fth`, more = texts.map((t, i) => { const n = `${DIR}/${cpu}-${i}.fth`; fs.writeFileSync(n, t); return n; }); fs.writeFileSync(top, 'HEX 2D00000 DP !\n');
-  const out = await run(cpu, 'canvas2d', [...cpu === 'js' ? [] : [top], ...files(cpu), ...more], 'BYE', FONT, 300000), got = {};
+  const out = await run(cpu, 'canvas2d', [top, ...files(cpu), ...more], 'BYE', FONT, 300000), got = {};
   for (const m of out.matchAll(/NAME (\w+)\n([^]*?)HASH (.*)\n(?:RUNS\n([^]*?)END\n)?(.*) DEPTH/g)) { const g = got[m[1]] = { said: m[2].trim(), hash: m[3], depth: m[5].trim() };
     if (m[4]) { const b = Buffer.alloc(W * H * 4); let p = 0; for (const l of m[4].trim().split('\n')) { const [v, n] = l.trim().split(' ').map(x => parseInt(x, 16)); for (let i = 0; i < n; i++, p += 4) b.writeUInt32LE(v, p); } g.pixels = b; } }
   if (names.some(n => !got[n])) console.log(cpu + ' stopped: ' + out.slice(-600));

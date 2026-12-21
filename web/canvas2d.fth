@@ -32,8 +32,9 @@
 \   K-FONT ( a u -- ) of CSS     K-ALIGN ( 0 left 1 center 2 right -- )  K-BASE-LINE ( 0 alphabetic .. see there -- )
 \   K-TEXT K-STROKE-TEXT ( a n ~x ~y ~max -- )  n times 16 bits; max: infinity for none    K-MEASURE ( a n -- ~w )
 \ To the glass, in canvas mode: the hook 'PIXELS of paint.fth ( node -- a w h | 0 ) gives what K-PIXELS says for a canvas, so it
-\ is a picture as any other; K-ON K-CHANGED says which strip to paint again. In GL mode: a texture of the same w and h,
-\ and of what K-CHANGED says only the rows y .. y + h copied to it, 4 w bytes each: a row is all of one piece.
+\ is a picture as any other; K-ON K-CHANGED says which strip to paint again. In GL mode the tiles of tiles.fth
+\ are painted by the same words, so that works at once; cheaper is an image of its own for the canvas: w h 1 10 GL-IMAGE, and
+\ of what K-CHANGED says only the rows y .. y + h copied to where 0 image GL-LEVEL ( -- a w h line ) says.
 \ One drawing at a time: no word here says PAUSE, and they must not be called from two tasks or cores at once.
 HEX  NATIVE-ON
 
