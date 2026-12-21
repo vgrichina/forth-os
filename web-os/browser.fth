@@ -15,6 +15,9 @@ INCLUDE /web/classes.fth
 INCLUDE /web/layout.fth
 INCLUDE /web/get.fth
 INCLUDE /web/png.fth
+INCLUDE /web/jpeg.fth
+INCLUDE /web/gif.fth
+INCLUDE /web/kinds.fth
 INCLUDE /web/paint.fth
 INCLUDE /web/pictures.fth
 INCLUDE /web/view.fth

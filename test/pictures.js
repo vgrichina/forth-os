@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // web/pictures.fth: which pictures of a page are asked for, when, and what is seen of them. Run ./build.sh first.
 //   pictures.js [js|arm|x86 ..]     without: all, beside each other
-const zlib = require('zlib'), fs = require('fs'), { run, DIR } = require('./paint.js');
+const zlib = require('zlib'), fs = require('fs'), { run, DIR } = require('./paint.js'), { gif } = require('./kinds.js');
 process.chdir(__dirname + '/..');
 let bad = 0; const hex = n => n.toString(16).toUpperCase(), le = n => { const b = Buffer.alloc(4); b.writeInt32LE(n); return b; }, be = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
 const part = (name, data) => { const b = Buffer.concat([Buffer.from(name), data]); return Buffer.concat([be(data.length), b, be(zlib.crc32(b))]); };
@@ -13,9 +13,9 @@ const broken = png(30, 30, 9, 9, 9); broken[60] ^= 1;
 const CSS = '<!DOCTYPE html><style>body{margin:0}hr{margin:0;border:0;height:10px}img{display:block}.c{width:50px;height:50px;object-fit:cover}.o{width:50px;height:50px;object-fit:contain}</style>';
 const PAGE = CSS + `<img src=a.png width=20 height=15><hr><img src="/b.png"><hr><img class=c src="c.png?v=1&amp;w=2"><hr><img src=d.jpg width=30 height=30><hr><img src="http://p.test/e.png" width=30 height=30><hr>
 <img src=f.png width=30 height=30><hr><img src=g.png width=30 height=30><hr><img src=h.png width=1 height=1><hr><img src=a.png width=40 height=30><hr><img src="data:image/png;base64,iVBORw0KGgo=" width=30 height=30><hr>
-<img class=o src=c.png><hr><img width=30 height=30><img src="" width=30 height=30><img src="https://gone.test/x.png" width=30 height=30><hr><img src=j.png alt="words for it"><hr><svg width=20 height=20></svg><div style="height:5000px"></div><img src=i.png width=30 height=30>`;
+<img class=o src=c.png><hr><img width=30 height=30><img src="" width=30 height=30><img src="https://gone.test/x.png" width=30 height=30><hr><img src=j.png alt="words for it"><hr><svg width=20 height=20></svg><hr><img src="data:image/gif;base64,AAAA" srcset="no.png 100w, k.png 400w, no2.png 2000w" width=30 height=30><hr><img src=l.avif width=30 height=30><div style="height:5000px"></div><img src=i.png width=30 height=30>`;
 const MANY = CSS + Array.from({ length: 14 }, (_, i) => `<img src="${i}.png" style="width:100%;height:240px">`).join('');
-const files = { page: Buffer.from(PAGE), many: Buffer.from(MANY), 'a.png': png(40, 30, 200, 0, 0), 'b.png': png(60, 20, 0, 200, 0), 'c.png': png(100, 50, 200, 200, 0), 'd.jpg': Buffer.from('no'), 'e.png': png(9, 9, 1, 1, 1), 'f.png': broken, 'h.png': png(1, 1, 1, 1, 1), 'i.png': png(30, 30, 0, 200, 200), 'j.png': png(800, 100, 200, 0, 200) };
+const files = { page: Buffer.from(PAGE), many: Buffer.from(MANY), 'a.png': png(40, 30, 200, 0, 0), 'b.png': png(60, 20, 0, 200, 0), 'c.png': png(100, 50, 200, 200, 0), 'd.jpg': gif({ w: 10, h: 10, p: Buffer.alloc(100, 2), colors: [[0, 0, 0], [1, 1, 1], [10, 200, 30], [3, 3, 3]], size: 2 }), 'k.png': png(30, 30, 90, 0, 90), 'e.png': png(9, 9, 1, 1, 1), 'f.png': broken, 'h.png': png(1, 1, 1, 1, 1), 'i.png': png(30, 30, 0, 200, 200), 'j.png': png(800, 100, 200, 0, 200) };
 for (let i = 0; i < 14; i++) files[i + '.png'] = png(1000, 720, 100 + i, 10 * i, 0);
 const table = [], blobs = []; let at = 0; for (const [n, b] of Object.entries(files)) { table.push(`S" ${n}" DATA ${hex(at)} + ${hex(b.length)} FILE`); blobs.push(b, Buffer.alloc(-b.length & 3)); at += b.length + (-b.length & 3); }
 const FORTH = `
@@ -36,7 +36,7 @@ GUARD 1 ZOOM !  DECIMAL`;
 const TEST = `S" https://p.test/page" OPEN ." LAID " PAGE-H . CR 25 2 SEE STATE
 : SOME BEGIN DUP 100 PICTURE-IN WHILE REPEAT DROP ;  NO-PICTURES 360 LAYOUT ." PART" CR 0 SOME SIZES . ." SIZES" CR STATE
 ." ALL" CR PICTURES STATE ." HIGH " PAGE-H . CR
-1 5 SEE 10 5 SEE 18 5 SEE 25 5 SEE   30 35 SEE 70 35 SEE  25 80 SEE 2 80 SEE  5 120 SEE
+1 5 SEE 10 5 SEE 18 5 SEE 25 5 SEE   30 35 SEE 70 35 SEE  25 80 SEE 2 80 SEE  5 120 SEE 5 160 SEE
 ." BOXES" CR .BOXES ." END" CR
 ." AGAIN" CR PICTURES  3 ZOOM ! 360 LAYOUT 1 QUIET ! PICTURES 30 15 SEE  ." MANY" CR
 S" https://p.test/many" OPEN HEX LOOP-MANY GUARD? ." DONE" CR
@@ -48,17 +48,17 @@ const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WH
   fs.writeFileSync(DIR + '/zip.fth', 'HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\n');
   fs.writeFileSync(DIR + '/nodisk.fth', 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\n');
   await Promise.all(list.map(async cpu => {
-    const out = await run(cpu, 'pictures', [DIR + '/nodisk.fth', DIR + '/zip.fth', ...'gzip url html text letters css classes layout get png paint pictures'.split(' ').map(f => `web/${f}.fth`)],
+    const out = await run(cpu, 'pictures', [DIR + '/nodisk.fth', DIR + '/zip.fth', ...'gzip url html text letters css classes layout get png jpeg gif kinds paint pictures'.split(' ').map(f => `web/${f}.fth`)],
       FORTH + '\n' + `HEX ${MANYTEST} DECIMAL\n` + TEST, Buffer.concat(blobs), 120000);
     const say = (ok, ...w) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', cpu, ...w); }, between = (a, b) => out.slice(out.indexOf('\n' + a) + 1, out.indexOf('\n' + b)), asked = s => [...s.matchAll(/ASKED (\S+)/g)].map(m => m[1].replace('https://p.test/', '')).join(' ');
     const see = (s, x, y) => s.match(new RegExp(`^${x} ${y} IS (.*?) *$`, 'm'))?.[1], states = [...out.matchAll(/STATE .*/g)].map(m => m[0]);
     if (!/DONE/.test(out)) return say(false, 'ran to the end', out.slice(-600));
     say(asked(between('LAID', 'PART')) === '' && /LAID/.test(out), 'nothing is fetched without PICTURES');
-    const some = between('PART', 'ALL'); say(asked(some) === 'a.png c.png?v=1&w=2 f.png b.png', 'asked for at the top of the page', asked(some));
+    const some = between('PART', 'ALL'); say(asked(some) === 'a.png c.png?v=1&w=2 d.jpg f.png b.png', 'asked for at the top of the page', asked(some));
     say(/^-1 SIZES/m.test(some), 'a size is known only now');
     say(states.length === 3 && states.every(s => s === states[0]), 'the page, its address and its notes are as before', states.join(' | '));
-    const all = between('ALL', 'BOXES'); say(/i\.png/.test(asked(all)) && !/d\.jpg|e\.png|h\.png|data/.test(asked(all)), 'PICTURES: also far down; no JPEG, nothing over http, no counting pixel', asked(all));
-    const want = { '1 5': '0 0 255', '10 5': '200 0 0', '18 5': '0 0 255', '25 5': '255 255 255', '30 35': '0 200 0', '70 35': '255 255 255', '25 80': '200 200 0', '2 80': '200 200 0', '5 120': '238 238 238' };
+    const all = between('ALL', 'BOXES'); say(/i\.png/.test(asked(all)) && /d\.jpg/.test(asked(all)) && /k\.png/.test(asked(all)) && !/no2?\.png|avif|e\.png|h\.png|data/.test(asked(all)), 'PICTURES: also far down; the right one of a srcset; no AVIF, nothing over http, no counting pixel', asked(all));
+    const want = { '1 5': '0 0 255', '10 5': '200 0 0', '18 5': '0 0 255', '25 5': '255 255 255', '30 35': '0 200 0', '70 35': '255 255 255', '25 80': '200 200 0', '2 80': '200 200 0', '5 120': '10 200 30', '5 160': '238 238 238' };
     for (const [p, c] of Object.entries(want)) if (see(all, ...p.split(' ')) !== c) say(false, 'color at', p, see(all, ...p.split(' ')), 'instead of', c);
     say(/ img 0 25 60 20 /.test(between('BOXES', 'AGAIN')), 'the page is laid out with a size that came with the picture', between('BOXES', 'AGAIN').match(/.* img .*/g)?.slice(0, 3).join(' | '));
     say(see(between('AGAIN', 'MANY'), 30, 15) === '200 0 0', 'and at another zoom');

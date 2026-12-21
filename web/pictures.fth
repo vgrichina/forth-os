@@ -1,9 +1,9 @@
 \ pictures.fth: the pictures of a page: which are wanted, where they come from, and where they are kept. After get.fth,
-\ png.fth and paint.fth.
+\ kinds.fth and paint.fth.
 \   PICTURES                          at the prompt, after LAYOUT: gets all of them. Without it nothing is fetched there
 \   y h PICTURE-IN ( -- f )           gets one, of this part of the page or near it; 0: there is none to get
 \   SIZES ( -- f )                    -1, once: the size of some is known only now, so LAYOUT should be done again
-\ A picture is made as large as it is shown, and drawn by paint.fth. All that is not PNG stays a gray box, and so does what
+\ A picture is made as large as it is shown, and drawn by paint.fth. What kinds.fth cannot read stays a gray box, and so does what
 \ is damaged, too large, or would come over http into a page of https. 'GET refuses servers that have not proved their name.
 HEX  NATIVE-ON
 80 CONSTANT MOST-PICTURES          \ also: so many are asked for on a page
@@ -19,7 +19,22 @@ VARIABLE THIS-LOOK   VARIABLE THIS-PAGE   VARIABLE TRIED   VARIABLE FAILED      
 VARIABLE SIZES?
 : NO-PICTURES ( -- ) 0 #PICTURES !  1 THIS-LOOK !  0 THIS-PAGE !  0 SIZES? ! ;   NO-PICTURES
 : PAGE-NOW ( -- n ) THE-PAGE @ TXT-END @ + 1 OR ;
-: SRC-SUM  ( node -- n | 0 ) S" src" ATTR-OF IF DUP IF >R >R -1 BASE-URL BASE-URL# @ CRC+ R> R> CRC+ 1 OR ELSE NIP THEN ELSE 0 THEN ;
+\ Most pages give src, too, for browsers that know no more. If not, or only a place holder, one of srcset is taken: the first
+\ that is as wide as the page, or the last. <source> is passed over
+: PLACE-HOLDER? ( a u -- f ) DUP 0= IF NIP 0= EXIT THEN  DUP 5 > IF DROP S" data:" SAME? ELSE 2DROP 0 THEN ;
+VARIABLE SET>   VARIABLE SET-END
+: SET-WORD ( -- a u ) \ up to a blank
+  BEGIN SET> @ SET-END @ U< IF SET> @ C@ 21 < ELSE 0 THEN WHILE 1 SET> +! REPEAT
+  SET> @ BEGIN SET> @ SET-END @ U< IF SET> @ C@ 20 > ELSE 0 THEN WHILE 1 SET> +! REPEAT  SET> @ OVER - ;
+: HOW-WIDE ( a u -- n ) \ 640w, or 2x: so many pages
+  0 ROT ROT FOR COUNT DUP 30 3A WITHIN IF 30 - ROT A * + FFFFF AND SWAP ELSE 78 = IF SWAP VW @ * SWAP THEN R> DROP DROP EXIT THEN NEXT DROP ;
+: FROM-SET ( a u -- a u ) \ of srcset
+  OVER + SET-END ! SET> !  0 0 BEGIN SET-WORD DUP WHILE                                    ( last this )
+    2SWAP 2DROP  2DUP + 1- C@ 2C = IF 1- 0 ELSE SET-WORD HOW-WIDE THEN  VW @ ZOOM @ * < 0= IF EXIT THEN REPEAT 2DROP ;
+: SRC-OF   ( node -- a u -1 | 0 )
+  DUP S" src" ATTR-OF IF 2DUP PLACE-HOLDER? 0= IF ROT DROP -1 EXIT THEN 2DROP THEN
+  S" srcset" ATTR-OF IF FROM-SET DUP IF -1 ELSE 2DROP 0 THEN ELSE 0 THEN ;
+: SRC-SUM  ( node -- n | 0 ) SRC-OF IF DUP IF >R >R -1 BASE-URL BASE-URL# @ CRC+ R> R> CRC+ 1 OR ELSE NIP THEN ELSE 0 THEN ;
 : PICTURE-OF ( node -- e | 0 ) SRC-SUM DUP IF #PICTURES @ FOR R@ 1- ENTRY 2DUP @ = IF NIP R> DROP EXIT THEN DROP NEXT DROP 0 THEN ;
 VARIABLE LEAST#
 : LEAST    ( xt -- e | 0 ) \ the entry for which xt ( e -- n ) gives the smallest number; -1 does not count
@@ -55,11 +70,10 @@ VARIABLE MINE                      \ the one it is about
 : OF-KIND? ( a u -- f ) \ does the path end so?
   U-QUERY @ U-PATH @ - OVER < IF 2DROP 0 ELSE U-QUERY @ OVER - SWAP SAME? THEN ;
 : HOPELESS? ( -- f ) \ the address that was taken apart
-  S" .jpg" OF-KIND? S" .jpeg" OF-KIND? OR S" .svg" OF-KIND? OR S" .gif" OF-KIND? OR S" .webp" OF-KIND? OR S" .avif" OF-KIND? OR
+  S" .avif" OF-KIND? S" .svg" OF-KIND? OR
   URL-WEB? 0= OR  PAGE-ADDRESS S" https:" ROT OVER < IF 2DROP DROP 0 ELSE SAME? THEN URL-SECURE? 0= AND OR ;
 : ITS-URL  ( -- url u | 0 0 )
-  MINE @ >NODE @ S" src" ATTR-OF 0= IF 0 0 EXIT THEN
-  DUP 5 > IF OVER S" data:" SAME? IF 2DROP 0 0 EXIT THEN THEN
+  MINE @ >NODE @ SRC-OF 0= IF 0 0 EXIT THEN
   TO-HREF BASE-URL BASE-URL# @ 2SWAP URL-JOIN DUP IF HOPELESS? IF 2DROP 0 0 THEN THEN ;
 : GET-BYTES ( url u -- a u | 0 0 ) \ behind the page and its boxes; all that belongs to the page is as before
   LISTS @ 3 + -4 AND DUP WEB> @ U< OVER WEB-END SWAP - 408000 < OR IF DROP 2DROP 0 0 EXIT THEN
@@ -71,10 +85,11 @@ VARIABLE MINE                      \ the one it is about
   MINE @ >BOX-W @ ?DUP IF 4000 MIN MINE @ >BOX-H @ 4000 MIN PNG-W @ PNG-H @ U*/ MAX ELSE VW @ PNG-W @ MIN ZOOM @ * THEN  WIDEST-PNG MIN  PNG-W @ MIN  1 MAX
   BEGIN DUP PNG-H @ PNG-W @ U*/ 1 MAX  2DUP * 4 * POOL# 2 / > WHILE DROP 2 / 1 MAX REPEAT ;
 : PIXELS-FROM ( a u -- )
-  PNG-OPEN 2DUP * 0= IF 2DROP EXIT THEN  MINE @ >W0 @ 0= MINE @ >ASKED @ PAGE-NOW = AND IF -1 SIZES? ! THEN  MINE @ >H0 !  MINE @ >W0 !
+  2DUP + 3 + -4 AND SPARE !  WEB-END SPARE-END !                                         \ all behind it is free
+  PICTURE-OPEN 2DUP * 0= IF 2DROP EXIT THEN  MINE @ >W0 @ 0= MINE @ >ASKED @ PAGE-NOW = AND IF -1 SIZES? ! THEN  MINE @ >H0 !  MINE @ >W0 !
   GOOD-SIZE BEGIN PNG-FOR  2DUP * 4 * ROOM-OF ?DUP 0= WHILE                              \ if need be, not so fine
     2 / SWAP 2 / SWAP  2DUP * 4000 < IF 2DROP 2 MINE @ >STATE ! EXIT THEN REPEAT
-  DUP PNG-DRAW IF MINE @ >PIXELS !  MINE @ >H ! MINE @ >W ! ELSE DROP 2DROP THEN ;
+  DUP PICTURE-DRAW IF MINE @ >PIXELS !  MINE @ >H ! MINE @ >W ! ELSE DROP 2DROP THEN ;
 : A-PICTURE ( e -- )
   MINE !  1 TRIED +!  1 MINE @ >STATE !  MINE @ >BOX-W @ ?DUP 0= IF VW @ ZOOM @ * THEN MINE @ >MADE-FOR !
   ITS-URL DUP 0= IF 2DROP EXIT THEN  GET-BYTES DUP IF 0 FAILED ! PIXELS-FROM ELSE 2DROP 1 FAILED +! THEN ;

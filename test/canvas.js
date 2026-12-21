@@ -21,7 +21,7 @@ fs.writeFileSync(D + '/two.css', 'body { background: #e8ffe8 }'); fs.writeFileSy
 
 // --- web-os: its own build, as web-os/build.sh would be with the browser's files, and a server for it ---
 async function web() {
-  const W = D + '/page', WEB = 'gl gzip url html text letters css classes layout get png paint pictures view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
+  const W = D + '/page', WEB = 'gl gzip url html text letters css classes layout get png jpeg gif kinds paint pictures view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
   if (!b.includes('web-os/browser.fth')) b = b.replace('web-os/race.fth', 'web-os/race.fth web-os/browser.fth');
   if (!/^put web /m.test(b)) b = b.replace(/^node tools\/ramfat/m, `put web ${WEB} web/start.htm\nnode tools/ramfat`);
