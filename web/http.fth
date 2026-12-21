@@ -173,6 +173,7 @@ VARIABLE SENT-BODY   VARIABLE SENT-BODY#
   BEGIN LINK-UP  0 IN-AT ! 0 IN-END !  OUT FILL 0 > IF DROP HEAD-IN FRAME EXIT THEN
     HANG-UP GET? AND 0= UNTIL  S" no answer" COMPLAIN ;     \ an old link may have died: a new one then,
                                                   \ but a POST may have been done already
+: ANSWER-HEAD ( -- a u ) HEAD HEAD# @ ;           \ its lines, each with A at its end
 
 \ --- the two words for it ---
 CREATE AT-URL URL-ROOM ALLOT   VARIABLE AT-URL#   0 AT-URL# !

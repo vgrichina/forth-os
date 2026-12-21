@@ -206,16 +206,19 @@ CREATE REQ-KEPT URL-ROOM ALLOT
   4 ARG V>S DUP LEN 100000 > IF S" too long a body" JS-RANGEERROR THEN REQ-BODY @ BYTES>TEXT REQ-BODY# !
   5 I-ARG REQ-HOW !  1 REQ ! UNDEF ;   6 M: send
 : X-ABORT  REQ @ 2 = IF NO-LOADER THEN 0 REQ ! UNDEF ;   0 M: abort                     \ what comes nevertheless is for nobody
-: ORIGIN   ( url u -- a u ) \ http://host:port
-  2DUP OVER + >R  BEGIN DUP IF OVER C@ 2F = 0= ELSE 0 THEN WHILE STEP REPEAT  2 MIN + ( a u end' )
-  BEGIN DUP R@ U< IF DUP C@ DUP 2F = OVER 3F = OR SWAP 23 = OR 0= ELSE 0 THEN WHILE 1+ REPEAT R> DROP NIP OVER - ;
+: ORIGIN-OF   ( url u -- a u ) \ http://host:port
+  2DUP + >R  OVER SWAP BEGIN DUP IF OVER C@ 2F = 0= ELSE 0 THEN WHILE STEP REPEAT  2 MIN + ( url a )
+  BEGIN DUP R@ U< IF DUP C@ DUP 2F = OVER 3F = OR SWAP 23 = OR 0= ELSE 0 THEN WHILE 1+ REPEAT R> DROP OVER - ;
 : SAME-TEXT? ( a u a u -- f ) ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;
-: OUR-ORIGIN? ( url u -- f ) ORIGIN PAGE-ADDRESS ORIGIN SAME-TEXT? ;
-: OWN-DISK? ( url u -- f ) ORIGIN 2DUP S" http://disk" SAME-TEXT? ROT ROT S" http://here" SAME-TEXT? OR ;
+: OUR-ORIGIN? ( url u -- f ) ORIGIN-OF PAGE-ADDRESS ORIGIN-OF SAME-TEXT? ;
+: OWN-DISK? ( url u -- f ) \ whatever scheme and port, as for WHAT-IS-AT
+  ORIGIN-OF 2DUP WEB? DUP 0= IF 2DROP DROP 0 EXIT THEN  >R R@ - SWAP R> + SWAP  OVER + OVER SWAP S" :" TO-ANY OVER -   ( host u )
+  2DUP S" disk" SAME-TEXT? ROT ROT S" here" SAME-TEXT? OR ;
 : SECURE-URL? ( url u -- f ) 6 MIN S" https:" SAME-TEXT? ;
 : KEPT-URL ( a u to -- u ) >R URL-ROOM MIN R> SWAP DUP >R MOVE R> ;
 : MAY-ASK? ( -- f ) \ no page of the network gets at our disk, and none that came over https asks over http
   REQ-URL REQ-URL# @ URL-PARSE DUP 0= IF NIP EXIT THEN  REQ-URL KEPT-URL REQ-URL# !                    \ as all here write it
+  REQ-URL REQ-URL# @ WEB? 0= IF 0 EXIT THEN
   REQ-URL REQ-URL# @ OWN-DISK? PAGE-ADDRESS OWN-DISK? 0= AND 0=  PAGE-ADDRESS SECURE-URL? REQ-URL REQ-URL# @ SECURE-URL? 0= AND 0= AND ;
 : MAY-SEE? ( -- f ) \ what is from elsewhere may run and be shown, but not be read. domnet.fth knows an exception
   REQ-HOW @ 1 = 0= IF -1 ELSE REQ-END REQ-END# @ OUR-ORIGIN? THEN ;
@@ -289,10 +292,13 @@ CREATE ONE-KEY 0 ,
 : SAY-KEY  ( c -- ) \ what a script leaves alone does what it always does
   DUP 7F > OVER 20 < OR OVER 7F = OR IF DUP KEY-NAME DUP 0= IF 2DROP EXIT THEN ELSE DUP ONE-KEY C! ONE-KEY 1 THEN
   6 PAGE[ TEXT>V >JS 2 ]PAGE IF DROP EXIT THEN  TYPING @ IF DROP ELSE KEY-DOES THEN ;
+VARIABLE NO-TAP    0 NO-TAP !      \ a script wanted no more of the finger that has just gone
 : SAY-ONE  ( -- )
   WAIT-1 DUP 6 = IF 2DROP SAY-KEY EXIT THEN
+  DUP 5 = NO-TAP @ AND IF 2DROP DROP 0 NO-TAP ! EXIT THEN
   DUP 5 = IF PAGE[ SWAP ARG, ARG, 3 ]PAGE DROP EXIT THEN
   4 PAGE[ DUP >R ARG, SWAP ARG, ARG, 0 ARG, 5 ]PAGE  R>                 ( kept? kind )
+  0 NO-TAP !  DUP 3 = IF OVER NO-TAP ! THEN
   KEEPS @ IF 2DROP EXIT THEN  SWAP IF DROP 2 KEEPS ! ELSE 2 = IF 1 KEEPS ! THEN THEN ;
 
 \ --- a page begins, and is over ---
