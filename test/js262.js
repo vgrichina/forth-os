@@ -75,7 +75,7 @@ const HOSTWORDS = `VARIABLE NODE   VARIABLE ELEM   VARIABLE #GONE   VARIABLE COL
   ['five+six', '= 11'], ['node(1)===node(1)', '= true'], ['node(1)===node(2)', '= false'], ['node(7).id', '= 7'], ['node(7).twice()', '= 14'], ['String(node(7))', '= [object Object]'],
   ['node(1) instanceof Elem&&node(1) instanceof Node&&Object.getPrototypeOf(Elem)===Node&&Elem.name+node.length', '= Elem1'], ['new Elem', '! TypeError'], ['Elem()', '! TypeError'],
   ['({__proto__:Elem.prototype}).id', '! TypeError'], ['Elem.prototype.id', '! TypeError'], ['node(3).twice.call({})', '! TypeError'], ['"use strict";node(3).id=4', '! TypeError'], ['node(3).id=4;node(3).id', '= 3'],
-  ['node(4)[2]+"|"+node(4)[3]+"|"+node(4).zork', '= 42|undefined|undefined'], ['let n=node(4);n.color=9;n.color+node(5)["co"+"lor"]', '= 18'], ['let s=0;for(let i=0;i<9;i++){const n=node(i%3+1);n.color=i;s+=n.color+n[i%3]}s', '= 219'],
+  ['node(4)[2]+"|"+node(4)[3]+"|"+node(4).zork', '= 42|undefined|undefined'], ['let n=node(4);n.color=9;n.color+node(5)["co"+"lor"]', '= 18'], ['let s=0;for(let i=0;i<9;i++){const n=node(i%3+1);n.color=i;s+=n.color+n[i%3]}s', '= 225'],
   ['node(4).foo=5;node(4)[7]=6;node(4).foo+node(4)[7]+(node(5).foo===undefined)', '= 12'], ['let n=node(2);n.up=node(3);n.up.id', '= 3'], ['node(2).up', '= null'], ['node(2).up={}', '! TypeError'],
   ['node(2).tag="x";gc();' + REST + 'node(2).tag', '= undefined'], ['node(1).tag="x";gc();' + REST + 'node(1).tag', '= x'], ['let n=node(2);n.tag="x";gc();' + REST + 'node(2).tag', '= x'],
   ['node(1).up=node(2);node(2).up=node(3);node(3).tag="x";gc();' + REST + 'node(3).tag', '= x'], ['for(let i=1;i<200;i++)node(i);gc();' + REST + 'gone()', '= 198'], ['for(let j=0;j<20;j++){for(let i=1;i<1000;i++)node(i).a=[i];gc()}' + REST + 'let s=0;for(let i=1;i<1000;i++)s+=node(i).a?1:0;s', '= 1'],
@@ -83,8 +83,8 @@ const HOSTWORDS = `VARIABLE NODE   VARIABLE ELEM   VARIABLE #GONE   VARIABLE COL
   ['let h=keep(x=>x*2);gc();' + REST + 'callkept(h,21)', '= 42'], ['let h=keep(x=>{throw Error("no "+x)});callkept(h,1)', '= Error: no 1'], ['let a=keep(1),b=keep(2);unkeep(a);let c=keep(3);[a===c,b].join()', '= true,2'], ['let h=keep(x=>x?callkept(h,x-1)+1:0);callkept(h,20)', '= 20'],
   ['text("a\\u00e9\\u20ac\\u{1F600}")==="a\\u00e9\\u20ac\\u{1F600}"', '= true'], ['text({toString(){return "yes"}})', '= yes'], ['text({toString(){throw 5}})', '! 5'], ['text(Symbol())', '! TypeError'],
   ['float(1.5).toString()+"|"+floated(0.1)+"|"+floated(1e300)+"|"+floated("2.5")', '= 1069547520|0.10000000149011612|Infinity|2.5'],
-  ['class B extends Elem{constructor(){super()}};new B', '! TypeError'], ['class A{constructor(){return node(9)}};class B extends A{x=5;hi(){return this.id+this.x}};Object.setPrototypeOf(node(9),B.prototype);new B().hi()', '= 14'],
-  ['Object.keys(node(3)).length', '= 0'], ['let n=node(3);n.a=1;n.b=2;let r="";for(let k in n)r+=k+",";r', '= a,b,id,up,twice,'],
+  ['class B extends Elem{constructor(){super()}};new B', '! TypeError'], ['function A(){return node(9)};A.prototype=Elem.prototype;class B extends A{x=5;hi(){return this.id+this.x}};Object.setPrototypeOf(node(9),B.prototype);new B().hi()', '= 14'],
+  ['Object.keys(node(3)).length', '= 0'], ['let n=node(3);n.a=1;n.b=2;let r="";for(let k in n)r+=k+",";r', '= a,b,twice,id,up,'],
 ].map(([src, end], i) => ({ name: 'host ' + i, src, want: { out: [], end } }));
 // The data: how many, the number of the first, then for each its length and text. The last cell of each: 0
 const WORDS = `40000 CONSTANT GAP   VARIABLE MEM   2000000 CONSTANT MEM#

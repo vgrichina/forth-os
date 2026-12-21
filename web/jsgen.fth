@@ -128,16 +128,17 @@ VARIABLE 'COND     : COND   ( node -- ) 'COND @ EXECUTE DROPPED ;           \ a 
 : PLAIN-KEY? ( node -- f ) \ a name, and no index
   DUP @ N-STR = IF .A S>KEY INDEX? 0= ELSE DROP 0 THEN ;
 : METHOD, ( node -- ) EXPR ~ JHOME ;                       \ object -> object function
-: ACC?    ( flags -- where|0 ) DUP %GETTER AND IF DROP 8 ELSE %SETTER AND IF 10 ELSE 0 THEN THEN ;
+: NAMED,  ( prop -- prop ) \ object key function -> the same. If the key was not known when this was read, the function gets its name now
+  DUP .B ?DUP IF UNNAMED? IF DUP .C ACC? ~N ~ JNAMED THEN THEN ;
 : G-OBJ
   .A DUP LENGTH-OF ~N ~ JOBJECT  DEPTH @ 1+ DEEP  BEGIN DUP WHILE EACH      ( list prop )
     DUP .C %SPREAD AND IF .B EXPR ~ JCOPYPROPS DROPPED ELSE
     DUP .C %DEFAULTED AND IF S" Invalid shorthand property initializer" SYNTAX THEN
     DUP .C %METH AND IF
-      DUP .B METHOD,  DUP .A EXPR ~ JSWAP  .C ACC? ?DUP IF %E %C OR ~N ~N ~ JDEFACC ELSE %WEC ~N ~ JDEF THEN DROPPED DROPPED ELSE
+      DUP .B METHOD,  DUP .A EXPR ~ JSWAP  NAMED, .C ACC? ?DUP IF %E %C OR ~N ~N ~ JDEFACC ELSE %WEC ~N ~ JDEF THEN DROPPED DROPPED ELSE
     DUP .A @ N-STR = IF DUP .A .A $PROTO @ SAME-TEXT? ELSE 0 THEN IF .B EXPR ~ JPROTO DROPPED ELSE
-    DUP .A PLAIN-KEY? IF ~ JDUP DEPTH @ 1+ DEEP DUP .B EXPR .A .A NEW-IC, ~ JSET ~ JDROP DROPPED DROPPED ELSE
-      DUP .A EXPR DUP .C %COMPUTED AND IF ~ JKEY THEN .B EXPR %WEC ~N ~ JDEF DROPPED DROPPED
+    DUP .A PLAIN-KEY? IF ~ JDUP DEPTH @ 1+ DEEP DUP .B EXPR .A .A S>KEY NEW-IC 1 OVER 18 + ! ~N ~ JSET ~ JDROP DROPPED DROPPED ELSE
+      DUP .A EXPR DUP .C %COMPUTED AND IF ~ JKEY THEN DUP .B EXPR NAMED, DROP %WEC ~N ~ JDEF DROPPED DROPPED
     THEN THEN THEN THEN NEXT-ONE REPEAT DROP ;   N-OBJ GEN
 : G-TPL   ( node -- ) \ texts and values, one after the other
   DUP .A SWAP .B  0 >R BEGIN                              ( texts exprs )
@@ -337,7 +338,7 @@ VARIABLE WO-T   VARIABLE WO-W
 : DISPATCH ( ways -- ) \ the number is on Forth's stack
   @ 2 SWAP BEGIN DUP WHILE  ~ DUP OVER ~N ~ = UNLESS  ~ DROP OVER @ DUP @ SWAP 4 + @ LEAVE,  LANDS  SWAP 1+ SWAP NEXT-ONE REPEAT 2DROP ~ DROP ;
 : SAFELY  ( node xt -- ways ) \ xt makes the body
-  4 OPEN-CTX >R INNER CLOSE-CTX ~N ~ JTRY R> 20 + ;
+  4 OPEN-CTX >R INNER CLOSE-CTX SLOT> @ ~N ~N ~ JTRY R> 20 + ;
 : TRY-BODY ( node -- ) .A STAT 0 ~N ;
 : CATCH-CODE ( node -- ) ~ JTHROWN DUP .B ?DUP IF TARGET!, ELSE ~ JDROP THEN .C STAT ;
 : TRY-CATCH ( node -- )
@@ -359,7 +360,7 @@ VARIABLE WO-T   VARIABLE WO-W
 : MEMBER, ( prop -- ) \ constructor prototype -> the same
   DUP .C %FIELD AND IF FIELD, ~ JFIELD ELSE
     DUP .C %STATIC AND >R  R@ IF ~ JSWAP THEN
-    DUP .B METHOD,  DUP MEMBER-KEY ~ JSWAP  .C ACC? ?DUP IF %C ~N ~N ~ JDEFACC ELSE %WC ~N ~ JDEF THEN  R> IF ~ JSWAP THEN THEN ;
+    DUP .B METHOD,  DUP MEMBER-KEY ~ JSWAP  NAMED, .C ACC? ?DUP IF %C ~N ~N ~ JDEFACC ELSE %WC ~N ~ JDEF THEN  R> IF ~ JSWAP THEN THEN ;
 : CLASS-CODE ( node -- )
   DUP .B ?DUP IF EXPR ELSE ~ JHOLE DEPTH @ 1+ DEEP THEN   \ the parent
   DUP .D CUR-DESC @ OVER 1C + ! ~N ENV-CODE ~ JCLASS  DEPTH @ DUP 1+ DEEP >R

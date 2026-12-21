@@ -14,6 +14,21 @@ const make = (o, n) => { // a new array, or what the class of o says
   if (isObj(c)) { c = c[Symbol.species]; if (c === null) c = undefined; }
   return c === undefined || c === Array ? new Array(n) : new c(n); };
 const add = (o, i, v) => { if (i >= big) throw new TypeError("too long"); if (!quickAdd(o, i, v)) define(o, i, { value: v, writable: true, enumerable: true, configurable: true }); };
+const sqrt = Math.sqrt;
+const power = (x, y) => { // when y is not a whole number from 0 to 2^31. A fraction takes roots, and is not exact in the last bits
+  if (y === 0) return 1;
+  if (x !== x || y !== y) return NaN;
+  const a = x < 0 ? -x : x, half = y % 2, neg = (x < 0 || 1 / x < 0) && (half === 1 || half === -1);
+  if (y === Infinity || y === -Infinity) return a === 1 ? NaN : a > 1 === y > 0 ? Infinity : 0;
+  if (a === 0 || a === Infinity) { const r = a === 0 === y < 0 ? Infinity : 0; return neg ? -r : r; }
+  if (x < 0 && y % 1 !== 0) return NaN;
+  const p = y < 0 ? -y : y;
+  let f = p % 1, z = 1;
+  for (let n = p - f, b = a; n; b *= b) { if (n % 2) { z *= b; n--; } n /= 2; }
+  for (let r = a; f; ) { r = sqrt(r); f *= 2; if (f >= 1) { z *= r; f--; } }
+  if (y < 0) z = z === Infinity ? power(1 / a, p) : 1 / z;
+  return neg ? -z : z; };
+$.power(power);
 const drop = (o, i) => { if (!delete o[i]) throw new TypeError("Cannot delete property '" + String(i) + "'"); };
 
 // objects. Attributes: 1 writable, 2 enumerable, 4 configurable
@@ -31,7 +46,7 @@ const descOf = d => {
 const apply = (o, k, d) => {
   const old = own(o, k);
   if (!old) {
-    if (fixed(o)) return false;
+    if (fixed(o) || isArray(o) && !(own(o, "length")[0] & 1) && typeof k === "string" && String(+k) === k && +k >= o.length) return false;
     const at = (d.e || 0) + (d.c || 0);
     if (d.acc) acc(o, k, at, d.g, d.s); else put(o, k, at + (d.w || 0), d.v);
     return true; }

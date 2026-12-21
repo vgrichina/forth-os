@@ -42,6 +42,7 @@ B CONSTANT %ACC      \ getter and setter: 4 2, 8 the values
 12 CONSTANT %FUNC    \ 10 xt, 14 info, 18 environment, 20 home, 28 this or fields
 
 \ --- pages of 4 KB. PT: 0 free, 1.. a size, 100 not swept yet, 10000000 a large thing with so many pages, 20000000 the rest of it ---
+\ of a large thing, and how far it is behind the first ---
 VARIABLE HEAP0   VARIABLE HEAP#   VARIABLE PT0
 VARIABLE NEAR                      \ where to look for a free page next
 VARIABLE SINCE                     \ bytes given out since the last collection
@@ -103,7 +104,7 @@ VARIABLE SW-P   VARIABLE SW-C   VARIABLE SW-SIZE   VARIABLE SW-LIVE
 : LARGE   ( n -- a )
   DUP 10000000 U> IF NO-MEMORY THEN  DUP COUNT-IT  FFF + C RSHIFT DUP NEED-RUN   ( k p )
   2DUP + NEAR !  OVER 10000000 OR OVER PT !
-  SWAP 1- FOR 20000000 OVER R@ + PT ! NEXT  >PAGE ;
+  SWAP 1- FOR 20000000 R@ OR OVER R@ + PT ! NEXT  >PAGE ;
 : ALLOC   ( n kind -- a ) \ at least n bytes, all 0 but the first cell
   >R  DUP 400 U> IF DUP F + -10 AND SWAP LARGE ELSE
     F + 4 RSHIFT CLASSES + C@ DUP 4 * FREES +  DUP @ 0= IF OVER REFILL THEN
@@ -148,8 +149,17 @@ VARIABLE EACH-XT
 VARIABLE 'MARK-MORE                \ ( -- ) what other files keep; and forget what only they still know
 VARIABLE 'FORGET-DEAD
 VARIABLE JS0                       \ where the JS stack starts
+\ Forth's own stacks may have addresses, too, also ones into the middle, and other numbers: all is alive that they could mean
+VARIABLE SP-FROM   VARIABLE RP-FROM \ where a script began
+: MARK-MAYBE ( x -- )
+  HEAP0 @ - DUP HEAP# @ C LSHIFT U< 0= IF DROP EXIT THEN  DUP C RSHIFT DUP PT @                   ( offset p k )
+  DUP 30000000 AND IF DUP 20000000 AND IF FFFFFFF AND - ELSE DROP THEN >PAGE MARK DROP EXIT THEN
+  DUP 0= IF 2DROP DROP EXIT THEN
+  FF AND 1- SIZE-OF >R >PAGE SWAP FFF AND R@ U/MOD NIP                      ( page i )
+  DUP 1+ R@ * 1000 > IF R> 2DROP DROP EXIT THEN  R> * + DUP @ IF MARK ELSE DROP THEN ;
+: MARK-STACK ( from to -- ) BEGIN 2DUP U< WHILE OVER @ MARK-MAYBE SWAP 4 + SWAP REPEAT 2DROP ;
 : MARK-ROOTS ( -- )
-  JS0 @ JSP@ OVER - 3 RSHIFT MARK-VALUES
+  JS0 @ JSP@ OVER - 3 RSHIFT MARK-VALUES  SP@ SP-FROM @ MARK-STACK  RP@ RP-FROM @ MARK-STACK
   ROOTS @ BEGIN ?DUP WHILE DUP @ ?MARK 4 + @ REPEAT  'MARK-MORE @ EXECUTE ;
 : SWEEP-LARGE ( -- )
   0 BEGIN DUP HEAP# @ U< WHILE

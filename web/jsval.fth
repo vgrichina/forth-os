@@ -451,10 +451,16 @@ VARIABLE RX   VARIABLE RD
   DUP SHAPE SFLAGS @ 4 AND IF SHAPE KTABLE @ SWAP 2* 1+ SWAP                                    ( first table )
     DUP 4 + @ FOR 2DUP R@ 8 * + 8 + DUP @ INDEX? IF DUP @ ROT U< 0= IF 2 OVER ! -1 2PICK C + +! THEN DROP ELSE 2DROP THEN NEXT
   THEN 2DROP ;
+: STUCK   ( n o -- n' ) \ elements that cannot be deleted stay, and all before them
+  DUP SHAPE SFLAGS @ DUP 8 AND IF DROP LENGTH MAX EXIT THEN  4 AND 0= IF DROP EXIT THEN
+  SHAPE KTABLE @ DUP 4 + @ FOR
+    DUP R@ 8 * + 8 +  DUP @ INDEX? OVER 4 + @ 4000000 AND 0= AND IF @ KEY>I 1+ ROT MAX SWAP ELSE DROP THEN NEXT DROP ;
 : SET-LENGTH ( v o -- )
   >R DUP %INT = 0= IF 2DUP F>INT IF NIP NIP %INT THEN THEN
   %INT = OVER 0< 0= AND 0= IF S" Invalid array length" JS-RANGEERROR THEN
-  DUP R@ LENGTH < IF R@ ELEMS @ 0< IF DROP $LENGTH @ READ-ONLY R> DROP EXIT THEN DUP R@ CUT THEN  %INT R> 10 + V! ;
+  DUP R@ LENGTH < IF R@ ELEMS @ 0< IF DROP $LENGTH @ READ-ONLY R> DROP EXIT THEN
+    DUP R@ STUCK SWAP OVER XOR SWAP DUP R@ CUT DUP R@ 10 + !  SWAP IF $LENGTH @ READ-ONLY R> 2DROP EXIT THEN THEN
+  %INT R> 10 + V! ;
 : PUT-TYPED ( i -- ) \ object value -> value
   JDUP TONUM JS> ROT 2ND @ 2DUP 10 + @ U< IF TYPED! ELSE 2DROP 2DROP THEN JNIP ;
 : STORE   ( key o a -- ) \ object value -> value, into a property that is there
@@ -496,7 +502,8 @@ VARIABLE DF-K   VARIABLE DF-A   VARIABLE DF-O
   2DUP IN-ELEMS ?DUP IF 0 %HOLE ROT V! 2DROP -1 EXIT THEN
   DUP OF-ITS-OWN  UNDEF 2OVER OWN IF DROP V! ELSE 2DROP THEN  SHAPE KTABLE @ KDEL -1 ;
 
-\ --- what a place in the code remembers: 0 key, 4 shape, 8 where, C address or new shape, 10 epoch, 14 shape if it is a getter.
+\ --- what a place in the code remembers: 0 key, 4 shape, 8 where, C address or new shape, 10 epoch, 14 shape if it is a getter,
+\ 18 1: it is in {a: 1}, where it does not matter what prototypes have.
 \ where: the offset in the object, 10000 + the one in its OVER, 80000000 on a prototype, 40000000 + offset: it is a new one there
 20 CONSTANT IC#
 VARIABLE IC0   VARIABLE IC>   VARIABLE IC-END
@@ -527,13 +534,14 @@ VARIABLE RM-A   VARIABLE RM-T
   @ GETV ;
 : SLOW-METHOD ( ic -- ) JDUP SLOW-GET JSWAP ;
 VARIABLE OLD-SHAPE
+: SET-ANY ( ic -- ) DUP 18 + @ IF @ TOP V@ ROT %WEC 2ND @ DEFINE JNIP ELSE @ SETV THEN ;
 : SLOW-SET ( ic -- ) \ object value -> value
   2ND V@ %OBJ = 0= IF DROP @ SETV EXIT THEN               ( ic o )
-  DUP STRANGE? OVER ARRAY? 2OVER DROP @ $LENGTH @ = AND OR IF DROP @ SETV EXIT THEN
+  DUP STRANGE? OVER ARRAY? 2OVER DROP @ $LENGTH @ = AND OR IF DROP SET-ANY EXIT THEN
   2DUP SWAP @ SWAP OWN IF                                 ( ic o a attr )
-    %GS %W OR AND %W = 0= IF 2DROP @ SETV EXIT THEN
+    %GS %W OR AND %W = 0= IF 2DROP SET-ANY EXIT THEN
     OVER HOLDER !  TOP V@ 2PICK V!  2 REMEMBER JNIP EXIT THEN
-  2DUP SHAPE PROTO @ SWAP @ SWAP LOOKUP IF NIP %GS %W OR AND %W = 0= ELSE 0 THEN  OVER FIXED? OR IF DROP @ SETV EXIT THEN
+  2DUP SHAPE PROTO @ SWAP @ SWAP LOOKUP IF NIP %GS %W OR AND %W = 0= ELSE 0 THEN  2PICK 18 + @ 0= AND  OVER FIXED? OR IF DROP SET-ANY EXIT THEN
   DUP SHAPE OLD-SHAPE !  2DUP SWAP @ SWAP NEW-PROP        ( ic o )
   DUP DICT? IF 2DROP EXIT THEN  DUP SHAPE PLACES @ 1- 2DUP SWAP CAP < 0= IF 2DROP DROP EXIT THEN
   8 * 10 + 40000000 OR SWAP SHAPE ROT >R OLD-SHAPE @ ROT ROT R> IC! ;
@@ -668,10 +676,7 @@ ROOT USUAL-HAS                     \ the built-in Symbol.hasInstance
   TOP>KEY TOP V@ >OBJECT 2DUP REMOVE DUP IF NIP NIP ELSE DROP DROP S" Cannot delete property '" CANNOT 0 THEN JDROP JBOOL ;
 : JNOT    ( -- ) JTRUTH 0= JBOOL ;
 : JTHROW  ( -- ) JS> JS-THROW ;
-: JTRY    ( xt -- n ) \ the body of a try shares our frame. -1: it threw, THROWN has it; else what the body says
-  JSP@ >R FP@ >R ARGC# @ >R  CATCH DUP JS-THROWS = IF DROP
-    R> ARGC# ! R> FP! R> JSP!  -1
-  ELSE THROW  R> R> R> 2DROP DROP THEN ;
+
 : JTHROWN ( -- ) THROWN V@ >JS  UNDEF THROWN V! ;
 
 \ --- safe points ---
@@ -679,11 +684,11 @@ ROOT USUAL-HAS                     \ the built-in Symbol.hasInstance
 VARIABLE STOP-IT                   \ somebody wants it to end
 VARIABLE MS-LEFT                   \ of its time, or 0: no limit
 VARIABLE T-LAST                    \ TICKS when we looked
-VARIABLE 'GIVE-WAY                 \ PAUSE, if there are tasks
+VARIABLE 'JS-PAUSE                 \ PAUSE, if there are tasks
 : WATCH   ( -- ) \ about every 4 ms
   TICKS T-LAST @ - HZ 3E8 / U/MOD NIP DUP 4 < IF DROP EXIT THEN  TICKS T-LAST !
   MS-LEFT @ IF NEGATE MS-LEFT @ + DUP 1 < IF 1 MS-LEFT ! TOO-LONG THROW THEN MS-LEFT ! ELSE DROP THEN
-  'GIVE-WAY @ EXECUTE ;
+  'JS-PAUSE @ EXECUTE ;
 : SAFE    ( -- )
   WANT-GC @ STRESS @ OR IF COLLECT THEN  STRESS @ ?DUP 0= IF 4000 THEN JCTX !
   STOP-IT @ IF 0 STOP-IT ! TOO-LONG THROW THEN  WATCH ;
@@ -702,7 +707,7 @@ VARIABLE CONST0   VARIABLE CONST>   VARIABLE CONST-END       \ constants of the 
   IC0 @ BEGIN DUP IC> @ U< WHILE
     DUP 4 + @ GONE? OVER 14 + @ GONE? OR OVER 8 + @ 40000000 AND IF OVER C + @ GONE? OR THEN
     IF 0 OVER 4 + ! 0 OVER 14 + ! 0 OVER 10 + ! THEN  IC# + REPEAT DROP ;
-' MARK-ALL 'MARK-MORE !   ' FORGET-ALL 'FORGET-DEAD !   ' DROP 'MARK-CODE !   : NO-WAIT ;   ' NO-WAIT 'GIVE-WAY !
+' MARK-ALL 'MARK-MORE !   ' FORGET-ALL 'FORGET-DEAD !   ' DROP 'MARK-CODE !   : NO-WAIT ;   ' NO-WAIT 'JS-PAUSE !
 : NEW-CONST ( v -- a ) CONST> @ DUP 8 + CONST-END @ U> IF S" too much code" JS-RANGEERROR THEN  8 CONST> +!  DUP >R V! R> ;
 
 : SET-SLOW ( -- ) \ in the order of js64.fth

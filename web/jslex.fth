@@ -34,7 +34,8 @@ LEX 28 + CONSTANT TOK-ESC          \ a name with \u in it is no keyword; a strin
 : P+      ( n -- ) P +! ;
 : SYNTAX  ( a u -- ) A>S S"  at " S+ P @ %INT DIGITS>S CONCAT 2 THROW-S ;
 : PACKED  ( a u -- n ) 0 SWAP FOR 8 LSHIFT OVER R@ 1- + C@ OR NEXT NIP ;
-: P"      22 PARSE PACKED STATE @ IF [COMPILE] LITERAL THEN ; IMMEDIATE
+: P"      ( -- n ) \ html.fth has another PARSE
+  ADV 0 0 BEGIN PEEK DUP 22 = 0= WHILE OVER LSHIFT ROT OR SWAP 8 + ADV REPEAT 2DROP ADV  STATE @ IF [COMPILE] LITERAL THEN ; IMMEDIATE
 
 : LETTER? ( c -- f ) DUP 20 OR 61 - 1A U< OVER 24 = OR OVER 5F = OR SWAP DUP 7F > SWAP SPACE? 0= AND OR ;
 : NAMING? ( c -- f ) DUP DIGIT? SWAP DUP 200C 200E WITHIN SWAP LETTER? OR OR ;

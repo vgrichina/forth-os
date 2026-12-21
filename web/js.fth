@@ -31,16 +31,18 @@ VARIABLE LIMIT                     \ ms for each from outside
 : PRELUDES ( -- ) \ jspre.fth
   NEW-OBJECT THEM !  HELP-LIB HELPER TEXT-LIB HELPER  MORE-LIB HELPER
   PRELUDE DUP @ SWAP 4 + SWAP A>S DUP PRE-TEXT ! RUN-TEXT JUNDEF THEM @ O>V >JS 1 JCALL JDROP ;
+VARIABLE INSIDE?   0 INSIDE? !     \ 1: this runs in forth/inside.fth, where the CPU's own registers are not ours
 : JS-OPEN ( a n -- )
-  0 #HC !  JCTX CTX!  DUP >R OPEN-HEAP R> AREAS OPEN-PAGES  SET-TENS SET-SLOW  0 STOP-IT !  0 MS-LEFT !  0 RUNS !  0 STRESS !  RP@ RP-ROOM @ - JCTX C + !
+  0 #HC !  INSIDE? @ 0= IF FP-ON THEN  JCTX CTX!  DUP >R OPEN-HEAP R> AREAS OPEN-PAGES  SET-TENS SET-SLOW  0 STOP-IT !  0 MS-LEFT !  0 RUNS !  0 STRESS !  RP@ RP-ROOM @ - JCTX C + !
   ['] RAISE 'JS-ERROR !  ['] FULL 'NO-MEMORY !  1 JCTX !  1 JCTX 8 + !  TICKS T-LAST !  SET-CORE SET-LIB PRELUDES ;
 
 \ --- running ---
 : END-RUN ( n sp fp -- f ) \ what CATCH said
-  -1 RUNS +!  ROT DUP 0= IF 2DROP DROP -1 EXIT THEN  ROT JSP! SWAP FP!
+  -1 RUNS +!  ROT DUP 0= IF 2DROP DROP -1 EXIT THEN
+  SWAP FP!  DUP JS-THROWS = IF OVER ['] CLOSE-OPEN CATCH IF DROP THEN THEN  SWAP JSP!
   DUP JS-THROWS = IF DROP JTHROWN 0 EXIT THEN
   DUP TOO-LONG = IF DROP S" the script was stopped" A>S S>V >JS 0 EXIT THEN  THROW ;
-: START-RUN ( -- ) RUNS @ 0= IF RP@ RP-ROOM @ - JCTX C + !  LIMIT @ MS-LEFT !  0 STOP-IT !  0 ARGC# !  UNDEF NEWT V!  TICKS T-LAST ! THEN  1 RUNS +! ;
+: START-RUN ( -- ) RUNS @ 0= IF SP@ SP-FROM ! RP@ RP-FROM !  RP@ RP-ROOM @ - JCTX C + !  LIMIT @ MS-LEFT !  0 STOP-IT !  0 ARGC# !  UNDEF NEWT V!  TICKS T-LAST ! THEN  1 RUNS +! ;
 : JS-CALL ( n -- f ) \ function this arguments -> result
   START-RUN  DUP 2 + 8 * JSP@ SWAP - >R FP@ >R  ['] JCALL CATCH DUP IF NIP THEN  R> R> SWAP END-RUN ;
 : JS-RUN  ( a u -- f ) \ the text of a script -> its result

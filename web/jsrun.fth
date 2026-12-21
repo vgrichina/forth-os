@@ -33,6 +33,13 @@ ROOT ARRAY-VALUES                  \ the built-in function that makes an array's
 : JAPPEND ( -- ) TOP V@ 2ND @ APPEND JDROP ;               \ array value -> array
 : JOBJECT ( n -- ) OBJECT-PROTO @ SWAP 4 MAX 20 MIN OBJECT-WITH O>V >JS ;
 : JKEY    ( -- ) TOP>KEY KEY>V >JS ;                      \ as the name of a property
+: V>KEY   ( v -- key ) %SYM = 0= IF S>KEY THEN ;           \ of a string or symbol
+: NAME-OF ( key -- s ) \ for a function
+  DUP INDEX? 0= IF DUP C@ %SYMBOL = IF 4 + @ ?DUP IF S" [" A>S SWAP CONCAT S" ]" S+ ELSE $EMPTY @ THEN EXIT THEN THEN KEY>S ;
+
+: JNAMED  ( where -- ) \ object key function -> the same: the function has no name yet
+  JSWAP JKEY JSWAP  2ND V@ V>KEY NAME-OF SWAP ACC-NAME S>V                   ( name )
+  $NAME @ TOP @ OWN IF DROP V@ $EMPTY @ S>V V= IF $NAME @ %C TOP @ DEFINE EXIT THEN THEN 2DROP ;
 : JDEF    ( attr -- ) >R JSWAP TOP>KEY >R JS> R> R> TOP @ DEFINE ;          \ object key value -> object
 : PAIR-FOR ( key o -- pair ) \ getter and setter: a new one, or a copy
   18 %ACC ALLOC >R  2 R@ 4 + !  UNDEF R@ 8 + V!  UNDEF R@ 10 + V!
@@ -58,9 +65,10 @@ VARIABLE SO-A   VARIABLE SO-N   VARIABLE SO-G   VARIABLE SO-X
   DUP SO-G ! SO-N ! SO-A !  BEGIN SO-G @ 5 * B U/MOD NIP DUP SO-G ! ?DUP WHILE  BEGIN DUP SO-N @ U< WHILE DUP SIFT 1+ REPEAT DROP REPEAT
   1 SO-G ! 1 BEGIN DUP SO-N @ U< WHILE DUP SIFT 1+ REPEAT DROP ;
 : +KEY    ( key -- ) KEY>V OK-TO @ APPEND ;
-: SEEN?   ( attr -- f ) OK-HOW @ 1 AND 0= SWAP %E AND OR ;
+: SEEN?   ( attr -- f ) OK-HOW @ 1 AND 0= SWAP %E AND OR 0<> ;
 : PRIVATE? ( key -- f ) DUP C@ %SYMBOL = IF DROP 0 ELSE DUP LEN IF 0 CHAR@ 1 = ELSE DROP 0 THEN THEN ;
-: WANTED? ( key -- f ) DUP PRIVATE? IF DROP 0 ELSE C@ %SYMBOL = IF 4 ELSE 2 THEN OK-HOW @ AND THEN ;
+VARIABLE OK-SYMS                   \ was there a symbol?
+: WANTED? ( key -- f ) DUP PRIVATE? IF DROP 0 ELSE C@ %SYMBOL = IF 4 OK-SYMS ! 4 ELSE 2 THEN OK-HOW @ AND THEN ;
 : IN-TABLE-KEYS ( o -- ) \ indexes that are in the table, sorted
   SHAPE KTABLE @  DUP C + @ 4 * 10 + %RAW ALLOC 10 + SWAP                   ( list table )
   0 SWAP DUP 10 + SWAP 4 + @ FOR                          ( list n entry )
@@ -79,8 +87,9 @@ VARIABLE SO-A   VARIABLE SO-N   VARIABLE SO-G   VARIABLE SO-X
       DUP NEWKEY @ OVER PLACE @ FFFFFF AND 8 * 3PICK + !  DUP PLACE @ 18 RSHIFT OVER PLACE @ FFFFFF AND 8 * 3PICK + 4 + !  BEFORE @ REPEAT DROP THEN
   SWAP FOR DUP @ ?DUP IF DUP WANTED? 2PICK 4 + @ SEEN? AND IF +KEY ELSE DROP THEN THEN 8 + NEXT 2DROP ;
 : OWN-KEYS ( o how -- array )
-  OK-HOW !  0 NEW-ARRAY OK-TO !  $LENGTH @ OVER COMPLETE? DROP
-  OK-HOW @ 2 AND IF DUP ELEM-KEYS THEN  NAMED-KEYS  OK-TO @ ;
+  OK-HOW !  0 NEW-ARRAY OK-TO !  $LENGTH @ OVER COMPLETE? DROP  0 OK-SYMS !
+  OK-HOW @ DUP 2 AND IF OVER ELEM-KEYS  DUP 3 AND OK-HOW ! OVER NAMED-KEYS ELSE 4 OK-SYMS ! THEN
+  5 AND DUP 4 AND OK-SYMS @ AND IF OK-HOW ! NAMED-KEYS ELSE 2DROP THEN  OK-TO @ ;
 : CHAIN-HAS? ( key from to -- f ) \ does an object before the last one have it?
   BEGIN 2DUP = 0= WHILE >R 2DUP OWN IF 2DROP 2DROP R> DROP -1 EXIT THEN  SHAPE PROTO @ R> REPEAT 2DROP DROP 0 ;
 VARIABLE KN-O   VARIABLE KN-P   VARIABLE KN-K
@@ -99,7 +108,8 @@ VARIABLE KN-O   VARIABLE KN-P   VARIABLE KN-K
   NEW-OBJECT O>V >JS  DUP 1+ PICKV JCOPYPROPS  JS> DROP SWAP              ( new n )
   FOR TOP>KEY OVER REMOVE DROP NEXT  O>V TOP V! ;
 
-\ --- going through things. A loop has two values in the frame: an array, and an integer: where we are in it; or an iterator and its next ---
+\ --- going through things. A loop has two values in the frame: an array, and an integer: where we are in it; or an iterator and its next.
+\ That is a %MINE, not an object, while the iterator has to be told if a throw ends the loop ---
 : NOT-ITERABLE ( v -- ) SAY-WHAT S"  is not iterable" S+ THROW-TYPEERROR ;
 : PAIR?   ( i s -- f ) \ two halves of one character?
   2DUP LEN 1- < IF 2DUP SWAP CHAR@ FC00 AND D800 = ROT ROT SWAP 1+ CHAR@ FC00 AND DC00 = AND ELSE 2DROP 0 THEN ;
@@ -126,13 +136,26 @@ VARIABLE CH-S   VARIABLE CH-A
   OVER ELEMS 2DUP 4 + @ U< IF OVER 8 * + 8 + V@ DUP %HOLE = 0= IF >JS 2DROP -1 EXIT THEN 2DROP ELSE DROP THEN  ( o i )
   SWAP O>V >JS 2* 1+ GETV -1 ;
 : IT-NEXT ( a -- f ) \ pushes the next value, if there is one
-  DUP C + @ %INT = IF IT-LIST EXIT THEN
+  DUP C + @ %INT = IF IT-LIST EXIT THEN  DUP C + @ %MINE = IF %OBJ OVER C + ! THEN
   DUP 8 + V@ >JS DUP V@ >JS 0 CALL  TOP V@ OBJECT? 0= IF S" Iterator result is not an object" JS-TYPEERROR THEN
-  JDUP $DONE @ GETV JS> TRUTH IF JDROP IT-END 0 ELSE DROP $VALUE @ GETV -1 THEN ;
+  JDUP $DONE @ GETV JS> TRUTH IF JDROP IT-END 0 ELSE $VALUE @ GETV  %MINE SWAP C + ! -1 THEN ;
 : IT-CLOSE ( a -- ) \ we leave before its end
   DUP C + @ %INT = IF IT-END EXIT THEN
-  DUP V@ >JS IT-END  JDUP $RETURN @ GETV TOP V@ NULLISH? IF J2DROP ELSE JSWAP 0 CALL JDROP THEN ;
+  DUP V@ >JS IT-END  JDUP $RETURN @ GETV TOP V@ NULLISH? IF J2DROP ELSE JSWAP 0 CALL
+    TOP V@ OBJECT? 0= IF S" The result of return() is not an object" JS-TYPEERROR THEN JDROP THEN ;
+VARIABLE CL-A   VARIABLE 'GUARD
+: CLOSE-IT ( -- 0 ) CL-A @ IT-CLOSE 0 ;
+: CLOSE-OPEN ( a -- ) \ something was thrown: all iterators from there on in the JS stack end, the last one first
+  JSP@ BEGIN 2DUP U< WHILE 8 -
+    DUP 4 + @ %MINE = IF DUP @ C@ %FUNC = IF
+      DUP 8 - CL-A !  THROWN V@ >JS  JSP@ ['] CLOSE-IT 'GUARD @ EXECUTE DROP  JS> THROWN V! THEN THEN
+  REPEAT 2DROP ;
+: GUARD   ( a xt -- n ) \ -1: it threw, THROWN has it; else what xt says. All in the JS stack from a on belongs to xt
+  SWAP >R JSP@ >R FP@ >R ARGC# @ >R  CATCH DUP JS-THROWS = IF DROP
+    R> ARGC# ! R> FP! R> R> CLOSE-OPEN JSP!  -1
+  ELSE THROW  R> R> R> R> 2DROP 2DROP THEN ;   ' GUARD 'GUARD !
 : SLOT    ( n -- a ) 8 * FP@ + ;
+: JTRY    ( slot xt -- n ) SWAP SLOT SWAP GUARD ;          \ the body of a try shares our frame, from slot on places are its own
 : JITER   ( slot -- ) SLOT IT-START ;
 : JNEXT   ( slot -- f ) SLOT IT-NEXT ;
 : JITEM   ( slot -- ) JNEXT 0= IF JUNDEF THEN ;
@@ -187,8 +210,13 @@ VARIABLE CH-S   VARIABLE CH-A
 : JHOME@  ( -- ) FP@ @ 20 + V@ >JS ;                    \ of the function that runs
 : JCHECKOBJ ( -- ) JNULLISH? IF S" Cannot destructure '" A>S TOP V@ SAY-WHAT CONCAT S" ' as it is undefined or null" S+ THROW-TYPEERROR THEN ;
 : JPICK   ( n -- ) PICKV ;
-VARIABLE 'POW                      \ ( d d -- d )
-: JPOW    ( -- ) NUMBERS 2ND V@ V>F TOP V@ V>F 'POW @ EXECUTE F>V 2ND V! JDROP ;
+ROOT POW-FUNC                      \ in jspre.fth
+: POWER   ( x n -- z ) \ x a double, n whole and not negative
+  0 3FF00000 ROT BEGIN DUP WHILE                          ( x z n )
+    DUP 1 AND IF >R 2OVER F* R> THEN  1 RSHIFT DUP IF >R 2SWAP 2DUP F* 2SWAP R> THEN REPEAT DROP 2NIP ;
+: JPOW    ( -- )
+  NUMBERS  TOP V@ %INT = IF DUP 0< 0= IF 2ND V@ V>F ROT POWER F>V 2ND V! JDROP EXIT THEN THEN DROP
+  JS> JS> POW-FUNC @ O>V >JS JUNDEF >JS >JS 2 CALL ;
 : JREGEXP ( -- ) S" RegExp is not supported yet" JS-SYNTAXERROR ;
 : JRESULT ( -- ) \ value this -> what the constructor of a derived class returns
   2ND V@ OBJECT? IF JDROP EXIT THEN  2ND 4 + @ %UNDEF = 0= IF S" Derived constructors may only return object or undefined" JS-TYPEERROR THEN
