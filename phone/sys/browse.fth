@@ -1,5 +1,5 @@
 \ browse.fth: the house of the web browser, text and pixels, for browser.fth and pixels.fth. It stands on Wi-Fi's house
-\ and has one of its own, which stays until hardware.fth needs the place.
+\ and has one of its own, the large one, where only browser.fth comes, too.
 INCLUDE /sys/reside.fth
 HEX
 S" wifi pcie wifi wpa wlan net time gzip url http page fetch " 0 HOUSE-IN

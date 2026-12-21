@@ -118,7 +118,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     const start = await still(); shot('start', start);
     const word = async s => (await line(s)).match(/(-?[0-9A-F]+(?: +-?[0-9A-F]+)*)\s+ok/)?.[1];
     const was = await word('HEX LATEST @ DISK 48 + @ LATEST ! -1 SEEN ! U.');         // the words of the browser's house
-    { const full = parseInt(await word('LATEST @ 2C00000 - U.'), 16); say(full > 0 && full < 0xF8000, `phone: the house of the browser: ${full >> 10} of 1024 KB`); }
+    { const full = parseInt(await word('LATEST @ 4000000 - U.'), 16); say(full > 0 && full < 0x7F8000, `phone: the house of the browser: ${full >> 10} of 8192 KB`); }
     const [touch, panes, dir, at0] = (await word('SEEN-HERE @ U. SEEN-HERE 4 + @ U. SEEN-HERE 8 + @ U. FINGERS U.')).split(' ').map(x => parseInt(x, 16));
     say(touch > at0 && touch < at0 + 0x100 && !panes && !dir, 'phone: the browser sees LOOK of touch.fth, and no word of the commander', hex(touch), hex(panes), hex(dir));  // its LOOK is a viewer: it nested in INKEY until the stacks were full
     const deep = await word('SP@ U. RP@ U.'); await sleep(2000); say(deep === await word('SP@ U. RP@ U.'), 'phone: the stacks stay as deep as they are', deep);
