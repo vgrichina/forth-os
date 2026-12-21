@@ -416,7 +416,9 @@ with smaller levels (IMAGE, LEVEL, PIXELS!, INKED), the shaders LIGHTMAPPED, SHA
 and DEPTH, HOLES, BLEND, BACKS, DEPTHS, WINDOW, PLACE and TINT; quake/PLAN.md lists them. The GPU
 draws straight to RAM, without tiles, the depth buffer too: 32000 triangles over the whole panel
 take 6.5 ms. Physical memory: pictures 10000000, depth 11000000 (neither mapped for the CPU),
-commands and things for one picture 11800000, images and meshes 12000000 to 14000000. Load it
+commands and things for one picture 11800000, images and meshes 12000000 to 14000000, textures and
+buffers of WebGL 2A000000 to 2E000000. The table of what the GPU may see lies in the last 20 KB of its
+megabyte at 3B00000, which the table itself leaves out: no command or shader can widen it. Load it
 after NATIVE-ON, which makes the CPU part 5 times as fast.
 
 **Wi-Fi.** A QCA6174 on PCIe. Load, in this order, native, then after NATIVE-ON rpm, emmc, ext4,

@@ -75,7 +75,7 @@ CODE GL-HOST  tell(`
         const x = L + i, n = I[x + 1];
         switch (I[x]) {
         case 1: G.disable(G.SCISSOR_TEST); G.depthMask(true); G.clearDepth(1); G.clearColor((n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255, 1); G.clear(G.COLOR_BUFFER_BIT | G.DEPTH_BUFFER_BIT); break;
-        case 2: n ? G.enable(G.BLEND) : G.disable(G.BLEND); if (n === 1) G.blendFunc(G.SRC_ALPHA, G.ONE_MINUS_SRC_ALPHA); if (n === 2) G.blendFunc(G.ZERO, G.SRC_COLOR); if (n === 3) G.blendFunc(G.ONE, G.ONE); break;
+        case 2: n ? G.enable(G.BLEND) : G.disable(G.BLEND); if (n === 1) G.blendFunc(G.SRC_ALPHA, G.ONE_MINUS_SRC_ALPHA); if (n === 2) G.blendFunc(G.ZERO, G.SRC_COLOR); if (n === 3) G.blendFunc(G.ONE, G.ONE); if (n === 4) G.blendFunc(G.ONE, G.ONE_MINUS_SRC_ALPHA); break;
         case 3: n ? G.disable(G.CULL_FACE) : G.enable(G.CULL_FACE); break;
         case 4: n ? G.enable(G.DEPTH_TEST) : G.disable(G.DEPTH_TEST); G.depthMask(n === 1); break;
         case 5: G.uniform1i(U4.holes, n); break;
@@ -102,7 +102,7 @@ CODE GL-START  upright -- { tell(`gpuOn(${upright})`) } ;
 \ --- the list ---
 CODE SAYER  J.say = (...c) => { let n = at(0x10B0A8); for (const x of c) M[0xB000000 + n++ * 4 >> 2] = x; put(0x10B0A8, n); } ;  SAYER
 CODE SHOW-COLOR rgb -- { J.say(1,rgb) } ;
-CODE BLEND      n -- { J.say(2,n) } ;                 \ 0: no, 1: by alpha, 2: multiply, 3: add
+CODE BLEND      n -- { J.say(2,n) } ;                 \ 0: no, 1: by alpha, 2: multiply, 3: add, 4: by alpha, premultiplied
 CODE BACKS      f -- { J.say(3,f) } ;                 \ draw those that are not clockwise?
 CODE DEPTH      n -- { J.say(4,n) } ;                 \ 0: off, 1: test and write, 2: test
 CODE HOLES      f -- { J.say(5,f?1:0) } ;             \ leave out what has an alpha below 80
