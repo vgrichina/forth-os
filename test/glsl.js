@@ -32,10 +32,10 @@ const setUp = (t, d) => { let s = `AGAIN CLEAN ${d.text(t.vs)}${d.text(t.fs)}SHA
 const program = (t, d, i) => { const { s, u } = setUp(t, d);
   return `: T${i} CR ." TEST " ${s} IF T${i}' THEN ;\n`.replace(/^/, `: T${i}'\n${u}${t.depth ? 1 : 0} DEPTH? ! PR @ CPU-PROGRAM DROP TICKS ${t.mode} 0 ${hex(t.n)} PR @ CPU-DRAW ." DRAWN " MS CR SHOW ;\n`) + `T${i}\n`; };
 
-async function chrome(work) {
+async function chrome(work, more = []) {
   const dir = fs.mkdtempSync(os.tmpdir() + '/forth-glsl-');
   const q = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--no-first-run', '--user-data-dir=' + dir,
-    '--remote-debugging-port=0', '--mute-audio', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '--remote-debugging-port=0', '--mute-audio', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const gone = new Promise(r => q.on('close', r));
   try {
     const debug = await new Promise((ok, no) => { let s = ''; q.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/127[^\s]*/); if (m) ok(m[0]); }); q.on('close', () => no(Error(s))); });
