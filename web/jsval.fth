@@ -503,14 +503,14 @@ VARIABLE DF-K   VARIABLE DF-A   VARIABLE DF-O
   DUP OF-ITS-OWN  UNDEF 2OVER OWN IF DROP V! ELSE 2DROP THEN  SHAPE KTABLE @ KDEL -1 ;
 
 \ --- what a place in the code remembers: 0 key, 4 shape, 8 where, C address or new shape, 10 epoch, 14 shape if it is a getter,
-\ 18 1: it is in {a: 1}, where it does not matter what prototypes have.
+\ 18 1: it is in {a: 1}, where it does not matter what prototypes have, 1C the shape if the value is in the object itself.
 \ where: the offset in the object, 10000 + the one in its OVER, 80000000 on a prototype, 40000000 + offset: it is a new one there
 20 CONSTANT IC#
 VARIABLE IC0   VARIABLE IC>   VARIABLE IC-END
 CREATE NOTHING 0 , %UNDEF ,
 : NEW-IC  ( key -- ic )
   IC> @ DUP IC# + IC-END @ U> IF S" too much code" JS-RANGEERROR THEN  IC# IC> +!  DUP IC# ERASE  TUCK ! ;
-: IC!     ( shape where address ic -- ) >R  R@ C + !  R@ 8 + !  R@ 4 + !  0 R@ 14 + !  JCTX 8 + @ R> 10 + ! ;
+: IC!     ( shape where address ic -- ) >R  R@ C + !  2DUP 10000 U< AND R@ 1C + !  R@ 8 + !  R@ 4 + !  0 R@ 14 + !  JCTX 8 + @ R> 10 + ! ;
 : FROM-PROTO ( a o ic -- ) >R SHAPE 80000000 ROT R> IC! ;
 : OFFSET  ( a o -- where -1 | 0 ) \ of a value in it
   2DUP -  OVER CAP 8 * 10 + OVER U> IF NIP NIP -1 EXIT THEN DROP
@@ -706,7 +706,7 @@ VARIABLE CONST0   VARIABLE CONST>   VARIABLE CONST-END       \ constants of the 
   'FORGET-HOSTS @ EXECUTE  ATOMS @ FORGET-IN  SHAPES @ FORGET-IN
   IC0 @ BEGIN DUP IC> @ U< WHILE
     DUP 4 + @ GONE? OVER 14 + @ GONE? OR OVER 8 + @ 40000000 AND IF OVER C + @ GONE? OR THEN
-    IF 0 OVER 4 + ! 0 OVER 14 + ! 0 OVER 10 + ! THEN  IC# + REPEAT DROP ;
+    IF 0 OVER 4 + ! 0 OVER 14 + ! 0 OVER 10 + ! 0 OVER 1C + ! THEN  IC# + REPEAT DROP ;
 ' MARK-ALL 'MARK-MORE !   ' FORGET-ALL 'FORGET-DEAD !   ' DROP 'MARK-CODE !   : NO-WAIT ;   ' NO-WAIT 'JS-PAUSE !
 : NEW-CONST ( v -- a ) CONST> @ DUP 8 + CONST-END @ U> IF S" too much code" JS-RANGEERROR THEN  8 CONST> +!  DUP >R V! R> ;
 

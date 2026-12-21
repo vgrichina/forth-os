@@ -1,0 +1,557 @@
+\ jsarm.fth: cells of a JavaScript function to ARM64 code. The last file of the engine to load, for ARM only. See JS.md
+\ stitch.fth can do it, too, one word after the other. Here values stay in registers from one word to the next, and what
+\ is known of a value needs no check. All checks are at the place where the value is used; one that fails jumps to "cold"
+\ code behind the function, which gives the same operands to a word that can do everything, and comes back.
+\ X4-X8 X12 X13 D2-D7 D16-D23 hold values, X14 X15 the limits: from X14 on it is an integer, below X15 a double.
+\ X0-X3 X9-X11 X16 X17 D0 D1 only within one operation. The cells and all tables lie where stitch.fth has its own.
+LATEST @                           \ all from here on is hidden at the end
+HEX
+\ --- for the code: words with values in X0 X1, IC in W17 ---
+\ w16: which slow word * 256 + how many arguments + 8 if W17 goes to Forth's stack + 16 the result is a flag there, + 32 none.
+\   All registers that code uses stay, and lie on the return stack meanwhile, where the collector takes for alive whatever
+\   could be an object. Some hold what is long dead, so the JS stack is no place for them: str w30,[x24,#-4]!; stp
+\   x4,x5,[x24,#-64]!; stp x6,x7,[x24,#16]; stp x8,x12,[x24,#32]; str x13,[x24,#48]; stp d2,d3,[x24,#-112]!; stp
+\   d4,d5,[x24,#16]; stp d6,d7,[x24,#32]; stp d16,d17,[x24,#48]; stp d18,d19,[x24,#64]; stp d20,d21,[x24,#80]; stp
+\   d22,d23,[x24,#96]; str w16,[x24,#-4]!; stp x0,x1,[x26]; stp x2,x3,[x26,#16]; and x9,x16,#7; add x26,x26,x9,lsl #3; tbz
+\   w16,#3,1f; str w22,[x23,#-4]!; mov w22,w17; 1: lsr w9,w16,#8; add x9,x29,x9,lsl #2; ldr w17,[x9,#64]; add x17,x20,x17; blr
+\   x17; ldr w16,[x24],#4; tbnz w16,#5,3f; tbz w16,#4,2f; mov w0,w22; ldr w22,[x23],#4; b 3f; 2: ldr x0,[x26,#-8]!; 3: ldp
+\   d4,d5,[x24,#16]; ldp d6,d7,[x24,#32]; ldp d16,d17,[x24,#48]; ldp d18,d19,[x24,#64]; ldp d20,d21,[x24,#80]; ldp
+\   d22,d23,[x24,#96]; ldp d2,d3,[x24],#112; ldp x6,x7,[x24,#16]; ldp x8,x12,[x24,#32]; ldr x13,[x24,#48]; ldp
+\   x4,x5,[x24],#64; mov x14,#0xffffffff00000000; mov x15,#0xfffffff000000000; ldr w30,[x24],#4
+CODE RSLOW B81FCF1E A9BC1704 A9011F06 A9023308 F9001B0D 6DB90F02 6D011704 6D021F06 6D034710 6D044F12 6D055714 6D065F16
+  B81FCF10 A9000740 A9010F42 92400A09 8B090F5A 36180070 B81FCEF6 2A1103F6 53087E09 8B090BA9 B9404131 8B110291 D63F0220
+  B8404710 372800D0 36200090 2A1603E0 B84046F6 14000002 F85F8F40 6D411704 6D421F06 6D434710 6D444F12 6D455714 6D465F16
+  6CC70F02 A9411F06 A9423308 F9401B0D A8C41704 B2607FEE B25C6FEF B840471E ;
+\ X0 + X1 -> X0: INTS(1f); adds w2,w0,w1; b.vs 1f; BOX; 1: NUMS; fadd d0,d0,d1; fmov x0,d0; ret; 9: SLOW(0,2)
+CODE R+ 8A010009 D360FD29 3100053F 540000A1 2B010002 54000066 B2607C40 D65F03C0 D360FC09 3100053F 540000A0 3100413F 540001E2
+  9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2 9E670021 14000002 1E620021 1E612800 9E660000
+  D65F03C0 52800050 B940BBB1 8B110291 D61F0220 ;
+\ X0 - X1 -> X0: INTS(1f); subs w2,w0,w1; b.vs 1f; BOX; 1: NUMS; fsub d0,d0,d1; fmov x0,d0; ret; 9: SLOW(1,2)
+CODE R- 8A010009 D360FD29 3100053F 540000A1 6B010002 54000066 B2607C40 D65F03C0 D360FC09 3100053F 540000A0 3100413F 540001E2
+  9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2 9E670021 14000002 1E620021 1E613800 9E660000
+  D65F03C0 52802050 B940BBB1 8B110291 D61F0220 ;
+\ the same: INTS(1f); smull x2,w0,w1; cmp x2,w2,sxtw; b.ne 1f; cbz w2,1f; mov w2,w2; BOX; 1: NUMS; fmul d0,d0,d1; fmov x0,d0;
+\   ret; 9: SLOW(2,2)
+CODE R* 8A010009 D360FD29 3100053F 54000101 9B217C02 EB22C05F 540000A1 34000082 2A0203E2 B2607C40 D65F03C0 D360FC09 3100053F
+  540000A0 3100413F 540001E2 9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2 9E670021 14000002
+  1E620021 1E610800 9E660000 D65F03C0 52804050 B940BBB1 8B110291 D61F0220 ;
+\ the same: NUMS; fdiv d0,d0,d1; fmov x0,d0; ret; 9: SLOW(3,2)
+CODE R/ D360FC09 3100053F 540000A0 3100413F 540001E2 9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2
+  9E670021 14000002 1E620021 1E611800 9E660000 D65F03C0 52806050 B940BBB1 8B110291 D61F0220 ;
+\ X0 < X1 -> flag in W0: NUMS; fcmp d1,d0; csetm w0,gt; ret; 9: SLOW(13,18)
+CODE RLT D360FC09 3100053F 540000A0 3100413F 540001E2 9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2
+  9E670021 14000002 1E620021 1E602020 5A9FD3E0 D65F03C0 5281A250 B940BBB1 8B110291 D61F0220 ;
+\ the same: NUMS; fcmp d0,d1; csetm w0,gt; ret; 9: SLOW(14,18)
+CODE RGT D360FC09 3100053F 540000A0 3100413F 540001E2 9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2
+  9E670021 14000002 1E620021 1E612000 5A9FD3E0 D65F03C0 5281C250 B940BBB1 8B110291 D61F0220 ;
+\ the same: NUMS; fcmp d1,d0; csetm w0,ge; ret; 9: SLOW(15,18)
+CODE R<= D360FC09 3100053F 540000A0 3100413F 540001E2 9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2
+  9E670021 14000002 1E620021 1E602020 5A9FB3E0 D65F03C0 5281E250 B940BBB1 8B110291 D61F0220 ;
+\ the same: NUMS; fcmp d0,d1; csetm w0,ge; ret; 9: SLOW(16,18)
+CODE R>= D360FC09 3100053F 540000A0 3100413F 540001E2 9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2
+  9E670021 14000002 1E620021 1E612000 5A9FB3E0 D65F03C0 52820250 B940BBB1 8B110291 D61F0220 ;
+\ the same. Two with the same bits are equal, if it is no NaN: NUMS; fcmp d0,d1; csetm w0,eq; ret; 9: cmp x0,x1; b.ne 1f; mov
+\   w0,#-1; ret; 1: SLOW(17,18)
+CODE R=== D360FC09 3100053F 540000A0 3100413F 540001E2 9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2
+  9E670021 14000002 1E620021 1E612000 5A9F13E0 D65F03C0 EB01001F 54000061 12800000 D65F03C0 52822250 B940BBB1 8B110291
+  D61F0220 ;
+\ the same: NUMS; fcmp d0,d1; csetm w0,eq; ret; 9: cmp x0,x1; b.ne 1f; mov w0,#-1; ret; 1: SLOW(18,18)
+CODE R== D360FC09 3100053F 540000A0 3100413F 540001E2 9E670000 14000002 1E620000 D360FC29 3100053F 540000A0 3100413F 540000E2
+  9E670021 14000002 1E620021 1E612000 5A9F13E0 D65F03C0 EB01001F 54000061 12800000 D65F03C0 52824250 B940BBB1 8B110291
+  D61F0220 ;
+\ X0, any number -> D0: lsr x9,x0,#32; cmn w9,#1; b.eq 1f; fmov d0,x0; ret; 1: scvtf d0,w0
+CODE R>D D360FC09 3100053F 54000060 9E670000 D65F03C0 1E620000 ;
+\ X0 object, W17 its place in memory, see JGET -> X0: lsr x2,x0,#32; add x3,x20,w0,uxtw; add x1,x20,x17; ldp w9,w10,[x1,#4];
+\   cmn w2,#2; b.ne 5f; ldr w2,[x3,#4]; 6: cmp w2,w9; b.ne 9f; tbnz w10,#31,2f; tbnz w10,#16,3f; ldr x0,[x3,x10]; ret; 3: ldr
+\   w3,[x3,#8]; add x3,x20,x3; and w10,w10,#0xffff; ldr x0,[x3,x10]; ret; 2: ldr w2,[x1,#16]; ldr w9,[x29,#8]; cmp w2,w9; b.ne
+\   9f; ldr w10,[x1,#12]; ldr x0,[x20,x10]; ret; 5: cmn w2,#3; mov w2,#3; b.eq 6b; 9: SLOWI(20,9)
+CODE RGET D360FC02 8B204283 8B110281 2940A829 3100085F 54000281 B9400462 6B09005F 54000281 37F8012A 3780006A F86A6860 D65F03C0
+  B9400863 8B030283 12003D4A F86A6860 D65F03C0 B9401022 B9400BA9 6B09005F 540000E1 B9400C2A F86A6A80 D65F03C0 31000C5F
+  52800062 54FFFD80 52828130 B940BBA9 8B090289 D61F0120 ;
+\ X0 object, X1 value, W17, see JSET: lsr x2,x0,#32; add x3,x20,w0,uxtw; add x11,x20,x17; ldp w9,w10,[x11,#4]; cmn w2,#2; b.ne
+\   9f; ldr w2,[x3,#4]; cmp w2,w9; b.ne 9f; tbnz w10,#30,2f; tbnz w10,#16,3f; str x1,[x3,x10]; ret; 3: ldr w3,[x3,#8]; add
+\   x3,x20,x3; and w10,w10,#0xffff; str x1,[x3,x10]; ret; 2: ldr w2,[x11,#16]; ldr w9,[x29,#8]; cmp w2,w9; b.ne 9f; and
+\   w10,w10,#0xffff; str x1,[x3,x10]; ldr w2,[x11,#12]; str w2,[x3,#4]; ret; 9: SLOWI(22,10)
+CODE RSET D360FC02 8B204283 8B11028B 2940A969 3100085F 540002C1 B9400462 6B09005F 54000261 37F0012A 3780006A F82A6861 D65F03C0
+  B9400863 8B030283 12003D4A F82A6861 D65F03C0 B9401162 B9400BA9 6B09005F 540000C1 12003D4A F82A6861 B9400D62 B9000462
+  D65F03C0 5282C150 B940BBA9 8B090289 D61F0120 ;
+\ X0 object, X1 key -> X0. A double that is an integer becomes one: lsr x2,x1,#32; cmn w2,#1; b.eq 1f; cmn w2,#16; b.hs 9f;
+\   fmov d0,x1; fcvtzs w2,d0; scvtf d1,w2; fcmp d0,d1; b.ne 9f; orr x1,x2,#0xffffffff00000000; 1: lsr x2,x0,#32; cmn w2,#2;
+\   b.ne 9f; add x3,x20,w0,uxtw; ldr w9,[x3,#12]; add x9,x20,x9; ldr w10,[x9,#4]; cmp w1,w10; b.hs 5f; add x9,x9,w1,uxtw #3;
+\   ldr x2,[x9,#8]; lsr x9,x2,#32; cmn w9,#9; b.eq 9f; mov x0,x2; ret; 5: ldrb w2,[x3]; cmp w2,#30; b.ne 9f; ldp
+\   w9,w10,[x3,#16]; cmp w1,w9; b.hs 9f; add x10,x20,x10; ldr w2,[x3,#24]; cmp w2,#7; b.eq 2f; b.hi 3f; cmp w2,#5; b.eq 6f;
+\   b.hi 9f; cmp w2,#3; b.hs 9f; ldrb w3,[x10,w1,uxtw]; cbnz w2,8f; sxtb w3,w3; 8: orr x0,x3,#0xffffffff00000000; ret; 6: ldr
+\   w3,[x10,w1,uxtw #2]; b 8b; 2: ldr s0,[x10,w1,uxtw #2]; fcvt d0,s0; b 4f; 3: ldr d0,[x10,w1,uxtw #3]; 4: fcmp d0,d0; b.vs
+\   9f; fmov x0,d0; ret; 9: SLOW(24,2)
+CODE RAT D360FC22 3100045F 54000120 3100405F 540006C2 9E670020 1E780002 1E620041 1E612000 54000621 B2607C41 D360FC02 3100085F
+  540005A1 8B204283 B9400C69 8B090289 B940052A 6B0A003F 54000102 8B214D29 F9400522 D360FC49 3100253F 54000440 AA0203E0
+  D65F03C0 39400062 7100785F 540003A1 29422869 6B09003F 54000342 8B0A028A B9401862 71001C5F 540001C0 54000208 7100145F
+  54000120 54000248 71000C5F 54000202 38614943 35000042 13001C63 B2607C60 D65F03C0 B8615943 17FFFFFD BC615940 1E22C000
+  14000002 FC615940 1E602000 54000066 9E660000 D65F03C0 52830050 B940BBB1 8B110291 D61F0220 ;
+\ X0 -> flag in W0: is it true?: lsr x9,x0,#32; add w9,w9,#9; cmp w9,#7; b.hs 1f; cbz w9,9f; cmp w9,#2; b.ls 2f; cmp w9,#3;
+\   b.eq 3f; cmp w9,#7; b.eq 4f; b 9f; 1: b.eq 4f; cmp w9,#8; b.eq 3f; fmov d0,x0; fabs d0,d0; fcmp d0,#0.0; csetm w0,gt; ret;
+\   2: mov w0,#0; ret; 3: cmp w0,#0; csetm w0,ne; ret; 4: mov w0,#-1; ret; 9: SLOW(19,17)
+CODE RTRUE D360FC09 11002529 71001D3F 54000122 340002E9 7100093F 540001C9 71000D3F 540001C0 71001D3F 540001E0 14000010
+  540001A0 7100213F 54000100 9E670000 1E60C000 1E602008 5A9FD3E0 D65F03C0 52800000 D65F03C0 7100001F 5A9F03E0 D65F03C0
+  12800000 D65F03C0 52826230 B940BBB1 8B110291 D61F0220 ;
+: SAFE+   ( -- ) BEGIN -1 UNTIL SAFE ;                     \ the head of a loop is where Forth looks after its timer
+1D CONSTANT #AT!   1F CONSTANT #GLOBAL!   20 CONSTANT #NUM   21 CONSTANT #NEG   22 CONSTANT #INV   23 CONSTANT #SAFE   24 CONSTANT #HOLE?   25 CONSTANT #HOLE!?
+' JAT! #AT! SLOW!   ' RSLOW 1E SLOW!   ' JGLOBAL! #GLOBAL! SLOW!   ' JNUM #NUM SLOW!   ' JNEG #NEG SLOW!   ' J~ #INV SLOW!   ' SAFE+ #SAFE SLOW!   ' JHOLE? #HOLE? SLOW!   ' JHOLE!? #HOLE!? SLOW!
+\ a word of the core or in cells, its xt in w17, see THREAD in stitch64.fth
+CODE BACK B840471E ;
+CODE THREAD 7101023F 540000C3 8B110280 B8404401 7100143F 54000041 D61F0000 B81FCF1E D13C029E 18000095 2A1103E0 D100A3C1
+  D61F0020 00000000 ;
+' BACK ' THREAD 38 + !   ' BACK HERE SYNC
+
+\ --- instructions: registers, then the code of the instruction ---
+: I2,     ( d n code -- ) SWAP 1F AND 5 LSHIFT OR SWAP 1F AND OR , ;
+: I3,     ( d n m code -- ) SWAP 1F AND 10 LSHIFT OR I2, ;
+: MV,     ( d n -- ) 2DUP = IF 2DROP ELSE 1F SWAP AA000000 I3, THEN ;
+: BOX,    ( d n -- ) B2607C00 I2, ;                        \ orr d,n,#ffffffff00000000: 32 bits as an integer of JS
+: HI,     ( x -- ) 9 SWAP D360FC00 I2, ;                   \ lsr x9,x,#32
+: IS,     ( n -- ) A LSHIFT 3100013F OR , ;                \ cmn w9,#n: is hi -n?
+: CMPX,   ( n m -- ) 1F -ROT EB000000 I3, ;
+: CMPW,   ( n m -- ) 1F -ROT 6B000000 I3, ;
+: CMPI,   ( n imm -- ) A LSHIFT 7100001F OR SWAP 5 LSHIFT OR , ;            \ cmp w,#imm
+: ADDR,   ( d w -- ) 14 SWAP 8B204000 I3, ;                \ add d,x20,w,uxtw
+: LDW,    ( t n off -- ) 8 LSHIFT B9400000 OR I2, ;
+: STW,    ( t n off -- ) 8 LSHIFT B9000000 OR I2, ;
+: LDX,    ( t n off -- ) 7 LSHIFT F9400000 OR I2, ;
+: STX,    ( t n off -- ) 7 LSHIFT F9000000 OR I2, ;
+: LDD,    ( t n off -- ) 7 LSHIFT FD400000 OR I2, ;
+: STD,    ( t n off -- ) 7 LSHIFT FD000000 OR I2, ;
+: MOVW,   ( r n -- )
+  DUP 10000 U< IF 5 LSHIFT OR 52800000 OR , EXIT THEN  DUP -1 XOR 10000 U< IF -1 XOR 5 LSHIFT OR 12800000 OR , EXIT THEN
+  2DUP 10 RSHIFT 5 LSHIFT OR 52A00000 OR ,  FFFF AND ?DUP IF 5 LSHIFT OR 72800000 OR , ELSE DROP THEN ;
+VARIABLE MOP
+: HALF,   ( r half shift -- r ) OVER IF 15 LSHIFT SWAP 5 LSHIFT OR OVER OR MOP @ OR , F2800000 MOP ! ELSE 2DROP THEN ;
+: MOVX,   ( r lo hi -- ) \ movz or movn for one half, movk for others that need it
+  DUP -1 = IF DROP  2DUP -1 XOR FFFF AND 5 LSHIFT OR 92800000 OR ,
+    10 RSHIFT DUP FFFF = IF 2DROP ELSE 5 LSHIFT OR F2A00000 OR , THEN EXIT THEN
+  2DUP %UNDEF = SWAP 0= AND IF 2DROP B25D73E0 OR , EXIT THEN
+  2DUP OR 0= IF 2DROP D2800000 OR , EXIT THEN
+  D2800000 MOP !  >R DUP FFFF AND SWAP >R 0 HALF, R> 10 RSHIFT 1 HALF, R> DUP FFFF AND SWAP >R 2 HALF, R> 10 RSHIFT 3 HALF, DROP ;
+: ADRP,   ( r a -- ) C RSHIFT HERE C RSHIFT - DUP 3 AND 1D LSHIFT SWAP 2 RSHIFT 7FFFF AND 5 LSHIFT OR OR 90000000 OR , ;
+: BL,     ( xt -- ) 4 + HERE - 2 RSHIFT 3FFFFFF AND 94000000 OR , ;
+
+\ --- jumps. Until its target is known, a jump has the distance to the one before it that goes there, too ---
+0 CONSTANT EQ   1 CONSTANT NE   2 CONSTANT HS   3 CONSTANT LO   6 CONSTANT VS   8 CONSTANT HI   9 CONSTANT LS
+A CONSTANT GE   B CONSTANT LT   C CONSTANT GT   D CONSTANT LE
+14000000 CONSTANT B%   54000000 CONSTANT BC%               \ b; b.eq, + a condition for others
+: AIMED   ( distance code -- i ) DUP B% = IF SWAP 3FFFFFF AND ELSE SWAP 7FFFF AND 5 LSHIFT THEN OR ;
+: TO,     ( to code -- ) SWAP HERE - 2 RSHIFT SWAP AIMED , ;
+: LINK,   ( code a -- ) \ a: the last one
+  DUP @ ?DUP IF HERE SWAP - 2 RSHIFT ELSE 0 THEN  HERE ROT !  SWAP AIMED , ;
+: LAND    ( last -- ) \ all of them arrive here
+  BEGIN DUP WHILE  DUP DUP @ DUP FC000000 AND B% = IF B% ELSE DUP FF00001F AND THEN >R                   ( a a i )
+    R@ B% = IF 3FFFFFF AND ELSE 5 RSHIFT 7FFFF AND THEN  ?DUP IF 4 * - ELSE DROP 0 THEN SWAP             ( before a )
+    HERE OVER - 2 RSHIFT R> AIMED SWAP ! REPEAT DROP ;
+
+\ --- what is known of a value: bits for what it may be ---
+1 CONSTANT %I   2 CONSTANT %D   4 CONSTANT %S   8 CONSTANT %O   10 CONSTANT %BO   20 CONSTANT %NIL   40 CONSTANT %ELSE   80 CONSTANT %H
+100 CONSTANT %BIG   200 CONSTANT %LOW                      \ with %I: it may be the largest, the smallest integer
+301 CONSTANT %INTS   303 CONSTANT %NUM   3FF CONSTANT %ANY
+: ONLY?   ( kinds these -- f ) -1 XOR AND 0= ;
+: KIND-OF ( v -- kinds )
+  DUP -1 = IF DROP DUP 7FFFFFFF = IF DROP 101 ELSE 80000000 = IF 201 ELSE 1 THEN THEN EXIT THEN NIP
+  DUP DOUBLE? IF DROP %D EXIT THEN  DUP %OBJ = IF DROP %O EXIT THEN  DUP %STR = IF DROP %S EXIT THEN  DUP %BOOL = IF DROP %BO EXIT THEN
+  DUP %UNDEF = OVER %NULL = OR IF DROP %NIL EXIT THEN  %HOLE = IF %H ELSE %ELSE THEN ;
+\ a value: 0 kinds, 4 where: 0 on the JS stack, 1 in X, 2 in W without its other half, 3 in D (register + 20), 4 a constant,
+\ 5 still in the frame; 8 the register, or the constant's address, C the constant, 14 its place in the frame + 1
+18 CONSTANT V#
+CREATE VA V# ALLOT   CREATE VB V# ALLOT   CREATE VC V# ALLOT   CREATE VR V# ALLOT
+: WHERE   4 + ;   : REG 8 + ;   : CON C + ;   : PL 14 + ;
+: IN-R?   ( v -- f ) WHERE @ DUP 0<> SWAP 4 < AND ;
+: INT?    ( v -- f ) @ %INTS ONLY? ;
+
+\ --- tables, from 180000 on ---
+180000 CONSTANT CELLS0   20000 CONSTANT CELLS#MAX
+1A0000 CONSTANT LABELS0            \ for each cell: its place in the code, or the last jump to it; the kinds of all locals there + 1 placed + 2 a label
+1E0000 CONSTANT KINDS0   1F8000 CONSTANT KINDS1            \ those kinds: a cell for each local
+1F8000 CONSTANT LOCALS   300 CONSTANT LOCALS#              \ now
+1F8C00 CONSTANT USES     1F8D00 CONSTANT HOLDS   1F8E00 CONSTANT RAW?       \ registers: how many need it, the local in it + 1, only 32 bits
+1F9000 CONSTANT ANYS               \ kinds of locals where nothing is known
+1FA000 CONSTANT SV0      A8 CONSTANT SV#MAX                \ the end of the JS stack
+\ cold code: 0 last jump there, 4 its place, or -1: needed, 8 where it goes on, C word, 10 IC, 14 how many values, 18 what the result is, 1C where, 20 values
+1FB000 CONSTANT COLD0    68 CONSTANT COLD#   1FDD80 CONSTANT COLD1
+VARIABLE N-LOCALS   VARIABLE KINDS>   VARIABLE CHANGED
+VARIABLE SV#   VARIABLE COLD>   VARIABLE NOW               \ the cold code of what we do now
+VARIABLE LIMITS?                   \ are X14 and X15 right?
+VARIABLE DEAD                      \ nobody gets here
+VARIABLE CC                        \ the condition that is Forth's flag, or -1
+VARIABLE FC#   CREATE FC 20 ALLOT  \ constants on Forth's stack
+VARIABLE FIX-L   VARIABLE FIX-K    \ if CC holds, this local + 1 is not of this kind
+VARIABLE IC
+: USE     ( r -- a ) 4 * USES + ;   : HOLD ( r -- a ) 4 * HOLDS + ;   : RAW ( r -- a ) 4 * RAW? + ;
+: LOCAL-K ( n -- a ) 4 * LOCALS + ;
+: SV      ( i -- v ) V# * SV0 + ;
+
+\ --- registers ---
+CREATE XPOOL 4 C, 5 C, 6 C, 7 C, 8 C, C C, D C, 0 C,
+CREATE DPOOL 22 C, 23 C, 24 C, 25 C, 26 C, 27 C, 30 C, 31 C, 32 C, 33 C, 34 C, 35 C, 36 C, 37 C, 0 C,
+VARIABLE LAST-R
+: FREE#   ( pool -- n ) 0 SWAP BEGIN DUP C@ DUP WHILE USE @ 0= IF SWAP 1+ SWAP THEN 1+ REPEAT 2DROP ;
+: EMPTY-R ( pool -- r|0 ) BEGIN DUP C@ DUP WHILE DUP USE @ OVER HOLD @ OR 0= IF NIP EXIT THEN DROP 1+ REPEAT NIP ;
+: OLD-R   ( pool -- r ) \ one that only has a copy of a local, not the one that was taken last if possible
+  BEGIN DUP BEGIN DUP C@ DUP WHILE DUP USE @ 0= OVER LAST-R @ = 0= AND IF NIP NIP EXIT THEN DROP 1+ REPEAT 2DROP
+    LAST-R @ 0= IF S" JS: no register" ERROR THEN 0 LAST-R ! AGAIN ;
+: TAKE    ( pool -- r ) DUP EMPTY-R ?DUP IF NIP ELSE OLD-R THEN  DUP LAST-R !  0 OVER HOLD !  1 OVER USE ! ;
+: FREED   ( v -- ) DUP IN-R? IF -1 SWAP REG @ USE +! ELSE DROP THEN ;
+: FIND-R  ( pl pool -- r|0 ) BEGIN DUP C@ DUP WHILE 2PICK OVER HOLD @ = IF NIP NIP EXIT THEN DROP 1+ REPEAT NIP NIP ;
+: LOSE-L  ( pl -- ) 38 FOR DUP R@ 1- HOLD @ = IF 0 R@ 1- HOLD ! THEN NEXT DROP ;
+: LOSE    ( -- ) HOLDS 100 ERASE  0 LIMITS? ! ;            \ somebody else had the registers
+: LIMITS, ( -- ) LIMITS? @ 0= IF B2607FEE , B25C6FEF , 1 LIMITS? ! THEN ;  \ mov x14,#0xffffffff00000000; mov x15,#0xfffffff000000000
+
+\ --- values ---
+: IN-FRAME ( t v -- t 28 offset ) PL @ 1- 8 * 1C SWAP ;
+: LOADED  ( v -- ) \ from the frame. What is an integer or a double for sure comes as that, without a check
+  DUP WHERE @ 5 = 0= IF DROP EXIT THEN  >R  R@ @ %D =     ( double )
+  R@ PL @ OVER IF DPOOL ELSE XPOOL THEN FIND-R ?DUP IF 1 OVER USE +! ELSE                       ( double r )
+    DUP IF DPOOL ELSE XPOOL THEN TAKE  R@ PL @ OVER HOLD !  R@ INT? OVER RAW !
+    OVER IF DUP R@ IN-FRAME LDD, ELSE DUP R@ IN-FRAME R@ INT? IF LDW, ELSE LDX, THEN THEN THEN
+  DUP R@ REG !  SWAP IF DROP 3 ELSE RAW @ IF 2 ELSE 1 THEN THEN R> WHERE ! ;
+: X,      ( v r -- ) \ into this register, as JS has it
+  SWAP DUP WHERE @                                        ( r v where )
+  DUP 1 = IF DROP REG @ MV, EXIT THEN  DUP 2 = IF DROP REG @ BOX, EXIT THEN  DUP 3 = IF DROP REG @ 9E660000 I2, EXIT THEN
+  4 = IF CON DUP @ SWAP 4 + @ MOVX, EXIT THEN  IN-FRAME LDX, ;
+: IN-X    ( v r -- r' ) OVER WHERE @ 1 = IF DROP REG @ ELSE TUCK X, THEN ;  \ in some register, this one if need be
+: POP-V   ( v -- )
+  SV# @ IF -1 SV# +!  SV# @ SV OVER V# BYTES ELSE %ANY OVER ! 0 OVER WHERE ! 0 OVER PL ! THEN
+  DUP WHERE @ IF DROP ELSE XPOOL TAKE  DUP 1A F85F8C00 I2,  OVER REG ! 1 SWAP WHERE ! THEN ;               \ ldr x,[x26,#-8]!
+: STORED  ( i -- ) SV DUP FREED 0 OVER WHERE ! 0 SWAP PL ! ;
+: STP,    ( r r -- ) A LSHIFT OR A8810340 OR , ;           \ stp x,x,[x26],#16
+: FLUSH   ( -- ) \ all on the JS stack
+  0 BEGIN DUP SV# @ < WHILE  DUP SV WHERE @ IF
+    DUP SV 9 IN-X  OVER 1+ SV# @ < IF OVER 1+ SV A IN-X STP, DUP STORED 1+ ELSE 1A F8008400 I2, THEN  DUP STORED THEN 1+ REPEAT DROP ;
+: PUSH-V  ( v -- ) SV# @ SV#MAX = IF FLUSH 0 SV# ! THEN  SV# @ SV V# BYTES  1 SV# +! ;
+: IS      ( kinds where r v -- ) >R  R@ REG !  R@ WHERE !  R@ !  0 R> PL ! ;
+: NEW-R   ( kinds where -- r ) DUP 3 = IF DPOOL ELSE XPOOL THEN TAKE DUP >R VR IS R> ;               \ VR is there
+: PUSH-C  ( v a -- ) >R 2DUP VR CON 4 + ! VR CON !  KIND-OF 4 R> VR IS  VR PUSH-V ;
+: COPY    ( v -- ) DUP IN-R? IF 1 OVER REG @ USE +! THEN PUSH-V ;
+
+\ --- cold code ---
+: JUMPS,  ( condition -- ) BC% OR NOW @ LINK, ;            \ to the cold code of this operation
+: NEW-COLD ( -- a ) COLD> @ DUP COLD# ERASE  COLD# COLD> +! ;
+: BEGINS  ( -- ) NEW-COLD NOW ! ;
+: ENDS-AS ( what n how r -- ) \ the operation is complete, here it goes on
+  NOW @ >R  R@ 1C + ! R@ 18 + ! R@ 14 + ! R@ C + !  IC @ R@ 10 + ! 0 IC !  HERE R@ 8 + !
+  VA R@ 20 + V# BYTES VB R@ 38 + V# BYTES VC R> 50 + V# BYTES ;
+: ENDS-VR ( what n -- ) VR WHERE @ VR REG @ ENDS-AS ;
+: FLAGS,  ( condition -- ) \ so that it holds if W0 is -1, and not if it is 0
+  DUP GT = OVER NE = OR IF DROP 6B0003FF , EXIT THEN      \ cmp wzr,w0
+  DUP EQ = OVER LE = OR IF DROP 31000400 , EXIT THEN    \ adds w0,w0,#1
+  GE = IF 2A2003E0 , THEN 7100001F , ;                     \ mvn w0,w0 if it is >=; cmp w0,#0
+: CALL-W  ( what -- ) DUP 10000 U< IF 10 SWAP MOVW, ['] RSLOW THEN BL, ;
+: >D,     ( d x -- ) 9E670000 I2, ;   : W>D, ( d w -- ) 1E620000 I2, ;
+: D>I,    ( x d -- ) \ cut off, else to the operation's cold code: fcvtzs x,d; cmp x,#1; ccmn x,#1,#0,vc
+  OVER SWAP 9E780000 I2,  5 LSHIFT DUP F100041F OR , BA417800 OR , ;
+: BACK,   ( a -- ) 8 + @ ?DUP IF B% TO, THEN ;
+\ --- numbers that turn out to be of the other kind: X as a double, or as 32 bits. 1C: result * 100 + X, 10: the operation or 0 ---
+: PARTS   ( a -- r x ) 1C + @ DUP 8 RSHIFT SWAP FF AND ;
+: ELSE,   ( a condition -- ) SWAP 10 + @ 4 + @ SWAP BC% OR TO, ;
+: FROM-INT ( a -- ) DUP 10 + @ IF DUP PARTS NIP E CMPX, DUP LO ELSE, THEN  DUP PARTS W>D, BACK, ;
+: TO-BITS ( a -- ) DUP PARTS NIP F CMPX, DUP HS ELSE,  DUP PARTS NIP 0 SWAP >D,  DUP PARTS DROP 0 D>I, DUP VS ELSE,  BACK, ;
+: ARGS-X, ( a -- ) DUP 14 + @ FOR DUP R@ 1- V# * 20 + + R@ 1- X, NEXT DROP ;
+: PUSH-F, ( n -- ) B81FCEF6 , 16 SWAP MOVW, ;              \ str w22,[x23,#-4]!
+: MORE-ROOM? ( -- ) HERE 1000 + CODE-END @ U> IF S" too much code" JS-RANGEERROR THEN ;
+: DO-COLD ( a -- )
+  DUP @ OVER 4 + @ OR 0= IF DROP EXIT THEN  MORE-ROOM?  DUP @ LAND  HERE OVER 4 + !
+  DUP 18 + @ DUP 5 = IF DROP FROM-INT EXIT THEN  DUP 6 = IF DROP TO-BITS EXIT THEN
+  7 = IF DUP 10 + @ PUSH-F, ['] JENTER BL, BACK, EXIT THEN            \ a frame for more or fewer arguments
+  DUP ARGS-X,  DUP 10 + @ ?DUP IF 11 SWAP MOVW, THEN  DUP C + @ CALL-W
+  DUP 1C + @ OVER 18 + @                                  ( a r how )
+  DUP 1 = IF OVER 0 MV, THEN  DUP 2 = IF OVER 1F 0 2A000000 I3, THEN
+  DUP 3 = IF ['] R>D BL, OVER 0 1E604000 I2, THEN  4 = IF FLAGS, ELSE DROP THEN  BACK, ;
+: COLDS   ( -- ) COLD0 BEGIN DUP COLD> @ U< WHILE DUP DO-COLD COLD# + REPEAT DROP  COLD0 COLD> ! ;
+VARIABLE OVER-IT
+: ROOMY   ( -- ) \ before an operation: registers and cold code for it. In the middle would be too late: cold code does not run that
+  XPOOL FREE# 4 < DPOOL FREE# 4 < OR IF FLUSH THEN
+  COLD> @ COLD1 400 - U< 0= IF 0 OVER-IT ! B% OVER-IT LINK, COLDS OVER-IT @ LAND THEN  LIMITS, ;
+: 1OP     ( -- ) ROOMY VA POP-V VA LOADED ;
+: 2OPS    ( -- ) ROOMY VB POP-V VA POP-V VA LOADED VB LOADED ;
+VARIABLE HELD#   CREATE HELDS 20 ALLOT
+: HELD    ( r -- ) HELD# @ 4 * HELDS + ! 1 HELD# +! ;      \ until the end of the operation
+: DONE    ( -- ) BEGIN HELD# @ WHILE -1 HELD# +! -1 HELD# @ 4 * HELDS + @ USE +! REPEAT ;
+: 1DONE   ( -- ) DONE VA FREED ;   : 2DONE 1DONE VB FREED ;
+: IN-D    ( v d -- d' ) \ a number as a double, in this register if need be
+  OVER WHERE @ 3 = IF DROP REG @ EXIT THEN
+  OVER PL @ ?DUP IF DPOOL FIND-R ?DUP IF NIP NIP 1 OVER USE +! DUP HELD EXIT THEN THEN
+  OVER WHERE @ 4 = IF SWAP DUP CON 4 + @ -1 = IF CON @ 9 SWAP MOVW, DUP 9 W>D, ELSE REG @ 9 OVER ADRP, OVER 9 ROT FFF AND LDD, THEN EXIT THEN
+  OVER @ %NUM ONLY? 2PICK PL @ AND IF DROP DPOOL TAKE DUP HELD OVER PL @ OVER HOLD ! THEN               \ a copy for later
+  >R  DUP INT? IF REG @ R@ SWAP W>D, R> EXIT THEN
+  DUP @ %D = IF REG @ R@ SWAP >D, R> EXIT THEN
+  DUP REG @ F CMPX,  NEW-COLD                             ( v a )
+  5 OVER 18 + !  R@ 100 * 2PICK REG @ + OVER 1C + !  OVER @ %NUM ONLY? 0= IF -1 NOW @ 4 + ! NOW @ OVER 10 + ! THEN
+  HS BC% OR OVER LINK,  R@ ROT REG @ >D,  HERE SWAP 8 + !  R> ;
+: IN-W    ( v r -- r' ) \ an integer, or on to cold code
+  OVER WHERE @ 4 = IF TUCK SWAP CON @ MOVW, ELSE DROP DUP INT? 0= IF DUP REG @ E CMPX, LO JUMPS, THEN REG @ THEN ;
+: AS-BITS ( v r -- r' ) \ any number as & | ^ see it
+  OVER WHERE @ 4 = IF OVER INT? IF IN-W EXIT THEN THEN  OVER INT? IF DROP REG @ EXIT THEN
+  OVER @ %D = IF SWAP 0 IN-D OVER SWAP D>I, VS JUMPS, EXIT THEN
+  SWAP DUP REG @ E CMPX,  NEW-COLD                        ( r v a )
+  6 OVER 18 + !  2PICK 100 * 2PICK REG @ + OVER 1C + !  -1 NOW @ 4 + ! NOW @ OVER 10 + !
+  LO BC% OR OVER LINK,  2PICK 1F 3PICK REG @ 2A000000 I3,  HERE SWAP 8 + !  DROP ;
+
+\ --- the words: each handler gets the constants that its word wants ---
+CREATE HANDLERS C00 ALLOT   HANDLERS C00 ERASE              \ 100 times xt, handler, how many constants
+: FIND-H  ( xt -- a ) DUP 2 RSHIFT OVER + BEGIN FF AND DUP C * HANDLERS + DUP 4 + @ WHILE  2PICK OVER @ = 0= WHILE DROP 1+ REPEAT THEN
+  NIP NIP ;
+: FOR:    ( n "word" -- ) ' DUP FIND-H TUCK ! LATEST @ 4 + @ OVER 4 + ! 8 + ! ;                          \ the last word is its handler
+VARIABLE THIS                      \ the word
+: C1      ( -- n ) -1 FC# +! FC# @ 4 * FC + @ ;
+: C2      ( -- a b ) C1 C1 SWAP ;
+: F-REAL  ( -- ) 0 BEGIN DUP FC# @ < WHILE DUP 4 * FC + @ PUSH-F, 1+ REPEAT DROP 0 FC# ! ;
+: ANY-WORD ( -- ) F-REAL FLUSH  THIS @ DUP 40 < IF 0 ELSE DUP @ 5 = THEN IF BL, ELSE 11 SWAP MOVW, ['] THREAD BL, THEN  LOSE 0 SV# ! ;
+: ANYS!   ( n u -- ) FOR %ANY OVER R@ 1- + LOCAL-K ! NEXT DROP ;
+: SLOT+1  FC# @ 1- 4 * FC + @ 2 ANYS! ANY-WORD ;           \ it writes to two places in the frame
+0 FOR: JITER   0 FOR: JNEXT   0 FOR: JCLOSE   0 FOR: JITEM   0 FOR: JLIST   0 FOR: JITREST
+: H-THIS  1 1 ANYS! ANY-WORD ;   0 FOR: JTHIS
+: H-TRY   0 N-LOCALS @ ANYS! ANY-WORD ;   0 FOR: JTRY      \ its body works with our locals
+
+\ --- arithmetic ---
+\ 1: they are integers, 2: doubles, 0: something else. A guess, if both are unknown
+: PATH    ( guess -- n )
+  VA @ %NUM AND 0= VB @ %NUM AND 0= OR IF DROP 0 EXIT THEN  VA @ %D = VB @ %D = OR IF DROP 2 EXIT THEN
+  VA INT? VB INT? OR IF DROP 1 THEN ;
+: NUMS?   ( -- f ) VA @ VB @ OR %NUM ONLY? ;
+: BY-CALL ( what kinds -- ) VA 0 X, VB 1 X, SWAP CALL-W  1 NEW-R 0 MV, 2DONE VR PUSH-V ;
+: IMM?    ( v -- n -1 | 0 ) DUP WHERE @ 4 = IF CON @ DUP 1000 U< DUP 0= IF NIP THEN ELSE DROP 0 THEN ;
+: SURE?   ( edge -- f ) \ by 1, and VA is an integer that is not at this edge
+  VA @ AND 0= VA INT? AND VB IMM? IF 1 = ELSE 0 THEN AND ;
+VARIABLE OP                        \ the instruction
+VARIABLE RK                        \ kinds of the result, if we do not know it better
+: INT+-   ( what n edge code -- ) \ adds or subs with registers
+  OP !  DUP SURE? IF 1 OR 2 NEW-R  VA 1 IN-W  OP @ 6000400 + I2,            \ no overflow: a comparison before said so
+  ELSE DROP  VA 1 IN-W  VB IMM? IF A LSHIFT OP @ 6000000 + OR 9 -ROT I2, ELSE 9 SWAP VB 2 IN-W OP @ I3, THEN
+    VS JUMPS,  RK @ 1 NEW-R 9 BOX, THEN ENDS-VR ;
+: DBL2    ( what n code -- )
+  OP !  VA 0 IN-D VB 1 IN-D  RK @ %NUM = IF %D 3 NEW-R -ROT OP @ I3, ELSE 0 -ROT OP @ I3, RK @ 1 NEW-R 0 9E660000 I2, THEN ENDS-VR ;
+: PUT2    ( -- ) 2DONE VR PUSH-V ;
+: H+      2OPS BEGINS  NUMS? IF %NUM ELSE 307 THEN RK !  1 PATH ?DUP 0= IF ['] R+ VA @ %S = VB @ %S = OR IF %S ELSE RK @ THEN BY-CALL EXIT THEN
+  1 = IF ['] R+ 2 %BIG 2B000000 INT+- ELSE ['] R+ 2 1E602800 DBL2 THEN PUT2 ;   0 FOR: J+
+: H-      2OPS BEGINS  %NUM RK !  1 PATH ?DUP 0= IF ['] R- %NUM BY-CALL EXIT THEN
+  1 = IF ['] R- 2 %LOW 6B000000 INT+- ELSE ['] R- 2 1E603800 DBL2 THEN PUT2 ;   0 FOR: J-
+: ABOVE0? ( v -- f ) DUP WHERE @ 4 = IF CON @ 0 > ELSE DROP 0 THEN ;
+: INT*    VA 1 IN-W VB 2 IN-W 9 -ROT 9B207C00 I3,  EB29C13F , NE JUMPS,     \ smull x9,..; cmp x9,w9,sxtw
+  VA ABOVE0? VB ABOVE0? OR 0= IF 9 0 CMPI, EQ JUMPS, THEN  %NUM 1 NEW-R 9 BOX,  ['] R* 2 ENDS-VR ;       \ 0 may be -0, but not here
+: H*      2OPS BEGINS  %NUM RK !  2 PATH ?DUP 0= IF ['] R* %NUM BY-CALL EXIT THEN
+  1 = IF INT* ELSE ['] R* 2 1E600800 DBL2 THEN PUT2 ;   0 FOR: J*
+: H/      2OPS BEGINS  %NUM RK !  2 PATH 0= IF ['] R/ %NUM BY-CALL ELSE ['] R/ 2 1E601800 DBL2 PUT2 THEN ;   0 FOR: J/
+: H%      2OPS BEGINS  1 PATH 1 = 0=  VB WHERE @ 4 = VB ABOVE0? 0= AND OR IF 402 %NUM BY-CALL EXIT THEN
+  VA 1 IN-W VB 2 IN-W                                     ( a b )
+  OVER 0 CMPI, LT JUMPS,  VB ABOVE0? 0= IF DUP 0 CMPI, LE JUMPS, THEN
+  9 2PICK 2PICK 1AC00800 I3,  SWAP A LSHIFT 1B008000 OR 9 -ROT 9 -ROT I3,   \ udiv w9,a,b; msub w9,w9,b,a
+  %NUM 1 NEW-R 9 BOX,  402 2 ENDS-VR PUT2 ;   0 FOR: J%
+: ONE     ( -- ) 1 VB ! 4 VB WHERE ! 1 VB CON ! -1 VB CON 4 + ! 0 VB REG ! 0 VB PL ! ;
+: 1NUM    ( -- ) \ one value; a constant that is no integer goes to a register
+  1OP  VA WHERE @ 4 = VA INT? 0= AND IF XPOOL TAKE VA OVER X, VA REG ! 1 VA WHERE ! THEN  BEGINS ;
+: PUT1    ( -- ) 1DONE VR PUSH-V ;
+: STEP1   ( what edge code double -- ) 1NUM ONE %NUM RK !
+  VA @ %D = IF OP ! 2DROP DROP  VA 0 IN-D 1E6E1001 ,  %D 3 NEW-R SWAP 1 OP @ I3, ELSE DROP 1 -ROT INT+- THEN PUT1 ;
+: H++     B01 %BIG 2B000000 1E602800 STEP1 ;   0 FOR: J++
+: H--     C01 %LOW 6B000000 1E603800 STEP1 ;   0 FOR: J--
+: H-NEG   1NUM  VA @ %D = IF VA 0 IN-D %D 3 NEW-R SWAP 1E614000 I2, PUT1 EXIT THEN
+  VA 1 IN-W  DUP 0 CMPI, EQ JUMPS,  9 1F ROT 6B000000 I3, VS JUMPS,  %NUM 1 NEW-R 9 BOX,  2101 1 ENDS-VR PUT1 ;   0 FOR: JNEG
+: H-NUM   1NUM  VA @ %NUM ONLY? IF VA PUSH-V EXIT THEN
+  VA REG @ DUP F CMPX,  DUP 5 LSHIFT FA4E2002 OR , LO JUMPS,  %NUM 1 NEW-R SWAP MV,  2001 1 ENDS-VR PUT1 ;   0 FOR: JNUM    \ ccmp x,x14,#2,hs
+: H~      1NUM VA 1 AS-BITS  %INTS 2 NEW-R 1F ROT 2A200000 I3,  2201 1 ENDS-VR PUT1 ;   0 FOR: J~
+: MASK?   ( v -- f ) DUP WHERE @ 4 = SWAP INT? AND ;       \ an integer that we know
+: SMALL?  ( v -- f ) DUP MASK? IF CON @ 7FFFFFFF U< ELSE DROP 0 THEN ;
+: BIT-OP  ( what kinds code -- )
+  BEGINS  OP ! RK !  2 PATH 0= IF RK @ BY-CALL EXIT THEN
+  VA 1 AS-BITS VB 2 AS-BITS  RK @ 2 NEW-R -ROT OP @ I3,  2 ENDS-VR PUT2 ;
+: SHIFT   ( what code by-a-constant kinds -- ) \ the third adds how far
+  2OPS  VB MASK? VA @ %NUM AND 0<> AND IF RK ! NIP BEGINS  VA 1 AS-BITS RK @ 2 NEW-R SWAP ROT I2, 2 ENDS-VR PUT2
+  ELSE DROP DROP %INTS SWAP BIT-OP THEN ;
+: BY#     ( -- n ) SV# @ IF SV# @ 1- SV DUP MASK? IF CON @ 1F AND EXIT THEN DROP THEN 0 ;                \ how far is it, if we know
+: BY-KIND ( n -- kinds ) IF 1 ELSE %INTS THEN ;            \ from 1 on: neither the largest nor the smallest integer
+: H&      2OPS 502 VA SMALL? VB SMALL? OR BY-KIND 0A000000 BIT-OP ;   0 FOR: J&
+: H|      2OPS VA INT? VB MASK? AND VB CON @ 0= AND IF VA PUSH-V ELSE 602 %INTS 2A000000 BIT-OP THEN ;   0 FOR: J|
+: H^      2OPS 702 %INTS 4A000000 BIT-OP ;   0 FOR: J^
+: H<<     802 1AC02000 BY# DUP NEGATE 1F AND 10 LSHIFT 1F ROT - A LSHIFT OR 53000000 OR %INTS SHIFT ;   0 FOR: J<<
+: H>>     902 1AC02800 BY# DUP 10 LSHIFT 13007C00 OR SWAP BY-KIND SHIFT ;   0 FOR: J>>
+: H>>>    BY# ?DUP IF A02 1AC02400 ROT 10 LSHIFT 53007C00 OR 1 SHIFT EXIT THEN
+  2OPS BEGINS  2 PATH 0= IF A02 %NUM BY-CALL EXIT THEN     \ from 2^31 on it is a double
+  VA 1 AS-BITS VB 2 AS-BITS 9 -ROT 1AC02400 I3,  9 0 CMPI, LT JUMPS,  %NUM 1 NEW-R 9 BOX,  A02 2 ENDS-VR PUT2 ;   0 FOR: J>>>
+
+\ --- comparisons leave a condition, the next word jumps on it ---
+: CC!     ( condition -- ) CC !  0 FIX-L ! ;
+: FIXES   ( condition -- ) \ of two integers: a < b, so a is not the largest one
+  NOW @ @ IF DROP EXIT THEN  DUP LT = OVER LE = VB SMALL? AND OR IF DROP %BIG ELSE
+    DUP GT = SWAP GE = VB SMALL? AND OR IF %LOW ELSE EXIT THEN THEN FIX-K !  VA PL @ FIX-L ! ;
+: COMPARE ( what condition -- )
+  BEGINS  1 PATH ?DUP 0= IF VA 0 X, VB 1 X, SWAP CALL-W DUP FLAGS, 2DONE CC! EXIT THEN
+  1 = IF VA 1 IN-W VB IMM? IF CMPI, ELSE VB 2 IN-W CMPW, THEN  DUP CC! DUP FIXES
+  ELSE VA 0 IN-D VB 1 IN-D  2PICK DUP LT = SWAP LE = OR IF SWAP ROT 7 XOR -ROT THEN                      \ b > a: NaN gives false
+    0 -ROT 1E602000 I3,  DUP CC! THEN
+  2 SWAP 4 SWAP ENDS-AS 2DONE ;
+: H<      2OPS ['] RLT LT COMPARE ;   0 FOR: J<    : H> 2OPS ['] RGT GT COMPARE ;   0 FOR: J>
+: H<=     2OPS ['] R<= LE COMPARE ;   0 FOR: J<=   : H>= 2OPS ['] R>= GE COMPARE ;   0 FOR: J>=
+: NIL?,   ( v -- ) 9 SWAP 1 IN-X D360FC00 I2,  11002129 , 9 1 CMPI, ;       \ add w9,w9,#8: undefined 0, null 1
+: H===    2OPS  VA @ 307 AND 0= VB @ 307 AND 0= OR IF VA 0 IN-X VB 1 IN-X CMPX, 2DONE EQ CC! ELSE ['] R=== EQ COMPARE THEN ;   0 FOR: J===
+: H==     2OPS  VB @ %NIL = IF VA ELSE VA @ %NIL = IF VB ELSE ['] R== EQ COMPARE EXIT THEN THEN NIL?, 2DONE LS CC! ;   0 FOR: J==
+: H-NULL? 1OP VA NIL?, VA PUSH-V LS CC! ;   0 FOR: JNULLISH?
+: H-UNDEF? 1OP VA 1 IN-X HI, 8 IS, VA PUSH-V EQ CC! ;   0 FOR: JUNDEF?
+: PUSH-F  ( n -- ) FC# @ 7 = IF F-REAL THEN  FC# @ 4 * FC + ! 1 FC# +! ;    \ a constant for Forth
+: H-TRUTH 1OP
+  VA WHERE @ 4 = IF VA CON DUP @ SWAP 4 + @ TRUTH PUSH-F EXIT THEN
+  VA @ %O = IF 1DONE -1 PUSH-F EXIT THEN
+  VA @ %D = IF 0 VA 0 IN-D 1E60C000 I2, 1E602008 , 1DONE GT CC! EXIT THEN   \ fabs d0,d; fcmp d0,#0.0: NaN is false, too
+  VA @ 311 ONLY? IF VA REG @ 0 CMPI, 1DONE NE CC! EXIT THEN
+  BEGINS  VA REG @ DUP HI, 6 IS, 3A411924 , NE JUMPS,  0 CMPI,              \ a boolean or, ccmn w9,#1,#4,ne, an integer
+  ['] RTRUE 1 4 NE ENDS-AS 1DONE NE CC! ;   0 FOR: JTRUTH
+: FLAG-CC ( -- ) CC @ 0< IF 710002DF , B84046F6 , NE CC! THEN ;             \ a flag on Forth's stack: cmp w22,#0; ldr w22,[x23],#4
+: CC-FLAG ( -- ) CC @ 0< 0= IF B81FCEF6 , CC @ 1 XOR C LSHIFT 5A9F03F6 OR ,  -1 CC! THEN ;               \ csetm w22,condition
+: H-BOOL  FC# @ IF ROOMY C1 1 AND %BOOL 0 PUSH-C EXIT THEN  CC @ 0< IF ANY-WORD EXIT THEN
+  XPOOL FREE# 2 < IF FLUSH THEN  CC @ 1 XOR C LSHIFT 9A9F07E9 OR ,          \ cset x9,condition
+  %BO 1 NEW-R DUP 0 %BOOL MOVX, DUP 9 AA000000 I3,  VR PUSH-V -1 CC! ;   0 FOR: JBOOL
+: H-0=    FC# @ IF C1 0= PUSH-F ELSE FLAG-CC CC @ 1 XOR CC! THEN ;   0 FOR: 0=
+: H-=     FC# @ 0= IF ANY-WORD EXIT THEN  9 C1 MOVW, 16 9 CMPW, B84046F6 , EQ CC! ;   0 FOR: =
+: H-DUP   F-REAL B81FCEF6 , ;   0 FOR: DUP                 \ in front of n =
+: H-DROPF FC# @ IF C1 DROP ELSE B84046F6 , THEN ;   0 FOR: DROP
+
+\ --- values from here to there ---
+VARIABLE LN                        \ a local
+: H-INT   C1 -1 0 PUSH-C ;   1 FOR: JINT
+: H-CONST C1 DUP V@ ROT PUSH-C ;   1 FOR: JCONST
+: H-UNDEF 0 %UNDEF 0 PUSH-C ;   0 FOR: JUNDEF   : H-HOLE 0 %HOLE 0 PUSH-C ;   0 FOR: JHOLE
+: H@      C1 DUP LOCAL-K @ 5 0 VR IS  1+ VR PL !  VR PUSH-V ;   1 FOR: LOCAL@
+: NO-COPIES ( -- ) \ LN changes: who is still in the frame gets a register
+  SV# @ FOR R@ 1- SV DUP PL @ LN @ 1+ = IF DUP LOADED 0 SWAP PL ! ELSE DROP THEN NEXT  LN @ 1+ LOSE-L ;
+: H!      C1 LN !  ROOMY VA POP-V NO-COPIES VA LOADED      \ into the frame at once: what a register has is only a copy
+  VA WHERE @ 3 = IF VA REG @ 1C LN @ 8 * STD, ELSE
+    VA WHERE @ 2 = LN @ LOCAL-K @ %INTS ONLY? AND IF VA REG @ 1C LN @ 8 * STW,                           \ its other half is right already
+    ELSE VA 9 IN-X 1C LN @ 8 * STX, THEN THEN
+  VA @ LN @ LOCAL-K !  VA IN-R? IF LN @ 1+ VA REG @ HOLD !  VA WHERE @ 2 = VA REG @ RAW ! THEN  VA FREED ;   1 FOR: LOCAL!
+: DROPS   ( -- ) SV# @ IF -1 SV# +!  SV# @ SV DUP WHERE @ IF FREED EXIT THEN DROP THEN D100235A , ;      \ sub x26,x26,#8
+: H-DROP  DROPS ;   0 FOR: JDROP   : H-2DROP DROPS DROPS ;   0 FOR: J2DROP
+: B-A     ( -- ) ROOMY VB POP-V VA POP-V ;
+: H-JDUP  ROOMY VA POP-V VA COPY VA PUSH-V ;   0 FOR: JDUP
+: H-SWAP  B-A VB PUSH-V VA PUSH-V ;   0 FOR: JSWAP
+: H-OVER  B-A VA COPY VB PUSH-V VA PUSH-V ;   0 FOR: JOVER
+: H-2DUP  B-A VA COPY VB COPY VA PUSH-V VB PUSH-V ;   0 FOR: J2DUP
+: H-NIP   B-A VA FREED VB PUSH-V ;   0 FOR: JNIP
+: H-ROT   ROOMY VC POP-V VB POP-V VA POP-V VB PUSH-V VC PUSH-V VA PUSH-V ;   0 FOR: JROT
+: H-UNROT ROOMY VC POP-V VB POP-V VA POP-V VC PUSH-V VA PUSH-V VB PUSH-V ;   0 FOR: JUNROT
+: NO-HOLE ( what -- ) \ key -> ; throws if the value is one
+  C1 IC !  VA @ %H AND IF BEGINS  VA 1 IN-X HI, 9 IS, EQ JUMPS,  1 0 0 ENDS-AS
+    VA @ 37F AND VA !  VA PL @ ?DUP IF 1- LOCAL-K DUP @ 37F AND SWAP ! THEN ELSE DROP 0 IC ! THEN ;
+: H-HOLE? 1OP 2409 NO-HOLE VA PUSH-V ;   1 FOR: JHOLE?   : H-HOLE!? 1OP 2509 NO-HOLE 1DONE ;   1 FOR: JHOLE!?
+
+\ --- variables that other functions use, too ---
+: IN-MINE ( slot -- ) 9 1C ROT 8 * LDW, 9 9 ADDR, ;        \ X9: the environment there
+: IN-OUTER ( level -- ) 9 1C 0 LDW, 9 9 ADDR, 9 9 18 LDW, 9 9 ADDR,  FOR 9 9 4 LDW, 9 9 ADDR, NEXT ;
+: FAR?    ( -- f ) FC# @ 2 - 4 * FC + @ 7FF8 U< 0= ;       \ no instruction has room for it
+: LOAD9   ( off -- ) %ANY 1 NEW-R 9 ROT LDX, VR PUSH-V ;
+: STORE9  ( off -- ) >R  VA WHERE @ 3 = IF VA REG @ 9 R> STD, ELSE VA 1 IN-X 9 R> STX, THEN 1DONE ;
+: H-VAR@  FAR? IF ANY-WORD EXIT THEN  ROOMY C2 IN-MINE LOAD9 ;   2 FOR: JVAR@
+: H-VAR!  FAR? IF ANY-WORD EXIT THEN  1OP C2 IN-MINE STORE9 ;   2 FOR: JVAR!
+: H-FREE@ FAR? IF ANY-WORD EXIT THEN  ROOMY C2 IN-OUTER LOAD9 ;   2 FOR: JFREE@
+: H-FREE! FAR? IF ANY-WORD EXIT THEN  1OP C2 IN-OUTER STORE9 ;   2 FOR: JFREE!
+
+\ --- properties. X10: the object, X11: near what the place remembers, see >IC in jsval.fth ---
+: ?OBJ    ( v -- ) DUP 3 IN-X  SWAP @ %O = 0= IF DUP HI, 2 IS, NE JUMPS, THEN  A SWAP ADDR, ;
+: IC@,    ( t offset -- ) IC @ FFF AND + B SWAP LDW, ;
+: SHAPE,  ( v -- ) \ is it an object with the property in itself, as last time? Then X0: where
+  ?OBJ  9 A 4 LDW,  B IC @ ADRP,  0 1C IC@,  9 0 CMPW, NE JUMPS,  0 8 IC@, ;
+: GET,    ( -- ) \ VA -> VR
+  BEGINS  VA @ %O AND IF VA SHAPE,  %ANY 1 NEW-R A 0 F8606800 I3, ['] RGET 1 ENDS-VR
+  ELSE VA 0 X, 11 IC @ MOVW, 0 IC ! ['] RGET CALL-W %ANY 1 NEW-R 0 MV, THEN ;
+: H-GET   C1 IC !  1OP GET, PUT1 ;   1 FOR: JGET
+: H-GETM  C1 IC !  1OP GET, DONE VR PUSH-V VA PUSH-V ;   1 FOR: JGETM      \ the method, and the object stays
+: FROM,   ( v x-code -- reg code ) \ to store: what register, and str x or d
+  OVER WHERE @ 3 = IF 4000000 OR SWAP REG @ SWAP ELSE SWAP 2 IN-X SWAP THEN ;
+: H-SET   C1 IC !  2OPS BEGINS  VA SHAPE,  VB F8206800 FROM, >R A 0 R> I3,  ['] RSET 2 0 0 ENDS-AS 1DONE VB PUSH-V ;   1 FOR: JSET
+: NOW?    ( -- ) \ has nothing changed since? X11 is the place
+  B IC @ ADRP,  0 10 IC@,  2 1D 8 LDW,  0 2 CMPW, NE JUMPS, ;
+: H-GLOBAL@ C1 IC !  ROOMY BEGINS NOW?  0 C IC@,  %ANY 1 NEW-R DUP 14 0 F8606800 I3,  HI, 9 IS, EQ JUMPS,  1708 0 ENDS-VR  37F VR ! VR PUSH-V ;
+  1 FOR: JGLOBAL@
+: H-GLOBAL! C1 IC !  1OP BEGINS NOW?  0 8 IC@,  0 0 CMPI, EQ JUMPS,  0 C IC@,  VA F8206800 FROM, >R 14 0 R> I3,
+  1F09 1 0 0 ENDS-AS DONE VA PUSH-V ;   1 FOR: JGLOBAL!
+
+\ --- elements ---
+: INDEX,  ( v -- r ) \ a double may be one, too: fcvtzs w1,d; scvtf d1,w1; fcmp d,d1
+  DUP @ %D = IF 0 IN-D  1 OVER 1E780000 I2,  1 1 W>D,  0 SWAP 1 1E602000 I3, NE JUMPS,  1 ELSE 1 IN-W THEN ;
+: ELEMENT, ( -- ) \ VA[VB]: X11 + 8 is its place
+  VB INDEX,  VA ?OBJ  B A C LDW, B B ADDR,  0 B 4 LDW,  DUP 0 CMPW, HS JUMPS,  B B ROT 8B204C00 I3, ; \ add x11,x11,w,uxtw #3
+: NUMBER? ( v -- f ) @ %NUM AND 0<> ;
+: H-AT    2OPS  VB NUMBER? VA @ %O AND AND 0= IF ['] RAT 37F BY-CALL EXIT THEN
+  BEGINS ELEMENT,  37F 1 NEW-R DUP B 8 LDX,  HI, 9 IS, EQ JUMPS,  ['] RAT 2 ENDS-VR PUT2 ;   0 FOR: JAT
+: H-AT!   ROOMY VC POP-V VB POP-V VA POP-V  VC LOADED VB LOADED VA LOADED  BEGINS
+  VB NUMBER? VA @ %O AND AND IF ELEMENT,
+    2 B 0 LDW, 2 0 CMPI, LT JUMPS,                         \ frozen
+    9 B 8 LDX, 9 HI, 9 IS, EQ JUMPS,                       \ a hole: there may be a setter
+    VC WHERE @ 3 = IF VC REG @ B 8 STD, ELSE VC 2 IN-X B 8 STX, THEN
+  ELSE B% NOW @ LINK, THEN  1D03 3 0 0 ENDS-AS  2DONE VC PUSH-V ;   0 FOR: JAT!
+
+\ --- calls ---
+: H-CALL  C1 F-REAL FLUSH  DUP PUSH-F,  SV# @ OVER 2 + - 0 MAX SV# !  DROP ['] JCALL BL, LOSE  %ANY 0 0 VR IS VR PUSH-V ;   1 FOR: JCALL
+: H-ENTER \ how many on Forth's stack: the frame, if it is as many as declared. Else JENTER does it
+  C1 DUP @ DUP FF0 8 / U< 0= IF DROP PUSH-F ANY-WORD EXIT THEN                                      ( info params )
+  BEGINS  16 OVER CMPI, NE JUMPS,  B84046F6 ,             \ ldr w22,[x23],#4
+  CB140389 , 9 9 BOX,                                     \ sub x9,x28,x20: the caller's frame, an integer
+  DUP 8 * 10 + A LSHIFT D100035C OR ,  F8008749 ,         \ sub x28,x26,#n; str x9,[x26],#8
+  3 + N-LOCALS @ SWAP - DUP IF A 0 %UNDEF MOVX, THEN
+  DUP 11 U< IF DUP 1 RSHIFT FOR A8812B4A , NEXT 1 AND IF F800874A , THEN    \ stp x10,x10,[x26],#16; str x10,[x26],#8
+  ELSE 9 SWAP MOVW, F800874A , 71000529 , HERE 8 - NE BC% OR TO, THEN       \ subs w9,w9,#1
+  9 DEPTH# @ 4 + 8 * MOVW, 8B090349 ,                     \ add x9,x26,x9: so far may it grow
+  A 1D 0 LDW, B 1D 4 LDW, B B ADDR,  9 B CMPX,            ( info )
+  NOW @ >R BEGINS  HI JUMPS,  B 1D C LDW, B B ADDR,  18 B CMPX, LO JUMPS,  1B20 0 0 0 ENDS-AS
+  BEGINS  7100054A , A 1D 0 STW, LE JUMPS,  2320 0 0 0 ENDS-AS              \ subs w10,w10,#1
+  R> NOW ! IC ! 0 0 7 0 ENDS-AS  0 LIMITS? ! ;   1 FOR: JENTER
+: H-SAFE  ROOMY BEGINS  0 1D 0 LDW, 71000400 , 0 1D 0 STW, LE JUMPS,  2320 0 0 0 ENDS-AS ;   0 FOR: JSAFE
+: NOTHING ( -- ) 0 SV# ! 0 FC# ! -1 CC! USES 100 ERASE LOSE ;
+: H-RET   1OP  VA 0 IN-X 1C 0 STX,  1 1C C1 4 * LDW,  9100239A , 1C 1 ADDR,  NOTHING ;   1 FOR: JRET     \ add x26,x28,#8
+: H-EXIT  F-REAL FLUSH B840471E , D65F03C0 ,  NOTHING 1 DEAD ! ;   0 FOR: EXIT                           \ ldr w30,[x24],#4; ret
+
+\ --- jumps and their targets ---
+VARIABLE IP
+: LABEL   ( off -- a ) 2* LABELS0 + ;
+: KINDS   ( label -- a|0 ) 4 + @ -4 AND ;
+: OPERAND ( -- n ) IP @ CELLS0 + @ 4 IP +! ;
+: MERGE   ( label -- ) \ our kinds of locals to those of all others who come there. If the code there is made already, once more
+  DUP KINDS ?DUP 0= IF
+    KINDS> @ N-LOCALS @ 4 * + KINDS1 U> IF ANYS ELSE KINDS> @ DUP N-LOCALS @ 4 * + KINDS> !  LOCALS OVER N-LOCALS @ 4 * BYTES THEN
+    OVER 4 + @ OR OVER 4 + !  4 + @ 1 AND IF 1 CHANGED ! THEN EXIT THEN                                  ( label kinds )
+  N-LOCALS @ FOR  R@ 1- LOCAL-K @ OVER R@ 1- 4 * + 2DUP @ OR OVER @ OVER = IF DROP 2DROP ELSE            ( label kinds k a new )
+    SWAP ! DROP  OVER 4 + @ 1 AND IF 1 CHANGED ! THEN THEN NEXT 2DROP ;
+: READY   ( -- ) F-REAL FLUSH LIMITS, ;                    \ for a jump. This changes no flags
+: GOES    ( off code -- )
+  SWAP LABEL DUP MERGE  DUP 4 + @ 1 AND IF @ SWAP TO, ELSE LINK, THEN ;
+: H-BRANCH OPERAND CC-FLAG READY B% GOES  NOTHING 1 DEAD ! ;   0 FOR: BRANCH
+: H-0BRANCH OPERAND  FC# @ IF C1 IF DROP ELSE READY B% GOES NOTHING 1 DEAD ! THEN EXIT THEN
+  FLAG-CC READY  CC @ 1 XOR BC% OR GOES
+  FIX-L @ ?DUP IF 1- LOCAL-K DUP @ FIX-K @ -1 XOR AND SWAP ! THEN  -1 CC! ;   0 FOR: 0BRANCH
+: H-LIT   OPERAND PUSH-F ;   0 FOR: LIT
+: PLACE   ( label -- ) \ here
+  DUP 4 + @ 2 AND 0= IF DROP EXIT THEN
+  DEAD @ IF DUP KINDS 0= IF DROP EXIT THEN ELSE CC-FLAG READY DUP MERGE THEN
+  NOTHING 1 LIMITS? !  DUP @ LAND  HERE OVER !  1 OVER 4 + DUP @ ROT OR SWAP !
+  KINDS LOCALS N-LOCALS @ 4 * BYTES  0 DEAD ! ;
+
+\ --- a function ---
+VARIABLE END                       \ of its cells
+: EATS-CC? ( xt -- f ) DUP ['] 0= = OVER ['] 0BRANCH = OR SWAP ['] JBOOL = OR ;
+: OPERAND? ( xt -- f ) DUP ['] LIT = OVER ['] BRANCH = OR SWAP ['] 0BRANCH = OR ;
+: SCAN    ( -- ) \ where are labels?
+  LABELS0 END @ 2* 8 + ERASE  0 IP ! BEGIN IP @ END @ U< WHILE
+    OPERAND DUP OPERAND? IF OPERAND SWAP ['] LIT = IF DROP ELSE W0 @ - DUP IP @ 4 - CELLS0 + !  2 SWAP LABEL 4 + ! THEN ELSE DROP THEN REPEAT ;
+: CELL    ( xt -- ) \ one word
+  DUP EATS-CC? 0= IF CC-FLAG THEN  DUP THIS !  FIND-H DUP 4 + @ ?DUP IF SWAP 8 + @ FC# @ > 0= IF EXECUTE EXIT THEN THEN DROP ANY-WORD ;
+: PASS    ( -- )
+  W0 @ DP !  5 , B81FCF1E ,                                \ str w30,[x24,#-4]!
+  NOTHING  0 DEAD ! 0 CHANGED ! 0 IP ! 0 HELD# ! COLD0 COLD> !  0 N-LOCALS @ ANYS!
+  BEGIN IP @ END @ U< WHILE
+    MORE-ROOM?  IP @ LABEL PLACE  OPERAND DEAD @ IF OPERAND? IF OPERAND DROP THEN ELSE CELL  DEAD @ IF COLDS THEN THEN REPEAT
+  END @ LABEL PLACE DEAD @ 0= IF H-EXIT THEN  COLDS ;
+: AGAIN-FROM-0 ( -- ) 0 BEGIN DUP END @ U< WHILE 0 OVER LABEL !  DUP LABEL 4 + DUP @ -2 AND SWAP !  4 + REPEAT DROP ;
+: ALL-THERE? ( -- ) 0 BEGIN DUP END @ U< WHILE DUP LABEL DUP @ 0<> SWAP 4 + @ 1 AND 0= AND IF S" JS: a jump to nowhere" ERROR THEN 4 + REPEAT DROP ;
+: ARM     ( -- ) \ what END-CELLS does for a word that starts at W0
+  AT-OFF DUP CELLS#MAX U< 0= SLOT# @ LOCALS# U< 0= OR IF DROP SEMIS EXECUTE EXIT THEN
+  END !  W0 @ CELLS0 END @ BYTES  SLOT# @ N-LOCALS !  KINDS0 KINDS> !  LOCALS# FOR %ANY R@ 1- 4 * ANYS + ! NEXT  SCAN
+  0 BEGIN PASS CHANGED @ WHILE AGAIN-FROM-0
+    1+ DUP 6 = IF KINDS0 BEGIN DUP KINDS> @ U< WHILE %ANY OVER ! 4 + REPEAT DROP THEN REPEAT DROP         \ enough: nothing is known
+  ALL-THERE?  W0 @ HERE SYNC ;
+' ARM 'TRANSLATE !
+: JS-ARM  ;                        \ nothing between this one and jsgen.fth is found from now on
+S" JS-ARM" FIND !
