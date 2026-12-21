@@ -166,20 +166,19 @@ VARIABLE TOPMOST   VARIABLE LOWEST
   2000 BUDGET !  0 M-DEPTH !  0 LEVEL# !  0 #FLOATS !  0 #UNSET !  0 #WAITS !  0 #DECOS !  0 APART !  0 HIGH-IS !  0 #ABS !  400 200 * BUDGET !
   RUNS# 2* 28 * BORROW RUNS !  FRESH-LINE
   1 #NODES @ WALK-NODES  END-LINE SETTLE  PLACE-ALL ;
-VARIABLE LISTS                     \ records to paint start here
 VARIABLE PAPER                     \ the node whose background is that of the whole page, or -1: white
 : FIND-PAPER ( -- ) \ <html> or <body>
   -1 PAPER !  0 BEGIN 1+ DUP #NODES @ < WHILE
     DUP TAG-OF IN{ html body } IF DUP STYLE-OF DUP .BACK + @ FE000000 U< SWAP .IMAGE + W@ OR IF PAPER ! EXIT THEN  DUP TAG-OF T body = IF DROP EXIT THEN THEN REPEAT DROP ;
 : LAYOUT   ( css-width -- )
-  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH DUP FULL = 0= AND THROW                        \ no more room: the page ends there
+  GIVE-WAY  0 PAINT-END !  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH DUP FULL = 0= AND THROW                        \ no more room: the page ends there
   Y @ FLOW-H @ ?DUP IF NIP THEN PAGE-END !  0 #STUCK !  0 NOTES !
   BOXES @ ?DUP IF LAID> @ SWAP - 14 / 14 * BOXES @ + LAID> !
     BOXES @ BEGIN DUP LAID> @ < WHILE DUP KIND-OF 4 = IF 1 OVER 3 + C! THEN 14 + REPEAT DROP
     WEB-END -4 AND ROOF !  LAID> @ >R  ['] LAY-OUT CATCH ?DUP IF  DUP FULL = 0= AND THROW     \ no room to sort them? As they are
       R@ LAID> !  0 NOTES !  0 SORT? !  0 #STUCK !  WEB-END -4 AND ROOF !  ['] LAY-OUT CATCH DROP THEN  R> DROP
   ELSE TREE-END DUP LAID> ! DUP BOXES ! CHUNKS ! 0 #CHUNKS ! THEN
-  LAID> @ LISTS !  BOXES @ TREE-END = IF -1 PAPER ! ELSE FIND-PAPER THEN ;
+  LAID> @ LISTS !  WEB-END -4 AND PAINT-END !  BOXES @ TREE-END = IF -1 PAPER ! ELSE FIND-PAPER THEN ;
 : FOR-BOXES ( xt -- ) \ xt ( rec -- )
   >R BOXES @ BEGIN DUP CHUNKS @ < WHILE DUP R@ EXECUTE 14 + REPEAT DROP R> DROP ;
 : .BOX     ( rec -- )
@@ -321,8 +320,11 @@ VARIABLE NOW-CUT
     DUP 8 + @ LAST-Y @ <  OVER C + @ FIRST-Y @ > AND  OVER 12 + W@ OVER# @ = AND IF
       DUP 10 + @ CUT-TO IF DUP 4 + @ OVER @ BEGIN 2DUP > WHILE DUP PAINT-REC 14 + REPEAT 2DROP THEN THEN
     14 + SWAP 1- SWAP REPEAT 2DROP ;
-: PAINT-LIST ( y h -- a n )
-  OVER + LAST-Y !  FIRST-Y !  LISTS @ DUP LAID> ! 20 - PAINT> !  0 #PAINT !  WEB-END -4 AND ROOF !  -1 LAST-NODE !
+CREATE BLANK-PAGE 20 ALLOT
+: PAINT-LIST ( y h -- a n ) \ only white, if this tree is not laid out
+  PAINT-END @ 0= IF BLANK-PAGE LAID> !  BLANK-PAGE 20 - PAINT> !  0 #PAINT !  BLANK-PAGE 40 + ROOF !
+    >R >R 0 R> 4000 R> FFFFFF 1 OUT,  BLANK-PAGE #PAINT @ EXIT THEN
+  OVER + LAST-Y !  FIRST-Y !  LISTS @ DUP LAID> ! 20 - PAINT> !  0 #PAINT !  PAINT-END @ ROOF !  -1 LAST-NODE !
   ['] PAINT-ALL CATCH DUP FULL = 0= AND THROW  LISTS @ #PAINT @ ;
 : STUCK-AT ( i -- y h ) \ where it is on the page now. To paint it take STUCK-BY from y, and put its number into OVER#
   DUP STUCK >R  R@ 4 + @  R@ 8 + @  R> @ 2 < IF WINDOW-H MIN SWAP 0 MAX SWAP THEN  OVER - 0 MAX  ROT STUCK-BY ROT + SWAP ;

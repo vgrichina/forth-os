@@ -7,7 +7,7 @@ W=build/page; mkdir -p $W/sys
 sed '/^\\ --- a system saved/,$d' forth/fat.fth > $W/sys/fat.fth                      # no SAVE here
 sed '/^\\ mov edx,ebx; pop eax/,/RELEASE ;/d' disk/sys/write.fth > $W/sys/write.fth   # SECTOR! is in disk.fth
 node tools/cross.js build/js.img $(for f in core boot js lang; do echo forth/$f.fth; done) \
-  web-os/host.fth forth/text.fth forth/font.fth web-os/screen.fth forth/console.fth web-os/ticks.fth \
+  web-os/host.fth forth/text.fth forth/font.fth web-os/screen.fth forth/console.fth web-os/ticks.fth web-os/tasks.fth \
   forth/room.fth forth/source.fth web-os/disk.fth $W/sys/fat.fth web-os/start.fth
 # of the phone's forth/gpu.fth: numbers, memory and images; the cube
 parts() { for p; do sed -n "$p" forth/gpu.fth; done; }
