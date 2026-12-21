@@ -458,7 +458,11 @@ VARIABLE LN                        \ a local
   BEGINS  VA @ %O AND IF VA SHAPE,  %ANY 1 NEW-R A 0 F8606800 I3, ['] RGET 1 ENDS-VR
   ELSE VA 0 X, 11 IC @ MOVW, 0 IC ! ['] RGET CALL-W %ANY 1 NEW-R 0 MV, THEN ;
 : H-GET   C1 IC !  1OP GET, PUT1 ;   1 FOR: JGET
-: H-GETM  C1 IC !  1OP GET, DONE VR PUSH-V VA PUSH-V ;   1 FOR: JGETM      \ the method, and the object stays
+: PROTO,  ( -- ) \ a method: in a prototype, as last time, if no prototype has changed since
+  VA ?OBJ  9 A 4 LDW,  B IC @ ADRP,  0 4 IC@,  9 0 CMPW, NE JUMPS,  0 8 IC@, 0 0 CMPI, GE JUMPS,
+  0 10 IC@,  2 1D 8 LDW,  0 2 CMPW, NE JUMPS,  0 C IC@,  %ANY 1 NEW-R 14 0 F8606800 I3, ;
+: H-GETM  C1 IC !  1OP  VA @ %O AND IF BEGINS PROTO, ['] RGET 1 ENDS-VR ELSE GET, THEN
+  DONE VR PUSH-V VA PUSH-V ;   1 FOR: JGETM      \ the method, and the object stays
 : FROM,   ( v x-code -- reg code ) \ to store: what register, and str x or d
   OVER WHERE @ 3 = IF 4000000 OR SWAP REG @ SWAP ELSE SWAP 2 IN-X SWAP THEN ;
 : H-SET   C1 IC !  2OPS BEGINS  VA SHAPE,  VB F8206800 FROM, >R A 0 R> I3,  ['] RSET 2 0 0 ENDS-AS 1DONE VB PUSH-V ;   1 FOR: JSET
@@ -475,14 +479,26 @@ VARIABLE LN                        \ a local
 : ELEMENT, ( -- ) \ VA[VB]: X11 + 8 is its place
   VB INDEX,  VA ?OBJ  B A C LDW, B B ADDR,  0 B 4 LDW,  DUP 0 CMPW, HS JUMPS,  B B ROT 8B204C00 I3, ; \ add x11,x11,w,uxtw #3
 : NUMBER? ( v -- f ) @ %NUM AND 0<> ;
+\ typed arrays: if a parameter was one at the first call, its elements come first. X11: where the numbers are
+1F9C00 CONSTANT EXAMPLES          \ for each slot: 7 Float32Array, 8 Float64Array, else 0
+: TYPED   ( v -- 0|7|8 ) PL @ ?DUP IF 1- 400 MIN EXAMPLES + C@ ELSE 0 THEN ;
+: TYPED,  ( kind -- r ) \ the index
+  VB INDEX,  VA ?OBJ  39400149 , 9 1E CMPI, NE JUMPS,       \ ldrb w9,[x10]: is it one at all?
+  9 A 18 LDW, 9 ROT CMPI, NE JUMPS,  9 A 10 LDW, DUP 9 CMPW, HS JUMPS,  B A 14 LDW, B B ADDR, ;
+: T@,     ( kind -- ) \ the element to VR, a NaN with a payload to the slow word
+  DUP TYPED, SWAP 7 = IF 0 B ROT BC605800 I3, 0 0 1E22C000 I2, ELSE 0 B ROT FC605800 I3, THEN
+  1E602000 , VS JUMPS,  %ANY 1 NEW-R 0 9E660000 I2, ;   \ fcmp d0,d0
+: T!,     ( kind -- ) \ VC to it. Not frozen: a typed array with elements cannot be. The length at 10 is what it has now
+  DUP TYPED, VC 0 IN-D  2PICK 7 = IF 0 SWAP 1E624000 I2, 0 B ROT BC205800 I3, DROP ELSE B ROT FC205800 I3, DROP THEN ;
 : H-AT    2OPS  VB NUMBER? VA @ %O AND AND 0= IF ['] RAT 37F BY-CALL EXIT THEN
-  BEGINS ELEMENT,  37F 1 NEW-R DUP B 8 LDX,  HI, 9 IS, EQ JUMPS,  ['] RAT 2 ENDS-VR PUT2 ;   0 FOR: JAT
+  BEGINS VA TYPED ?DUP IF T@, ELSE ELEMENT,  37F 1 NEW-R DUP B 8 LDX,  HI, 9 IS, EQ JUMPS, THEN  ['] RAT 2 ENDS-VR PUT2 ;   0 FOR: JAT
 : H-AT!   ROOMY VC POP-V VB POP-V VA POP-V  VC LOADED VB LOADED VA LOADED  BEGINS
+  VB NUMBER? VA @ %O AND AND VA TYPED AND IF VA TYPED T!, ELSE
   VB NUMBER? VA @ %O AND AND IF ELEMENT,
     2 B 0 LDW, 2 0 CMPI, LT JUMPS,                         \ frozen
     9 B 8 LDX, 9 HI, 9 IS, EQ JUMPS,                       \ a hole: there may be a setter
     VC WHERE @ 3 = IF VC REG @ B 8 STD, ELSE VC 2 IN-X B 8 STX, THEN
-  ELSE B% NOW @ LINK, THEN  1D03 3 0 0 ENDS-AS  2DONE VC PUSH-V ;   0 FOR: JAT!
+  ELSE B% NOW @ LINK, THEN THEN  1D03 3 0 0 ENDS-AS  2DONE VC PUSH-V ;   0 FOR: JAT!
 
 \ --- calls ---
 : H-CALL  C1 F-REAL FLUSH  DUP PUSH-F,  SV# @ OVER 2 + - 0 MAX SV# !  DROP ['] JCALL BL, LOSE  %ANY 0 0 VR IS VR PUSH-V ;   1 FOR: JCALL
@@ -548,6 +564,8 @@ VARIABLE END                       \ of its cells
 : ALL-THERE? ( -- ) 0 BEGIN DUP END @ U< WHILE DUP LABEL DUP @ 0<> SWAP 4 + @ 1 AND 0= AND IF S" JS: a jump to nowhere" ERROR THEN 4 + REPEAT DROP ;
 : ARM     ( -- ) \ what END-CELLS does for a word that starts at W0
   AT-OFF DUP CELLS#MAX U< 0= SLOT# @ LOCALS# U< 0= OR IF DROP SEMIS EXECUTE EXIT THEN
+  EXAMPLES 400 ERASE  FN-INFO @ EXAMPLE# @ MIN 0 MAX 3FD MIN FOR  R@ 1- 8 * EXAMPLE @ +  DUP 4 + @ -2 = IF
+    @ DUP C@ 1E = IF 18 + @ DUP 7 = OVER 8 = OR IF R@ 1+ EXAMPLES + C! ELSE DROP THEN ELSE DROP THEN ELSE DROP THEN NEXT
   END !  W0 @ CELLS0 END @ BYTES  SLOT# @ N-LOCALS !  KINDS0 KINDS> !  LOCALS# FOR %ANY R@ 1- 4 * ANYS + ! NEXT  SCAN
   0 BEGIN PASS CHANGED @ WHILE AGAIN-FROM-0
     1+ DUP 6 = IF KINDS0 BEGIN DUP KINDS> @ U< WHILE %ANY OVER ! 4 + REPEAT DROP THEN REPEAT DROP         \ enough: nothing is known
