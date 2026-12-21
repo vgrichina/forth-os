@@ -66,20 +66,22 @@ VARIABLE HOLES#                              \ places on the glass without one
   FIND-TILE  DUP IF DUP .STALE @ 0= IF DROP EXIT THEN ELSE DROP SPARE THEN
   DUP IF TIME? IF PAINT-TILE EXIT THEN -1 MORE ! THEN  DROP ;
 : ?HOLE    ( -- ) ON-GLASS? IF FIND-TILE 0= IF 1 HOLES# +! THEN THEN ;
+VARIABLE OVER-ZOOM   VARIABLE OVER-PAGE   VARIABLE OVER-X       \ of what is the picture of all that stays on the glass; 0: none
 : REPAINT  ( y h -- )                        \ this strip of the page has changed; the old one is shown meanwhile
-  TILE-H ROWS-IN #TILES FOR
+  0 OVER-ZOOM !  TILE-H ROWS-IN #TILES FOR
     OVER R@ 1- TILE .ROW @ SWAP - OVER U< IF -1 R@ 1- TILE .STALE ! THEN NEXT 2DROP ;
 
 \ --- to show them: 2 triangles each, in pixels of the glass from its upper left corner ---
 VARIABLE CORNER>   VARIABLE INDEX>   VARIABLE CORNER#
 VARIABLE BAR-DEEP                              \ how much of the image's height, a float
+VARIABLE DEEP0                                 \ and what is above it
 VARIABLE X0  VARIABLE Y0  VARIABLE X1  VARIABLE Y1     \ 10000 is a pixel
 : CORNER!  ( x y u v -- )
   CORNER> @ 20 + DUP CORNER> !  20 - >R  R@ 10 + !  R@ C + !  GL-FLOAT R@ 4 + !  GL-FLOAT R@ !
   0 R@ 8 + !  0 R@ 14 + !  0 R@ 18 + !  -1 R> 1C + ! ;
 CREATE TWO-TRIANGLES 0 , 1 , 2 , 2 , 1 , 3 ,
 : RECTANGLE ( image -- ) GL-USE
-  X0 @ Y0 @ 0 0 CORNER!  X1 @ Y0 @ 3F800000 0 CORNER!  X0 @ Y1 @ 0 BAR-DEEP @ CORNER!  X1 @ Y1 @ 3F800000 BAR-DEEP @ CORNER!
+  X0 @ Y0 @ 0 DEEP0 @ CORNER!  X1 @ Y0 @ 3F800000 DEEP0 @ CORNER!  X0 @ Y1 @ 0 BAR-DEEP @ CORNER!  X1 @ Y1 @ 3F800000 BAR-DEEP @ CORNER!
   6 FOR R@ 1- 4 *  DUP TWO-TRIANGLES + @ CORNER# @ +  SWAP INDEX> @ + ! NEXT
   INDEX> @ 6 GL-BATCH  18 INDEX> +!  4 CORNER# +! ;
 40 BUFFER GLASS
@@ -103,17 +105,62 @@ VARIABLE BAR-IMAGE   VARIABLE BAR-SEEN
   BAR# @ BAR-SEEN @ = 0= IF BAR# @ BAR-SEEN !  0 BAR-IMAGE @ GL-LEVEL NIP NIP PAINT-BAR THEN
   0 X0 !  GLASS-W 10 LSHIFT X1 !  GLASS-H 10 LSHIFT Y1 !  GLASS-H BAR-H - 10 LSHIFT Y0 !  
   BAR-H 10 LSHIFT BAR-MOST / GL-FLOAT BAR-DEEP !  BAR-IMAGE @ RECTANGLE ;
+\ --- what stays on the glass while the page goes by lies in one more image, one below the other, and goes over the tiles.
+\ It may be transparent: painted on white and on black it tells how much ---
+800 CONSTANT OVER-H   3C0 CONSTANT HALF        \ its height; so many rows are painted at a time: two such parts fit in the ring, which nobody needs now
+VARIABLE OVER-IMAGE                            \ made when the first page wants it, 8.8 MB
+CREATE OVER-ROWS 40 8 * ALLOT                  \ for each: the first row in the image, how many
+VARIABLE O-Y   VARIABLE O-H   VARIABLE O-ROW   VARIABLE MUCH-INK
+: SEE-THROUGH ( on-white on-black -- pixel )
+  DUP 8 RSHIFT FF AND ROT 8 RSHIFT FF AND - FF +                                      ( black alpha )
+  DUP FF < 0= IF DROP EXIT THEN  DUP 1 < IF 2DROP 0 EXIT THEN  MUCH-INK !
+  0 3 FOR 8 LSHIFT OVER R@ 1- 8 * RSHIFT FF AND FF * MUCH-INK @ / FF MIN OR NEXT NIP MUCH-INK @ 18 LSHIFT OR ;
+: ON-COLOR ( color a -- )
+  2DUP O-H @ GLASS-W * FOR 2DUP ! 4 + NEXT 2DROP  NIP RING-LINE GLASS-W O-H @ VIEW-X @ O-Y @ PAINT-TO ;
+: OVER-PART ( -- ) \ O-H rows
+  -1 RING ON-COLOR  FF000000 RING HALF RING-LINE * + ON-COLOR
+  0 OVER-IMAGE @ GL-LEVEL NIP NIP  DUP O-ROW @ * ROT + SWAP  0 BEGIN DUP O-H @ < WHILE     ( to line i )
+    >R OVER R@ RING-LINE * RING +  GLASS-W FOR                                        ( to from )
+      DUP @ OVER HALF RING-LINE * + @ SEE-THROUGH  ROT DUP >R ! R> 4 + SWAP 4 + NEXT 2DROP
+    SWAP OVER + SWAP  R> 1+ REPEAT 2DROP DROP
+  0 OVER-IMAGE @ GL-LEVEL 2DROP 2DROP ;       \ once more: it may have been fetched half painted, for the frame before
+: ALL-OUT  ( -- ) 0 O-ROW !  OVER-ROWS 200 ERASE ;
+: PAINT-ONE ( i -- ) \ as far as there is room
+  OVER# !  0 R-ZOOM !  BAR# @ 1- R-BAR !
+  OVER# @ STUCK-AT SWAP OVER# @ STUCK-BY - O-Y !  OVER-H O-ROW @ - MIN                  ( h )
+  OVER# @ 1- 8 * OVER-ROWS +  O-ROW @ OVER !  2DUP 4 + ! DROP
+  BEGIN DUP WHILE  DUP HALF MIN O-H !  OVER-PART  O-H @ DUP O-ROW +!  DUP O-Y +! - REPEAT DROP  0 OVER# ! ;
+VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermost without all its rows; the lowest that has some
+: PAINT-ALL-OVER ( -- ) \ the uppermost first
+  0 SEEN# !  0 LACK !  0 LEAST !  #STUCK @ FOR
+    R@ STUCK-AT OVER + VIEW-Y @ > SWAP VIEW-Y @ SEEN-H + < AND  R@ BURIED? 0= AND IF  R@ 1- 8 * OVER-ROWS + 4 +          ( its rows )
+      DUP @ 0= O-ROW @ OVER-H < AND IF R@ PAINT-ONE THEN
+      @ DUP SEEN# +!  DUP IF R@ LEAST ! THEN  R@ STUCK-AT NIP < LACK @ 0= AND IF R@ LACK ! THEN THEN NEXT ;
+: PAINT-OVER ( -- )
+  OVER-IMAGE @ 0= IF GLASS-W OVER-H 1 10 GL-IMAGE OVER-IMAGE ! THEN
+  OVER-ZOOM @ ZOOM @ =  OVER-PAGE @ PAGE# @ = AND  OVER-X @ VIEW-X @ =  SCALE @ 10000 = 0= OR AND 0= IF
+    ZOOM @ OVER-ZOOM !  PAGE# @ OVER-PAGE !  VIEW-X @ OVER-X !  ALL-OUT THEN
+  PAINT-ALL-OVER  LACK @ IF  LACK @ LEAST @ >  SEEN# @ O-ROW @ < OR IF ALL-OUT PAINT-ALL-OVER THEN THEN ;
+: ROW-DEEP ( row -- float ) 10 LSHIFT OVER-H / GL-FLOAT ;
+: SHOW-OVER ( -- )
+  #STUCK @ 0= IF EXIT THEN  PAINT-OVER  1 GL-BLEND
+  0 BEGIN DUP #STUCK @ < WHILE  DUP 8 * OVER-ROWS + >R  1+
+    R@ 4 + @ OVER BURIED? 0= AND IF
+      DUP STUCK-AT DROP VIEW-Y @ - DUP Y0 ! R@ 4 + @ + Y1 !  OVER-X @ VIEW-X @ - DUP X0 ! GLASS-W + X1 !
+      X0 TO-SCALE X1 TO-SCALE Y0 TO-SCALE Y1 TO-SCALE
+      R@ @ DUP ROW-DEEP DEEP0 !  R@ 4 + @ + ROW-DEEP BAR-DEEP !  OVER-IMAGE @ RECTANGLE THEN  R> DROP REPEAT DROP
+  0 DEEP0 !  0 GL-BLEND ;
 : BACKWARDS ( rgb -- bgr ) DUP FF AND 10 LSHIFT OVER FF00 AND OR SWAP 10 RSHIFT FF AND OR ;
 : SHOW-TILES ( -- )                          \ for VIEWER: the page at VIEW-X VIEW-Y and SCALE
-  2 NOW +!  0 MORE !  0 MADE !  0 HOLES# !  TICKS BEGUN !
-  LOOK-WHERE  ['] KEEP-IT ALL-WANTED  ['] MAKE-IT ALL-WANTED  ['] ?HOLE ALL-WANTED
+  ?STAYS  2 NOW +!  0 MORE !  0 MADE !  0 HOLES# !  TICKS BEGUN !
+  VIEW-Y @ EYE-Y !  SEEN-H EYE-H !  LOOK-WHERE  ['] KEEP-IT ALL-WANTED  ['] MAKE-IT ALL-WANTED  ['] ?HOLE ALL-WANTED
   3F800000 BAR-DEEP !  PAPER @ BACKWARDS GL-CLEAR  GL-SHADED GLASS GL-PLACE
-  #TILES 1+ DUP 80 * GL-FRESH DUP CORNER> ! GL-MESH  18 * GL-FRESH INDEX> !  0 CORNER# !
+  #TILES 1+ #STUCK @ + DUP 80 * GL-FRESH DUP CORNER> ! GL-MESH  18 * GL-FRESH INDEX> !  0 CORNER# !
   HOLES# @ IF 0 SHOW-ALL THEN                \ those of the zoom before are better than nothing
-  -1 SHOW-ALL  SHOW-BAR
+  -1 SHOW-ALL  SHOW-OVER  SHOW-BAR
   GL-SHOWN 0= IF S" The GPU hangs" ERROR THEN ;
 : POOL     ( -- )                            \ GPU-OPEN has given back all images
-  -1 PAPER !  0 NOW !  0 FURTHEST !  -1 DOWNWARD !  GLASS!
+  -1 PAPER !  0 NOW !  0 OVER-IMAGE !  0 OVER-ZOOM !  0 FURTHEST !  -1 DOWNWARD !  GLASS!
   #TILES FOR TILE-W TILE-H 1 10 GL-IMAGE  R@ 1- TILE  DUP 20 ERASE  -1 OVER .USED !  .IMAGE ! NEXT
   GLASS-W BAR-MOST 1 30 GL-IMAGE BAR-IMAGE !  BAR# @ 1- BAR-SEEN ! ;
 NATIVE-OFF

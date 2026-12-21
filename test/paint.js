@@ -18,6 +18,8 @@ function run(cpu, id, files, text, data = Buffer.alloc(4), time = 90000) {
   fs.writeFileSync(d + '/quiet.fth', cpu === 'arm' ? 'HEX 118000 CONSTANT VGA : CRTC 2DROP ;\n' : '');
   fs.writeFileSync(d + '/vars.fth', '0 VP !\nHEX\n' + (cpu === 'js' ? 'DISK? DROP\n' : ''));
   fs.writeFileSync(d + '/test.fth', `HEX ${c.data.toString(16)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DATA\n${text}\n`);
+  // an image holds 512 KB, and the browser with its comments is more: they stay out
+  files = files.map(f => { if (!f.startsWith('web/')) return f; const to = d + '/' + f.slice(4); fs.writeFileSync(to, fs.readFileSync(f, 'latin1').replace(/^\\ .*\n/gm, '').replace(/ {3,}\\ .*$/gm, ''), 'latin1'); return to; });
   const img = d + '/forth.img';
   execFileSync('node', ['tools/cross.js', img, ...c.files.split(' ').flatMap(f => [...f === 'text' && cpu === 'arm' ? [d + '/quiet.fth'] : [], f.includes('/') ? f + '.fth' : `forth/${f}.fth`]),
     d + '/vars.fth', ...files, d + '/test.fth', ...cpu === 'js' ? [] : ['forth/start.fth']]);
@@ -25,7 +27,7 @@ function run(cpu, id, files, text, data = Buffer.alloc(4), time = 90000) {
   const q = cpu === 'js' ? spawn('node', ['vm/js.js', img, d + '/data'], { stdio: ['pipe', 'pipe', 'pipe'], timeout: time }) :
     spawn(c.qemu[0], [...c.qemu.slice(1), ...cpu === 'arm' ? ['-kernel', img] : ['-kernel', 'build/bootvm', '-initrd', img],
       '-device', `loader,file=${d}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { stdio: ['pipe', 'pipe', 'pipe'], timeout: time });
-  return new Promise(done => { const b = []; for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); if (/ \?|CPU fault/.test(x)) setTimeout(() => q.kill(), 1500); });
+  return new Promise(done => { const b = []; let end; for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); if (end || / \?|CPU fault/.test(x)) { clearTimeout(end); end = setTimeout(() => q.kill(), 1500); } });   // an error is the last it says; some ask for one
     q.on('close', () => { const s = Buffer.concat(b).toString('latin1').replace(/\r/g, ''); fs.writeFileSync(d + '/out', s); done(s); }); });
 }
 module.exports = { run, CPU, DIR };
@@ -59,7 +61,7 @@ const list = 'CREATE LIST\n' + LIST.map((r, i) => [hex(r[0]) + ' C,', hex(r[1]) 
   typeof r[8] === 'string' ? 'T' + i + ' , ' + hex(r[8].length) + ' ,' : '0 , ' + hex(r[8] || 0) + ' ,'].join(' ')).join('\n');
 // Stands for layout.fth
 const LAYOUT = texts.replace(/(.{1,200}) /g, '$1\n') + '\n' + list + `
-VARIABLE N#   VARIABLE 'LIST  LIST 'LIST !
+VARIABLE N#   VARIABLE 'LIST  LIST 'LIST !   VARIABLE OVER# 0 OVER# !
 : PAINT-LIST 2DROP 'LIST @ N# @ ;\n`;
 const FORTH = `VARIABLE BAD
 3000000 CONSTANT FULL  3100000 CONSTANT PART
@@ -150,7 +152,7 @@ fs.writeFileSync(DIR + '/list.fth', LAYOUT);
 // --- web/view.fth with a page made up here: a row of 20 CSS pixels for each number; row i is the link i of the page ---
 fs.writeFileSync(DIR + '/nofiles.fth', 'HEX : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n');
 fs.writeFileSync(DIR + '/rows.fth', `HEX NATIVE-ON
-VARIABLE ZOOM  VARIABLE CSS-W  VARIABLE LAID# 0 LAID# !
+VARIABLE ZOOM  VARIABLE CSS-W  VARIABLE LAID# 0 LAID# !  VARIABLE OVER# 0 OVER# !  VARIABLE #STUCK 0 #STUCK !  VARIABLE EYE-Y  VARIABLE EYE-H  : STUCK-AT 0 ;  : STUCK-BY ;  : BURIED? DROP 0 ;
 : ROW ( -- n ) 14 ZOOM @ * ;   : #ROWS 100 ;
 : LAYOUT CSS-W ! 1 LAID# +! WEB-END PAINT-END ! ;   : PAGE-H #ROWS ROW * ;   : PAGE-W CSS-W @ ZOOM @ * ;
 CREATE RECS 80 40 * ALLOT   CREATE NUMS #ROWS 6 * ALLOT   VARIABLE REC>
