@@ -92,7 +92,7 @@ VARIABLE HOLE   : HOLE@ ( i -- n ) 2 LSHIFT HOLE @ + @ ;
   HOLE @ 3FF 2 PICK WG-PIXELS  WG-GETERROR 502 = 0= IF ." short room was not refused " THEN  0 HOLE@ 5A5A5A5A = 0= IF ." wrote all the same " THEN
   HOLE @ 400 2 PICK WG-PIXELS  WG-GETERROR IF ." error " THEN  0 100 FOR R@ 1- DUP HOLE@ SWAP F0 XOR = 0= - NEXT ." way back, wrong: " .  100 HOLE@ 5A5A5A5A = 0= IF ." wrote too far " THEN WG-GONE ;
 \\ After a refused WG-OPEN no context is left, and nothing writes where its tables would be
-: SHUT ( -- ) 10 10 13 WG-NEW DUP WG-ON  2000000 100 WG-OPEN SWAP WG-CREATEPROGRAM SWAP DUP WG-ON WG-GONE  WG-CREATETEXTURE  10 10 13 WG-NEW  CTX @  ." shut: " . . . . . ;
+: SHUT ( -- ) 10 10 13 WG-NEW DUP WG-ON  2000000 100 WG-OPEN SWAP WG-CREATEPROGRAM SWAP DUP WG-ON WG-GONE  WG-CREATETEXTURE  10 10 13 WG-NEW  CTX @  ." shut: " . . . . .  2000000 1800000 WG-OPEN ." again: " . ;
 `;
 // Calls that no sane page makes, by chance: any of the words with any numbers, and objects of any kind
 function hostile(names, seed, n) {
@@ -127,19 +127,20 @@ async function onWeb(text, bytes) {
   fs.writeFileSync(D + '/image.fth', `HEX
 : IMAGE ( w h levels kind -- image ) 2DROP HERE >R SWAP , ,  R@ @ 1F + -20 AND 2 LSHIFT R@ 4 + @ * ALLOT R> ;
 : LEVEL ( n image -- a w h line ) NIP DUP 8 + SWAP DUP @ SWAP 4 + @ OVER 1F + -20 AND 2 LSHIFT ;
-`);     // gpu.fth's, without a glass
+CODE SPEAK  -- { if (typeof process !== 'object') self.process = {}; } ;  SPEAK
+`);     // gpu.fth's, without a glass; and what is printed comes out in a page too
   const node = await run('js', 'webgl', [D + '/image.fth', 'web-os/sys/webgl.fth'], text, bytes); if (!node.includes('NOT OPEN')) console.log('Node:', node.slice(0, 600));
   const image = fs.readFileSync(DIR + '/js-webgl/forth.img').toString('base64'); let out = '';
   await chrome(async ask => {
     await ask(`window.vmText = ${JSON.stringify(fs.readFileSync('vm/js.js', 'utf8'))}; window.un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)); window.image = un64('${image}'); window.parts = []; 1`);
     for (let i = 0; i < bytes.length; i += 3 << 18) await ask(`parts.push(un64('${bytes.subarray(i, i + (3 << 18)).toString('base64')}')); 1`);
-    await ask(`(() => { const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } document.body.append(document.createElement('canvas'), document.createElement('pre')); window.out = ''; window.over = 0;
+    await ask(`(() => { const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } document.body.append(document.createElement('canvas'), document.createElement('pre')); window.out = ''; window.over = 0; window.node = 1;
       window.process = { argv: [0, 0, 0, 1], stdin: { on() { return this; } }, stdout: { write: s => { out += s; } }, exit: () => { over = 1; }, getBuiltinModule: () => ({ readFileSync: () => all }) };
       window.mem = new SharedArrayBuffer(256 << 20); new Uint8Array(mem).set(image); const w = new Worker(URL.createObjectURL(new Blob([vmText]))); w.onerror = e => { out += 'ERROR ' + e.message; over = 1; };
       w.onmessage = e => { try { (0, eval)(e.data); } catch (x) { out += 'main: ' + x.message; } }; w.postMessage([mem]); })()`);
     for (let i = 0, was = -1; i < 600; i++) { await new Promise(r => setTimeout(r, 200)); out = await ask('out'); if (await ask('over')) break; if (/ \?/.test(out.slice(-200)) && out.length === was) break; was = out.length; }
   }, ['--enable-features=SharedArrayBuffer']);
-  return out;
+  return out.replace(/\r/g, '');
 }
 
 // Where we differ and mean it: masks are the caller's to take as unsigned; Chrome keeps a stride that it refused; draws beyond a buffer's end
@@ -156,7 +157,7 @@ async function main() {
   if (mode === 'phone') { fs.writeFileSync(D + '/calls.fth', text + '\n." ENDED "\n'); fs.writeFileSync(D + '/help.fth', 'HEX\n' + HELP + ': ERR. PET ERR. ;\n'); for (let i = 0; i * 0x20000 < data.at; i++) fs.writeFileSync(`${D}/data${i}.bin`, data.all.subarray(i * 0x20000, i * 0x20000 + 0x20000));     // small pieces: the watchdog bites after 8 s
      return console.log(`${text.length} bytes of calls, ${data.at} of data`); }
   const said = phone ? '' : data.add(Buffer.from(text, 'latin1')) + hex(text.length) + ' EVALUATE';
-  const out = phone ? fs.readFileSync(mode.slice(6), 'latin1').replace(/\r/g, '') : web ? await onWeb(HELP + '6000000 CONSTANT PIX  0 0 WG-OPEN 0= IF ." NOT OPEN " CR BYE THEN\n' + said + '\n." ENDED " .S CR BYE', data.all) : await run('arm', 'webgl', ['test/gpulist.fth', 'web/glsl64.fth', 'web/glslpre.fth', 'web/glsl.fth', 'web/glsla4.fth', 'web/glslgpu.fth', 'web/webgl.fth'], HELP + WATCH + '1800000 CONSTANT PIX  2000000 1800000 WG-OPEN 0= IF ." NOT OPEN " THEN\n' + said + '\nWAY-BACK SHUT ." ENDED " .S BYE', data.all, 60000);
+  const out = phone ? fs.readFileSync(mode.slice(6), 'latin1').replace(/\r/g, '') : web ? await onWeb(HELP + '6000000 CONSTANT PIX  : OPENS 0 0 WG-OPEN 0= IF ." NOT OPEN " CR BYE THEN ;  OPENS\n' + said + '\n." ENDED " .S CR BYE', data.all) : await run('arm', 'webgl', ['test/gpulist.fth', 'web/glsl64.fth', 'web/glslpre.fth', 'web/glsl.fth', 'web/glsla4.fth', 'web/glslgpu.fth', 'web/webgl.fth'], HELP + WATCH + '1800000 CONSTANT PIX  : OPENS 2000000 1800000 WG-OPEN 0= IF ." NOT OPEN " THEN ;  OPENS\n' + said + '\nWAY-BACK SHUT ." ENDED " .S BYE', data.all, 60000);
   fs.writeFileSync(D + '/seen.json', JSON.stringify(tests.map(t => [t.name, t.lines, t.want])));
   const parts = out.split('TEST ').slice(1); let calls = 0, refused = 0;
   for (const t of tests.filter(t => t.lines)) { const p = parts.find(p => p.startsWith(t.name + ' ')); if (!p) { fail(t.name, 'did not run'); continue; }
@@ -167,9 +168,9 @@ async function main() {
       if (o.d) { seen = `${o.d[0]} pixels more than 3 away, at most ${o.d[1]}`; if (o.d[0] * 1000 > (t.more.loose ?? t.loose ?? 5) * 4096) { wrong++; fail(t.name, seen); } }
       if ((!alike(r, w[0]) || o.e !== w[1]) && (KNOWN.some(k => k.test(l)) || /WG-DRAW/.test(l) && o.e === 0x502 && w[1] === 0 && /drawing wrongly|instances/.test(t.name) && ++refused ? 0 : wrong++ < 6)) fail(t.name, `call ${i}:`, l.slice(5, 150), 'gives', JSON.stringify(r)?.slice(0, 90), hex(o.e), 'and Chrome', JSON.stringify(w[0])?.slice(0, 90), hex(w[1])); });
     if (!wrong && seen) console.log(t.name + ':', seen); }
-  if (!phone && !web && !/way back, wrong: 0 +shut: 0 0 0 0 0 +ENDED/.test(out)) fail('the way back of a picture, or what is after a refused WG-OPEN:', out.slice(-200));
+  if (!phone && !web && !/way back, wrong: 0 +shut: 0 0 0 0 0 +again: -1 +ENDED/.test(out)) fail('the way back of a picture, or what is after a refused WG-OPEN:', out.slice(-200));
   if (!out.includes('ENDED')) fail('did not end:', out.slice(-600)); else if (!phone) console.log('stack', out.split('ENDED')[1].trim());
   console.log(`${tests.length} tests, ${calls} calls, ${refused} draws refused that Chrome did`); console.log(bad ? bad + ' wrong' : 'all right'); process.exitCode = bad ? 1 : 0;
 }
 globalThis.ImageData ??= class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
-if (require.main === module) main(); else module.exports = { record, Data, hostile };
+if (require.main === module) main(); else module.exports = { record, Data, hostile, onWeb };

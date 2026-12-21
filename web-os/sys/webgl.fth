@@ -20,7 +20,7 @@ CODE WG-HOST  {
   W.pixels = (a, u, type) => { if (!a) return null; const b = B.slice(a, a + (u & -2)).buffer; return type === 0x1401 ? W.data(a, u) : new Uint16Array(b); };
   W.reply = v => { const A = W.answer >> 2, one = (x, i) => { M[A + i] = x; };
     if (v == null) return [0, 0]; if (typeof v === 'boolean') return one(+v, 0), [3, 1]; if (typeof v === 'string') return [4, W.put(v, W.answer, 0x200)];
-    if (typeof v === 'number') return Number.isInteger(v) ? (one(v, 0), [1, 1]) : (one(W.bits(v), 0), [2, 1]);
+    if (typeof v === 'number') return (v | 0) === v || v >>> 0 === v ? (one(v, 0), [1, 1]) : (one(W.bits(v), 0), [2, 1]);
     if (v instanceof Float32Array) return v.forEach((x, i) => one(W.bits(x), i)), [0x12, v.length];
     if (ArrayBuffer.isView(v)) return v.forEach((x, i) => one(x, i)), [0x11, v.length];
     if (Array.isArray(v)) return typeof v[0] === 'boolean' ? (v.forEach((x, i) => one(+x, i)), [0x13, v.length]) : (v.forEach((x, i) => one(W.keep(x), i)), [0x15, v.length]);
@@ -99,7 +99,7 @@ CODE WG-ATTRIBLOCATION p a u -- n { const n = J.wg.go(g => g.getAttribLocation(J
 CODE WG-UNIFORMLOCATION p a u -- l { const l = J.wg.go(g => { const o = J.wg.h(p, 4), x = g.getUniformLocation(o, J.wg.text(a, u)); return x ? (o.places ||= []).push(x) - 1 : -1; }, -1) } ;
 CODE WG-UNIFORM p l a n k -- { J.wg.go(g => { if (l === -1) return; const o = J.wg.h(p, 4), x = o?.places?.[l]; if (!x) throw Error('place'); const v = k & 0x10 ? M.slice(a >> 2, (a >> 2) + n) : new Float32Array(M.slice(a >> 2, (a >> 2) + n).buffer);
   k & 0x20 ? g['uniformMatrix' + (k & 15) + 'fv'](x, false, v) : g['uniform' + (k & 15) + (k & 0x10 ? 'iv' : 'fv')](x, v); }) } ;
-CODE WG-UNIFORM? p l -- x n { const [x, n] = J.wg.ask(g => { const o = J.wg.h(p, 4), v = g.getUniform(o, o?.places?.[l]); return typeof v === 'number' && !(v instanceof Int32Array) ? new Float32Array([v]) : v; }) } ;
+CODE WG-UNIFORM? p l -- x n { const [x, n] = J.wg.ask(g => { const o = J.wg.h(p, 4); return g.getUniform(o, o?.places?.[l]); }) } ;
 
 \ --- state ---
 CODE WG-ENABLEARRAY i -- { J.wg.go(g => g.enableVertexAttribArray(i)) } ;                     CODE WG-DISABLEARRAY i -- { J.wg.go(g => g.disableVertexAttribArray(i)) } ;
