@@ -14,7 +14,7 @@ CREATE PICTURE-LIST MOST-PICTURES 40 * ALLOT   VARIABLE #PICTURES
 : >W0 10 + ; : >H0 14 + ;                            \ its own size, 0: not known. ASKED: LAYOUT of this page wants to know it
 : >PIXELS 18 + ; : >W 1C + ; : >H 20 + ;             \ 0: none; their size
 : >BOX-W 24 + ; : >MADE-FOR 28 + ; : >SEEN 2C + ;
-: >BOX-H 30 + ; : >RANK 34 + ;                                 \ the place now, and its width when it was made: wider means again; the last look that saw it
+: >BOX-H 30 + ; : >RANK 34 + ; : >DRAWN 38 + ;                                 \ the place now, and its width when it was made: wider means again; the last look that saw it
 VARIABLE THIS-LOOK   VARIABLE THIS-PAGE   VARIABLE TRIED   VARIABLE FAILED        \ the last in a row
 VARIABLE SIZES?
 : NO-PICTURES ( -- ) 0 #PICTURES !  1 THIS-LOOK !  0 THIS-PAGE !  0 SIZES? ! ;   NO-PICTURES
@@ -34,7 +34,10 @@ VARIABLE SET>   VARIABLE SET-END
 : SRC-OF   ( node -- a u -1 | 0 )
   DUP S" src" ATTR-OF IF 2DUP PLACE-HOLDER? 0= IF ROT DROP -1 EXIT THEN 2DROP THEN
   S" srcset" ATTR-OF IF FROM-SET DUP IF -1 ELSE 2DROP 0 THEN ELSE 0 THEN ;
-: SRC-SUM  ( node -- n | 0 ) SRC-OF IF DUP IF >R >R -1 BASE-URL BASE-URL# @ CRC+ R> R> CRC+ 1 OR ELSE NIP THEN ELSE 0 THEN ;
+: INLINE?  ( node -- f ) TAG-OF T svg = ;         \ a drawing in the page itself
+: SRC-SUM  ( node -- n | 0 )
+  DUP INLINE? IF PLACE-OF PAGE-NOW 5F356495 * + -1 BASE-URL BASE-URL# @ CRC+ + 1 OR EXIT THEN
+  SRC-OF IF DUP IF >R >R -1 BASE-URL BASE-URL# @ CRC+ R> R> CRC+ 1 OR ELSE NIP THEN ELSE 0 THEN ;
 : PICTURE-OF ( node -- e | 0 ) SRC-SUM DUP IF #PICTURES @ FOR R@ 1- ENTRY 2DUP @ = IF NIP R> DROP EXIT THEN DROP NEXT DROP 0 THEN ;
 VARIABLE LEAST#
 : LEAST    ( xt -- e | 0 ) \ the entry for which xt ( e -- n ) gives the smallest number; -1 does not count
@@ -46,6 +49,7 @@ VARIABLE LEAST#
   #PICTURES @ MOST-PICTURES < IF #PICTURES @ ENTRY 1 #PICTURES +! ELSE ['] LAST-SEEN LEAST THEN
   DUP 0= IF 2DROP EXIT THEN  DUP 40 ERASE  SWAP OVER !  SWAP OVER >NODE ! ;
 : ITS-SIZE ( node -- w h ) \ for LAYOUT
+  DUP INLINE? IF PLACE-OF SVG-HERE EXIT THEN
   ENTERED DUP 0= IF 0 EXIT THEN  PAGE-NOW OVER >ASKED !  DUP >W0 @ SWAP >H0 @ ;
 : ITS-PIXELS ( node -- a w h | 0 ) PICTURE-OF DUP IF DUP >PIXELS @ DUP IF SWAP DUP >W @ SWAP >H @ ELSE NIP THEN THEN ;
 ' ITS-SIZE 'PICTURE !   ' ITS-PIXELS 'PIXELS !
@@ -70,8 +74,7 @@ VARIABLE MINE                      \ the one it is about
 : OF-KIND? ( a u -- f ) \ does the path end so?
   U-QUERY @ U-PATH @ - OVER < IF 2DROP 0 ELSE U-QUERY @ OVER - SWAP SAME? THEN ;
 : HOPELESS? ( -- f ) \ the address that was taken apart
-  S" .avif" OF-KIND? S" .svg" OF-KIND? OR
-  URL-WEB? 0= OR  PAGE-ADDRESS S" https:" ROT OVER < IF 2DROP DROP 0 ELSE SAME? THEN URL-SECURE? 0= AND OR ;
+  S" .avif" OF-KIND?  URL-WEB? 0= OR  PAGE-ADDRESS S" https:" ROT OVER < IF 2DROP DROP 0 ELSE SAME? THEN URL-SECURE? 0= AND OR ;
 : ITS-URL  ( -- url u | 0 0 )
   MINE @ >NODE @ SRC-OF 0= IF 0 0 EXIT THEN
   TO-HREF BASE-URL BASE-URL# @ 2SWAP URL-JOIN DUP IF HOPELESS? IF 2DROP 0 0 THEN THEN ;
@@ -84,14 +87,22 @@ VARIABLE MINE                      \ the one it is about
 : GOOD-SIZE ( -- w h ) \ it covers its place; if that is not known, as wide as the page at most
   MINE @ >BOX-W @ ?DUP IF 4000 MIN MINE @ >BOX-H @ 4000 MIN PNG-W @ PNG-H @ U*/ MAX ELSE VW @ PNG-W @ MIN ZOOM @ * THEN  WIDEST-PNG MIN  PNG-W @ MIN  1 MAX
   BEGIN DUP PNG-H @ PNG-W @ U*/ 1 MAX  2DUP * 4 * POOL# 2 / > WHILE DROP 2 / 1 MAX REPEAT ;
+: AS-LARGE ( -- ) \ a drawing can be made as large as its place
+  MINE @ >DRAWN @ 0= IF EXIT THEN  MINE @ >BOX-W @ 4000 MIN  MINE @ >BOX-H @ 4000 MIN                      ( w h )
+  MINE @ >NODE @ INLINE? 0= IF PNG-W @ PNG-H @ U*/ MAX ?DUP 0= IF PNG-W @ ZOOM @ * THEN  4000 MIN 1 MAX DUP PNG-H @ PNG-W @ U*/ 4000 MIN THEN
+  1 MAX SWAP 1 MAX SWAP SVG-BOX ;
+: OPENED   ( a u -- w h )
+  MINE @ >NODE @ DUP INLINE? IF NIP NIP DUP STYLE-AT .INK STY @ + @ S-INK !  PLACE-OF ['] SVG-DRAW 'DRAW ! SVG-HERE ELSE DROP PICTURE-OPEN THEN
+  'DRAW @ ['] SVG-DRAW = MINE @ >DRAWN ! ;
 : PIXELS-FROM ( a u -- )
   2DUP + 3 + -4 AND SPARE !  WEB-END SPARE-END !                                         \ all behind it is free
-  PICTURE-OPEN 2DUP * 0= IF 2DROP EXIT THEN  MINE @ >W0 @ 0= MINE @ >ASKED @ PAGE-NOW = AND IF -1 SIZES? ! THEN  MINE @ >H0 !  MINE @ >W0 !
-  GOOD-SIZE BEGIN PNG-FOR  2DUP * 4 * ROOM-OF ?DUP 0= WHILE                              \ if need be, not so fine
+  OPENED 2DUP * 0= IF 2DROP EXIT THEN  MINE @ >W0 @ 0= MINE @ >ASKED @ PAGE-NOW = AND IF -1 SIZES? ! THEN  MINE @ >H0 !  MINE @ >W0 !
+  AS-LARGE GOOD-SIZE BEGIN PNG-FOR  2DUP * 4 * ROOM-OF ?DUP 0= WHILE                              \ if need be, not so fine
     2 / SWAP 2 / SWAP  2DUP * 4000 < IF 2DROP 2 MINE @ >STATE ! EXIT THEN REPEAT
   DUP PICTURE-DRAW IF MINE @ >PIXELS !  MINE @ >H ! MINE @ >W ! ELSE DROP 2DROP THEN ;
 : A-PICTURE ( e -- )
-  MINE !  1 TRIED +!  1 MINE @ >STATE !  MINE @ >BOX-W @ ?DUP 0= IF VW @ ZOOM @ * THEN MINE @ >MADE-FOR !
+  MINE !  MINE @ >NODE @ INLINE? 1+ TRIED +!  1 MINE @ >STATE !  MINE @ >BOX-W @ ?DUP 0= IF VW @ ZOOM @ * THEN MINE @ >MADE-FOR !
+  MINE @ >NODE @ INLINE? IF LISTS @ 0 PIXELS-FROM EXIT THEN
   ITS-URL DUP 0= IF 2DROP EXIT THEN  GET-BYTES DUP IF 0 FAILED ! PIXELS-FROM ELSE 2DROP 1 FAILED +! THEN ;
 
 \ --- which one? ---
@@ -101,7 +112,7 @@ VARIABLE IN-Y   VARIABLE IN-H
   >R PAINT-LIST R> ROT ROT FOR DUP C@ 3 = IF 2DUP >R >R SWAP EXECUTE R> R> THEN 20 + NEXT 2DROP ;
 : WANTED?  ( e -- f )
   DUP >STATE @ DUP 0= IF 2DROP -1 EXIT THEN  DUP 2 = IF DROP >RANK @ 2 = EXIT THEN  1 = OVER >PIXELS @ AND 0= IF DROP 0 EXIT THEN
-  DUP >W @ OVER >W0 @ <  SWAP DUP >BOX-W @ SWAP >MADE-FOR @ > AND ;
+  DUP >W @ OVER >W0 @ <  OVER >DRAWN @ OR  SWAP DUP >BOX-W @ SWAP >MADE-FOR @ > AND ;
 : BETTER   ( e n -- ) DUP BEST# @ > IF BEST# ! BEST ! ELSE 2DROP THEN ;
 : RANK     ( y h -- 1 | 2 ) OVER + IN-Y @ >  SWAP IN-Y @ IN-H @ + < AND 1 AND 1+ ;
 : MAX!     ( n a -- ) DUP @ ROT MAX SWAP ! ;

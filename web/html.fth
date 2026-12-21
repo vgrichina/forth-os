@@ -7,7 +7,7 @@
 HEX
 NATIVE-ON
 800000 CONSTANT WEB-AT             \ room for pages: texts, trees, lines
-17F0000 CONSTANT WEB-END             \ behind it: buffers of text.fth, from 17F8000 to 1FF0000 png.fth and pictures.fth
+17F0000 CONSTANT WEB-END             \ behind it: buffers of text.fth, from 17F8000 to 1FF0000 what makes pictures, and pictures.fth
 VARIABLE WEB>   WEB-AT WEB> !      \ free from here. PARSE puts its nodes there, but does not move it
 VARIABLE NODES   VARIABLE #NODES
 : NODE     ( n -- a ) C * NODES @ + ;
@@ -390,9 +390,10 @@ CREATE STATE-IN \ which state an element means
   DUP FORMAT-AT DUP 0< IF DROP ELSE FORMATS #FORMATS CUT-OUT THEN
   DUP OPEN? IF OPEN-AT SHUT-ONE ELSE DROP THEN ;
 : HIDDEN-INPUT? ( -- f ) TOK @ S" type" ATTR-AT IF 6 = IF S" hidden" SAME? ELSE DROP 0 THEN ELSE 0 THEN ;
-: PUT-FOREIGN ( flags -- ) \ 8 svg, 10 math; a title there counts as desc
-  TAG-CODE @ DUP HTML-TAGS < IF T title = IF T desc ELSE FF THEN THEN
-  2DUP T foreignobject T malignmark WITHIN SWAP 8 = = 0= IF DROP FF THEN    \ those two only count in svg, the rest in math
+: PUT-FOREIGN ( flags -- ) \ 8 svg, 10 math; a title there counts as desc, and only svg in svg is known by its number
+  TAG-CODE @ 2DUP T svg = SWAP 8 = AND 0= IF
+    DUP HTML-TAGS < IF T title = IF T desc ELSE FF THEN THEN
+    2DUP T foreignobject T malignmark WITHIN SWAP 8 = = 0= IF DROP FF THEN THEN \ those two only count in svg, the rest in math
   TOK @ ROT ROT NEW-NODE PUT-OPEN  LONE @ IF SHUT THEN ;
 : BLOCK-START? ( tag -- f ) IN{ address article aside blockquote center details dialog dir div dl fieldset figcaption
   figure footer header hgroup main menu nav ol p search section summary ul } ;

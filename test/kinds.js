@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// web/jpeg.fth, gif.fth, webp.fth: pictures made here, at the size of their pixels and smaller, against Chrome's pixels; and damaged ones.
-//   kinds.js [js|arm|x86 ..] [jpeg|gif|webp ..]     without: all, the machines beside each other. Run ./build.sh first.
+// web/jpeg.fth, gif.fth, webp.fth, svg.fth: pictures made here, at the size of their pixels and smaller, against Chrome's pixels; and damaged ones.
+//   kinds.js [js|arm|x86 ..] [jpeg|gif|webp|svg ..]     without: all, the machines beside each other. Run ./build.sh first.
 // sips and Chrome make some of the pictures, others need cjpeg, cwebp or gif2webp: without these they are left out, and it says so.
 const fs = require('fs'), os = require('os'), { spawn, execFileSync } = require('child_process'), { run, DIR } = require('./paint.js');
 process.chdir(__dirname + '/..');
@@ -25,6 +25,12 @@ async function chrome(work) {
     const r = await work(ask); ws.close(); return r;
   } finally { q.kill(); await gone; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }
+// a drawing as w x h pixels, colors times A. The box becomes its own size, or Chrome would draw it square and stretch it
+const BOXED = (file, w, h) => Buffer.from(file.toString().replace(/<svg xmlns[^>]*>/, s => /viewBox/.test(s) ? s.replace(/ (width|height)="[^"]*"/g, '').replace('<svg', `<svg width="${w * 8}" height="${h * 8}"`) : s)).toString('base64');
+const DRAWING = async (b64, w, h) => { const Z = 8, i = new Image(); i.src = 'data:image/svg+xml;base64,' + b64; await new Promise((ok, no) => { i.onload = ok; i.onerror = () => no(Error('no picture')); });
+  const c = document.createElement('canvas'); c.width = w * Z; c.height = h * Z; const g = c.getContext('2d'); g.drawImage(i, 0, 0, w * Z, h * Z); const d = g.getImageData(0, 0, w * Z, h * Z).data, o = new Float64Array(w * h * 4);
+  for (let y = 0; y < h * Z; y++) for (let x = 0; x < w * Z; x++) { const f = (y * w * Z + x) * 4, t = ((y / Z | 0) * w + (x / Z | 0)) * 4, a = d[f + 3]; for (let k = 0; k < 3; k++) o[t + k] += d[f + k] * a / 255; o[t + 3] += a; }
+  let s = ''; for (const v of o) s += String.fromCharCode(Math.round(v / Z / Z)); return btoa(s); };
 // a file's pixels as Chrome sees them, R G B A; and Chrome as a maker of files
 const DECODE = async (mime, b64) => { const i = new Image(); i.src = `data:${mime};base64,` + b64; await i.decode(); const c = new OffscreenCanvas(i.naturalWidth, i.naturalHeight), g = c.getContext('2d'); g.drawImage(i, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height).data; let s = ''; for (let k = 0; k < d.length; k += 30000) s += String.fromCharCode(...d.subarray(k, k + 30000)); return [c.width, c.height, btoa(s)]; };
@@ -99,6 +105,28 @@ const MAKERS = {
     fs.writeFileSync(D + '/s.gif', Buffer.concat([a.subarray(0, -1), b.subarray(13 + 24)])); for (const args of ['', '-lossy']) { if (tool('gif2webp', '', '-quiet', ...args.split(' ').filter(Boolean), D + '/s.gif', '-o', D + '/s.webp') !== null) add('gif2webp' + args, fs.readFileSync(D + '/s.webp')); }
     return out;
   },
+  // drawings: one thing after the other, and heaps of them by chance: there many edges meet in a pixel, so these may be 4 off. Chrome draws them 8 times as large, as its own smooth edges are only near
+  async svg() {
+    const out = [], add = (name, body, most = 1, head = 'viewBox="0 0 24 24"') => out.push({ name, mime: 'image/svg+xml', most, svg: 1, file: Buffer.from(body.includes('xmlns=') ? body : `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ${head}>${body}</svg>`) });
+    const n = (m = 24) => (rnd(m * 100) / 100 - (rnd(9) ? 0 : 3)).toString().replace(/^(-?)0\./, '$1.'), color = () => ['red', '#38a', '#1e90ff', 'rgb(20, 120, 30)', 'hsl(40, 90%, 50%)', 'black', 'currentColor', 'none'][rnd(8)];
+    add('all shapes', '<rect x="1" y="1" width="8" height="5"/><rect x="11" y="1" width="8" height="5" rx="2"/><rect x="1" y="8" width="9" height="6" rx="9" ry="1" fill="green"/><circle cx="15" cy="11" r="3.5" fill="red"/><ellipse cx="6" cy="19" rx="5" ry="2.5" fill="#00f8"/><line x1="12" y1="16" x2="22" y2="22" stroke="#a0f"/><polyline points="12,22 14 18 16,22" fill="none" stroke="teal" /><polygon points="18 16,22 16,20 19" fill="orange"/>'.replace('#00f8', '#88f'));
+    for (const j of ['miter', 'round', 'bevel']) for (const c of ['butt', 'round', 'square']) add(j + ' ' + c, `<path d="M4 20L8 4l5 14 7-13M12 3h.01M20 20h-4v-3h4z" fill="none" stroke="#345" stroke-width="2.4" stroke-linejoin="${j}" stroke-linecap="${c}"/>`);
+    add('miter limit', '<path d="M2 20L5 3l3 17M12 20l3-17 3 17" stroke-miterlimit="20" fill="none" stroke="black"/>'); add('dots', '<path d="M5 5h0M12 12z" stroke="red" stroke-width="5" stroke-linecap="round"/><path d="M19 19h0" stroke="red" stroke-width="5" stroke-linecap="square"/>');
+    for (const rule of ['evenodd', 'nonzero']) add(rule, `<path fill-rule="${rule}" d="M12 1l7 21L1 8h22L5 22z"/>`); add('beyond all edges', '<path d="M-50-20L70 5 10 90z" fill="#468"/><circle cx="24" cy="0" r="9" fill="gold"/><circle cx="-3" cy="14" r="9" fill="tomato"/>');
+    add('arcs', '<path d="M5 12a7 7 0 1 1 14 0a3 2 30 0 0-6-1M2 2a1 1 0 012 0 1 1 0 11-2 0M4 20a9 3 45 01 9-1A2 9 -10 1 0 20 20A1 1 0 0 0 3 22" fill="none" stroke="green" stroke-width=".7"/><path d="M19 15a3 3 0 1 1-.01 0"/>');
+    add('all commands', '<path d="M2 2H8V8h-6zm10 0l4 6L20 2c2 2 2 6-3 6S9 14 12 14s4 4 7 1Q22 12 20 20T10 20t-6-2q-3-3 0-6z" fill="#0a7" stroke="#024" stroke-width=".5"/>'); add('numbers', '<path d="M1.5.5.5 1.5 1e1 12-.5+3,4,5zM20,2 l1-1-.5.25.25-.75E0z"/>'.replace('E0', ''));
+    for (const [k, v] of Object.entries({ moved: 'translate(3,-2)', 'moved right': 'translate(5)', large: 'scale(1.5 .5)', turned: 'rotate(30)', 'turned here': 'rotate(-120.5 12 12)', skewed: 'skewX(20) skewY(-10)', matrix: 'matrix(.5 .2 -.3 .8 6 1)', several: 'translate(12 12) rotate(45),scale(.6)translate(-12-12)' })) add(k, `<g transform="${v}"><rect x="4" y="5" width="14" height="9" fill="#58c" stroke="black"/><path d="M4 4L18 14"/></g>`, /large|skewed|matrix/.test(k) ? 3 : 1);
+    add('what is around counts', '<g fill="red" stroke="blue" stroke-width="2"><g fill="none"><circle cx="7" cy="7" r="5"/></g><circle cx="17" cy="17" r="5"/><circle cx="17" cy="7" r="3" stroke="none"/></g>'); add('seen through', '<g opacity=".5"><rect width="15" height="15" fill="red"/></g><rect x="5" y="5" width="15" height="15" fill="blue" fill-opacity="50%"/><path d="M0 24L24 0" stroke="black" stroke-width="3" stroke-opacity=".3"/>');
+    add('style', '<style>/* .a{fill:red} */ .a{fill:#0a0;stroke:navy} .b,.c{stroke-width:3px} #d{fill:orange} rect.a{fill:red} polygon{fill:purple}</style><circle class="x a b" cx="7" cy="7" r="4"/><circle id="d" class="b" cx="17" cy="7" r="4"/><rect x="3" y="14" width="6" height="6" fill="blue" style="fill:teal;opacity:.5"/><polygon points="12 14 20 14 20 20"/>'.replace(' rect.a{fill:red}', '')); add('style in CDATA', '<defs><style type="text/css"><![CDATA[ .s0{fill:#c33} ]]></style></defs><path class="s0" d="M2 2h20v9z"/>');
+    add('use', '<defs><path id="p" d="M0 0h6v3z"/><g id="q"><use href="#p"/><use xlink:href="#p" y="5" fill="red"/></g></defs><use href="#q" x="2" y="2"/><use href="#q" x="12" y="9" fill="blue"/><use href="#none"/>'); add('symbol', '<symbol id="s" viewBox="0 0 10 5"><rect width="10" height="5" fill="green"/><circle cx="5" cy="2.5" r="2" fill="white"/></symbol><use href="#s" x="2" y="2" width="12" height="12"/><use href="#s" x="14" y="14" width="8" height="4"/>');
+    add('one in another', '<svg x="4" y="4" width="50%" height="10" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#e33"/></svg><rect x="50%" y="75%" width="25%" height="10%"/>'); add('that knows itself', '<g id="g"><rect width="4" height="4"/><use href="#g" x="2" y="2"/></g>'.replace('#g', '#h')); add('a gradient of one color', '<linearGradient id="l"><stop offset="0" stop-color="#7a3"/><stop offset="1" style="stop-color:#7a3"/></linearGradient><radialGradient id="r" xlink:href="#l"/><rect width="10" height="10" fill="url(#l)"/><circle cx="15" cy="15" r="6" fill="url(#r)"/>');
+    add('hidden', '<rect width="9" height="9" display="none"/><g style="display:none"><rect x="9" width="9" height="9"/></g><rect y="12" width="9" height="9" visibility="hidden"/><title>words</title><path d="M12 12h9v9z"/>'); add('a head', '\uFEFF<?xml version="1.0"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd">\n<!-- <svg> --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><!-- <rect width="9" height="9"/> --><path d="M1 1h7v7z"/></svg>');
+    add('other proportions', '<circle r="10"/>', 1, 'viewBox="-10 -20 20 40"'); add('no proportions', '<circle r="10"/>', 1, 'viewBox="-10 -20 20 40" preserveAspectRatio="none"'); add('no viewBox', '<circle cx="20" cy="10" r="9" fill="olive"/>', 1, 'width="40" height="20"'); add('from inkscape', '<g transform="translate(0,512) scale(0.1,-0.1)" fill="#000" stroke="none"><path d="M2325 5109 c-549 -50 -1069 -284 -1475 -665 l-500 -2000 3000 -1500 c800 200 1200 900 1500 2300 -20 1100 -900 1900 -2525 1865z"/></g>', 1, 'width="512pt" height="512pt" viewBox="0 0 512 512"');
+    for (let i = 0; i < 160; i++) { let b = ''; for (let k = 1 + rnd(5); k > 0; k--) { const p = Array.from({ length: 2 + rnd(6) }, () => ['L', 'l', 'C', 'c', 'S', 'Q', 'T', 'H', 'v', 'A', 'z'][rnd(11)]).map(c => c + ({ L: [24, 24], l: [9, 9], C: [24, 24, 24, 24, 24, 24], c: [9, 9, 9, 9, 9, 9], S: [24, 24, 24, 24], Q: [24, 24, 24, 24], T: [24, 24], H: [24], v: [9], A: 'a', z: [] }[c]).toString().replace(/^a$/, () => `${1 + rnd(12)},${1 + rnd(12)},${rnd(360)},${rnd(2)},${rnd(2)},24,24`).split(',').filter(Boolean).map((v, i, a) => c === 'A' && i < 5 ? v : n(+v)).join(' ')).join('');
+        b += `<path d="M${n()} ${n()}${p}" fill="${color()}" stroke="${color()}" stroke-width="${rnd(30) / 10}" stroke-linejoin="${['miter', 'round', 'bevel'][rnd(3)]}" stroke-linecap="${['butt', 'round', 'square'][rnd(3)]}" fill-rule="${rnd(2) ? 'evenodd' : 'nonzero'}" fill-opacity="${rnd(3) ? 1 : .6}" stroke-opacity="${rnd(3) ? 1 : .3}"${rnd(3) ? '' : ` transform="rotate(${rnd(360)} 12 12) scale(${1 + rnd(9) / 10})"`}/>`; }
+      add('chance ' + i, b, 4); }
+    return out;
+  },
 };
 
 // what we should make of Chrome's pixels for a box: added up as png.fth does it, colors times A,
@@ -115,41 +143,44 @@ VARIABLE FROM   VARIABLE MADE   VARIABLE BAD#  0 BAD# !   VARIABLE OUT>
 : GUARD? ( a -- ) 40 FOR DUP @ 5A5AA5A5 = 0= IF 1 BAD# +! THEN 4 + NEXT DROP ;
 : SPARES 800100 SPARE !  17EFF00 SPARE-END ! ;
 : HEXES  ( a u -- ) FOR COUNT DUP 4 RSHIFT .DIGIT F AND .DIGIT NEXT DROP ;
-: ONE    ( -- ) \\ w h, then sum or pixels: length w h pixels?
+: ONE    ( -- ) \\ length w h pixels? file: says w h pixels? sum, and the pixels
   800000 GUARD  17EFF00 GUARD  BENCH-END GUARD  BENCH 100 - GUARD  0 MADE !  SPARES
-  FROM @ 10 + FROM @ @ PICTURE-OPEN 0= IF DROP 0 0 0 . . . ELSE DROP FROM @ 4 + @ FROM @ 8 + @ PNG-FOR
-    2DUP * 4 * MADE !  2FFFF00 GUARD  3000000 MADE @ + GUARD  3000000 PICTURE-DRAW IF SWAP . . FROM @ C + @ . FROM @ C + @ IF 3000000 MADE @ HEXES THEN ELSE 2DROP 0 0 0 . . . THEN  3000000 MADE @ + GUARD? 2FFFF00 GUARD? THEN CR
+  FROM @ 10 + FROM @ @ PICTURE-OPEN 0= IF DROP 0 0 0 . . . ELSE DROP FROM @ 4 + @ FROM @ 8 + @  'DRAW @ ['] SVG-DRAW = IF 2DUP SVG-BOX THEN PNG-FOR
+    2DUP * 4 * MADE !  2FFFF00 GUARD  3000000 MADE @ + GUARD  3000000 PICTURE-DRAW IF SWAP . . FROM @ C + @ . -1 3000000 MADE @ CRC+ U. FROM @ C + @ ALL-OF-THEM AND IF 3000000 MADE @ HEXES THEN ELSE 2DROP 0 0 0 . . . THEN  3000000 MADE @ + GUARD? 2FFFF00 GUARD? THEN CR
   800000 GUARD?  17EFF00 GUARD?  BENCH-END GUARD?  BENCH 100 - GUARD?  FROM @ DUP @ 13 + -4 AND + FROM ! ;
 : ALL    DATA FROM ! BEGIN FROM @ @ 1+ WHILE ONE REPEAT ;
 `;
-const FILES = ['web/gzip.fth', 'web/png.fth', 'web/jpeg.fth', 'web/gif.fth', 'web/vp8.fth', 'web/webp.fth', 'web/kinds.fth'];
-module.exports = { chrome, DECODE, ENCODE, scene, gif, THERE, FILES }; if (require.main !== module) return;
+const START = 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\nNATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\n';
+const FILES = [DIR + '/kinds0.fth', 'web/gzip.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', 'web/png.fth', 'web/jpeg.fth', 'web/gif.fth', 'web/vp8.fth', 'web/webp.fth', 'web/svg.fth', 'web/kinds.fth'];
+fs.writeFileSync(DIR + '/kinds0.fth', START); module.exports = { chrome, DECODE, ENCODE, scene, gif, THERE, FILES }; if (require.main !== module) return;
 (async () => {
   const words = process.argv.slice(2), cpus = ['js', 'arm', 'x86'].filter(c => words.includes(c)), kinds = Object.keys(MAKERS).filter(k => words.includes(k)); if (!cpus.length) cpus.push('js', 'arm', 'x86'); if (!kinds.length) kinds.push(...Object.keys(MAKERS));
   const cases = [], hurt = {};
   await chrome(async ask => { for (const kind of kinds) { const made = await MAKERS[kind](ask); console.log('    ', made.length, kind, 'files');
-    for (const m of made) { if (m.no) { cases.push({ ...m, kind, bw: 50, bh: 50 }); continue; } const [w, h, b] = await ask(DECODE, m.mime, m.file.toString('base64')), theirs = { w, h, p: Buffer.from(b, 'base64') };
+    for (const m of made) { if (m.no) { cases.push({ ...m, kind, bw: 50, bh: 50 }); continue; } if (m.svg) { for (const [bw, bh] of [[48, 48], [16 + rnd(45), 16 + rnd(45)]]) cases.push({ ...m, kind, bw, bh, w: bw, h: bh, want: { w: bw, h: bh, p: Buffer.from(await ask(DRAWING, BOXED(m.file, bw, bh), bw, bh), 'base64') } }); continue; }
+      const [w, h, b] = await ask(DECODE, m.mime, m.file.toString('base64')), theirs = { w, h, p: Buffer.from(b, 'base64') };
       for (const [bw, bh] of [[w, h], [1 + rnd(w), 1 + rnd(h)], [Math.ceil(w / 2), Math.ceil(h / 2)], [Math.ceil(w / 5), Math.ceil(h / 5)]]) cases.push({ ...m, kind, bw, bh, w, h, theirs }); }
     for (let i = 0; i < 700; i++) { const m = made[rnd(made.length)]; let p = Buffer.from(m.file); if (i % 6 === 0) p = p.subarray(0, rnd(p.length)); else for (let k = rnd(4); k >= 0; k--) p[rnd(2) ? rnd(p.length) : rnd(Math.min(700, p.length))] = rnd(3) ? rnd(256) : 255;
       cases.push({ file: p, bw: 1 + rnd(200), bh: 1 + rnd(200), kind, hurt: 1 }); } } });
   for (const m of missing) console.log('      left out: there is no', m);
   const data = Buffer.concat(cases.flatMap(c => [le(c.file.length), le(c.bw), le(c.bh), le(c.hurt ? 0 : 1), c.file, Buffer.alloc(-c.file.length & 3)]).concat(le(-1)));
-  fs.writeFileSync(DIR + '/zip.fth', 'HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\n'); let first;
+  let first;
   await Promise.all(cpus.map(async cpu => {
-    const out = await run(cpu, 'kinds', [DIR + '/zip.fth', ...FILES], THERE + `." START" CR ALL ." BAD " BAD# @ . ." DEPTH " SP@ U. CR BYE`, data, 600000);
+    const bare = cpu === 'x86' && cpus.length > 1; // so slow that the sums of the pixels must do
+    const out = await run(cpu, 'kinds', FILES, `${bare ? 0 : -1} CONSTANT ALL-OF-THEM\n` + THERE + `." START" CR ALL ." BAD " BAD# @ . ." DEPTH " SP@ U. CR BYE`, data, 600000);
     const rows = out.slice(out.indexOf('START')).split('\n').slice(1).map(s => s.trim().split(/ +/));
-    for (const kind of kinds) for (const small of [0, 1]) { const wrong = [], far = []; let n = 0;
+    if (!bare) for (const kind of kinds) for (const small of [0, 1]) { const wrong = [], far = []; let n = 0;
       cases.forEach((c, i) => { if (c.kind !== kind || c.hurt || c.no || (c.bw < c.w || c.bh < c.h) != small) return; n++;
-        const want = shown(c.theirs, c.bw, c.bh, c.kind === 'jpeg'), [w, h, , px] = rows[i] ?? [], got = Buffer.from(px ?? '', 'hex'), what = `${c.name} as ${c.bw} x ${c.bh}`;
+        const want = c.want ?? shown(c.theirs, c.bw, c.bh, c.kind === 'jpeg'), [w, h, , , px] = rows[i] ?? [], got = Buffer.from(px ?? '', 'hex'), what = `${c.name} as ${c.bw} x ${c.bh}`;
         if (parseInt(w, 16) !== want.w || parseInt(h, 16) !== want.h || got.length !== want.p.length) return wrong.push(what + ': ' + rows[i]?.slice(0, 3));
-        let sum = 0, top = 0; for (let k = 0; k < got.length; k++) { const d = Math.abs(got[k] - want.p[k]); sum += d; top = Math.max(top, d); } far.push([sum / got.length, top, what, small && c.most || 3]); });
+        let sum = 0, top = 0; for (let k = 0; k < got.length; k++) { const d = Math.abs(got[k] - want.p[k]); sum += d; top = Math.max(top, d); } far.push([sum / got.length, top, what, (small || c.svg) && c.most || 3]); });
       far.sort((a, b) => b[0] - a[0]); const over = far.filter(f => f[0] > f[3]);
-      say(!wrong.length && !over.length, cpu, n, kind, small ? 'smaller:' : 'as they are:', 'mean distance', (far.reduce((s, f) => s + f[0], 0) / far.length).toFixed(2), 'at most', far.slice(0, 1).map(f => `${f[0].toFixed(2)} (one pixel ${f[1]}) ${f[2]}`).join(''), wrong.length ? wrong.length + ' wrong: ' + wrong.slice(0, 5).join('; ') : '');
+      if (n) say(!wrong.length && !over.length, cpu, n, kind, small ? 'smaller:' : 'as they are:', 'mean distance', (far.reduce((s, f) => s + f[0], 0) / far.length).toFixed(2), 'at most', [...over, ...far].slice(0, over.length + 1 > 5 ? 5 : over.length + 1).map(f => `${f[0].toFixed(2)} (one pixel ${f[1]}) ${f[2]}`).join('; '), wrong.length ? wrong.length + ' wrong: ' + wrong.slice(0, 5).join('; ') : '');
       if (process.env.FAR) console.log(far.slice(0, +process.env.FAR).map(f => `        ${f[0].toFixed(2)} ${f[1]} ${f[2]}`).join('\n')); }
     const nos = cases.map((c, i) => c.no ? i : -1).filter(i => i >= 0); say(nos.every(i => rows[i]?.join(' ').trim() === '0 0 0'), cpu, nos.length, 'that must be refused', nos.filter(i => rows[i]?.join(' ').trim() !== '0 0 0').map(i => cases[i].name + ': ' + rows[i]?.slice(0, 3)).join('; '));
     const hurts = cases.map((c, i) => c.hurt ? i : -1).filter(i => i >= 0);
     say(rows.length > cases.length && rows[cases.length].join(' ') === 'BAD 0 DEPTH F0000', cpu, hurts.length, 'damaged ones: nothing written beside,', hurts.filter(i => rows[i]?.[0] !== '0').length, 'still shown', rows[cases.length]?.join(' ') ?? out.slice(-300));
-    const all = JSON.stringify(rows.slice(0, cases.length)); first ??= all; say(all === first, cpu, 'the same on all machines');
+    const all = JSON.stringify(rows.slice(0, cases.length).map(r => r.slice(0, 4))); first ??= all; say(all === first, cpu, 'the same pixels as the first machine');
   }));
   process.exit(bad ? 1 : 0);
 })();

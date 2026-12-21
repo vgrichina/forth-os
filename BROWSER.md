@@ -2,7 +2,7 @@
 
 One line of stages, each leaves plain data in memory. A mode is the place where one stops, and who reads the result.
 Little memory, no copies, all of it Forth and short machine code. All modes work in the emulators and in web-os, with
-pictures if they are PNG, without JavaScript. [What is built](#what-is-built) comes first, then the design with its first estimates.
+pictures (PNG, JPEG, GIF, WebP, simple SVG), without JavaScript. [What is built](#what-is-built) comes first, then the design with its first estimates.
 
     URL
      |
@@ -40,10 +40,11 @@ made so that it can come later.
 | `web/css.fth` `classes.fth` | sheets, a style for each node; the common classes of Tailwind |
 | `web/layout.fth` | boxes, lines, the paint list |
 | `web/get.fth` | `GET`, `SHEETS` |
-| `web/png.fth` `pictures.fth` | PNG to pixels; which pictures are fetched, and where they are kept |
+| `web/png.fth` `jpeg.fth` `gif.fth` `vp8.fth` `webp.fth` `svg.fth` | pictures to pixels; vp8 is what a lossy WebP has inside |
+| `web/kinds.fth` `pictures.fth` | which kind a picture is; which pictures are fetched, and where they are kept |
 | `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
 
-They are loaded in the order gzip url html text letters css classes layout get png jpeg gif vp8 webp kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
+They are loaded in the order gzip url html text letters css classes layout get png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
 and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
 
 At the prompt, with a file or a page of the network. On the phone `INCLUDE /web.fth` brings these words, and those of the list above.
@@ -93,14 +94,25 @@ the page's own sheets: display, flex, spaces and sizes in steps (`p-4`), sizes a
 corners, columns of a grid, gradients, negative margins, a config of the page. About 4000 rules, kept only while LAYOUT runs.
 
 **Pictures.** The text stands first. Then, while nobody touches anything, `view.fth` fetches one picture after the other: those in
-the window, then those one window above and below. `png.fth` reads all kinds and depths of PNG but interlaced ones, row by row into
-the size shown: smaller by the average, larger between four pixels. If the page gave no size it is laid out once more, and what was at the top stays there.
+the window, then those one window above and below. Which kind it is its first bytes say, not its name. All are made
+in the size shown, row by row: smaller by the average, larger between four pixels. If the page gave no size it is laid out once more, and what was at the top stays there.
 The pixels lie behind the page, 7.6 MB; what was unseen for longest goes first, and if that is not enough a picture is made less fine.
 
-All of it comes from strangers: lengths, check sums, sizes and palette are checked, and a broken picture stays the gray box. Gray stay also JPEG,
-SVG, GIF, WebP and AVIF, `data:` addresses, more than 4 million pixels, and http in a page of https; a server that did not prove its name gives nothing.
+All of it comes from strangers: lengths, check sums, sizes and palette are checked, and a broken picture stays the gray box. Gray stay also AVIF,
+`data:` addresses, and http in a page of https; a server that did not prove its name gives nothing.
 Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures are asked for on a page, and after three failures in a row no more.
-`srcset` and `loading` are not read. While one picture comes over the network the page does not move.
+`srcset` is read if there is no `src` or only a place holder; `<source>` and `loading` are not. While one picture comes over the network the page does not move.
+
+| kind | what is read | what is not | memory while it is made |
+|---|---|---|---|
+| PNG | all colors and depths, interlaced ones | more than 4 million pixels, color profiles | a row; interlaced 4 bytes a pixel |
+| JPEG | baseline, progressive, gray, YCbCr and RGB in any halves, restarts, turned by EXIF | CMYK, 12 bits, arithmetic coding, color profiles | a row of blocks; progressive 3 bytes a pixel (4:2:0) or 6 (4:4:4) |
+| GIF | the first picture, interlaced ones, holes | the others: nothing moves | 1 byte a pixel |
+| WebP | lossy, lossless, alpha, of a moving one the first | the others | lossy 1.5 bytes a pixel and 1 for alpha, lossless 4 to 8 |
+| SVG | path, rect, circle, ellipse, line, polyline, polygon, g, use, symbol, viewBox, transform, fill, stroke, opacity, currentColor, `<style>` with a name, a class or an id; as a file or in the page | text, pictures in it, clip paths, masks, patterns, filters, dashes, markers, motion; a gradient is its first color | 4 bytes a pixel shown |
+
+A JPEG that is shown small is made from the long waves of its blocks only. There are 16 MB for the page and a picture together: a lossy WebP of
+4000 x 3000 or a progressive JPEG of that size does not fit and stays gray, a baseline JPEG does.
 
 **What it does not do.**
 
@@ -108,13 +120,14 @@ Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures 
 - `position` moves nothing: `absolute` and `fixed` stand where they are in the text, and are hidden if they were put away beside the page.
 - No `::before` and `::after`, no animation, shadow, round corner, background picture; an icon made by a mask shows nothing.
 - No `oklch`, `lab`, `color-mix`: such a color is left out. `opacity` only if 0.
-- No pictures but PNG. Emoji and symbols that no font has are left out, without a gap.
+- No AVIF, no motion in pictures; an SVG that needs text, masks or clip paths looks wrong. Emoji and symbols that no font has are left out, without a gap.
 - More than 30 boxes in each other, hex: from there on only the text.
 
 **How good.** `test/layout.js` asks headless Chrome for each box and each line of our pages in `test/layout`, at 360 and 500 pixels, with a font
 made by the test. All are within 2 pixels, plus 1 for each 400 down the page (4 for `old.htm`, without a doctype). 433 broken pages
 (cut, shuffled, with rubbish in them, thousands of levels deep) give no fault, no endless loop, an empty stack. Saved real pages, kept in
-build/, have no line over another and about Chrome's height. `test/png.js` compares 375 pictures with node's pixels and tries 600 damaged ones;
+build/, have no line over another and about Chrome's height. `test/png.js` compares 555 pictures with node's pixels and tries 600 damaged ones;
+`test/kinds.js` makes JPEG, GIF, WebP and SVG pictures, compares them with Chrome's pixels, and tries 700 damaged ones of each;
 `test/get.js` types the lines above at the phone's prompt, with https servers of its own; `test/pictures.js` says which ones a page asks for; `canvas.js` and `tiles.js` look at them on the glass.
 
 **How fast**, milliseconds, one page after another, QEMU and Node on a Mac that had other work; the phone is not measured:
@@ -220,7 +233,7 @@ On the computer, against known programs. Nothing of them goes into the system or
 | gzip | Node's zlib | random and damaged data |
 | encryption | Node's crypto | Wycheproof |
 | HTTPS, HTTP | Node's tls and http as servers | badssl.com, cut connections, odd chunks |
-| pictures | stb_image, pngjs | PngSuite |
+| pictures | headless Chrome, node's zlib | made by the tests |
 
 Every stage can print its result as text, so no test needs a picture. Layout may differ by a few pixels: other fonts.
 
