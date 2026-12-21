@@ -755,8 +755,8 @@ VARIABLE PLAIN-UNITS   VARIABLE CUBE-UNITS
 : SAY-COLORS ( -- )
   COLORS' BLENDS SAY-MIX
   8 20F0 GPU-REGS  4 0 BEGIN 2DUP > WHILE DUP 2 LSHIFT .BLEND-C + S@ DUP BYTE' DUP 7F MIN 8 LSHIFT OR OVER ~>HALF 10 LSHIFT OR >GPU >GPU 1+ REPEAT 2DROP ;
-: SAY-SHAPE ( -- )                   \ which side is the front, what is left out, lines, offset of the depth
-  .LINE S@ 41800000 MIN 41800000 F* F>N 1 MAX  .FACE S@ 900 = IF 4 OR THEN  100000 OR
+: SAY-SHAPE ( -- )                   \ the front (4: clockwise with line 0 on top; ours is the lowest), what is left out, lines, offset of the depth
+  .LINE S@ 41800000 MIN 41800000 F* F>N 1 MAX  .FACE S@ 901 = IF 4 OR THEN  100000 OR
   1 ON? IF .CULL S@ DUP 404 = IF DROP 1 ELSE 405 = IF 2 ELSE 3 THEN THEN OR THEN
   6 ON? IF 800 OR .OFFSET S@ 2074 GPU-SAY .OFFSET 4 + S@ 2075 GPU-SAY THEN 2078 GPU-SAY ;
 : GO?      ( mode n instances -- go? )   \ all has been checked but the size: tells all but what to draw

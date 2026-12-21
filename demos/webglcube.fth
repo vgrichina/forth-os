@@ -48,7 +48,7 @@ VARIABLE AX'   VARIABLE SGN'
 VARIABLE FRAMES'
 : CUBE-LOOP ( -- )                   \ until a key; so many pictures were it
   0 FRAMES' !  300 300 CUBE-START 0= IF ." no WebGL " EXIT THEN  SHEET!
-  TICKS BEGIN KEY? 0= WHILE  FRAMES' @ 100 * CUBE-FRAME  305878 ON-GLASS  NEXT-SHOWN 0= IF ." the GPU stopped " DROP EXIT THEN  1 FRAMES' +! REPEAT KEY DROP
+  TICKS BEGIN INKEY 0= WHILE  FRAMES' @ 100 * CUBE-FRAME  305878 ON-GLASS  NEXT-SHOWN 0= IF ." the GPU stopped " DROP EXIT THEN  1 FRAMES' +! REPEAT
   TICKS SWAP - HZ 3E8 / / FRAMES' @ DECIMAL . ." pictures in " . ." ms " HEX ;
 : CUBE-GL  ( a n -- )                \ memory for WG-OPEN
   GPU-OPEN IF WG-OPEN IF ['] CUBE-LOOP OWN WG-TIDY ELSE ." no room " THEN ELSE 2DROP ." no GPU " THEN ;
