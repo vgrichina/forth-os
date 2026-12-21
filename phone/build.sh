@@ -2,14 +2,18 @@
 # The commander for the phone: build/nc.img, with a disk of 64 MB in memory. Run ../build.sh first.
 # phone/build.sh fake   has a sound driver that only counts, for the emulator: build/nc-fake.*
 # phone/build.sh safe   loads no driver by itself, see SAFE-MODE.md: build/safe.*; safe fake: safe-fake.*
+# phone/build.sh secure builds Sealed Mode (detaches USB REPL at boot via UNPLUG): build/secure.*
 # On the disk: this folder, demos/, the programs of disk/ that run here, and the data of Doom and
 # Quake if it is there. Run the image with: fastboot boot build/nc.img
 set -e
 cd "$(dirname "$0")/../forth"
 G=../build/nc; mkdir -p $G; out=../build/nc; sound="adsp.fth sound64.fth"; mic=mic.fth
-start=START-UP; [ "$1" != safe ] || { out=../build/safe; start=SAFE; shift; }
+start=START-UP; seal=
+[ "$1" != safe ] || { out=../build/safe; start=SAFE; shift; }
+[ "$1" != secure ] || { out=../build/secure; seal=1; shift; }
 [ "$1" != fake ] || { out=$out-fake; sound=../test/fakesnd.fth; mic=; }
 sed -e 's/S" DOOM" FIND/S" COMMANDER" FIND/' -e '/^0 VP/s/ MAIN$/ : START MAIN ;/' show.fth > $G/show.fth
+[ -z "$seal" ] || sed -i '' -e 's/PLUGGED @ 0= IF CLOCKS PLUG THEN/UNPLUG 0 CONSOLE !/' $G/show.fth
 sed "s/^START-UP/$start/" parts.fth > $G/parts.fth
 sed -n '/--- a faster FIND/,/^NATIVE-OFF/p' load.fth > $G/fastfind.fth
 sed "s/^[0-9A-F]* CONSTANT BUILT/$(printf %X $(date +%s)) CONSTANT BUILT/" clock.fth > $G/clock.fth
@@ -28,7 +32,7 @@ cd ..
 
 put() { d=$1; shift; for f; do [ ! -f "$f" ] || files="$files $d/=$f"; done; }
 files="$(ls phone/*.fth) phone/readme.txt disk/hello.fth disk/demo.mod disk/teapot.fth disk/mandel.fth disk/paint.fth disk/orbs.fth"
-put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/camera.fth forth/voice.fth forth/say.fth forth/nap.fth forth/heat.fth build/nc/write.fth disk/sys/keep.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
+put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/camera.fth forth/voice.fth forth/say.fth forth/nap.fth forth/heat.fth web/crypto.fth web/crypto64.fth forth/fdecryp.fth forth/qsee.fth forth/rpmbro.fth forth/fde.fth forth/fdepin.fth forth/hwrng.fth forth/secvol.fth build/nc/write.fth disk/sys/keep.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
 put say build/say/words.bin build/say/words.txt            # made by tools/words.js, if it was run
 put new phone/new/*.fth
 put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth forth/time.fth
