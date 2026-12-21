@@ -43,7 +43,7 @@ made so that it can come later.
 | `web/png.fth` `pictures.fth` | PNG to pixels; which pictures are fetched, and where they are kept |
 | `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
 
-They are loaded in the order gzip url html text letters css classes layout get png jpeg gif kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
+They are loaded in the order gzip url html text letters css classes layout get png jpeg gif vp8 webp kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
 and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
 
 At the prompt, with a file or a page of the network. On the phone `INCLUDE /web.fth` brings these words, and those of the list above.

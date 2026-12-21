@@ -17,6 +17,8 @@ INCLUDE /web/get.fth
 INCLUDE /web/png.fth
 INCLUDE /web/jpeg.fth
 INCLUDE /web/gif.fth
+INCLUDE /web/vp8.fth
+INCLUDE /web/webp.fth
 INCLUDE /web/kinds.fth
 INCLUDE /web/paint.fth
 INCLUDE /web/pictures.fth

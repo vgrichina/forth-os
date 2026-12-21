@@ -85,6 +85,20 @@ const MAKERS = {
     const s = scene(90, 60); fs.writeFileSync(D + '/s.bmp', bmp(s)); execFileSync('sips', ['-s', 'format', 'gif', D + '/s.bmp', '--out', D + '/s.gif'], { stdio: 'ignore' }); out.push({ name: 'sips', mime: 'image/gif', file: fs.readFileSync(D + '/s.gif') });
     return out;
   },
+  async webp(ask) {
+    const out = [], add = (name, file, most = 3) => file && out.push({ name, file: Buffer.from(file, 'base64'), mime: 'image/webp', most }); let made = 0;
+    const pack = (s, args) => { const f = D + '/s.pam'; fs.writeFileSync(f, Buffer.concat([Buffer.from(`P7\nWIDTH ${s.w}\nHEIGHT ${s.h}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n`), s.p])); return tool('cwebp', '', '-quiet', ...args.split(' '), f, '-o', '-'); };
+    for (const [w, h] of [[1, 1], [16, 16], [17, 9], [33, 47], [100, 75], [16, 200], [203, 5]]) for (const kind of ['soft', 'lines', 'noise']) for (const clear of [false, true]) {
+      const s = scene(w, h, kind, clear), what = ` ${w} x ${h} ${kind}${clear ? ' with holes' : ''}`;
+      add('Chrome' + what, await ask(ENCODE, 'image/webp', .8, w, h, s.p.toString('base64')));
+      const ways = ['-q 5', '-q 60 -sharpness 6 -f 80', '-q 40 -nostrong -f 50 -partition_limit 90', '-q 90 -segments 1 -mt', '-m 0 -q 30', '-q 70 -noalpha', '-lossless', '-lossless -m 0', '-lossless -z 9', '-near_lossless 20', '-q 50 -alpha_filter best -alpha_q 40', '-q 50 -alpha_method 0', '-q 50 -alpha_filter none']; for (let i = 0; i < 5; i++) { const args = ways[made++ % ways.length]; add('cwebp ' + args + what, pack(s, args)); } }
+    for (const n of [2, 4, 16, 200]) { const c = Array.from({ length: n }, () => [rnd(256), rnd(256), rnd(256), 255]), p = Buffer.alloc(90 * 61 * 4); for (let i = 0; i < 90 * 61; i++) Buffer.from(c[rnd(3) ? (i % 90 >> 3) % n : rnd(n)]).copy(p, i * 4); add(n + ' colors', pack({ w: 90, h: 61, p }, '-lossless')); }
+    add('large', pack(scene(500, 400, 'soft', true), '-q 80')); add('large', pack(scene(500, 400, 'lines', true), '-lossless'));
+    // one that moves: the first of its pictures, which does not fill the whole
+    const g = o => gif({ w: 30, h: 20, screen: [50, 40, 4, 6], p: Buffer.from(Array.from({ length: 600 }, () => rnd(8))), colors: Array.from({ length: 8 }, () => [rnd(256), rnd(256), rnd(256)]), size: 3, clear: 2, ...o }), a = g({}), b = g({ screen: [50, 40, 10, 10] });
+    fs.writeFileSync(D + '/s.gif', Buffer.concat([a.subarray(0, -1), b.subarray(13 + 24)])); for (const args of ['', '-lossy']) { if (tool('gif2webp', '', '-quiet', ...args.split(' ').filter(Boolean), D + '/s.gif', '-o', D + '/s.webp') !== null) add('gif2webp' + args, fs.readFileSync(D + '/s.webp')); }
+    return out;
+  },
 };
 
 // what we should make of Chrome's pixels for a box: added up as png.fth does it, colors times A,
@@ -108,7 +122,7 @@ VARIABLE FROM   VARIABLE MADE   VARIABLE BAD#  0 BAD# !   VARIABLE OUT>
   800000 GUARD?  17EFF00 GUARD?  BENCH-END GUARD?  BENCH 100 - GUARD?  FROM @ DUP @ 13 + -4 AND + FROM ! ;
 : ALL    DATA FROM ! BEGIN FROM @ @ 1+ WHILE ONE REPEAT ;
 `;
-const FILES = ['web/gzip.fth', 'web/png.fth', 'web/jpeg.fth', 'web/gif.fth', 'web/kinds.fth'];
+const FILES = ['web/gzip.fth', 'web/png.fth', 'web/jpeg.fth', 'web/gif.fth', 'web/vp8.fth', 'web/webp.fth', 'web/kinds.fth'];
 module.exports = { chrome, DECODE, ENCODE, scene, gif, THERE, FILES }; if (require.main !== module) return;
 (async () => {
   const words = process.argv.slice(2), cpus = ['js', 'arm', 'x86'].filter(c => words.includes(c)), kinds = Object.keys(MAKERS).filter(k => words.includes(k)); if (!cpus.length) cpus.push('js', 'arm', 'x86'); if (!kinds.length) kinds.push(...Object.keys(MAKERS));
