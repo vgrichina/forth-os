@@ -10,22 +10,29 @@ CREATE SPARTS 44 ALLOT   CREATE JOINTS 10 ALLOT   VARIABLE #SPARTS
 VARIABLE K-ID   VARIABLE K-CLASS   VARIABLE K-TAG   VARIABLE WEIGHT#
 VARIABLE K-MADE                    \ 1 ::before, 2 ::after
 0 OF-PAGE !
-CREATE NAMED-BY 400 ALLOT          \ does a selector name a class, id or attribute with such a hash? 1: only [name], its value is all the same
+CREATE NAMED-BY 4000 ALLOT         \ does a selector name a class, id or attribute with such a hash? 1 there is [name], 2 one of TESTS, 4 the value itself counts
+CREATE TESTS 200 ALLOT             \ 8 bytes for each different [name=value]: hash of the name, where a copy of the selector is
+VARIABLE #TESTS   41 #TESTS !      \ 41: no more of them, STYLES is done
 VARIABLE NAMED-FOR   0 NAMED-FOR ! \ in the sheets of this tree, by TREE#
 -1 OF-PAGE !
-: NAMES    ( hash -- ) 3FF AND NAMED-BY + -1 SWAP C! ;
-: HAS-NAME ( hash -- ) 3FF AND NAMED-BY + DUP C@ 1 OR SWAP C! ;
-: NAMED?   ( hash -- f ) 3FF AND NAMED-BY + C@ ;
+: +NAMED   ( bits hash -- ) 3FFF AND NAMED-BY + DUP C@ ROT OR SWAP C! ;
+: NAMES    ( hash -- ) 4 SWAP +NAMED ;
+: AS-ATTR  ( hash -- hash ) 1555 XOR ;                      \ so that .title and title= are two things
+: NAMED?   ( hash -- f ) 3FFF AND NAMED-BY + C@ ;
 : S8,      ( c -- ) SB> @ C! 1 SB> +! ;
 : S32,     ( n -- ) SB> @ ! 4 SB> +! ;
 : STEXT,   ( a u -- ) FF MIN DUP S8, FOR COUNT S8, NEXT DROP ;
 : A-NAME   ( -- hash -1 | 0 ) IDENT DUP IF NAME-HASH -1 ELSE 2DROP 0 THEN ;
+: TEST,    ( hash a -- ) \ from a up to SB>: how, name, value
+  SB> @ OVER -  #TESTS @ FOR TESTS R@ 1- 8 * + 4 + @ >R 2DUP R> SWAP SAME? IF R> 2DROP DROP 2 SWAP AS-ATTR +NAMED EXIT THEN NEXT
+  #TESTS @ 3F > IF 2DROP AS-ATTR NAMES EXIT THEN  DUP ROOM?  ROT DUP 2 SWAP AS-ATTR +NAMED                              ( a u hash )
+  #TESTS @ 8 * TESTS +  1 #TESTS +!  LAID> @ OVER 4 + !  !  FOR COUNT B, NEXT DROP ;
 : ATTRIBUTE ( -- f ) \ [name^=value]
-  P+ PAST-BLANKS  4 S8, SB> @ 0 S8,  IDENT DUP 0= IF 2DROP DROP 0 EXIT THEN 2DUP LOW-HASH DUP HAS-NAME >R STEXT,  40 WEIGHT# +!
+  P+ PAST-BLANKS  4 S8, SB> @ 0 S8,  IDENT DUP 0= IF 2DROP DROP 0 EXIT THEN 2DUP LOW-HASH DUP >R 1 SWAP AS-ATTR +NAMED STEXT,  40 WEIGHT# +!
   PAST-BLANKS P@ DUP 3D = 0= OVER 5D = 0= AND IF P+ THEN                           ( how c )
-  DUP 5D = IF 2DROP P+ 0 S8, R> DROP -1 EXIT THEN  R> NAMES  SWAP C!
-  P@ 3D = 0= IF 0 EXIT THEN P+ PAST-BLANKS
-  P@ DUP 22 = SWAP 27 = OR IF P> @ 1+ PAST-STRING P> @ OVER - 1- 0 MAX ELSE IDENT THEN STEXT,
+  DUP 5D = IF 2DROP P+ 0 S8, R> DROP -1 EXIT THEN  OVER C!  ( how )
+  P@ 3D = 0= IF R> 2DROP 0 EXIT THEN P+ PAST-BLANKS
+  P@ DUP 22 = SWAP 27 = OR IF P> @ 1+ PAST-STRING P> @ OVER - 1- 0 MAX ELSE IDENT THEN STEXT,  R> SWAP TEST,
   S" ]" TO-ONE P@ DUP IF P+ THEN ;
 : NTH      ( -- ) \ 2n+1, odd, 3
   P@ LOW 6F = IF 2 1 ELSE P@ LOW 65 = IF 2 0 ELSE
@@ -221,11 +228,26 @@ VARIABLE LOOKS#
     2DUP BEGIN DUP IF OVER C@ WHITE? 0= ELSE 0 THEN WHILE STEP REPEAT  >R >R                   ( a u ; u' rest )
     DROP R@ OVER - NAME-HASH DUP NAMED? IF DUP +LOOKS THEN REC-NOW @ CLASS,  R> R> REPEAT 2DROP ;
 : ATTR?    ( str u -- f ) AN @ AN# @ 2SWAP IS? ;
+: STARTS-SO? ( a u str u -- f ) ROT OVER < IF 2DROP DROP 0 ELSE SAME? THEN ;
+: ENDS-SO? ( a u str u -- f ) ROT 2DUP > IF 2DROP 2DROP 0 ELSE OVER - >R ROT R> + ROT ROT SAME? THEN ;
+: OR-MORE? ( a u str u -- f ) \ the same, or that and a - behind it
+  ROT 2DUP = IF DROP SAME? EXIT THEN
+  < IF ROT 2DUP + C@ 2D = IF ROT ROT SAME? ELSE 2DROP DROP 0 THEN ELSE 2DROP DROP 0 THEN ;
+: VALUE-FITS?  ( value u sel -- f ) \ sel is at the how of an attribute, see the top
+  DUP 1+ COUNT + COUNT ROT C@                                                  ( value u wanted u how )
+  ?DUP 0= IF 2DROP 2DROP -1 EXIT THEN  DUP 3D = IF DROP IS? EXIT THEN
+  OVER 0= IF DROP 2DROP 2DROP 0 EXIT THEN
+  DUP 7E = IF DROP WORD-IN? EXIT THEN  DUP 2A = IF DROP CONTAINS? EXIT THEN  DUP 5E = IF DROP STARTS-SO? EXIT THEN
+  24 = IF ENDS-SO? ELSE OR-MORE? THEN ;
+: TESTED   ( hash -- ) \ what the selectors find out about the value in AV; so a thousand ids are alike for [id^=x]
+  #TESTS @ DUP 40 > IF DROP 0 THEN FOR
+    TESTS R@ 1- 8 * + 2DUP @ = IF AV @ AV# @ ROT 4 + @ VALUE-FITS? IF R@ +LOOKS THEN ELSE DROP THEN NEXT DROP ;
 : READ-NODE ( n rec -- )
   DUP REC-NOW !  2DUP !  OVER NEXT-OF OVER 4 + !  OVER TAG-HASH OVER 8 + !  0 OVER C + !  0 SWAP 14 + !
   0 ITS-STYLE# !  0 #ATTRS !  DUP FLAGS-OF 18 AND LOOKS# !  OVER TAG-HASH +LOOKS  DUP TAG? IF
     PLACE-OF NAME-AT + BEGIN ATTR+ WHILE  1 #ATTRS +!
-      AN @ AN# @ LOW-HASH DUP NAMED? ?DUP IF 1 = IF DUP +LOOKS ELSE DUP +LOOKS AV @ AV# @ NAME-HASH +LOOKS AV# @ +LOOKS THEN THEN DROP
+      AN @ AN# @ LOW-HASH DUP AS-ATTR NAMED? ?DUP IF OVER +LOOKS
+        DUP 2 AND IF OVER TESTED THEN  4 AND IF AV @ AV# @ NAME-HASH +LOOKS AV# @ +LOOKS THEN THEN DROP
       AN# @ 5 = IF S" class" ATTR? IF AV @ AV# @ CLASSES THEN  S" style" ATTR? IF AV @ ITS-STYLE ! AV# @ ITS-STYLE# ! AV @ AV# @ NAME-HASH +LOOKS AV# @ +LOOKS THEN THEN
       S" id" ATTR? IF AV @ AV# @ NAME-HASH DUP NAMED? IF DUP +LOOKS THEN REC-NOW @ C + ! THEN
       AN# @ 4 = IF S" href" ATTR? IF 1 +LOOKS THEN THEN REPEAT THEN DROP ;
@@ -247,18 +269,7 @@ VARIABLE BY-PLACE                  \ the deepest node for which it counted where
   DUP 5 = IF DROP OVER 18 + @ 1 = >R LAST? R> AND EXIT THEN  NIP SWAP @ SWAP
   DUP 6 = IF DROP DUP NEXT-OF 1- = EXIT THEN  DUP 7 = IF DROP CHECKED? EXIT THEN  DUP A = IF DROP S" =f" HAS-ATTR? EXIT THEN
   >R S" disabled" HAS-ATTR? R> 9 = XOR ;
-: STARTS-SO? ( a u str u -- f ) ROT OVER < IF 2DROP DROP 0 ELSE SAME? THEN ;
-: ENDS-SO? ( a u str u -- f ) ROT 2DUP > IF 2DROP 2DROP 0 ELSE OVER - >R ROT R> + ROT ROT SAME? THEN ;
-: OR-MORE? ( a u str u -- f ) \ the same, or that and a - behind it
-  ROT 2DUP = IF DROP SAME? EXIT THEN
-  < IF ROT 2DUP + C@ 2D = IF ROT ROT SAME? ELSE 2DROP DROP 0 THEN ELSE 2DROP DROP 0 THEN ;
-: ATTR-FITS? ( sel n -- f )
-  OVER 1+ COUNT ATTR-OF 0= IF DROP 0 EXIT THEN
-  ROT DUP 1+ COUNT + COUNT ROT C@                                                  ( value u wanted u how )
-  ?DUP 0= IF 2DROP 2DROP -1 EXIT THEN  DUP 3D = IF DROP IS? EXIT THEN
-  OVER 0= IF DROP 2DROP 2DROP 0 EXIT THEN
-  DUP 7E = IF DROP WORD-IN? EXIT THEN  DUP 2A = IF DROP CONTAINS? EXIT THEN  DUP 5E = IF DROP STARTS-SO? EXIT THEN
-  24 = IF ENDS-SO? ELSE OR-MORE? THEN ;
+: ATTR-FITS? ( sel n -- f ) OVER 1+ COUNT ATTR-OF IF ROT VALUE-FITS? ELSE DROP 0 THEN ;
 VARIABLE M-REC   VARIABLE M-DEPTH
 : ONE-FITS? ( sel op -- sel' f )
   DUP 1 = IF DROP DUP @ M-REC @ 8 + @ = SWAP 4 + SWAP EXIT THEN  DUP 2 = IF DROP DUP @ M-REC @ C + @ = SWAP 4 + SWAP EXIT THEN
@@ -563,18 +574,18 @@ VARIABLE OLD-NODES   VARIABLE M>   VARIABLE OPENED   VARIABLE #OPENED   \ of C b
       DUP UNSEEN? .SHOW S@ 0= OR DEPTH# @ DEEPEST > OR IF NEXT-OF -1 DEPTH# +! ELSE 1+ THEN THEN REPEAT DROP ;
 : ALWAYS-NAMED ( -- ) \ ATTR, sees those, and :checked and the like
   S" width height bgcolor align valign color size border cellpadding cellspacing nowrap type text clear leftmargin topmargin checked disabled =c =f "
-  OVER + SWAP BEGIN 2DUP > WHILE DUP BEGIN COUNT 20 = UNTIL SWAP  OVER OVER - 1- LOW-HASH NAMES REPEAT 2DROP ;
+  OVER + SWAP BEGIN 2DUP > WHILE DUP BEGIN COUNT 20 = UNTIL SWAP  OVER OVER - 1- LOW-HASH AS-ATTR NAMES REPEAT 2DROP ;
 : STYLES   ( -- )
   TREE-END LAID> !  WEB-END -4 AND ROOF !  OLD-TREE  TREE-END LAID> !  WEB-END -4 AND ROOF !  FIND-SHEETS
   0 VARS !  0 ANY-MADE !  0 #MADE !  0 REACH !  0 #STYLES !  0 #BESIDE !  0 IMPORTANT !
   400 BORROW DUP BUCKETS ! 400 NAUGHTS  400 BORROW DUP MADE-KEYS ! 400 NAUGHTS  2000 BORROW DUP ALIKES ! 2000 NAUGHTS
   MADE# 10 * BORROW MADE !  LONGS# BORROW DUP LONGS ! 1000 NAUGHTS  1000 LONGS> !
-  8000 BORROW DUP SHARES ! 8000 NAUGHTS  0 KINS !  0 NAMED-FOR !  NAMED-BY 400 NAUGHTS  ALWAYS-NAMED
+  8000 BORROW DUP SHARES ! 8000 NAUGHTS  0 KINS !  0 NAMED-FOR !  NAMED-BY 4000 NAUGHTS  0 #TESTS !  ALWAYS-NAMED
   0 NEST !  FIRST-STYLE  4000 BORROW 4000 + CLASSES-END !  /REC DEEPEST 4 + * BORROW RECORDS !  1000 BORROW ANCS !  ROOF @ STYLES-TOP !
   -1 ONLY-VARS ! ALL-SHEETS  0 ONLY-VARS !  0 HEAVIER ! OWN-SHEET SHEET  8000 HEAVIER !  BY-CLASSES @ 'CLASSES @ AND IF 'CLASSES @ EXECUTE THEN  ALL-SHEETS
   TREE-STYLES  NEW-TREE
   #STYLES @ /STYLE * STYLES-TOP @ OVER - TREE-END ROT 2DUP + DUP STYLES-TOP ! LAID> ! CELLS>
-  LONGS @ 1000 +  LAID> @  LONGS> @ 1000 -  OVER 1000 - LONGS !  DUP LAID> +!  CELLS>  MADE-TEXTS  TREE# @ NAMED-FOR !  WEB-END -4 AND ROOF ! ;
+  LONGS @ 1000 +  LAID> @  LONGS> @ 1000 -  OVER 1000 - LONGS !  DUP LAID> +!  CELLS>  MADE-TEXTS  TREE# @ NAMED-FOR !  41 #TESTS !  WEB-END -4 AND ROOF ! ;
 NATIVE-OFF
 0 OF-PAGE !
 DECIMAL
