@@ -55,7 +55,7 @@ B CONSTANT #OURS
   0 ASKING !  1 RUNNING @ 18 + +!  HOLD @ IF EXIT THEN
   TASK# @ 0= IF LATE @ IF BREAK THEN EXIT THEN
   RUNNING @ 10 + DUP @ ?DUP IF  1 HASTE !
-    1 = IF 40 SWAP ! STOPPED THROW THEN  -1 SWAP +!  ELSE DROP THEN ;   \ again after 40 turns, if it still has not ended
+    1 = IF 1000 SWAP ! STOPPED THROW THEN  -1 SWAP +!  ELSE DROP THEN ;   \ again after 1000 turns, if it still has not ended
 : FORGOTTEN? ( task -- f ) 14 + @ DUP HERE U< 0=  SWAP 2A00000 2D00000 WITHIN 0= AND ;    \ the houses of words are there
 : NEXT-TASK ( -- )
   ALONE? ASKING @ OR IF EXIT THEN  OURS? 0= IF EXIT THEN  ?DEEP
