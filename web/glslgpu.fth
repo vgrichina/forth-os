@@ -144,12 +144,15 @@ CREATE PRIMITIVES                    \ points lines loop strip; triangles strip 
   1 228A ['] DECODE' EACH-FEED  4 220A ['] FETCH'' EACH-FEED ;
 : PRIMITIVE ( mode -- n ) DUP 0= V' @ 68 + @ FC = 0= AND IF DROP 1 ELSE 7 U/MOD DROP 2 LSHIFT PRIMITIVES + @ THEN ;
 : GLSL-GO  ( mode n instances -- ) 3 38 GPU-CMD  ROT PRIMITIVE 80 OR >GPU >GPU >GPU ;
+\ A shader that may discard gets its depth test after it. If it also reads gl_FragCoord it has to be told the depth so early (Mesa's
+\ FORCE_FRAGZ_TO_FS); without that the GPU stops for good
+: GLSL-LATE ( -- n2101 n2073 ) 8 IF-F? IF 2 IF-F? IF 30000 C ELSE 10000 4 THEN ELSE 0 0 THEN ;
 : GLSL-DRAW ( mode first n p -- ok? )
   GLSL-CHOOSE  DUP 0= IF 2DROP DROP -1 EXIT THEN
   2DUP 1 GLSL-ENOUGH? 0= IF 2DROP DROP 0 EXIT THEN  SWAP               ( mode n first )
   GPU-ROOM  STILL  0 E8A GPU-SAY 12 E8B GPU-SAY
   F' @ 64 + @ PIXELS @ 3F AND C LSHIFT OR 22F1 GPU-SAY
-  8 IF-F? IF 4 10000 ELSE 0 0 THEN DEEP @ 4 * DEPTH-MODES + @ OR 2101 GPU-SAY 2073 GPU-SAY   \ discard comes before the depth test
+  GLSL-LATE 2073 GPU-SAY  DEEP @ 4 * DEPTH-MODES + @ OR 2101 GPU-SAY
   GLSL-CODE  GLSL-INPUTS  1 GLSL-GO  -1 ;
 : FOR-ALL? ( entry -- f ) DUP 8 + C@ 7F AND 3 < IF DROP 0 EXIT THEN  9 + DUP S" GLSL-" SAME? OVER S" UNIFORM-AT" SAME? OR SWAP S" WG-" SAME? OR ;
 : GLSL-ALONE ( -- )
