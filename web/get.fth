@@ -8,7 +8,7 @@ VARIABLE FROM-A   VARIABLE FROM-U                      \ the address of what ask
 : LINKED#  ( i -- a ) 14 * LINKED + ;
 : ROOM-OK? ( -- f ) WEB-END WEB> @ - 800000 < 0= ;
 : ?LOAD    ( -- f ) \ what is at NEW-ADDRESS; it becomes THE-PAGE
-  0 NOTE# !  ['] LOAD-PAGE CATCH ?DUP IF CANNOT-GO = 0= IF S" it cannot be read" NOTE# ! NOTE ! THEN 0 ELSE -1 THEN ;
+  HASTE @ IF 0 EXIT THEN  0 NOTE# !  ['] LOAD-PAGE CATCH ?DUP IF CANNOT-GO = 0= IF S" it cannot be read" NOTE# ! NOTE ! THEN 0 ELSE -1 THEN ;
 : KEPT     ( -- a u ) 3 PAGE'S @ 4 PAGE'S @  2DUP + 3 + -4 AND WEB> ! ;       \ its text stays
 : GET      ( a u -- a u )
   0 #LINKED !  ROOM-OK? 0= IF WEB-AT WEB> ! NO-PAGE THE-PAGE ! THEN
@@ -24,10 +24,11 @@ VARIABLE FROM-A   VARIABLE FROM-U                      \ the address of what ask
     2DUP ADDRESS!  WEB> @ FROM-A ! DUP FROM-U !  WEB> @ SWAP DUP 3 + -4 AND WEB> +! MOVE
     THE-PAGE @ >R  ?LOAD IF KEPT ELSE 0 0 THEN  R> THE-PAGE !  2DUP R@ 8 + ! R@ 4 + !  ['] IMPORTS READING-IT ELSE 2DROP THEN R> DROP ;
 : SHEETS   ( -- ) \ fetches what the page links to, and parses it again behind that
+  GIVE-WAY
   3 PAGE'S @ 4 PAGE'S @ + TXT-END @ = THE-PAGE @ NO-PAGE = 0= AND 0= IF EXIT THEN
   FIND-BASE  BASE-URL FROM-A ! BASE-URL# @ FROM-U !  0 #LINKED !  ['] WANTED, 'SHEET !  FIND-SHEETS
   #SHEETS @ FOR #SHEETS @ R@ - 8 * SHEET-LIST + DUP @ SWAP 4 + @ ['] IMPORTS READING-IT NEXT
-  #LINKED @ IF
+  #LINKED @ IF  0 PAINT-END !
     NOTE @ >R NOTE# @ >R  0 BEGIN DUP #LINKED @ < WHILE DUP LINKED# A-SHEET 1+ REPEAT DROP  R> NOTE# ! R> NOTE !  ['] AT-HAND 'SHEET !
     PAGE-ADDRESS ADDRESS!  5 PAGE'S @ PLAIN !  3 PAGE'S @ 4 PAGE'S @ PARSE  0 PLAIN ! THEN  ['] AT-HAND 'SHEET ! ;
 DECIMAL

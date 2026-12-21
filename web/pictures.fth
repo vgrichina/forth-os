@@ -2,6 +2,7 @@
 \ png.fth and paint.fth.
 \   PICTURES                          at the prompt, after LAYOUT: gets all of them. Without it nothing is fetched there
 \   y h PICTURE-IN ( -- f )           gets one, of this part of the page or near it; 0: there is none to get
+\   y h PICTURE-NEXT ( -- f )  GET-MINE  PICTURE-DONE     the same in three steps: GET-MINE can be a task, see view.fth
 \   SIZES ( -- f )                    -1, once: the size of some is known only now, so LAYOUT should be done again
 \ A picture is made as large as it is shown, and drawn by paint.fth. All that is not PNG stays a gray box, and so does what
 \ is damaged, too large, or would come over http into a page of https. 'GET refuses servers that have not proved their name.
@@ -61,12 +62,12 @@ VARIABLE MINE                      \ the one it is about
   MINE @ >NODE @ S" src" ATTR-OF 0= IF 0 0 EXIT THEN
   DUP 5 > IF OVER S" data:" SAME? IF 2DROP 0 0 EXIT THEN THEN
   TO-HREF BASE-URL BASE-URL# @ 2SWAP URL-JOIN DUP IF HOPELESS? IF 2DROP 0 0 THEN THEN ;
-: GET-BYTES ( url u -- a u | 0 0 ) \ behind the page and its boxes; all that belongs to the page is as before
-  LISTS @ 3 + -4 AND DUP WEB> @ U< OVER WEB-END SWAP - 408000 < OR IF DROP 2DROP 0 0 EXIT THEN
-  THE-PAGE @ >R WEB> @ >R NOTE @ >R NOTE# @ >R NEW-ADDRESS# @ >R  DUP >R
-  NEW-ADDRESS OVER URL-ROOM MOVE  URL-ROOM + WEB> !
-  ADDRESS! ?LOAD IF 3 PAGE'S @ 4 PAGE'S @ ELSE 0 0 THEN  0 PLAIN !
-  R> NEW-ADDRESS URL-ROOM MOVE  R> NEW-ADDRESS# ! R> NOTE# ! R> NOTE ! R> WEB> ! R> THE-PAGE ! ;
+: GET-BYTES ( url u -- a u | 0 0 ) \ behind the page and its boxes, which can be looked at meanwhile
+  ASIDE DUP 0= IF NIP NIP 0 EXIT THEN  DUP PAINT-END !  URL-ROOM 2* + TEXT-TO !
+  NOTE @ >R NOTE# @ >R NEW-ADDRESS# @ >R  NEW-ADDRESS PAINT-END @ URL-ROOM MOVE  0 NOTE# !
+  >R PAINT-END @ URL-ROOM + R@ MOVE  PAINT-END @ URL-ROOM + R>  ['] WHAT-IS-AT CATCH
+  PAINT-END @ NEW-ADDRESS URL-ROOM MOVE  R> NEW-ADDRESS# ! R> NOTE# ! R> NOTE !  0 PLAIN !  0 TEXT-TO !
+  DUP STOPPED = IF THROW THEN  IF 2DROP 0 0 THEN ;
 : GOOD-SIZE ( -- w h ) \ it covers its place; if that is not known, as wide as the page at most
   MINE @ >BOX-W @ ?DUP IF 4000 MIN MINE @ >BOX-H @ 4000 MIN PNG-W @ PNG-H @ U*/ MAX ELSE VW @ PNG-W @ MIN ZOOM @ * THEN  WIDEST-PNG MIN  PNG-W @ MIN  1 MAX
   BEGIN DUP PNG-H @ PNG-W @ U*/ 1 MAX  2DUP * 4 * POOL# 2 / > WHILE DROP 2 / 1 MAX REPEAT ;
@@ -75,9 +76,11 @@ VARIABLE MINE                      \ the one it is about
   GOOD-SIZE BEGIN PNG-FOR  2DUP * 4 * ROOM-OF ?DUP 0= WHILE                              \ if need be, not so fine
     2 / SWAP 2 / SWAP  2DUP * 4000 < IF 2DROP 2 MINE @ >STATE ! EXIT THEN REPEAT
   DUP PNG-DRAW IF MINE @ >PIXELS !  MINE @ >H ! MINE @ >W ! ELSE DROP 2DROP THEN ;
-: A-PICTURE ( e -- )
-  MINE !  1 TRIED +!  1 MINE @ >STATE !  MINE @ >BOX-W @ ?DUP 0= IF VW @ ZOOM @ * THEN MINE @ >MADE-FOR !
+: A-PICTURE ( -- )
   ITS-URL DUP 0= IF 2DROP EXIT THEN  GET-BYTES DUP IF 0 FAILED ! PIXELS-FROM ELSE 2DROP 1 FAILED +! THEN ;
+: GET-MINE ( -- ) \ the network, the address that is taken apart, PNG and POOL are its alone until it ends
+  ['] A-PICTURE CATCH  PAINT-END @ IF WEB-END PAINT-END ! THEN
+  ?DUP IF DUP STOPPED = IF 0 MINE @ >STATE ! -1 TRIED +! THEN THROW THEN ;               \ then it may be asked for again
 
 \ --- which one? ---
 VARIABLE 'REDRAW   ' 2DROP 'REDRAW !    \ ( y h -- ) this part of the page looks different now
@@ -105,16 +108,19 @@ VARIABLE IN-Y   VARIABLE IN-H
 VARIABLE TOP-Y   VARIABLE END-Y         \ from where to where it is to be drawn again
 : ITS-PLACE ( record -- )
   DUP 18 + @ PICTURE-OF MINE @ = IF DUP 8 + @ DUP TOP-Y @ MIN TOP-Y !  OVER 10 + @ + END-Y @ MAX END-Y ! THEN DROP ;
-: PICTURE-IN ( y h -- f )
+: PICTURE-NEXT ( y h -- f ) \ MINE is the one that is wanted most
   ?OTHER-PAGE  IN-H ! IN-Y !  1 THIS-LOOK +!  0 BEST# !
   TRIED @ MOST-PICTURES < FAILED @ 3 < AND 0= IF 0 EXIT THEN                             \ the network is gone, or it is enough
   IN-Y @ IN-H @ - IN-H @ 3 * ['] LOOK-AT EACH-PICTURE  LOOK-AT-UNKNOWN
   #PICTURES @ FOR R@ 1- ENTRY DUP >STATE @ 2 = OVER >SEEN @ THIS-LOOK @ = 0= AND IF 0 SWAP >STATE ! ELSE DROP THEN NEXT
-  BEST# @ 0= IF 0 EXIT THEN  BEST @ A-PICTURE
+  BEST# @ 0= IF 0 EXIT THEN
+  BEST @ MINE !  1 TRIED +!  1 MINE @ >STATE !  MINE @ >BOX-W @ ?DUP 0= IF VW @ ZOOM @ * THEN MINE @ >MADE-FOR !  -1 ;
+: PICTURE-DONE ( -- ) \ it is drawn, where we look or near it
   7FFFFFFF TOP-Y !  0 END-Y !  IN-Y @ IN-H @ - IN-H @ 3 * ['] ITS-PLACE EACH-PICTURE
-  END-Y @ TOP-Y @ - DUP 0 > MINE @ >PIXELS @ 0= 0= AND IF TOP-Y @ SWAP 'REDRAW @ EXECUTE ELSE DROP THEN  -1 ;
+  END-Y @ TOP-Y @ - DUP 0 > MINE @ >PIXELS @ 0= 0= AND IF TOP-Y @ SWAP 'REDRAW @ EXECUTE ELSE DROP THEN ;
+: PICTURE-IN ( y h -- f ) PICTURE-NEXT DUP IF GET-MINE PICTURE-DONE THEN ;
 : SIZES    ( -- f ) SIZES? @ 0 SIZES? ! ;
 : PICTURES ( -- )
-  NO-PICTURES HAVE-PAGE FIND-BASE  VW @ LAYOUT
+  GIVE-WAY  NO-PICTURES HAVE-PAGE FIND-BASE  VW @ LAYOUT
   0 BEGIN DUP PAGE-H < WHILE  BEGIN DUP 1000 PICTURE-IN 0= UNTIL  1000 + REPEAT DROP  SIZES IF VW @ LAYOUT THEN ;
 DECIMAL

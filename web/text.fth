@@ -200,8 +200,8 @@ VARIABLE TARGET   VARIABLE TARGET-LINE           \ the node of the #part of an a
   2DUP STARTED
   OVER DUP NEXT-OF SWAP 1+ BEGIN 2DUP > WHILE DUP RECURSE NEXT-OF REPEAT 2DROP
   OVER BLOCK? IF FLUSH THEN  R> ITEMS ! R> PRE ! R> INDENT ! R> TINT !  ENDED ;
-: RENDER-PAGE ( -- ) \ the tree we have, as lines
-  TREE-END LINES !  0 LINE# !  0 WIPE  0 #LINKS !  0 LINKING !  0 TARGET-LINE !  0 CELL# !
+: RENDER-PAGE ( -- ) \ the tree we have, as lines, where the boxes of layout.fth would be
+  GIVE-WAY  0 PAINT-END !  TREE-END LINES !  0 LINE# !  0 WIPE  0 #LINKS !  0 LINKING !  0 TARGET-LINE !  0 CELL# !
   0 COL ! 0 USED ! 0 AIR ! 0 GAPS ! 0 HARD ! 0 INDENT ! 0 PRE ! 0 WORD# ! 0 COLUMNS? !  -1 ITEMS !  7 TINT !
   0 ['] FLOWN CATCH DUP FULL = IF 2DROP ELSE THROW THEN
   LINKING @ IF LINK-OFF THEN  ['] BREAK CATCH DROP  USED @ 0= LINE# @ AND IF -1 LINE# +! THEN ;
@@ -250,25 +250,30 @@ HREF URL-ROOM + CONSTANT BASE-URL   VARIABLE BASE-URL#
   DUP 8 > IF OVER S" http" SAME? IF OVER 4 + COLON OVER 5 + COLON THEN THEN ;
 VARIABLE GUESSED                   \ 0, or the length of the address if https:// was our idea
 : ADDRESS  ( a u -- url u | 0 0 ) \ as typed: http://.., a file, or else the name of a host
-  0 GUESSED !  NO-BLANKS COLONS NO-STOP  2DUP WEB? IF URL-PARSE EXIT THEN
+  GIVE-WAY  0 GUESSED !  NO-BLANKS COLONS NO-STOP  2DUP WEB? IF URL-PARSE EXIT THEN
   DUP IF OVER C@ 2F = ELSE 0 THEN IF S" http://disk/" ELSE
     2DUP OVER + S" /?#" TO-ANY >R OVER R> OVER - A-FILE? 'GET @ 0= OR IF S" http://here/" ELSE
       0 HREF# !  S" https://" FOR COUNT +HREF NEXT DROP  FOR COUNT +HREF NEXT DROP  HREF HREF# @ URL-PARSE DUP GUESSED ! EXIT THEN THEN
   2SWAP URL-JOIN ;
 
-: NEW-TEXT ( -- a ) WEB> @ URL-ROOM + 20 + ;              \ where the next page goes
+VARIABLE TEXT-TO   0 TEXT-TO !     \ 0, or a place in ASIDE: what we get goes there first, and the page we have stays whole
+: NEW-TEXT ( -- a ) TEXT-TO @ ?DUP 0= IF WEB> @ URL-ROOM + 20 + THEN ;              \ where the next page goes
 : WEB-ROOM ( -- a size ) NEW-TEXT 400000 ;                \ the same for words in 'GET
 : HTML-TEXT? ( a u -- f ) OVER + SWAP BEGIN 2DUP > WHILE COUNT DUP WHITE? 0= IF 3C = NIP NIP EXIT THEN DROP REPEAT 2DROP 0 ;
 : A-FILE   ( -- a u ) \ of the address that is taken apart
   U-PATH @ U-QUERY @ OVER - HERE-URL? IF STEP THEN PLAIN%
   PARENT LOOKUP DUP B + C@ 10 AND IF S" a directory" CANNOT THEN
   BUF> @ >R  NEW-TEXT BUF> !  ['] FETCH CATCH  R> BUF> !  THROW  2DUP HTML-TEXT? 0= PLAIN ! ;
-: LOAD-PAGE ( -- )
-  0 PLAIN !  NEW-ADDRESS NEW-ADDRESS# @ URL-PARSE  DUP 0= IF S" a bad address" CANNOT THEN
+: WHAT-IS-AT ( url u -- a u ) \ fetches it, and says in PLAIN what it is. No page changes
+  0 PLAIN !  URL-PARSE  DUP 0= IF S" a bad address" CANNOT THEN
   HERE-URL? S" disk" SITE? OR IF 2DROP A-FILE ELSE
     URL-WEB? 0= IF S" not a page" CANNOT THEN  'GET @ DUP 0= IF S" no network" CANNOT THEN EXECUTE THEN
-  DUP 0= IF NOTE# @ 0= IF S" nothing there" ELSE NOTE @ NOTE# @ THEN CANNOT THEN
-  400000 MIN  OVER NEW-TEXT = 0= IF 2DUP NEW-TEXT SWAP BYTES> THEN NIP             ( u )
+  DUP 0= IF NOTE# @ 0= IF S" nothing there" ELSE NOTE @ NOTE# @ THEN CANNOT THEN  400000 MIN ;
+: MAKE-WAY ( -- ) WEB-END WEB> @ - 800000 < IF WEB-AT WEB> !  NO-PAGE THE-PAGE ! THEN ;     \ the older pages have to go
+: LOAD-PAGE ( -- )
+  GIVE-WAY  TEXT-TO @ 0= IF 0 PAINT-END ! THEN  NEW-ADDRESS NEW-ADDRESS# @ WHAT-IS-AT
+  TEXT-TO @ IF 0 TEXT-TO !  0 PAINT-END !  MAKE-WAY THEN                 \ now the page we had is over
+  OVER NEW-TEXT = 0= IF 2DUP NEW-TEXT SWAP BYTES> THEN NIP             ( u )
   THE-PAGE @ DUP NO-PAGE = IF DROP 0 THEN  WEB> @ DUP THE-PAGE ! !
   0 TOP-LINE !  -1 THE-LINK !  NEW-TEXT 3 PAGE'S !  4 PAGE'S !  PLAIN @ 5 PAGE'S !
   NEW-ADDRESS NEW-ADDRESS# @ DUP 6 PAGE'S ! 7 PAGE'S SWAP BYTES> ;
@@ -280,10 +285,10 @@ VARIABLE GUESSED                   \ 0, or the length of the address if https://
   3 PAGE'S @ 4 PAGE'S @ 2DUP + 3 + -4 AND WEB> !  5 PAGE'S @ PLAIN !  PARSE  0 PLAIN !
   FIND-BASE  PAGE-ADDRESS URL-PARSE 2DROP URL-HASH AIM-AT  RENDER-PAGE ;
 : OPEN-URL ( url u -- f ) \ did it work?
-  ADDRESS!  0 NOTE# !
-  WEB-END WEB> @ - 800000 < IF WEB-AT WEB> !  NO-PAGE THE-PAGE ! THEN                \ the older ones have to go
+  GIVE-WAY  ADDRESS!  0 NOTE# !  ASIDE DUP TEXT-TO !  ?DUP IF PAINT-END ! ELSE MAKE-WAY THEN
   ['] LOAD-PAGE CATCH ?DUP IF
     CANNOT-GO = 0= IF S" it cannot be read" NOTE# ! NOTE ! THEN
+    TEXT-TO @ IF 0 TEXT-TO !  WEB-END PAINT-END !  0 EXIT THEN             \ the page we had is as it was
     THE-PAGE @ NO-PAGE = IF 0 0 PARSE RENDER-PAGE ELSE SHOW-PAGE THEN 0 EXIT THEN
   SHOW-PAGE TARGET-LINE @ TOP-LINE ! -1 ;
 : NOTE-IS?  ( a u -- f ) DUP NOTE# @ = IF NOTE @ SWAP SAME? ELSE 2DROP 0 THEN ;
@@ -293,7 +298,7 @@ VARIABLE GUESSED                   \ 0, or the length of the address if https://
   ADDRESS OPEN-URL DUP 0= GUESSED @ 0= 0= AND IF NOBODY? IF DROP
     S" http://" NEW-ADDRESS 1+ SWAP BYTES>  NEW-ADDRESS 1+ NEW-ADDRESS# @ 1- OPEN-URL THEN THEN ;
 : TO-LINK  ( i -- f ) \ follow it
-  LINK-URL DUP 0= IF 2DROP 0 NEW-ADDRESS# ! S" a bad address" NOTE# ! NOTE ! 0 EXIT THEN
+  GIVE-WAY  LINK-URL DUP 0= IF 2DROP 0 NEW-ADDRESS# ! S" a bad address" NOTE# ! NOTE ! 0 EXIT THEN
   U-HASH @ U-END @ < IF                                                 \ a place on this page?
     URL-BUF U-HASH @ OVER -  PAGE-ADDRESS OVER + S" #" TO-ANY PAGE-ADDRESS DROP SWAP OVER -  ( a u b u )
     ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN IF 2DROP URL-HASH AIM-AT RENDER-PAGE TARGET-LINE @ TOP-LINE ! -1 EXIT THEN THEN
@@ -376,6 +381,8 @@ CREATE TYPED-ADDRESS 100 ALLOT
 \ http.fth's GET for 'GET; also after it is loaded later
 : PLAIN?   ( mime u -- f ) DUP 0= IF NIP EXIT THEN  DUP 15 = IF 2DROP 0 EXIT THEN   \ application/xhtml+xml
   9 = IF S" text/html" SAME? 0= ELSE DROP -1 THEN ;
-: USE-HTTP ( -- ) S" PAGE-URL!" FIND IF S" : NET-GET WEB-ROOM REGION GET PAGE-URL ADDRESS! WHY NOTE# ! NOTE ! MIME PLAIN? PLAIN ! ; ' NET-GET 'GET !" EVALUATE THEN ;
+: NONE-YET ( -- n ) 0 ;
+VARIABLE 'CAME   ' NONE-YET 'CAME ! \ ( -- n ) so many bytes have come
+: USE-HTTP ( -- ) S" PAGE-URL!" FIND IF S" : NET-GET WEB-ROOM REGION GET PAGE-URL ADDRESS! WHY NOTE# ! NOTE ! MIME PLAIN? PLAIN ! ; ' NET-GET 'GET !  : HAS-COME ROOM-USED @ ; ' HAS-COME 'CAME !" EVALUATE THEN ;
 USE-HTTP
 DECIMAL

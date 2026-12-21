@@ -7,9 +7,9 @@ process.chdir(__dirname + '/..');
 const DIR = 'build/paint-test'; fs.mkdirSync(DIR, { recursive: true });
 const own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
 const CPU = {
-  js: { files: 'core boot js lang web-os/host text font web-os/screen console web-os/ticks room source web-os/disk', data: 0x4000000 },
-  x86: { files: 'core boot x86 lang text font pc console guard room stitch86 stitch', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
-  arm: { files: 'core boot arm64 lang virt text font console trap stitch64 stitch', data: 0x4C000000,
+  js: { files: 'core boot js lang web-os/host text font web-os/screen console web-os/ticks web-os/tasks room source web-os/disk', data: 0x4000000 },
+  x86: { files: 'core boot x86 lang text font pc console guard tasks room stitch86 stitch', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
+  arm: { files: 'core boot arm64 lang virt text font console trap tasks stitch64 stitch', data: 0x4C000000,
     qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] } };
 // Runs the words in text, which end with BYE, after files; data lies at DATA. Gives what it printed
 function run(cpu, id, files, text, data = Buffer.alloc(4), time = 90000) {
@@ -152,7 +152,7 @@ fs.writeFileSync(DIR + '/nofiles.fth', 'HEX : 2SWAP ROT >R ROT R> ;  : BYTES> MO
 fs.writeFileSync(DIR + '/rows.fth', `HEX NATIVE-ON
 VARIABLE ZOOM  VARIABLE CSS-W  VARIABLE LAID# 0 LAID# !
 : ROW ( -- n ) 14 ZOOM @ * ;   : #ROWS 100 ;
-: LAYOUT CSS-W ! 1 LAID# +! ;   : PAGE-H #ROWS ROW * ;   : PAGE-W CSS-W @ ZOOM @ * ;
+: LAYOUT CSS-W ! 1 LAID# +! WEB-END PAINT-END ! ;   : PAGE-H #ROWS ROW * ;   : PAGE-W CSS-W @ ZOOM @ * ;
 CREATE RECS 80 40 * ALLOT   CREATE NUMS #ROWS 6 * ALLOT   VARIABLE REC>
 : DIGITS ( i -- a ) DUP 6 * NUMS + >R  DUP 8 RSHIFT F AND 41 + R@ C!  DUP 4 RSHIFT F AND 41 + R@ 2 + C!  F AND 41 + R@ 4 + C!  R> ;
 : CELL+! ( n -- ) REC> @ !  4 REC> +! ;
@@ -163,7 +163,7 @@ CREATE RECS 80 40 * ALLOT   CREATE NUMS #ROWS 6 * ALLOT   VARIABLE REC>
   BEGIN 2DUP > 0= WHILE OVER A-ROW SWAP 1+ SWAP REPEAT 2DROP  RECS REC> @ OVER - 5 RSHIFT ;
 : NTH-LINK ( i -- node | 0 ) 1+ #NODES @ 1- FOR #NODES @ R@ - DUP TAG-OF T a = IF SWAP 1- SWAP OVER 0= IF NIP R> DROP EXIT THEN THEN DROP NEXT DROP 0 ;
 : LINK-AT-XY ( x y -- node | 0 ) ROW / SWAP 64 ZOOM @ * < IF NTH-LINK ELSE DROP 0 THEN ;
-: NO-PICTURES ;  : PICTURE-IN 2DROP 0 ;  : SIZES 0 ;  : FOR-BOXES DROP ;  : Y-OF ;  : NODE-AT ;  VARIABLE 'REDRAW      \\ for pictures.fth
+: NO-PICTURES ;  : PICTURE-NEXT 2DROP 0 ;  : GET-MINE ;  : PICTURE-DONE ;  : MAX! DUP @ ROT MAX SWAP ! ;  : SIZES 0 ;  : FOR-BOXES DROP ;  : Y-OF ;  : NODE-AT ;  VARIABLE 'REDRAW      \\ for pictures.fth
 : NODE-Y ( node -- y ) 0 SWAP FOR R@ TAG-OF T a = IF 1+ THEN NEXT 1- 0 MAX ROW * ;
 NATIVE-OFF
 `);
