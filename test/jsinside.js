@@ -91,7 +91,7 @@ let seed = 12345; const rnd = n => (seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3
 for (let i = 0; i < 40; i++) JS['noise ' + i] = [`let s=${1 + rnd(1e6)};const r=n=>(s=s*48271%2147483647)%n;const h=[0x400000,0x740000,0xC00000,0xE1000,0xF8000,addr({})&-4096];
   for(let i=0;i<${1 + rnd(400)};i++){poke((h[r(6)]+r(${[4096, 65536, 1 << 20][rnd(3)]})&-4),r(2147483647)*2|0);if(i%16===0){[1,2,3].map(x=>({x})).length}};let o=[];for(let i=0;i<999;i++)o.push({i});o.length`, /state [0123]/, 'quiet'];
 if (wants('hostile')) {
-  say(`: EVIL> DUP TEXT> ${hex(EVIL)} T >R OVER R> SWAP GIVE DROP ; ' EVIL> 'ENGINE-TEXT ! 0 THE-ENGINE ! 1000000 ENGINE.`, '-1', 'an engine with holes is loaded inside');
+  say(`: EVIL> DUP TEXT> ${hex(EVIL)} T >R OVER R> SWAP GIVE DROP ; ' EVIL> 'ENGINE-TEXT ! 0 THE-ENGINE ! 1000000 ENGINE. SCRIPT-BOX KILL-INSIDE`, '-1', 'an engine with holes is loaded inside');   // its first copy makes all its pages read only
   // what may not change: core and VM, the gate, our page tables, the house of the console's drivers, the mould and the engine that is copied
   say(': SUM ( a n -- n ) 2 RSHIFT 0 SWAP FOR OVER @ XOR DUP 5 LSHIFT + SWAP 4 + SWAP NEXT NIP ;', '');
   say(': BOXSUM ( box -- n ) >R R@ 1000 + R@ 414 + @ 1000 - SUM PETS R> 100 + 40 SUM XOR ;', '');

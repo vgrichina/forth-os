@@ -22,7 +22,7 @@ and then the first one is the mould: every other is a copy of it, or of one that
 second scheduler and no lock: a task runs RUN in a loop, answers requests in between, and says PAUSE. An inside never
 runs while its request is answered.
 
-**Memory** is one piece of a pool, as large as the limit for it. Addresses, as offsets from the base, as everywhere:
+**Memory** is pages of a pool, each taken when it is first needed; a box itself is only its header and its tables. Addresses, as offsets from the base, as everywhere:
 
 | what | where | inside may |
 |---|---|---|
@@ -39,6 +39,11 @@ both**: a jump into a written page is a fault, and we clean the caches and turn 
 So neither the stitcher nor the JS compiler has to ask. Machine code has pages of its own, as on the PC, so this is rare.
 Core and VM cannot be changed by any of them.
 
+**Copies share their pages.** The pool has a count for each page. A copy takes the table of the one it copies, and every page
+in both becomes read only (code stays code); the first write to such a page gives the writer a page of its own, a copy if
+another one still has it. So a copy of a box that has the engine and the browser in it costs its tables, not its 50 MB,
+and the copy for the next page never sees what the last one wrote. A box that finds no free page dies ("no memory was left for it").
+
 **Requests** are few: end, wait for a message, give up the turn, print. The others are ports, words of ours that the starter of the
 inside puts in its table: `( x y box -- r )`. Only what a port allows can happen. What the browser needs:
 
@@ -50,7 +55,7 @@ inside puts in its table: `( x y box -- r )`. Only what a port allows can happen
 | draw with the GPU | shaders are compiled outside, from text; sizes and buffers belong to this page |
 | title, link, open, log | as text of limited length, without control characters |
 
-`BOX>` copies from an inside, `>BOX` into it, `BOX-AT` gives our address of a piece of its data, for bitmaps. All three
+`BOX>` copies from an inside, `>BOX` into it, page by page, `BOX-AT` gives our address of a piece of its data within one page. All three
 check the range and refuse the dictionary for writing. What lies there is hostile and may be different after the next RUN: copy, check, use.
 Time comes from the CPU's counter without a request.
 
@@ -223,7 +228,7 @@ at first, but the reason to move them is the same: their HTML, CSS and pictures 
     box S" page" START-INSIDE               the task. ' GONE 0 box PORT: GONE ( state code box -- r ) hears of its end
 
 Pool: physical 22000000 to 2A000000 on the phone, 128 MB. On the board of the emulator its last 128 MB, but only what is behind the browser's house at
-4000000: with -m 512 all of it, with the 128 MB it has without -m the mould and 3 copies. At most 8 with the mould, which is 16 MB as its copies are, so 7 copies, or fewer that are larger.
+4000000: with -m 512 all of it, with the 128 MB it has without -m the mould and 3 copies. At most 8 with the mould; a page of the pool is taken only when a box writes to it, so a copy costs 8 KB and its tables at first.
 
 Tested on the board of the emulator (Cortex-A53) and with the phone's system there, on an emulated A53 and on a Mac's CPU:
 reads, writes and jumps to our words, stacks, vectors, page tables, devices, the VM, the core and above 4 GB; 27 instructions that only
@@ -235,7 +240,7 @@ the prompt answering. Each time only the inside dies, and a note says of what.
 | costs | the phone | A53, emulated | Mac's CPU |
 |---|---|---|---|
 | to make the mould, once | 0.38 s | 2.4 s (0.3 to 0.4 s on the board, whose system is smaller) | 40 ms |
-| a copy of it, 42 pages | 1.0 ms | 1.6 ms | 0.2 ms |
+| a copy of it, 42 pages; since its pages are shared: its tables | 1.0 ms; since: not measured | 1.6 ms; since: 0.3 to 0.4 ms | 0.2 ms; with the engine in it: 0.1 ms |
 | a request and its answer | 1.3 us | 20 to 40 us | 0.3 us |
 | a page of code written, then run | 19.5 us, with two faults | 3 to 8 us | 0.2 us |
 | a message to it | 9.4 us | 50 to 80 us | 1.2 us |

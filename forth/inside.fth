@@ -8,7 +8,7 @@
 \     box AWAIT-INSIDE ( -- state )              the same until it is not 0, and the other tasks go on
 \     ' WORD port box PORT                       WORD ( x y box -- r ) answers  x y port ASK  inside; port 4 to 1F
 \     a to n box BOX> ( -- f )                   n bytes from its address a; from to n box >BOX  the other way: only to data
-\     a n box BOX-AT ( -- a' | 0 )               where we see its data. It may be different after each RUN: copy, check, use
+\     a n box BOX-AT ( -- a' | 0 )               where we see its data, n within one page. Another after each RUN or copy: copy, check, use
 \     ms box LIMIT-INSIDE                        so long may it run for a message; 0: any time
 \     bytes ms box BUDGET-INSIDE                 so much may it print for one, so long may we work for it; 0: any
 \     box KILL-INSIDE                            ends it, its memory is free     .INSIDE   who there is     n INSIDE# ( -- box | 0 )  by number
@@ -77,8 +77,7 @@ VECTORS 600 + CONSTANT GO-AT
 : I-STATE  ( box -- a ) 404 + ;    \ as RUN-INSIDE gives it; 4: killed
 : I-END    ( box -- a ) 408 + ;    \ its memory ends here
 : I-PAGES  ( box -- a ) 40C + ;    \ where the entry for page 0 would be
-: I-BACK   ( box -- a ) 410 + ;    \ from its addresses to ours, from E0000 on
-: I-SIZE   ( box -- a ) 414 + ;    \ all of it
+: I-SIZE   ( box -- a ) 414 + ;    \ its own pages with the tables; the others come one by one from the pool
 : I-IN     ( box -- a ) 418 + ;    \ RUN-INSIDE is at work with it
 : I-EAR    ( box -- a ) 41C + ;    \ where the next message goes, and in 420 how much may
 : I-LEFT   ( box -- a ) 424 + ;    \ ticks until RUN-INSIDE comes back
@@ -95,31 +94,57 @@ VARIABLE THE-MOULD   0 THE-MOULD !           \ nobody may tell it anything, as t
 VARIABLE POOL0   0 POOL0 !   VARIABLE POOL1       \ from and to; the first page is the core of all of them
 : BOX?     ( box -- f ) 0 8 FOR OVER R@ 4 * BOXES + @ = OR NEXT  SWAP 0= 0= AND ;
 
+\ --- the pool's pages: how many boxes have each, 0 free. A copy shares all pages, each writes only into its own ---
+CREATE USERS 8000 ALLOT            \ a byte for each page of 128 MB
+VARIABLE WANT   VARIABLE RUN#   VARIABLE HINT   VARIABLE STARVED
+: #POOL    ( -- n ) POOL1 @ POOL0 @ - C RSHIFT ;
+: POOL?    ( a -- f ) POOL0 @ 1000 + POOL1 @ WITHIN ;
+: USERS@   ( a -- c ) POOL0 @ - C RSHIFT USERS + ;
+: SHARE    ( a -- ) USERS@ DUP C@ 1+ SWAP C! ;
+: FREE     ( a -- ) DUP POOL? IF USERS@ DUP C@ 1- 0 MAX SWAP C! ELSE DROP THEN ;
+: SCAN     ( from -- i | 0 )
+  0 RUN# !  BEGIN DUP #POOL U< WHILE
+    DUP USERS + C@ IF 0 RUN# ! ELSE 1 RUN# +!  RUN# @ WANT @ = IF WANT @ - 1+ EXIT THEN THEN  1+ REPEAT DROP 0 ;
+: TAKE     ( n -- a | 0 ) \ so many free pages in a row, for one
+  WANT !  HINT @ SCAN ?DUP 0= IF 1 SCAN ?DUP 0= IF -1 STARVED ! 0 EXIT THEN THEN
+  DUP WANT @ + HINT !  DUP USERS + WANT @ FOR 1 OVER C! 1+ NEXT DROP  C LSHIFT POOL0 @ + ;
+
 \ --- its pages. An entry is the address, these bits, and the cell after it ---
 F47 CONSTANT WRITES   600000 CONSTANT NOT-RUN          \ EL0 may read and write; nobody may run it
 FC7 CONSTANT RUNS     200000 CONSTANT IT-ONLY          \ EL0 may read and run; EL1 not
 F87 CONSTANT WAY      400000 CONSTANT WE-ONLY          \ EL1 may read and run, EL0 nothing
 : ENTRY    ( offset box -- a ) SWAP ORIGIN + C RSHIFT 8 * SWAP I-PAGES @ + ;
 : ENTRY!   ( low high a -- ) SWAP OVER 4 + ! ! ;
-: OURS     ( offset box -- a ) I-BACK @ + ;
+\ ( a n -- a' n' ) past the entries that are 0: ldr w0,[x23]; add x1,x20,x0; 1: cbz w22,2f; ldr x2,[x1]; cbnz x2,2f;
+\ add x1,x1,#8; sub w22,w22,#1; b 1b; 2: sub x0,x1,x20; str w0,[x23] (each 8 bytes)
+CODE SKIP0 B94002E0 8B000281 340000D6 F9400022 B5000082 91002021 510006D6 17FFFFFB CB140020 B90002E0 ;
+: WHERE    ( offset box -- a ) OVER FFF AND >R ENTRY @ -1000 AND PHYS R> + ;    \ in its page, if it has one
 : HAS?     ( offset box -- f ) \ may it have data there? Between are the pages that end the stacks
   I-END @ OVER 400000 ROT WITHIN  OVER E1000 F1000 WITHIN OR  OVER F2000 100000 WITHIN OR
   OVER 108000 10A000 WITHIN OR  SWAP 110000 400000 WITHIN OR ;
 : CODE?    ( offset -- f ) 400000 C00000 WITHIN ;     \ may it run what is there?
-: FRESH    ( offset box -- ) \ a page of zeros
-  >R -1000 AND  DUP R@ OURS DUP 1000 ZEROS  ORIGIN + WRITES OR  NOT-RUN ROT R@ ENTRY ENTRY!  1 R> 434 + +! ;
+: FRESH    ( offset box -- ok? ) \ a page of zeros
+  >R -1000 AND  1 TAKE ?DUP 0= IF R> 2DROP 0 EXIT THEN
+  DUP 1000 ZEROS  ORIGIN + WRITES OR  NOT-RUN ROT R@ ENTRY ENTRY!  1 R> 434 + +!  -1 ;
 : TURN     ( bits high offset box -- a ) \ and the address of the page
   1 OVER I-TURNS +!  DUP >R ENTRY >R  R@ @ -1000 AND ROT OR SWAP R@ ENTRY!  R> @ -1000 AND PHYS  R> I# @ NEW-PAGES ;
 : TO-RUN   ( offset box -- ) >R >R RUNS IT-ONLY R> R> TURN DUP 1000 + SYNC ;
 : TO-WRITE ( offset box -- ) >R >R WRITES NOT-RUN R> R> TURN DROP ;
+: OWN      ( offset box -- ok? ) \ a page of the pool that it may write: its own copy, if others have it too
+  >R -1000 AND  DUP R@ ENTRY  DUP @ FFF AND WRITES = IF 2DROP R> DROP -1 EXIT THEN
+  @ -1000 AND PHYS  DUP POOL? 0= IF 2DROP R> DROP 0 EXIT THEN                         ( offset page )
+  DUP USERS@ C@ 1 = IF DROP ELSE
+    1 TAKE ?DUP 0= IF 2DROP R> DROP 0 EXIT THEN  OVER FREE  SWAP OVER 1000 COPIES     ( offset new )
+    ORIGIN +  OVER R@ ENTRY DUP @ FFF AND ROT OR SWAP !  THEN  R> TO-WRITE -1 ;
 : I-FAULT  ( box -- ok? ) \ a jump, a read or a write that the table does not allow
   >R  R@ 13C + @  R@ 130 + @ 1A RSHIFT -5 AND 20 = 0=  OR IF R> DROP 0 EXIT THEN       \ 20 a jump, 24 a load or store
   R@ 138 + @ PHYS  R@ 130 + @ 1A RSHIFT 20 = IF                                        ( offset )
-    DUP CODE? IF DUP R@ ENTRY @ FFF AND WRITES = IF R> TO-RUN -1 EXIT THEN THEN
+    DUP CODE? IF DUP R@ ENTRY DUP @ SWAP 4 + @ IT-ONLY = 0= AND IF R> TO-RUN -1 EXIT THEN THEN
   ELSE
-    DUP R@ HAS? IF DUP R@ ENTRY @ 0= IF R> FRESH -1 EXIT THEN THEN
-    R@ 130 + @ 40 AND IF DUP CODE? IF  DUP R@ ENTRY @ FFF AND RUNS =
-      OVER R@ 100 + @ PHYS XOR C RSHIFT 0= 0= AND IF R> TO-WRITE -1 EXIT THEN THEN THEN    \ not into the page it runs in
+    DUP R@ HAS? IF DUP R@ ENTRY @ 0= IF R> FRESH EXIT THEN THEN
+    R@ 130 + @ 40 AND IF DUP R@ ENTRY @ FFF AND RUNS = IF                                \ read only: shared, or code
+      DUP CODE? IF DUP R@ ENTRY 4 + @ IT-ONLY =  OVER R@ 100 + @ PHYS XOR C RSHIFT 0= AND IF R> 2DROP 0 EXIT THEN THEN
+      R> OWN EXIT THEN THEN                                                             \ not into the page it runs in
   THEN R> 2DROP 0 ;
 
 \ --- what we take and give. Nothing here may PAUSE ---
@@ -127,37 +152,42 @@ F87 CONSTANT WAY      400000 CONSTANT WE-ONLY          \ EL1 may read and run, E
   OVER 1- 20000000 U< 0= IF 2DROP DROP 0 EXIT THEN
   >R OVER FFF AND + FFF + C RSHIFT                                                      ( a pages )
   FOR DUP R> R@ SWAP >R  2DUP HAS? 0= IF 2DROP DROP R> R> 2DROP 0 EXIT THEN
-    2DUP ENTRY @ IF 2DROP ELSE FRESH THEN  1000 + NEXT  DROP R> DROP -1 ;
-: READ-AT  ( a n box -- a' | 0 ) >R OVER SWAP R@ ALL-HAS? IF R> OURS ELSE R> 2DROP 0 THEN ;
+    2DUP ENTRY @ IF 2DROP ELSE FRESH 0= IF DROP R> R> 2DROP 0 EXIT THEN THEN  1000 + NEXT  DROP R> DROP -1 ;
+\ Page by page: CA its address, CB ours, CN how many, CBOX
+VARIABLE CA   VARIABLE CB   VARIABLE CN   VARIABLE CBOX
+: CHUNK    ( -- k ) 1000 CA @ FFF AND -  CN @ MIN ;
+: STEP     ( k -- ) DUP CA +!  DUP CB +!  NEGATE CN +! ;
+: OUT-OF   ( -- ) BEGIN CN @ WHILE  CA @ CBOX @ WHERE CB @ CHUNK DUP >R COPIES R> STEP REPEAT ;
+: IN-TO    ( -- ok? ) BEGIN CN @ WHILE  CA @ CBOX @ OWN 0= IF 0 EXIT THEN  CB @ CA @ CBOX @ WHERE CHUNK DUP >R COPIES R> STEP REPEAT -1 ;
+: DATA?    ( a n -- f ) OVER C00000 U< IF + 400000 SWAP U< 0= ELSE 2DROP -1 THEN ;    \ not its dictionary
 : BOX-AT   ( a n box -- a' | 0 )
-  >R OVER C00000 U< IF 2DUP + 400000 SWAP U< ELSE 0 THEN IF R> DROP 2DROP 0 EXIT THEN  R> READ-AT ;      \ not its dictionary
-: BOX>     ( a to n box -- f )
-  >R ROT 2DUP SWAP R@ ALL-HAS? IF R> OURS ROT ROT COPIES -1 ELSE R> 2DROP 2DROP 0 THEN ;
-: >BOX     ( from a n box -- f ) >R SWAP OVER R> BOX-AT ?DUP IF SWAP COPIES -1 ELSE 2DROP 0 THEN ;
+  >R  OVER FFF AND OVER + 1000 > >R 2DUP DATA? R> 0= AND 0= IF R> DROP 2DROP 0 EXIT THEN
+  OVER SWAP R@ ALL-HAS? IF DUP R@ OWN IF R> WHERE EXIT THEN THEN R> 2DROP 0 ;
+: BOX>     ( a to n box -- f ) CBOX ! CN ! CB ! CA !  CA @ CN @ CBOX @ ALL-HAS? DUP IF OUT-OF THEN ;
+: >BOX     ( from a n box -- f )
+  CBOX ! CN ! CA ! CB !  CA @ CN @ DATA? IF CA @ CN @ CBOX @ ALL-HAS? IF IN-TO EXIT THEN THEN 0 ;
 
-\ --- a place in the pool ---
-VARIABLE LO   VARIABLE HI   VARIABLE NEW     \ NEW: the new one
-: BUSY-TO  ( a n -- a' | 0 ) \ who has some of it? Then where that ends
-  OVER + HI ! LO !  0  8 FOR R@ 4 * BOXES + @ ?DUP IF
-    DUP HI @ U<  OVER DUP I-SIZE @ + LO @ SWAP U<  AND IF DUP I-SIZE @ + NIP ELSE DROP THEN THEN NEXT ;
-: PLACE-FOR ( n -- a | 0 )
-  >R POOL0 @ 1000 + BEGIN POOL1 @ OVER R@ + U< 0= WHILE
-    DUP R@ BUSY-TO ?DUP 0= IF R> DROP EXIT THEN NIP REPEAT R> 2DROP 0 ;
+\ --- a new box: its registers and tables ---
+VARIABLE NEW                       \ the new one
 : A-NUMBER ( -- n | 0 ) 0  8 FOR R@ 4 * BOXES + @ 0= IF DROP R@ THEN NEXT ;
 : FIRST-VA ( -- n ) ORIGIN 1000 - -200000 AND ;
 : TABLES   ( end -- n ) ORIGIN + 1- 15 RSHIFT  FIRST-VA 15 RSHIFT -  1+ ;     \ one for 2 MB
 : TABLE!   ( table entry -- ) SWAP ORIGIN + 3 OR SWAP ! ;
 : NEW-BOX  ( end -- box | 0 ) \ with nothing in its table
   FFF + -1000 AND  DUP C10000 8000000 WITHIN 0=  A-NUMBER 0= OR IF DROP 0 EXIT THEN
-  DUP TABLES C LSHIFT 2000 +  2DUP + E0000 -                                            ( end tables size )
-  DUP PLACE-FOR DUP NEW ! 0= IF 2DROP DROP 0 EXIT THEN
-  OVER NEW @ SWAP ZEROS  NEW @ I-SIZE !  DUP NEW @ + E0000 - NEW @ I-BACK !  SWAP NEW @ I-END !   ( tables )
+  DUP TABLES C LSHIFT 2000 +                                                            ( end size )
+  DUP C RSHIFT TAKE DUP NEW ! 0= IF 2DROP 0 EXIT THEN
+  NEW @ OVER ZEROS  DUP NEW @ I-SIZE !  SWAP NEW @ I-END !                              ( size )
   NEW @ 2000 + FIRST-VA 9 RSHIFT - NEW @ I-PAGES !
   C RSHIFT 2 - FOR  R@ 1+ C LSHIFT NEW @ +  FIRST-VA 15 RSHIFT R@ 1- + 1FF AND 8 * NEW @ + 1000 + TABLE! NEXT
   NEW @ 1000 +  ORIGIN 1E RSHIFT 8 * NEW @ + 800 + TABLE!
   A-NUMBER DUP NEW @ I# !  NEW @ OVER 4 * BOXES + !  DUP 10 LSHIFT NEW @ 114 + !  NEW @ 800 + ORIGIN + NEW @ 110 + !
   NEW-PAGES NEW @ ;
-: GIVE-BACK ( box -- ) DUP I# @  0 OVER 4 * BOXES + !  NEW-PAGES  0 SWAP I# ! ;  \ who gets a page finds zeros
+: ENTRIES  ( box -- a n ) -1000 OVER ENTRY  SWAP I-END @ C RSHIFT 1+ ;     \ of its pages, from the one below ORIGIN
+: GIVE-BACK ( box -- ) \ who gets a page finds zeros, or what he copied into it
+  DUP I# @  0 OVER 4 * BOXES + !  NEW-PAGES
+  DUP ENTRIES BEGIN SKIP0 DUP WHILE OVER @ -1000 AND PHYS FREE 1- SWAP 8 + SWAP REPEAT 2DROP
+  0 OVER I# !  DUP I-SIZE @ C RSHIFT FOR DUP FREE 1000 + NEXT DROP ;
 
 \ --- what it asks: ( x y box -- r ) ---
 : ITS-NAME ( box -- a u ) I-NAME COUNT ;
@@ -166,7 +196,8 @@ VARIABLE LO   VARIABLE HI   VARIABLE NEW     \ NEW: the new one
 : SAYS     ( a n box -- )
   DUP MARK ROT ROT FOR COUNT DUP D = IF DROP ELSE                                       ( box a c )
     DUP A = IF DROP CR R@ 1 > IF OVER MARK THEN ELSE DUP 20 7F WITHIN 0= IF DROP 2E THEN EMIT THEN THEN NEXT 2DROP ;
-: SAID     >R 100 MIN  DUP 0 MAX R@ I-SAID +!  SWAP OVER R@ READ-AT ?DUP IF SWAP R> SAYS 0 ELSE R> 2DROP -1 THEN ;
+CREATE HEARD 100 ALLOT   VARIABLE HEARD#
+: SAID     >R 100 MIN  DUP 0 MAX R@ I-SAID +!  DUP HEARD# !  HEARD SWAP R@ BOX> IF HEARD HEARD# @ R> SAYS 0 ELSE R> DROP -1 THEN ;
 : ENDS     NIP SWAP OVER I-EAR !  2 SWAP I-STATE !  0 ;
 : HEARS    >R  R@ 420 + !  R@ I-EAR !  1 R@ I-STATE !  0 R@ I-BUSY !  0 R@ I-WORK !  0 R> I-SAID !  0 ;
 : GIVES-UP NIP NIP 0 SWAP I-LEFT !  0 ;
@@ -183,8 +214,8 @@ VARIABLE QUIET                     \ since when no inside runs
   DUP I-STATE @ IF DROP EXIT THEN  DUP I-BUSY @ OVER I-LIMIT @ PAST? IF 1 OVER DIES THEN
   DUP I-WORK @ OVER 464 + @ PAST? IF 3 OVER DIES THEN  DUP I-SAID @ OVER 46C + @ PAST? IF 4 OVER DIES THEN DROP ;
 : ONCE     ( box -- )
-  >R  TICKS  DUP R@ MAY-RUN R@ RUN  SWAP DROP TICKS DUP QUIET ! R@ 470 + !                          ( when why )
-  DUP 0= IF R@ 130 + @ 1A RSHIFT 15 = IF R@ ASKS ELSE R@ I-FAULT 0= IF 0 R@ DIES THEN THEN THEN
+  >R  0 STARVED !  TICKS  DUP R@ MAY-RUN R@ RUN  SWAP DROP TICKS DUP QUIET ! R@ 470 + !                          ( when why )
+  DUP 0= IF R@ 130 + @ 1A RSHIFT 15 = IF R@ ASKS ELSE R@ I-FAULT 0= IF STARVED @ 6 AND R@ DIES THEN THEN THEN
   DUP 3 = IF 2 R@ DIES THEN  4 = IF S" insides run on core 0 only" ERROR THEN
   TICKS DUP R@ 470 + @ - R@ I-WORK +!  - DUP R@ I-LEFT +!       \ our answers are part of its turn and its time
   R@ I-STATE @ 1 = IF DROP ELSE NEGATE R@ I-BUSY +! THEN  R> SPENT ;
@@ -251,6 +282,7 @@ VARIABLE T   VARIABLE T#   VARIABLE AT
   DROP ROM 40 + BEGIN DUP C@ WHILE
     2DUP B SAME? IF NIP DUP 14 + W@ 10 LSHIFT OVER 1A + W@ OR 7FFFFFFF AND SWAP 1C + @ EXIT THEN
     20 + REPEAT 2DROP 0 0 ;
+CREATE PIECES 50 ALLOT
 : PIECE>   ( a n -- ) OVER AT @ !  AT @ 4 + ! DROP  8 AT +! ;
 : PIECES>  ( to -- )
   AT !  S" BOOT    FTH" IN-ROM PIECE>
@@ -268,7 +300,7 @@ VARIABLE T   VARIABLE T#   VARIABLE AT
 : END!     ( box -- ) 110000 4 NEW @ BOX-AT  SWAP I-END @ SWAP ! ;    \ where its memory ends, for MEMORY
 : .DEATH   ( box -- )
   DUP I-EAR @ ?DUP IF NIP DUP 1 = IF ." its time is over " THEN DUP 2 = IF ." the memory gave an error " THEN
-    DUP 3 = IF ." it made us work too long " THEN DUP 4 = IF ." it printed too much " THEN 5 = IF ." we were stopped " THEN EXIT THEN
+    DUP 3 = IF ." it made us work too long " THEN DUP 4 = IF ." it printed too much " THEN DUP 5 = IF ." we were stopped " THEN 6 = IF ." no memory was left for it " THEN EXIT THEN
   >R  R@ 130 + @ 1A RSHIFT DUP 20 = OVER 24 = OR IF
     20 = IF ." jump to " ELSE R@ 130 + @ 40 AND IF ." write to " ELSE ." read of " THEN THEN
     R@ 13C + @ ?DUP IF U. THEN R@ 138 + @ PHYS
@@ -281,7 +313,7 @@ VARIABLE T   VARIABLE T#   VARIABLE AT
   POOL0 @ CORE-OF  POOL0 @ ORIGIN + WRITES OR NOT-RUN 0 MADE
   ORIGIN 1000 - RUNS OR IT-ONLY -1000 MADE  VECTORS ORIGIN + WAY OR WE-ONLY VECTORS MADE
   RUNS NOT-RUN TEXT-PAGES  R@ REGISTERS  R@ END!
-  300000 10000 R@ BOX-AT DUP PIECES>  TEXT SWAP 100 + TEXT# COPIES
+  PIECES DUP PIECES>  300000 50 R@ >BOX DROP  TEXT 300100 TEXT# R@ >BOX DROP
   4E20 R@ LIMIT-INSIDE  R@ BAKED? IF
     0 0 TEXT-PAGES  RUNS NOT-RUN 0 R@ TURN DROP  0 R@ I-LIMIT !  R> DUP THE-MOULD ! EXIT THEN
   ." The mould: " R@ .DEATH CR R> GIVE-BACK 0 ;
@@ -289,17 +321,15 @@ VARIABLE T   VARIABLE T#   VARIABLE AT
 
 \ --- copies ---
 VARIABLE OLD                       \ the old one
-: PAGE>    ( entry offset -- ) \ a page of its own
-  >R  R@ OLD @ OURS R@ NEW @ OURS 1000 COPIES  1 NEW @ 434 + +!
-  R@ NEW @ OURS ORIGIN + OVER @ FFF AND OR  SWAP 4 + @  R@ MADE
-  R@ NEW @ ENTRY @ FFF AND RUNS = IF R@ NEW @ OURS DUP 1000 + SYNC THEN R> DROP ;
+: SHARED   ( entry -- ) \ a page of the pool is read only for both from now on, and has one more
+  DUP @ ?DUP 0= IF DROP EXIT THEN  DUP -1000 AND PHYS DUP POOL? 0= IF 2DROP DROP EXIT THEN
+  SHARE  1 NEW @ 434 + +!  DUP FFF AND WRITES = IF -1000 AND RUNS OR SWAP ! ELSE 2DROP THEN ;
 : LARGER   ( n box -- box' | 0 )
   DUP BOX? 0= IF 2DROP 0 EXIT THEN  DUP I-STATE @ 1 > OVER I-IN @ OR IF 2DROP 0 EXIT THEN
   DUP OLD !  I-END @ MAX NEW-BOX DUP 0= IF EXIT THEN DROP
-  -1000 BEGIN DUP OLD @ ENTRY DUP @ ?DUP IF                                               ( offset entry low )
-      -1000 AND PHYS OLD @ - OLD @ I-SIZE @ U< IF OVER PAGE> ELSE SWAP >R DUP @ SWAP 4 + @ R@ MADE R> THEN
-    ELSE DROP THEN  1000 + DUP OLD @ I-END @ = UNTIL DROP
-  OLD @ NEW @ 110 MOVE  OLD @ 120 + NEW @ 120 + 10 MOVE  OLD @ 200 + NEW @ 200 + 200 MOVE        \ its registers
+  OLD @ ENTRIES 2DUP BEGIN SKIP0 DUP WHILE OVER SHARED 1- SWAP 8 + SWAP REPEAT 2DROP  -1000 NEW @ ENTRY SWAP 3 LSHIFT COPIES
+  OLD @ I# @ NEW-PAGES
+  OLD @ NEW @ 110 COPIES  OLD @ 120 + NEW @ 120 + 10 COPIES  OLD @ 200 + NEW @ 200 + 200 COPIES        \ its registers
   OLD @ I-STATE @ NEW @ I-STATE !  OLD @ I-EAR NEW @ I-EAR 8 MOVE  NEW @ DUP END! ;
 : LARGER-INSIDE ( n box -- box' | 0 ) ['] LARGER WHOLE ;
 : COPY-INSIDE ( box -- box' | 0 ) 0 SWAP LARGER-INSIDE ;
@@ -326,7 +356,7 @@ VARIABLE NEW-ONE
     3 = IF ." died: " DUP .DEATH THEN  ." , pages " DUP 434 + @ U. ." , turned " I-TURNS @ U. CR THEN NEXT ;
 
 \ --- where the pool is ---
-: POOL     ( a n -- ) OVER + POOL1 ! POOL0 ! ;
+: POOL     ( a n -- ) 8000000 MIN OVER + POOL1 ! POOL0 !  USERS 8000 ERASE  1 HINT ! ;
 : PHONE'S  ( blocks -- ) \ physical 22000000 to 2A000000, where no driver is, see DESIGN.md. Nobody may run it but EL0
   >R  ORIGIN -200000 AND 22000000 +  705 OVER 40 R> EXECUTE
   40 FOR 600000 OVER 15 RSHIFT R@ 1- + 1FF AND 8 * 1FF004 + ! NEXT  0 NEW-PAGES  PHYS 8000000 POOL ;
