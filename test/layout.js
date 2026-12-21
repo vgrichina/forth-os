@@ -425,14 +425,14 @@ VARIABLE NEW-SUM
   STOPPED ['] AGAIN BY-TURNS IF TWIN @ 2 = 0= IF OVER-WITH LAY ELSE NO-TWIN THEN THEN OVER-WITH 0 NEW-SUM @ 54 SAME
   -1 STOP-AT !  THE-PAGE @ @ IF BACK SUM IT DUP ['] BACK-BESIDE BY-TURNS OVER-WITH SWAP 42 SAME DROP THEN ;
 VARIABLE DEEP
-: ALL    0 PAGE# ! 168 AS-WIDE ! IT  0 BEGIN DUP ${names.length.toString(16)} < WHILE DUP >R SP@ DEEP ! R@ TRY SP@ DEEP @ = 0= IF ." DEPTH " R@ . CR THEN R> 1+ REPEAT DROP ." DONE " #BAD @ . LOOKS @ . STOPS @ . ALONES @ . CR ;
+: ALL    0 PAGE# ! 168 AS-WIDE ! IT  0 BEGIN DUP ${(names.length + 1).toString(16)} < WHILE DUP >R SP@ DEEP ! R@ TRY SP@ DEEP @ = 0= IF ." DEPTH " R@ . CR THEN R> 1+ REPEAT DROP ." DONE " #BAD @ . LOOKS @ . STOPS @ . ALONES @ . CR ;
 ALL BYE`;
   fs.writeFileSync(DIR + '/zip.fth', 'HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\n');
   fs.writeFileSync(DIR + '/nodisk.fth', 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\n');
   await Promise.all(cpus.map(async cpu => { const t = Date.now();
     const s = await run(cpu, 'beside', [DIR + '/nodisk.fth', DIR + '/zip.fth', ...'url html text letters css rules classes layout grid places get paint'.split(' ').map(f => `web/${f}.fth`)], text, packed(latin), +process.env.LIMIT || 900000);
     const [, wrong, looks, stops, alones] = /DONE (\S+) (\S+) (\S+) (\S+)/.exec(s)?.map(x => parseInt(x, 16)) || [];
-    if (wrong !== 0 || /DEPTH/.test(s)) { bad++; console.log(`${cpu}: FAIL ${s.slice(-600)}`, (s.match(/WRONG \S+ \S+/g) || []).slice(0, 12).map(w => w + ' ' + names[parseInt(w.split(' ')[2], 16)]).join('; ')); }
+    if (wrong !== 0 || /DEPTH/.test(s)) { bad++; console.log(`${cpu}: FAIL ${s.slice(-600)}`, (s.match(/WRONG \S+ \S+/g) || []).slice(0, 12).map(w => w + ' ' + (names[parseInt(w.split(' ')[2], 16) - 1] || 'the sheet')).join('; ')); }
     else console.log(`${cpu}: ${names.length} pages beside another in ${((Date.now() - t) / 1000).toFixed(1)} s, the old one looked at ${looks} times, stopped ${stops}, no room for both ${alones}`); }));
 }
 async function pages(cpus) {
