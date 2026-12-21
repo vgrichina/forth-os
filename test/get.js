@@ -4,7 +4,8 @@
 // Made up here are only the card's driver, names (all of .test are this computer), the noise and the time.
 const fs = require('fs'), https = require('https'), { execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
-const { phone, computer, sleep, until } = require('./phone.js'), D = 'build/get-test'; fs.mkdirSync(D, { recursive: true });
+const { phone, computer, sleep, until } = require('./phone.js'), alone = require.main === module;                // or loading.js uses the same phone
+const D = alone ? 'build/get-test' : 'build/loading-test'; fs.mkdirSync(D, { recursive: true });
 let failed = 0; const say = (ok, what, more = '') => { console.log(ok ? 'ok  ' : 'FAIL', 'get', what, ok ? '' : more); failed |= !ok; };
 const text = f => fs.readFileSync(f, 'latin1'), w = (n, s) => { fs.writeFileSync(`${D}/${n}`, s); return `${D}/${n}`; };
 
@@ -24,7 +25,7 @@ w('wlan.fth', text('forth/wlan.fth') + '\nHEX NATIVE-ON\n401 1FE000 ! 600000 1FE
   + '\n: WELL? -1 ;   : WLAN-LEAVE ;   : SNONCE! ;   1 JOINING !   NATIVE-OFF\n');
 w('net.fth', text('forth/net.fth').replace('\n\\ --- TCP: up to', '\n: RESOLVE 2DUP + 5 - S" .test" SAME? IF 2DROP A000202 ELSE 2DROP 0 THEN ;$&'));
 w('time.fth', text('forth/time.fth') + `\nVARIABLE CLOCKS 0 CLOCKS !\n: NET-TIME ( -- ok? ) CLOCKS @ DUP IF 0 ${Math.floor(Date.now() / 1000).toString(16).toUpperCase()} 2 IT-IS THEN ;\n`);
-w('random.fth', text('web/random.fth') + '\nVARIABLE DICE2   VARIABLE CHIP 0 CHIP !\n: NOISY TICKS DICE2 @ 41C64E6D * + 3039 + DUP DICE2 ! -1 ;\n: RNG-ON CHIP @ DUP IF [\'] NOISY \'RANDOM ! THEN ;\n');
+w('random.fth', text('web/random.fth') + '\nVARIABLE DICE2   VARIABLE CHIP 0 CHIP !\n: NOISY TICKS DICE2 @ 41C64E6D * + 3039 + DUP DICE2 ! -1 ;\n: RNG-ON CHIP @ DUP IF [\'] NOISY \'RANDOM ! THEN ;\n' + (alone ? '' : ': LOOK 1FF8000 FINGERS 10 MOVE -1 ;   1 CHIP !\n'));      // and fingers
 const init = text('phone/sys/init.fth'), sys = ['phone/sys', 'disk/sys'].flatMap(p => fs.readdirSync(p).filter(n => p + n !== 'disk/sysinit.fth' && n !== 'write.fth' && (/^(init|reside|browse)\./.test(n) || init.includes(n))).map(n => `sys/=${p}/${n}`));
 const browse = text('phone/sys/browse.fth'), names = s => browse.match(new RegExp(`"\\s+${s} ([^"]*)"`))[1].trim().split(' '), find = (n, ...dirs) => [D, ...dirs].map(p => `${p}/${n}.fth`).find(f => fs.existsSync(f));
 w('own.fth', 'HEX : WORDS-OF-FILE 41 PARSE ;   WORDS-OF-FILE  of a file A TYPE DECIMAL\n');
@@ -32,7 +33,8 @@ w('eaten.fth', 'HEX 2C00000 100000 ERASE DECIMAL\n');                     // as 
 execFileSync('node', ['tools/ramfat.js', D + '/rd', 'build/nc/forth.bin', 'sys/=build/nc/write.fth', ...sys, ...names('wifi').map(n => 'wifi/=' + find(n, 'phone/wifi', 'forth', 'web')),
   ...names('web').map(n => 'web/=' + find(n, 'web', 'phone/web')), `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/web.fth', 'phone/pixels.fth', `${D}/own.fth`, `${D}/eaten.fth`], { stdio: 'ignore' });
 
-(async () => {
+if (!alone) module.exports = { D, text, phone, computer, sleep, until };
+else (async () => {
   let links = 0; const asked = [], servers = [];
   const serve = async cert => { const s = https.createServer({ key: text(`${D}/${cert}.key`), cert: text(`${D}/${cert}.pem`), minVersion: 'TLSv1.3' }, (q, r) => { asked.push(q.url);
     if (q.url === '/cut') { q.socket.write('HTTP/1.1 200 OK\r\nContent-Length: 999\r\n\r\nhalf'); return setTimeout(() => q.socket.destroy(), 100); }
