@@ -49,7 +49,7 @@ const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WH
   fs.writeFileSync(DIR + '/nodisk.fth', 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\n');
   await Promise.all(list.map(async cpu => {
     const out = await run(cpu, 'pictures', [DIR + '/nodisk.fth', DIR + '/zip.fth', ...'gzip url html text letters css classes layout get png paint pictures'.split(' ').map(f => `web/${f}.fth`)],
-      FORTH + '\n' + `HEX ${MANYTEST} DECIMAL\n` + TEST, Buffer.concat(blobs), 120000);
+      FORTH + '\n' + `HEX ${MANYTEST} DECIMAL\n` + TEST, Buffer.concat(blobs), cpu === 'x86' ? 600000 : 120000);     // emulated: 211 s on a Mac with much else to do
     const say = (ok, ...w) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', cpu, ...w); }, between = (a, b) => out.slice(out.indexOf('\n' + a) + 1, out.indexOf('\n' + b)), asked = s => [...s.matchAll(/ASKED (\S+)/g)].map(m => m[1].replace('https://p.test/', '')).join(' ');
     const see = (s, x, y) => s.match(new RegExp(`^${x} ${y} IS (.*?) *$`, 'm'))?.[1], states = [...out.matchAll(/STATE .*/g)].map(m => m[0]);
     if (!/DONE/.test(out)) return say(false, 'ran to the end', out.slice(-600));
