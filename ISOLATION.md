@@ -1,6 +1,6 @@
 # Programs with a wall around them
 
-Status: design. What is built and measured is under "State" at the end.
+Status: built (forth/inside.fth, test/isolate.js) and tested in the emulator, not on the phone. Nobody uses it yet. See "State" at the end.
 
 A page's script becomes Forth words and machine code that use only checked words (JS.md): the first wall. This is the second.
 If the compiler, or a decoder, has a bug and the script can run any instruction it likes, the processor still keeps it from
@@ -64,7 +64,7 @@ user, as it needs one message in and a bitmap out. **Outside:** network, TLS, ke
 
 | today | inside |
 |---|---|
-| SYNC: `ic iallu` is not allowed | does nothing: turning the page does it |
+| SYNC: `ic iallu` is not allowed | does nothing: turning the page does it. Code of CODE words goes to pages of their own |
 | VBAR!, MMU, NEW-MAP, EI, DI, COUNTDOWN | a fault, nobody calls them |
 | TICKS, HZ: the counter | allowed by CNTKCTL_EL1; the timer's registers are not |
 | floating point | allowed; its registers are saved and loaded, so nothing of our crypto stays in them |
@@ -104,4 +104,31 @@ origin. `START-INSIDE` is not there on both; whoever runs scripts of the real we
 
 ## State
 
-Nothing built yet.
+    MOULD COPY-INSIDE                       a new one. All words are at the start of forth/inside.fth
+
+    S" ..." box TELL-INSIDE DROP            a fresh one evaluates it as Forth: here the engine's source, or
+    2000000 MOULD LARGER-INSIDE             one with memory up to that address. Keep one that has loaded the engine, and copy it for each page
+    ' PAINTS 4 box PORT                     then  a n 4 ASK  inside calls PAINTS ( a n box -- r ) here
+    box S" page" START-INSIDE               the task. ' GONE 0 box PORT: GONE ( state code box -- r ) hears of its end
+
+Pool: physical 22000000 to 2A000000 on the phone, 128 MB. At most 8 with the mould, which is 16 MB as its copies are, so 7 copies, or fewer that are larger.
+
+Tested on the board of the emulator (Cortex-A53) and with the phone's system there, on an emulated A53 and on a Mac's CPU:
+reads, writes and jumps to our words, stacks, vectors, page tables, devices, the VM, the core and above 4 GB; 27 instructions that only
+we may use; full stacks; its page table entry by entry; code that runs data or writes to itself; endless loops, also of one instruction, and
+endless printing; sizes and addresses for BOX> >BOX BOX-AT that lie; 512 copies made and given back; old data of the one before; three tasks at once, with
+the prompt answering. Each time only the inside dies, and a note says of what.
+
+| costs | A53, emulated | Mac's CPU |
+|---|---|---|
+| to make the mould, once | 2.4 s (0.3 to 0.4 s on the board, whose system is smaller) | 40 ms |
+| a copy of it, 42 pages | 1.6 ms | 0.2 ms |
+| a request and its answer | 20 to 40 us | 0.3 us |
+| a page of code written, then run | 3 to 8 us | 0.2 us |
+| a message to it | 50 to 80 us | 1.2 us |
+
+The phone is 5 to 15 times slower than the Mac's CPU in other tests, so guess 5 us for a request: to be measured there.
+
+Not done: the JS engine inside (step I4), with a hostile test that patches it; a run on the phone; a second reader for RUN. Not tested: whether
+physical 22000000 to 2A000000 is really free on the phone, as only our drivers were asked; the caches of the real chip.
+On a Mac's CPU QEMU itself answers a read of the cycle counter, which the A53 refuses; the time is no secret anyway.

@@ -88,6 +88,8 @@ async function test(name, m) {
   await say('NEW S" : EARS BEGIN C00000 100 HEAR C00000 SWAP TYPE AGAIN ; EARS" GO S" one" GO S" two" GO', '1 one1 two1', 'a program that hears messages itself');
   await say('HERE 101 X @ TELL-INSIDE . HERE -1 X @ TELL-INSIDE . HERE 0 X @ TELL-INSIDE .', '0 0 -1', 'they have to fit');
   await say('NEW S" 400000 100 1 ASK" GO S" x" X @ TELL-INSIDE .', '1 0', 'none goes into its code');
+  await say('S" 1 2 + ." MOULD TELL-INSIDE . MOULD KILL-INSIDE MOULD BOX? .', '0 -1', 'the mould takes no messages, and stays');
+  await say('NEW S" : L BEGIN C00000 200 3 ASK DROP AGAIN ; L" X @ TELL-INSIDE DROP VARIABLE T2 TICKS T2 ! 14 X @ RUN-INSIDE TICKS T2 @ - HZ 3E8 / / SPACE 46 U< .', /-1$/, 'printing without end is part of its time');
   // many
   await say('NEW : MANY 200 FOR MOULD COPY-INSIDE DUP 0= IF R@ U. THEN KILL-INSIDE NEXT ; MANY X @ BOX? .', '-1', '512 copies made and given back');
   await say(': FILL 0 BEGIN MOULD COPY-INSIDE ?DUP WHILE SWAP 1+ REPEAT ; FILL DUP . : EMPTY FOR KILL-INSIDE NEXT ; EMPTY MOULD COPY-INSIDE DUP 0= . KILL-INSIDE', /^\d 0$/, 'until there is no more, and then again');

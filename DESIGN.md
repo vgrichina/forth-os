@@ -214,6 +214,7 @@ The phone's memory, where it differs from the PC's, as offsets from the base:
     2A00000  Wi-Fi, 2B00000 Bluetooth, 2C00000 the hardware page, 1 MB each
     2D00000  the dictionary once the disk part is loaded, 6.5 MB
     337F000  the screen; the disk's 64 MB are at physical 30000000
+    21F7F000 physical 22000000 to 2A000000: programs with a wall around them, see ISOLATION.md and inside.fth
 
 If the dictionary is full, the word that does not fit is an error and gone again (room.fth, on all systems). A new place
 for a dictionary needs a line in ROOMS there.

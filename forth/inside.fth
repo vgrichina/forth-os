@@ -81,6 +81,7 @@ VECTORS 600 + CONSTANT GO-AT
 : I-NAME   ( box -- a ) 43C + ;    \ with its length, 1F at most
 : I-PORTS  ( box -- a ) 480 + ;    \ 20 words
 CREATE BOXES 24 ALLOT  BOXES 24 ERASE        \ by number
+VARIABLE THE-MOULD   0 THE-MOULD !           \ nobody may tell it anything, as the others are its copies
 VARIABLE POOL0   0 POOL0 !   VARIABLE POOL1       \ from and to; the first page is the core of all of them
 : BOX?     ( box -- f ) 0 8 FOR OVER R@ 4 * BOXES + @ = OR NEXT  SWAP 0= 0= AND ;
 
@@ -102,7 +103,7 @@ F87 CONSTANT WAY      400000 CONSTANT WE-ONLY          \ EL1 may read and run, E
 : TO-RUN   ( offset box -- ) >R >R RUNS IT-ONLY R> R> TURN DUP 1000 + SYNC ;
 : TO-WRITE ( offset box -- ) >R >R WRITES NOT-RUN R> R> TURN DROP ;
 : I-FAULT  ( box -- ok? ) \ a jump, a read or a write that the table does not allow
-  >R  R@ 13C + @ IF R> DROP 0 EXIT THEN
+  >R  R@ 13C + @  R@ 130 + @ 1A RSHIFT -5 AND 20 = 0=  OR IF R> DROP 0 EXIT THEN       \ 20 a jump, 24 a load or store
   R@ 138 + @ PHYS  R@ 130 + @ 1A RSHIFT 20 = IF                                        ( offset )
     DUP CODE? IF DUP R@ ENTRY @ FFF AND WRITES = IF R> TO-RUN -1 EXIT THEN THEN
   ELSE
@@ -160,10 +161,11 @@ CREATE FIRST-PORTS ' ENDS , ' HEARS , ' GIVES-UP , ' SAID ,
   ?DUP IF R@ @ R@ 8 + @ ROT  -1 R@ !  R@ SWAP EXECUTE ELSE -1 THEN  R@ !  0 R> 4 + ! ;
 : DIES     ( why box -- ) 3 OVER I-STATE !  I-EAR ! ;            \ why: 0 a fault, 1 the time, 2 the memory broke
 : ONCE     ( box -- )
-  >R  TICKS  R@ I-LEFT @ R@ RUN  SWAP TICKS SWAP -  DUP NEGATE R@ I-LEFT +!  R@ I-BUSY +!      ( why )
+  >R  TICKS  DUP R@ I-LEFT @ R@ RUN  SWAP TICKS SWAP - R@ I-BUSY +!                      ( when why )
   DUP 0= IF R@ 130 + @ 1A RSHIFT 15 = IF R@ ASKS ELSE R@ I-FAULT 0= IF 0 R@ DIES THEN THEN THEN
   DUP 3 = IF 2 R@ DIES THEN  4 = IF S" insides run on core 0 only" ERROR THEN
-  R@ I-LIMIT @ ?DUP IF R@ I-BUSY @ U<  R@ I-STATE @ 0= AND IF 1 R@ DIES THEN THEN  R> DROP ;
+  R@ I-LIMIT @ ?DUP IF R@ I-BUSY @ U<  R@ I-STATE @ 0= AND IF 1 R@ DIES THEN THEN
+  TICKS - R> I-LEFT +! ;                       \ our answers are part of its turn, or it could print for ever
 : GOES     ( box -- ) BEGIN DUP I-STATE @ 0=  OVER I-LEFT @ 0 > AND WHILE DUP ONCE REPEAT DROP ;
 : MS>      ( ms -- ticks ) 0 MAX 10000 MIN HZ 3E8 / * ;
 : RUN-INSIDE ( ms box -- state )
@@ -174,11 +176,12 @@ CREATE FIRST-PORTS ' ENDS , ' HEARS , ' GIVES-UP , ' SAID ,
 : LIMIT-INSIDE ( ms box -- ) SWAP MS> SWAP I-LIMIT ! ;
 : PORT     ( xt n box -- ) I-PORTS SWAP 1F AND 4 * + ! ;
 : TELL-INSIDE ( a u box -- f )
+  DUP THE-MOULD @ = IF 2DROP DROP 0 EXIT THEN
   >R  R@ BOX? IF R@ I-STATE @ 1 = IF R@ 420 + @ OVER U< 0= ELSE 0 THEN ELSE 0 THEN 0= IF R> DROP 2DROP 0 EXIT THEN
   DUP IF SWAP OVER R@ I-EAR @ SWAP R@ >BOX ELSE NIP -1 THEN                              ( u f )
   IF R@ !  0 R@ 4 + !  0 R> I-STATE !  -1 ELSE R> 2DROP 0 THEN ;
 : KILL-INSIDE ( box -- ) \ if a task has it, that ends at its next turn, and gives it back
-  DUP BOX? 0= IF DROP EXIT THEN
+  DUP BOX? 0=  OVER THE-MOULD @ = OR IF DROP EXIT THEN
   DUP I-TASK @ DUP TASK# @ = IF DROP 0 ELSE TASK? THEN  OVER I-IN @ OR IF 4 SWAP I-STATE ! ELSE GIVE-BACK THEN ;
 
 \ --- the text that the first one boots from. 300000: where the files are, from and length ---
@@ -215,7 +218,6 @@ S" NATIVE-ON" FIND !
 ~ CONSTANT TEXT#   CONSTANT TEXT
 
 \ --- the mould ---
-VARIABLE THE-MOULD   0 THE-MOULD !
 VARIABLE T   VARIABLE T#   VARIABLE AT
 : CUT      ( a n text u -- a n' ) \ before that text
   T# ! T !  OVER + OVER BEGIN 2DUP = 0= WHILE DUP T @ T# @ SAME? 0= WHILE 1+ REPEAT THEN  NIP OVER - ;
@@ -246,7 +248,7 @@ VARIABLE T   VARIABLE T#   VARIABLE AT
   ELSE ." an instruction it may not use, kind " THEN U.  ." by " R> 100 + @ PHYS U. ;
 : TEXT-PAGES ( low high -- ) ROM C RSHIFT FOR
     OVER DUP IF R@ C LSHIFT ORIGIN + OR THEN  OVER R@ C LSHIFT MADE NEXT 2DROP ;
-: BAKED?   ( box -- f ) BEGIN 64 OVER RUN-INSIDE ?DUP 0= WHILE PAUSE REPEAT NIP 1 = ;
+: BAKED?   ( box -- f ) BEGIN 64 OVER RUN-INSIDE ?DUP 0= WHILE REPEAT NIP 1 = ;          \ no PAUSE: there is one NEW
 : MOULD    ( -- box | 0 ) \ made when it is first asked for
   THE-MOULD @ ?DUP IF EXIT THEN  1000000 NEW-BOX ?DUP 0= IF 0 EXIT THEN >R
   POOL0 @ CORE-OF  POOL0 @ ORIGIN + WRITES OR NOT-RUN 0 MADE
