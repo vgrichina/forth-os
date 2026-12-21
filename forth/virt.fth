@@ -19,8 +19,8 @@ CODE PSCI 2A1603E0 D4000002 ;
 8000000 PHYS CONSTANT GICD  \ interrupt controller, GICv2
 8010000 PHYS CONSTANT GICC
 1B CONSTANT VTIMER          \ interrupt of the virtual timer
-\ What each GB of memory is, see MMU: one of devices, the rest RAM
+\ What each GB of memory is, see MMU: one of devices, the rest RAM. 800: only for us, see inside.fth
 : MAP     ( a -- )
-  DUP 20 ERASE  401 OVER !  600000 OVER 4 + !
-  3 FOR R@ 1E LSHIFT 705 OR OVER R@ 8 * + ! NEXT DROP ;
+  DUP 20 ERASE  C01 OVER !  600000 OVER 4 + !
+  3 FOR R@ 1E LSHIFT F05 OR OVER R@ 8 * + ! NEXT DROP ;
 1FE000 DUP MAP MMU          \ from here on memory is fast

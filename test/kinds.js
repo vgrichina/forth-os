@@ -2,6 +2,7 @@
 // web/jpeg.fth, gif.fth, webp.fth, svg.fth: pictures made here, at the size of their pixels and smaller, against Chrome's pixels; and damaged ones.
 //   kinds.js [js|arm|x86 ..] [jpeg|gif|webp|svg ..]     without: all, the machines beside each other. Run ./build.sh first.
 // sips and Chrome make some of the pictures, others need cjpeg, cwebp or gif2webp: without these they are left out, and it says so.
+require('./ends');
 const fs = require('fs'), os = require('os'), { spawn, execFileSync } = require('child_process'), { run, DIR } = require('./paint.js');
 process.chdir(__dirname + '/..');
 let seed = 7, bad = 0; const rnd = n => (seed = seed * 1103515245 + 12345 & 0x7FFFFFFF, (seed >> 8) % n), hex = n => n.toString(16).toUpperCase();

@@ -2,6 +2,7 @@
 // Compare threaded and machine code, on QEMU's ARM board or PC: the words of native.fth
 // here, then random ones, then native2.fth; js in Node. native.js arm|x86|js seed repeats a run.
 // Run ./build.sh first.
+require('./ends');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), path = require('path');
 process.chdir(__dirname + '/../forth');
