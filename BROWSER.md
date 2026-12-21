@@ -43,9 +43,11 @@ News, wikis, documentation and blogs mostly work without JavaScript, application
 | `web/png.fth` `jpeg.fth` `gif.fth` `vp8.fth` `webp.fth` `svg.fth` | pictures to pixels; vp8 is what a lossy WebP has inside |
 | `web/kinds.fth` `pictures.fth` | which kind a picture is; which pictures are fetched, and where they are kept |
 | `web/domjs.fth` `dom.fth` `domnet.fth` | the document, events, timers and requests for scripts; the engine is [JS.md](JS.md) |
+| `web/jsmore.fth` | stand-ins for what the engine's library does not have yet; it goes when that is whole |
+| `phone/web/scripts.fth` | where the memory for scripts is on the phone |
 | `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
 
-They are loaded in the order gzip url html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
+They are loaded in the order gzip url html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs, then the engine (JS.md), jsmore domjs dom and, with a network, domnet. `web-os/browser.fth`
 and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
 
 At the prompt, with a file or a page of the network. On the phone `INCLUDE /web.fth` brings these words, and those of the list above.

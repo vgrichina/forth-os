@@ -207,12 +207,12 @@ CREATE REQ-KEPT URL-ROOM ALLOT
   4 ARG V>S DUP LEN 100000 > IF S" too long a body" JS-RANGEERROR THEN REQ-BODY @ BYTES>TEXT REQ-BODY# !
   5 I-ARG REQ-HOW !  1 REQ ! UNDEF ;   6 M: send
 : X-ABORT  REQ @ 2 = IF NO-LOADER THEN 0 REQ ! UNDEF ;   0 M: abort                     \ what comes nevertheless is for nobody
-: ORIGIN   ( url u -- a u ) \ http://host:port
+: ORIGIN-OF   ( url u -- a u ) \ http://host:port
   2DUP OVER + >R  BEGIN DUP IF OVER C@ 2F = 0= ELSE 0 THEN WHILE STEP REPEAT  2 MIN + ( a u end' )
   BEGIN DUP R@ U< IF DUP C@ DUP 2F = OVER 3F = OR SWAP 23 = OR 0= ELSE 0 THEN WHILE 1+ REPEAT R> DROP NIP OVER - ;
 : SAME-TEXT? ( a u a u -- f ) ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;
-: OUR-ORIGIN? ( url u -- f ) ORIGIN PAGE-ADDRESS ORIGIN SAME-TEXT? ;
-: OWN-DISK? ( url u -- f ) ORIGIN 2DUP S" http://disk" SAME-TEXT? ROT ROT S" http://here" SAME-TEXT? OR ;
+: OUR-ORIGIN? ( url u -- f ) ORIGIN-OF PAGE-ADDRESS ORIGIN-OF SAME-TEXT? ;
+: OWN-DISK? ( url u -- f ) ORIGIN-OF 2DUP S" http://disk" SAME-TEXT? ROT ROT S" http://here" SAME-TEXT? OR ;
 : SECURE-URL? ( url u -- f ) 6 MIN S" https:" SAME-TEXT? ;
 : KEPT-URL ( a u to -- u ) >R URL-ROOM MIN R> SWAP DUP >R MOVE R> ;
 : MAY-ASK? ( -- f ) \ no page of the network gets at our disk, and none that came over https asks over http

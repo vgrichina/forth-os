@@ -84,7 +84,8 @@ async function web() {
 }
 
 // --- the emulated phone: the image of phone/build.sh fake with a disk of its own. No Wi-Fi, no TLS there ---
-async function phone() {
+// more: other files for its disk; checks: another list of them, see scripts.js
+async function phone(more = [], checks) {
   const { phone, computer, until } = require('./phone.js'), w = (n, s) => { fs.writeFileSync(`${D}/${n}`, s); return `${D}/${n}`; };
   w('fake.fth', `HEX  NATIVE-ON
 CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ what canvas.fth would get without this file
@@ -101,7 +102,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
   const sys = ['phone/sys', 'disk/sys'].flatMap(p => fs.readdirSync(p).filter(n => p + n !== 'disk/sysinit.fth' && n !== 'write.fth' && (/^(init|reside)\./.test(n) || init.includes(n))).map(n => `sys/=${p}/${n}`));
   const find = (n, ...dirs) => dirs.map(p => `${p}/${n}.fth`).find(f => fs.existsSync(f));
   execFileSync('node', ['tools/ramfat.js', D + '/nc.rd', N + '/forth.bin', `sys/=${N}/write.fth`, ...sys, `sys/=${D}/browse.fth`, ...names('wifi').map(n => 'wifi/=' + find(n, 'phone/wifi', 'forth', 'web')),
-    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/fix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/pic.htm`, `web/=${D}/red.png`, `web/=${D}/one.wbp`, `web/=${D}/grn.png`, `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/pixels.fth']);
+    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/fix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/pic.htm`, `web/=${D}/red.png`, `web/=${D}/one.wbp`, `web/=${D}/grn.png`, `web/=${D}/roots.bin`, 'web/=web/start.htm', ...more, 'phone/pixels.fth']);
   const p = phone('canvas', D + '/nc.rd.kernel', D + '/nc.rd', [], 240000), c = computer(p), R = 0x40081000, at = R + 0x1FF8000;
   const screen = () => { const v = p.read(R + 0x118000, 4000); let s = ''; for (let i = 0; i < 2000; i++) s += (i % 80 ? '' : '\n') + String.fromCharCode(v[i * 2] > 31 && v[i * 2] < 127 ? v[i * 2] : 32); return s.slice(1); };
   const line = async (s, ms = 30000) => { await c.type(s + '\r'); let h; await until(async () => { await sleep(20); return /( ok|\.\.|\?( line \S+)?)\r?\n/.test(h = c.heard()); }, ms); if (/\?( line \S+)?\r?\n|fault/.test(h)) console.log('     said:', h.replace(/\r/g, '')); return h.replace(/\r/g, ''); };
@@ -117,6 +118,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     const came = await until(async () => { await sleep(100); return px(glass(), 5, 1915) === '242,242,242'; }, 60000); say(came, 'phone: the start page, after', Date.now() - t, 'ms', came ? '' : said + screen()); if (!came) { for (const s of (process.env.ASK || '').split('|').filter(Boolean)) console.log(await line(s, 5000)); return; }
     const start = await still(); shot('start', start);
     const word = async s => (await line(s)).match(/(-?[0-9A-F]+(?: +-?[0-9A-F]+)*)\s+ok/)?.[1];
+    if (checks) return await checks({ line, word, still, tap, down, shot, px, glass, p, to: async url => { await line(`: GO S" ${url}" LEAVE-HERE OPEN-URL ANEW ; GO`); await sleep(200); return still(); }, screen });
     const was = await word('HEX LATEST @ DISK 48 + @ LATEST ! -1 SEEN ! U.');         // the words of the browser's house
     { const full = parseInt(await word('LATEST @ 4000000 - U.'), 16); say(full > 0 && full < 0x7F8000, `phone: the house of the browser: ${full >> 10} of 8192 KB`); }
     const [touch, panes, dir, at0] = (await word('SEEN-HERE @ U. SEEN-HERE 4 + @ U. SEEN-HERE 8 + @ U. FINGERS U.')).split(' ').map(x => parseInt(x, 16));
@@ -149,7 +151,8 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     b = await still(); shot('after', b); say(px(b, 5, 1915) !== '242,242,242', 'phone: and its picture');
   } finally { c.stop(); await sleep(50); p.stop(); }
 }
-(async () => {
+if (require.main !== module) module.exports = { phone, say, sleep, until: require('./phone.js').until, failed: () => failed };
+else (async () => {
   const list = process.argv.slice(2).length ? process.argv.slice(2) : ['web', 'phone'];
   for (const [n, f] of Object.entries({ web, phone })) if (list.includes(n)) try { await f(); } catch (e) { say(false, n, e.stack); }
   process.exit(failed);
