@@ -68,9 +68,9 @@ CREATE CHAR-MARKS 100 ALLOT        \ 1 it could mean something in front of a { ;
 C000 CONSTANT LONGS#   VARIABLE LONGS   VARIABLE LONGS>      \ the length of each lies before it
 : LONG     ( n -- a ) 4 * LONGS @ + ;
 VARIABLE L-A   VARIABLE L-U
-: >LONG    ( a u -- n | 0 ) \ u is a multiple of 4; 0: no room
+: >LONG    ( a u -- n | 0 ) \ u is a multiple of 4; 0: no room. All 400 cells are tried: a value is not lost by chance
   L-U ! L-A !  0 L-A @ L-U @ 4 / FOR DUP @ ROT SWAP +HASH SWAP 4 + NEXT DROP                ( hash )
-  10 FOR 3FF AND DUP LONG @ DUP 0= IF DROP
+  400 FOR 3FF AND DUP LONG @ DUP 0= IF DROP
       R> DROP  LONGS> @ L-U @ + 4 + LONGS# < 0= IF DROP 0 EXIT THEN
       LONGS> @ LONGS @ +  L-U @ OVER ! 4 +  L-A @ OVER L-U @ MOVE  LONGS @ - 4 /  L-U @ 4 + LONGS> +!  DUP ROT LONG ! EXIT THEN
     DUP LONG  DUP 4 - @ L-U @ = IF L-A @ L-U @ SAME? ELSE DROP 0 THEN IF NIP R> DROP EXIT THEN  DROP 1+ NEXT DROP 0 ;

@@ -523,7 +523,7 @@ VARIABLE HIGH?
   .LEAD SW@ DUP 0= IF DROP S" normal" >DS EXIT THEN
   DUP 8000 < IF >D-PX ELSE 7FFF AND .SIZE SW@ * 3E8 ZOOM @ C LSHIFT U*/ >D. S" px" >DS THEN ;
 : >SEEN2   ( which -- ) \ 0 margin, 4 padding, 8 border: top, right, bottom, left
-  DUP 4 < IF MARGIN >D-PX EXIT THEN  DUP 8 < IF 4 - 2* .PADDING + LEN 0 MAX >D-PX EXIT THEN  DUP C < IF 8 - BORDER-W >D-PX EXIT THEN
+  DUP 4 < IF 2* .MARGIN + LEN >D-PX EXIT THEN  DUP 8 < IF 4 - 2* .PADDING + LEN 0 MAX >D-PX EXIT THEN  DUP C < IF 8 - BORDER-W >D-PX EXIT THEN
   DUP C = IF >LEAD THEN  DUP D = IF .ZED SW@ ?DUP IF 8000 - >D# ELSE S" auto" >DS THEN THEN
   DUP E = IF .FLOAT S@ S" none left right " >D-WORD THEN  F = IF .CAPITALS S@ S" none uppercase lowercase capitalize " >D-WORD THEN ;
 : UNSHOWN? ( a -- f ) \ in something that is not shown: it has no style
