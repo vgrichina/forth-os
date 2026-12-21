@@ -31,18 +31,18 @@ VARIABLE QUIET 0 QUIET !
 : SEE ( x y -- ) 2DUP SWAP . . ." IS " >R >R GLASS 4 1 1 R> R> PAINT-TO GLASS COUNT . COUNT . C@ . CR ;
 : GUARD  1FF0000 40 FOR 5A5AA5A5 OVER ! 4 + NEXT DROP ;
 : GUARD? 0 1FF0000 40 FOR DUP @ 5A5AA5A5 = 0= IF SWAP 1+ SWAP THEN 4 + NEXT DROP ." GUARD " . ." DEPTH " SP@ U. CR ;
+: SUM ." SUM " -1 DATA ${hex(at)} CRC+ U. CR ;     ( the files, which lie outside all that belongs to us )
 : STATE ." STATE " THE-PAGE @ WEB> @ + NEW-ADDRESS NEW-ADDRESS# @ -1 ROT ROT CRC+ + NOTE# @ + PAGE-ADDRESS TYPE SPACE U. CR ;
 : OPEN ( a u -- ) GET PARSE 168 LAYOUT ;
 GUARD 1 ZOOM !  DECIMAL`;
-const TEST = `S" https://p.test/page" OPEN ." LAID " PAGE-H . CR 25 2 SEE STATE
+const TEST = `HEX SUM DECIMAL S" https://p.test/page" OPEN ." LAID " PAGE-H . CR 25 2 SEE STATE
 : SOME BEGIN DUP 100 PICTURE-IN WHILE REPEAT DROP ;  NO-PICTURES 360 LAYOUT ." PART" CR 0 SOME SIZES . ." SIZES" CR STATE
 ." ALL" CR PICTURES STATE ." HIGH " PAGE-H . CR
 1 5 SEE 10 5 SEE 18 5 SEE 25 5 SEE   30 35 SEE 70 35 SEE  25 80 SEE 2 80 SEE  5 120 SEE 5 160 SEE
 ." DRAWN" CR 28 PAGE-H 80 - SEE 31 PAGE-H 80 - SEE 18 PAGE-H 30 - SEE 21 PAGE-H 30 - SEE 21 PAGE-H 10 - SEE
 ." BOXES" CR .BOXES ." END" CR
 ." AGAIN" CR PICTURES  3 ZOOM ! 360 LAYOUT 1 QUIET ! PICTURES 30 15 SEE  ." MANY" CR
-S" https://p.test/many" OPEN HEX LOOP-MANY GUARD? ." DONE" CR
-${process.env.MORE || ""}
+S" https://p.test/many" OPEN HEX LOOP-MANY GUARD? SUM ." DONE" CR
 BYE`;
 // each screen of the second page in turn, at 3 pixels to one of CSS: more than there is room for
 const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WHILE REPEAT DROP ALL-BYTES POOL# > IF ." TOO MANY" CR THEN  21C SWAP 100 + SEE NEXT ;`;
@@ -52,7 +52,7 @@ const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WH
   fs.writeFileSync(DIR + '/nodisk.fth', 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\n');
   await Promise.all(list.map(async cpu => {
     const out = await run(cpu, 'pictures', [DIR + '/nodisk.fth', DIR + '/zip.fth', ...'gzip url html text letters css classes layout get png jpeg gif vp8 webp svg kinds paint pictures'.split(' ').map(f => `web/${f}.fth`)],
-      FORTH + '\n' + `HEX ${MANYTEST} DECIMAL\n` + TEST, Buffer.concat(blobs), 600000);
+      FORTH + '\n' + `HEX ${MANYTEST} DECIMAL\n` + TEST, Buffer.concat(blobs), cpu === 'x86' ? 600000 : 120000);     // emulated: 211 s on a Mac with much else to do
     const say = (ok, ...w) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', cpu, ...w); }, between = (a, b) => out.slice(out.indexOf('\n' + a) + 1, out.indexOf('\n' + b)), asked = s => [...s.matchAll(/ASKED (\S+)/g)].map(m => m[1].replace('https://p.test/', '')).join(' ');
     const see = (s, x, y) => s.match(new RegExp(`^${x} ${y} IS (.*?) *$`, 'm'))?.[1], states = [...out.matchAll(/STATE .*/g)].map(m => m[0]);
     if (!/DONE/.test(out)) return say(false, 'ran to the end', out.slice(-600));
@@ -66,6 +66,7 @@ const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WH
     const drawn = [...between('DRAWN', 'BOXES').matchAll(/IS (.*?) *$/gm)].map(m => m[1]).join(', ');
     say(drawn === '0 0 255, 255 255 255, 200 100 0, 0 100 200, 255 255 255', 'drawings, one of them in the page and in the color of its text: sharp at any size', drawn);
     say(/ img 0 25 60 20 /.test(between('BOXES', 'AGAIN')), 'the page is laid out with a size that came with the picture', between('BOXES', 'AGAIN').match(/.* img .*/g)?.slice(0, 3).join(' | '));
+    { const sums = [...out.matchAll(/SUM (.*)/g)].map(m => m[1]); say(sums.length === 2 && sums[0] === sums[1], 'nothing is written into the files', sums.join(' ')); }
     say(see(between('AGAIN', 'MANY'), 30, 15) === '200 0 0', 'and at another zoom');
     const many = out.slice(out.indexOf('\nMANY')), wrong = Array.from({ length: 14 }, (_, i) => [see(many, '21C', hex(i * 720 + 256)), `${hex(100 + i)} ${hex(10 * i)} 0`]).filter(([a, b]) => a !== b);
     say(!wrong.length && !/TOO MANY/.test(many) && /GUARD 0 DEPTH F0000/.test(many), 'more than there is room for: those we look at are there', wrong.slice(0, 3).join(' | '), many.match(/GUARD.*/)?.[0]);

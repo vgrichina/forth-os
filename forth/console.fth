@@ -26,6 +26,12 @@ VARIABLE CTRL
   DUP 7F > IF DROP 0 EXIT THEN
   DUP 3A < IF SHIFT @ + KEYMAP + C@ CTRL @ IF 1F AND THEN ELSE 80 + THEN ;
 
+\ --- more programs than one, see tasks.fth ---
+VARIABLE 'PAUSE             \ whoever waits, or computes for long, says PAUSE: then the others have a turn
+: PAUSE   'PAUSE @ ?DUP IF EXECUTE THEN ;
+VARIABLE TASK#              \ who runs; 0: the main program, whose are the keys
+VARIABLE HASTE              \ who runs is to come to an end: nothing is worth waiting for any more
+
 \ --- Ctrl-C ---
 VARIABLE HOLD               \ nonzero while a break must wait, as in disk writes
 VARIABLE LATE               \ one is waiting
@@ -37,7 +43,7 @@ VARIABLE ASKING             \ somebody is moving input: another TICK must not
 VARIABLE CTL                \ Ctrl is down, as of the last event read
 : BREAK
   IN> @ OUT> !  0 SHIFT ! 0 CTRL !  0 ASKING !
-  HANDLER @ IF HOLD @ IF 1 LATE ! ELSE 0 LATE ! ." ^C" FAIL THEN THEN ;
+  HANDLER @ IF HOLD @ TASK# @ OR IF 1 LATE ! ELSE 0 LATE ! ." ^C" FAIL THEN THEN ;
 : RELEASE HOLD @ 1- 0 MAX DUP HOLD ! 0= LATE @ AND IF BREAK THEN ;
 : SAFELY  ( xt -- ) 1 HOLD +! CATCH RELEASE THROW ;  \ run it unbroken
 \ An event from DEVICE is a scancode, or 100 + a character from the serial line
@@ -54,14 +60,16 @@ VARIABLE CTL                \ Ctrl is down, as of the last event read
     1 ASKING !  BEGIN IN> @ OUT> @ - 100 < IF DEVICE ELSE 0 THEN ?DUP WHILE
       WATCH ?DUP IF IN> @ SLOT ! 1 IN> +! THEN
     REPEAT  0 ASKING !
-  THEN ;
+  THEN
+  LATE @ IF TASK# @ IF HOLD @ ASKING @ OR 0= HANDLER @ AND IF     \ Ctrl-C is for the main program
+    1 LATE +!  LATE @ A > IF 1 LATE ! ." ^C" FAIL THEN THEN THEN THEN ;    \ which has had no turn for half a second
 
 : INKEY   ( -- c | 0 )
   EVENT DUP 100 AND IF FF AND ELSE DUP IF SCAN THEN THEN ;
 VARIABLE UNGET
 VARIABLE FAULTS             \ since the last key, see trap.fth
 : KEY     ( -- c )
-  CURSOR UNGET @ 0 UNGET ! BEGIN ?DUP 0= WHILE INKEY REPEAT 0 FAULTS ! ;
+  CURSOR UNGET @ 0 UNGET ! BEGIN ?DUP 0= WHILE PAUSE INKEY REPEAT 0 FAULTS ! ;
 
 \ --- numbers ---
 : .DIGIT  ( n -- ) DUP A < IF 30 ELSE 37 THEN + EMIT ;

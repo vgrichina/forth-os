@@ -71,6 +71,7 @@ CREATE V-NORM 100 ALLOT   \ how far to shift a range up
 : V-TREE   ( probabilities tree -- v ) \ two bytes for each: go on there, or 80 + what it is
   >R 0 BEGIN 2DUP 1 RSHIFT + C@ V-BIT + R@ + C@ DUP 80 AND UNTIL  7F AND NIP R> DROP ;
 
+NATIVE-OFF   \ what is not done for each pixel need not be fast, but small
 \ --- the head ---
 VARIABLE V-W   VARIABLE V-H                                   \ in squares
 VARIABLE V-MAP?   VARIABLE V-ALONE?   CREATE V-PARTS# 4 ALLOT  \ squares of four kinds? Are their numbers all, or to be added?
@@ -102,6 +103,7 @@ CREATE V-DELTAS 18 ALLOT
   V-USUAL V-PROBS 420 BYTES>  V-PROBS V-P> !
   V-CHANGES BEGIN V-P> @ V-PROBS 420 + < WHILE COUNT FOR FF V-CHANGE NEXT COUNT V-CHANGE REPEAT DROP ;
 
+NATIVE-ON
 \ --- squares: records of 20 bytes, with an empty row above and one at the left: guess for Y, for the colors, kind, no waves?
 \ (later: is there anything inside?), then for each of its 16 blocks ---
 CREATE V-KIND-TREE  H, 020480818283
@@ -270,7 +272,7 @@ VARIABLE V-OUTER?   VARIABLE V-LYING?   VARIABLE V-D
   0 V-LYING? !  V-X @ V-EDGES  -1 V-LYING? !  V-Y# @ V-EDGES ;
 
 \ --- the picture ---
-: V-ALL    ( xt -- ) V-H @ FOR V-H @ R@ - V-Y# !  DUP EXECUTE NEXT DROP ;
+: V-ALL    ( xt -- ) V-H @ FOR V-H @ R@ - V-Y# !  DUP EXECUTE PAUSE NEXT DROP ;
 : V-ROW-OF ( xt -- ) V-W @ FOR V-W @ R@ - V-X !  DUP EXECUTE NEXT DROP ;
 CREATE V-STATES B4 ALLOT                      \ the waves come in up to 8 parts, row by row from each in turn
 VARIABLE V-SIZES   VARIABLE V-LEFT                                \ of the parts; bytes not yet given to one

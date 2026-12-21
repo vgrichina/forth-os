@@ -45,13 +45,20 @@ CODE CV-DOWN  cv -- n { const I = J.cells ||= new Int32Array(mem); Atomics.store
   CLEAN-UP ALL-OFF  CV @ CV 4 + !  S" flatOn()" TELL  ['] BY-CPU CATCH  ALL-OFF THROW ;
 
 \ --- pages of the server that this page itself is from; a browser lets us fetch no others ---
-10B0B0 CONSTANT FETCHED            \ bytes, or -1: not there
-CODE FETCH-PAGE  a most z n -- { const f = JSON.stringify(String.fromCharCode(...B.slice(z, z + n))); put(0x10B0B0, 0);
+\ FETCHED: bytes, -1: not there; till then the number of the question, below -2, and -2 while the page writes.
+\ A question that nobody waits for any more has another number there, and what comes for it is thrown away
+10B0B0 CONSTANT FETCHED   VARIABLE ASKED#   -100 ASKED# !
+CODE FETCH-PAGE  a most z n q -- { const f = JSON.stringify(String.fromCharCode(...B.slice(z, z + n))); put(0x10B0B0, q);
   tell(`(new URL(${f}).origin === location.origin ? fetch(${f}) : Promise.reject()).then(f => f.ok ? f.arrayBuffer() : 0).catch(() => 0).then(b => {
-    const n = b ? b.byteLength : -1; if (n > 0 && n <= ${most}) U.set(new Uint8Array(b), ${a}); I[0x10B0B0 >> 2] = n > 0 && n <= ${most} ? n : -1; })`) } ;
+    if (Atomics.compareExchange(I, 0x10B0B0 >> 2, ${q | 0}, -2) !== ${q | 0}) return;
+    const n = b ? b.byteLength : -1; if (n > 0 && n <= ${most}) U.set(new Uint8Array(b), ${a}); Atomics.store(I, 0x10B0B0 >> 2, n > 0 && n <= ${most} ? n : -1); })`) } ;
+CODE FETCH-OFF  q -- { const I = J.cells ||= new Int32Array(mem), at = 0x10B0B0 >> 2; Atomics.compareExchange(I, at, q | 0, -1); while (Atomics.load(I, at) === -2); } ;
+CODE GOT-IT  -- n { const n = Atomics.load(J.cells ||= new Int32Array(mem), 0x10B0B0 >> 2) } ;
+: WAIT-FOR  ( -- ) BEGIN GOT-IT -1 < WHILE PAUSE 2 MS REPEAT ;
 : PAGE-GET  ( url u -- a u )
-  2DUP ADDRESS!  WEB-ROOM 2SWAP FETCH-PAGE  BEGIN FETCHED @ 0= WHILE 14 MS REPEAT
-  FETCHED @ 0< IF S" a page in a browser can open only its own server" CANNOT THEN
-  WEB-ROOM DROP FETCHED @  2DUP HTML-TEXT? 0= PLAIN ! ;
+  -1 ASKED# +!  ASKED# @ -40000000 < IF -100 ASKED# ! THEN
+  2DUP >R >R  WEB-ROOM 2SWAP ASKED# @ FETCH-PAGE  ['] WAIT-FOR CATCH ?DUP IF ASKED# @ FETCH-OFF THROW THEN
+  R> R> ADDRESS!  GOT-IT 0< IF S" a page in a browser can open only its own server" CANNOT THEN
+  WEB-ROOM DROP GOT-IT  2DUP HTML-TEXT? 0= PLAIN ! ;
 ' PAGE-GET 'GET !
 DECIMAL

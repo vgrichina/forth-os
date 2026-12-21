@@ -16,9 +16,11 @@ CODE DI FA ;
 \ --- faults become errors ---
 10A000 CONSTANT GDT         \ then the task states at 80 and 100,
 10A200 CONSTANT BAD         \ and the address a page fault was about
+: DEEP?   ( page -- f ) \ is it where a stack ran out? Those from 120 on are of tasks.fth
+  DUP E0 = OVER F1 = OR  OVER 120 140 WITHIN ROT 3 AND 0= AND OR ;
 : FAULT
   BAD @ ?DUP IF
-    200000 - DUP C RSHIFT DUP E0 = SWAP F1 = OR
+    200000 - DUP C RSHIFT DEEP?
     IF DROP ." Stack overflow" ELSE ." CPU fault: write to " U. THEN
   ELSE ." CPU fault" THEN FAIL ;
 \ mov edi,200000; lea esp,[edi+E8000]; lea ebp,[edi+F8000] (spare stacks, as
@@ -70,6 +72,7 @@ VARIABLE OPEN-AT   VARIABLE OPEN#   0 OPEN# !
   NEXT  3FF003 BIG !
   100001 100 PAGE!  100003 101 PAGE!        \ the VM, and a way to write to it
   0 2E0 PAGE!  0 2F1 PAGE!                  \ where the two stacks run out
+  8 FOR 0 R@ 4 * 31C + PAGE! NEXT           \ and those of tasks.fth
   3FE001 3FE PAGE!  3FF001 3FF PAGE!        \ these tables
   SEALED @ C RSHIFT FOR R@ 1FF + DUP C LSHIFT 1 OR SWAP PAGE! NEXT
   OPEN# @ FOR R@ 1FF + OPEN-AT @ + DUP C LSHIFT 3 OR SWAP PAGE! NEXT ;

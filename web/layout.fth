@@ -649,16 +649,15 @@ VARIABLE TOPMOST   VARIABLE LOWEST
   2000 BUDGET !  0 M-DEPTH !  0 LEVEL# !  0 #FLOATS !  0 #UNSET !  0 #WAITS !  0 #DECOS !  0 APART !  400 200 * BUDGET !
   RUNS# 2* 28 * BORROW RUNS !  FRESH-LINE
   1 #NODES @ WALK-NODES  END-LINE SETTLE ;
-VARIABLE LISTS                     \ records to paint start here
 VARIABLE PAPER                     \ the node whose background is that of the whole page, or -1: white
 : FIND-PAPER ( -- ) \ <html> or <body>
   -1 PAPER !  0 BEGIN 1+ DUP #NODES @ < WHILE
     DUP TAG-OF IN{ html body } IF DUP STYLE-OF .BACK + @ FE000000 AND 0= IF PAPER ! EXIT THEN  DUP TAG-OF T body = IF DROP EXIT THEN THEN REPEAT DROP ;
 : LAYOUT   ( css-width -- )
-  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH DUP FULL = 0= AND THROW                        \ no more room: the page ends there
+  GIVE-WAY  0 PAINT-END !  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH DUP FULL = 0= AND THROW                        \ no more room: the page ends there
   WEB-END -4 AND ROOF !  Y @ PAGE-END !
   BOXES @ ?DUP IF LAID> @ SWAP - 14 / 14 * BOXES @ + LAID> !  ['] INDEX CATCH DROP ELSE TREE-END DUP LAID> ! DUP BOXES ! CHUNKS ! 0 #CHUNKS ! THEN
-  LAID> @ LISTS !  BOXES @ TREE-END = IF -1 PAPER ! ELSE FIND-PAPER THEN ;
+  LAID> @ LISTS !  WEB-END -4 AND PAINT-END !  BOXES @ TREE-END = IF -1 PAPER ! ELSE FIND-PAPER THEN ;
 : FOR-BOXES ( xt -- ) \ xt ( rec -- )
   >R BOXES @ BEGIN DUP CHUNKS @ < WHILE DUP R@ EXECUTE 14 + REPEAT DROP R> DROP ;
 : .BOX     ( rec -- )
@@ -748,8 +747,11 @@ CREATE ROMANS 3E8 , 6D , 384 , 6D63 , 1F4 , 64 , 190 , 6463 , 64 , 63 , 5A , 637
   0 FIRST-Y @ PAGE-W LAST-Y @ FIRST-Y @ - PAPER-COLOR 1 OUT,
   0 BEGIN DUP #CHUNKS @ < WHILE
     DUP 8 * CHUNKS @ + DUP @ LAST-Y @ < SWAP 4 + @ FIRST-Y @ > AND IF DUP CHUNK 14 * * BOXES @ + PAINT-CHUNK THEN 1+ REPEAT DROP ;
-: PAINT-LIST ( y h -- a n )
-  OVER + LAST-Y !  FIRST-Y !  LISTS @ DUP LAID> ! 20 - PAINT> !  0 #PAINT !  WEB-END -4 AND ROOF !  -1 LAST-NODE !
+CREATE BLANK-PAGE 20 ALLOT
+: PAINT-LIST ( y h -- a n ) \ only white, if this tree is not laid out
+  PAINT-END @ 0= IF BLANK-PAGE LAID> !  BLANK-PAGE 20 - PAINT> !  0 #PAINT !  BLANK-PAGE 40 + ROOF !
+    >R >R 0 R> 4000 R> FFFFFF 1 OUT,  BLANK-PAGE #PAINT @ EXIT THEN
+  OVER + LAST-Y !  FIRST-Y !  LISTS @ DUP LAID> ! 20 - PAINT> !  0 #PAINT !  PAINT-END @ ROOF !  -1 LAST-NODE !
   ['] PAINT-ALL CATCH DUP FULL = 0= AND THROW  LISTS @ #PAINT @ ;
 NATIVE-OFF
 DECIMAL

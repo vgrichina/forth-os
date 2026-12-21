@@ -13,9 +13,12 @@ const PAGE = '<!DOCTYPE html><title>Pixels</title><style>body{margin:8px;backgro
   + Array.from({ length: 60 }, (_, i) => `<h2 id=p${i}>Part ${i}</h2><p>The same page in <b>bold</b> and <i>italic</i>: ${'words of many lengths, '.repeat(3 + i % 5)}<a href="#p${i * 7 % 60}">a link</a>.</p>${i % 3 ? '' : '<div class=b>A box with <code>code</code>.</div><ul><li>one<li>two</ul>'}`).join('\n');
 const TWO = '<!DOCTYPE html><title>Two</title><link rel=stylesheet href="/web/two.css"><body><h1>The second page</h1><p><a href="/web/pix.htm">and back by a link</a>';
 // pictures: one with its size in the page, one without, so that all below it moves when it comes
-const PICS = '<!DOCTYPE html><title>Pictures</title><style>body{margin:0;background:#fffbe8}img{display:block}</style><img src="/web/red.png" width=100 height=50><img src="/web/grn.png"><div style="height:20px;background:#0000c8"></div><p>words</p>' + '<p>more</p>'.repeat(60);
-{ const { png } = require('./pictures.js'); fs.writeFileSync(D + '/red.png', png(200, 100, 200, 0, 0)); fs.writeFileSync(D + '/grn.png', png(80, 40, 0, 200, 0)); fs.writeFileSync(D + '/pic.htm', PICS); }
-const PLACES = [[150, 75, '200,0,0'], [5, 75, '0,0,255'], [320, 75, '255,251,232'], [120, 210, '0,200,0'], [235, 210, '0,0,255'], [260, 210, '255,251,232'], [500, 300, '0,0,200']];
+const PICS = '<!DOCTYPE html><title>Pictures</title><style>body{margin:0;background:#fffbe8}img{display:block}</style><img src="/web/red.png" width=100 height=50><img src="/web/grn.png"><div style="height:20px;background:#0000c8"></div><img src="/web/one.wbp" width=40 height=20><svg style="display:block;color:#0a0a78" width=20 height=20 viewBox="0 0 2 2"><path d="M0 0h1v2H0z"/></svg><p>words</p>' + '<p>more</p>'.repeat(60);
+{ const { png } = require('./pictures.js'); fs.writeFileSync(D + '/red.png', png(200, 100, 200, 0, 0)); fs.writeFileSync(D + '/grn.png', png(80, 40, 0, 200, 0)); fs.writeFileSync(D + '/pic.htm', PICS);
+  // a lossless WebP of 8 x 8, all of one color: on the phone the words that read its bits stand behind crypto.fth and css.fth
+  let n = 0n, at = 0n; const put = (v, k) => { n |= BigInt(v) << at; at += BigInt(k); }; put(0x2f, 8); put(7, 14); put(7, 14); put(0, 4); put(0, 3); for (const c of [120, 200, 0, 255, 0]) { put(5, 3); put(c, 8); }
+  const bits = Buffer.from(n.toString(16).padStart(28, '0'), 'hex').reverse(), head = Buffer.from('RIFF....WEBPVP8L....'); head.writeUInt32LE(26, 4); head.writeUInt32LE(14, 16); fs.writeFileSync(D + '/one.wbp', Buffer.concat([head, bits])); }
+const PLACES = [[150, 75, '200,0,0'], [5, 75, '0,0,255'], [320, 75, '255,251,232'], [120, 210, '0,200,0'], [235, 210, '0,0,255'], [260, 210, '255,251,232'], [500, 300, '0,0,200'], [60, 360, '200,120,0'], [15, 420, '10,10,120'], [45, 420, '255,251,232']];
 fs.writeFileSync(D + '/two.css', 'body { background: #e8ffe8 }'); fs.writeFileSync(D + '/pix.htm', PAGE); fs.writeFileSync(D + '/two.htm', TWO);
 
 
@@ -25,7 +28,7 @@ async function web() {
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
   if (!b.includes('web-os/browser.fth')) b = b.replace('web-os/race.fth', 'web-os/race.fth web-os/browser.fth');
   if (!/^put web /m.test(b)) b = b.replace(/^node tools\/ramfat/m, `put web ${WEB} web/start.htm\nnode tools/ramfat`);
-  b = b.replace(/^node tools\/ramfat/m, `put web ${D}/pix.htm ${D}/two.htm ${D}/two.css ${D}/pic.htm ${D}/red.png ${D}/grn.png\nnode tools/ramfat`);
+  b = b.replace(/^node tools\/ramfat/m, `put web ${D}/pix.htm ${D}/two.htm ${D}/two.css ${D}/pic.htm ${D}/red.png ${D}/grn.png ${D}/one.wbp\nnode tools/ramfat`);
   fs.writeFileSync(D + '/build.sh', b); execFileSync('sh', [D + '/build.sh'], { stdio: ['ignore', 'ignore', 'inherit'] });
   fs.mkdirSync(D + '/tools', { recursive: true }); fs.writeFileSync(D + '/tools/web.js', fs.readFileSync('tools/web.js', 'latin1').replace("'../build/page'", "'../page'"));
   fs.writeFileSync(W + '/served.html', TWO.replace('The second page', 'From the server').replace('/web/two.css', '/sheet.html')); fs.writeFileSync(W + '/sheet.html', 'body { background: #e8ffe8 }');
@@ -90,7 +93,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
   const sys = ['phone/sys', 'disk/sys'].flatMap(p => fs.readdirSync(p).filter(n => p + n !== 'disk/sysinit.fth' && n !== 'write.fth' && (/^(init|reside)\./.test(n) || init.includes(n))).map(n => `sys/=${p}/${n}`));
   const find = (n, ...dirs) => dirs.map(p => `${p}/${n}.fth`).find(f => fs.existsSync(f));
   execFileSync('node', ['tools/ramfat.js', D + '/nc.rd', N + '/forth.bin', `sys/=${N}/write.fth`, ...sys, `sys/=${D}/browse.fth`, ...names('wifi').map(n => 'wifi/=' + find(n, 'phone/wifi', 'forth', 'web')),
-    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/pic.htm`, `web/=${D}/red.png`, `web/=${D}/grn.png`, `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/pixels.fth']);
+    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/pic.htm`, `web/=${D}/red.png`, `web/=${D}/one.wbp`, `web/=${D}/grn.png`, `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/pixels.fth']);
   const p = phone('canvas', D + '/nc.rd.kernel', D + '/nc.rd', [], 240000), c = computer(p), R = 0x40081000, at = R + 0x1FF8000;
   const screen = () => { const v = p.read(R + 0x118000, 4000); let s = ''; for (let i = 0; i < 2000; i++) s += (i % 80 ? '' : '\n') + String.fromCharCode(v[i * 2] > 31 && v[i * 2] < 127 ? v[i * 2] : 32); return s.slice(1); };
   const line = async (s, ms = 30000) => { await c.type(s + '\r'); let h; await until(async () => { await sleep(20); return /( ok|\.\.|\?( line \S+)?)\r?\n/.test(h = c.heard()); }, ms); if (/\?( line \S+)?\r?\n|fault/.test(h)) console.log('     said:', h.replace(/\r/g, '')); return h.replace(/\r/g, ''); };
@@ -107,6 +110,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     const start = await still(); shot('start', start);
     const word = async s => (await line(s)).match(/(-?[0-9A-F]+(?: +-?[0-9A-F]+)*)\s+ok/)?.[1];
     const was = await word('HEX LATEST @ DISK 48 + @ LATEST ! -1 SEEN ! U.');         // the words of the browser's house
+    { const full = parseInt(await word('LATEST @ 2C00000 - U.'), 16); say(full > 0 && full < 0xF8000, `phone: the house of the browser: ${full >> 10} of 1024 KB`); }
     const [touch, panes, dir, at0] = (await word('SEEN-HERE @ U. SEEN-HERE 4 + @ U. SEEN-HERE 8 + @ U. FINGERS U.')).split(' ').map(x => parseInt(x, 16));
     say(touch > at0 && touch < at0 + 0x100 && !panes && !dir, 'phone: the browser sees LOOK of touch.fth, and no word of the commander', hex(touch), hex(panes), hex(dir));  // its LOOK is a viewer: it nested in INKEY until the stacks were full
     const deep = await word('SP@ U. RP@ U.'); await sleep(2000); say(deep === await word('SP@ U. RP@ U.'), 'phone: the stacks stay as deep as they are', deep);

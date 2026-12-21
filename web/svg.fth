@@ -30,18 +30,22 @@ VARIABLE S-U
   DUP ABS 477D1A9 UM* NIP  SWAP 0< IF NEGATE THEN                                                  ( x )
   DUP DUP S* >R  10000 R@ 38E S* -  R@ 618 S* S* 10000 SWAP -  R@ CCD S* S* 10000 SWAP -  R> 2AAB S* S* 10000 SWAP - S* ;
 
+NATIVE-OFF   \ what is not done for each pixel need not be fast, but small
 \ --- numbers, from the text that css.fth reads ---
 VARIABLE S-BAD                     \ something is wrong in a path: it ends there
 : S-PAST   ( -- ) PAST-BLANKS P@ 2C = IF P+ PAST-BLANKS THEN ;
 : S-DIGITS ( most -- n ) 0 BEGIN P@ 30 - DUP A U< WHILE P+ SWAP A * + OVER MIN REPEAT DROP NIP ;
 VARIABLE S-PART   VARIABLE S-OF    \ what is behind the point, in so many parts
+: S-TENS   ( n -- n' ) \ 1e5 and 1e-5, but not 1em
+  P@ 20 OR 65 = 0= IF EXIT THEN  P2@ DUP 30 3A WITHIN OVER 2B = OR SWAP 2D = OR 0= IF EXIT THEN
+  P+ P@ 2D =  P@ 30 < IF P+ THEN  9 S-DIGITS FOR SWAP OVER IF A / ELSE CCCCCC0 MIN A * THEN SWAP NEXT DROP ;
 : S-NUMBER ( bits -- n ) \ so many behind the point; 0 and S-BAD if there is none
   S-PAST NUMBER-HERE? 0= IF DROP -1 S-BAD ! 0 EXIT THEN
   P@ DUP 2D = SWAP 2B = OVER OR IF P+ THEN  >R                                                     ( bits ; minus? )
   3FFFFFFF OVER RSHIFT S-DIGITS  0 S-PART !  1 S-OF !                                              ( bits whole )
   P@ 2E = IF P+ BEGIN P@ 30 - DUP A U< WHILE P+  S-OF @ 989680 < IF S-PART @ A * + S-PART ! S-OF @ A * S-OF ! ELSE DROP THEN REPEAT DROP THEN
   OVER LSHIFT  1 ROT LSHIFT S-PART @ SWAP S-OF @ U*/ +                                             ( n )
-  P@ 20 OR 65 = IF P2@ 2D = IF P+ P+ 9 S-DIGITS FOR A / NEXT THEN THEN                             \ 1e-5
+  S-TENS
   R> IF NEGATE THEN ;
 
 \ --- where we are: each element has its own of these, from the one around it ---
@@ -83,6 +87,7 @@ CREATE S-ARGS 18 ALLOT   VARIABLE S-ARGS#
 : S-PUSH   ( -- ) S-NOW @ DUP S-STATE + DUP S-STATES S-STATE S-DEEPEST * + = IF 0 S-WORK ! 2DROP ELSE DUP S-NOW ! S-STATE MOVE THEN ;
 : S-POP    ( -- ) S-NOW @ S-STATE - S-NOW ! ;
 
+NATIVE-ON
 \ --- edges: where one crosses a row, all right of it changes by 1000, up or down. Each row is crossed 16 times.
 \ Summed up from the left that says how much of a pixel is in the shape ---
 VARIABLE S-SHEET   VARIABLE S-ACROSS                   \ a cell for each pixel, and for one more in each row
@@ -107,6 +112,10 @@ VARIABLE S-X0   VARIABLE S-Y0   VARIABLE S-X1   VARIABLE S-Y1   VARIABLE S-SIGN 
   ROT DUP >R 10 * 8 + S-Y0 @ - 8 LSHIFT S* S-X0 @ 100 * + S-AT-X !  R> SWAP
   FOR DUP S-CROSS 1+ S-STEP @ S-AT-X +! NEXT DROP ;
 
+VARIABLE S-PAGE-END                \ the page's own TXT-END
+: S-PAUSE  ( -- ) \ the others may look at the page
+  TXT-END @  S-PAGE-END @ TXT-END !  S-WORK @ ?PAUSE  TXT-END ! ;
+
 \ --- the sum: it goes over what is there, and the sheet is empty again ---
 VARIABLE S-RB   VARIABLE S-GA   VARIABLE S-SHARE   VARIABLE S-ODD?   VARIABLE S-SUM   VARIABLE S-SEEN
 : S-OVER   ( pixel -- )
@@ -123,7 +132,7 @@ VARIABLE S-TO                      \ the pixels
   S-ODD? !  .S-CLEAR S-S * 8 RSHIFT S-SHARE !  DUP 1000000 = IF DROP .S-INK S-S THEN
   DUP 10 RSHIFT FF AND OVER FF AND 10 LSHIFT OR S-RB !  8 RSHIFT FF AND FF0000 OR S-GA !
   S-RIGHT @ 0 MAX 8 RSHIFT 2 + MAKE-W @ MIN  S-LEFT @ 0 MAX 8 RSHIFT DUP S-LEFT !  - 0 MAX S-RIGHT !
-  S-LOW @ F + 4 RSHIFT S-TOP @ 4 RSHIFT  BEGIN 2DUP > WHILE  S-RIGHT @ NEGATE S-WORK +!            ( end row )
+  S-LOW @ F + 4 RSHIFT S-TOP @ 4 RSHIFT  BEGIN 2DUP > WHILE  S-RIGHT @ NEGATE S-WORK +!  S-PAUSE            ( end row )
     DUP MAKE-W @ * S-LEFT @ + 4 * S-TO @ +  OVER S-ACROSS @ * S-LEFT @ + 4 * S-SHEET @ +  S-RIGHT @ S-ROW-SUM
     1+ 0 OVER S-ACROSS @ * 1- 4 * S-SHEET @ + ! REPEAT 2DROP  S-NO-EDGES ;
 
@@ -164,6 +173,7 @@ VARIABLE S-VX   VARIABLE S-VY
 : S-ARCH   ( x y x y -- ) \ a curve with only one point that bends it
   2SWAP S-VY ! S-VX !  2DUP >R >R  S-CX @ S-VX @ S-THIRDS S-CY @ S-VY @ S-THIRDS  2SWAP S-VY @ S-THIRDS SWAP S-VX @ S-THIRDS SWAP  R> R> S-CURVE ;
 
+NATIVE-OFF   \ what is not done for each pixel need not be fast, but small
 \ --- parts of an ellipse: a circle 1 large, made wide, turned and moved ---
 VARIABLE S-RX   VARIABLE S-RY   VARIABLE S-COS   VARIABLE S-SIN   VARIABLE S-OX   VARIABLE S-OY
 VARIABLE S-UX   VARIABLE S-UY   VARIABLE S-KX   VARIABLE S-KY   VARIABLE S-WAY    \ from here to there on it, 1: as the hands of a clock
@@ -397,7 +407,7 @@ VARIABLE 'S-TREE
   S-NAME @ S-NAME# @ S" path0 rect1 circle2 ellipse3 line4 polyline5 polygon6 g7 a7 switch7 use8 svg9 symbola styleb scriptb" MAPPED 0= IF C THEN
   DUP A = IF DROP 9 C ROT IF DROP ELSE NIP THEN ELSE NIP THEN  DUP B = 0= .S-OFF S-S AND IF DROP 7 THEN ;
 : S-ENTER  ( a -- a' ) \ a tag, and what it draws. It stays open if it does not end in />
-  S-FIRST? @ >R 0 S-FIRST? !  -40 S-WORK +!  S-PUSH  DUP S-AT-TAG !  S-LOOK  R> S-KIND
+  S-FIRST? @ >R 0 S-FIRST? !  -40 S-WORK +!  S-PAUSE  S-PUSH  DUP S-AT-TAG !  S-LOOK  R> S-KIND
   DUP 7 < IF DUP S-SHAPE THEN  DUP 8 = IF S-USE THEN  DUP 9 = IF S-FRAME THEN  DUP C = IF -1 .S-OFF S-S! THEN
   B = S-LONE @ 0= AND IF S-TEXT-IN THEN  S-LONE @ IF S-POP THEN ;
 : S-TREE   ( a -- ) \ the tag there and all in it
@@ -432,6 +442,6 @@ VARIABLE S-HERE?   VARIABLE S-INK          \ is it in the page? Then so is the c
   S-TO @ MAKE-W @ MAKE-H @ * 4 * ZEROS  4000000 S-WORK !  0 S-CSS# !  -1 S-ROOT? !
   S-STATES DUP S-NOW ! S-STATE ZEROS  10000 DUP 0 S-S! C S-S!  S-HERE? @ IF S-INK @ .S-INK S-S! 1000000 .S-FILL S-S! THEN  -1 .S-LINE S-S!
   100 DUP .S-FILLED S-S! DUP .S-LINED S-S! .S-CLEAR S-S!  1000 .S-WIDE S-S!  100000 .S-MITER S-S!  S-START @ S-TREE ;
-: SVG-DRAW ( to -- ok? ) TXT-END @ >R  ['] S-ALL FINE? NIP  R> TXT-END ! ;
+: SVG-DRAW ( to -- ok? ) TXT-END @ S-PAGE-END !  ['] S-ALL FINE? NIP  S-PAGE-END @ TXT-END ! ;
 NATIVE-OFF
 DECIMAL

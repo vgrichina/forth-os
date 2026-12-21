@@ -24,6 +24,7 @@ VARIABLE SPARE   VARIABLE SPARE-END   \ memory for decoders that need more, whoe
 : BAD-PNG  ( -- ) S" a damaged picture" COMPLAIN ;
 : SURE     ( f -- ) 0= IF BAD-PNG THEN ;
 
+NATIVE-OFF   \ what is not done for each pixel need not be fast, but small
 \ --- the parts: length, 4 letters, data, check sum ---
 : PART>    ( -- a u name ) \ name as a number
   PNG-END @ PNG> @ - DUP B > SURE  C -  PNG> @ NUM4  2DUP U< 0= SURE NIP                ( u )
@@ -56,6 +57,9 @@ VARIABLE SPARE   VARIABLE SPARE-END   \ memory for decoders that need more, whoe
     DATA> @ 0= OVER 504C5445 = AND IF DROP COLORS ELSE
     DATA> @ 0= OVER 74524E53 = AND IF DROP CLEAR-ONES ELSE
     20000000 AND SURE 2DROP THEN THEN THEN  R> DROP AGAIN ;                              \ not needed, says its first letter
+VARIABLE PAUSED-AT
+: ?PAUSE   ( n -- ) \ n counts the work: a turn for the others each 1000
+  C RSHIFT DUP PAUSED-AT @ = IF DROP ELSE PAUSED-AT ! PAUSE THEN ;
 : FINE?    ( .. xt -- .. f ) \ runs xt; 0 if it had to COMPLAIN
   0 WHY# !  CATCH DUP IF DUP TROUBLE = 0= IF THROW THEN THEN 0= ;
 VARIABLE TURNS                     \ how a photo is to be turned, for jpeg.fth; 1: not at all, 5 and more: on its side
@@ -65,6 +69,7 @@ VARIABLE TURNS                     \ how a photo is to be turned, for jpeg.fth; 
 VARIABLE MAKE-W    VARIABLE MAKE-H           \ as how many pixels
 : PNG-FOR  ( w h -- w' h' ) 1 MAX PNG-H @ MIN TURNS @ 4 > IF WIDEST-PNG MIN THEN DUP MAKE-H !  SWAP 1 MAX PNG-W @ MIN WIDEST-PNG MIN DUP MAKE-W !  SWAP ;
 
+NATIVE-ON
 \ --- a row: 8 bytes of nothing, the last one for its filter, then the pixels ---
 VARIABLE ROW   VARIABLE ABOVE   VARIABLE LIFT   VARIABLE ROW#   VARIABLE ROW-Y   \ LIFT: from a byte to that above
 VARIABLE BACK-BY   VARIABLE ROW-N                                                \ to the pixel at its left; bytes in a row
@@ -147,7 +152,7 @@ VARIABLE PASS   VARIABLE FULL-W   VARIABLE LACED-AT   VARIABLE ROWS-LEFT       \
 
 : ROW-DONE ( -- )
   ROW @ 7 + DUP C@ 0 ROT C!  ROW @ 8 + ROW-N @ ROT UNFILTER
-  LACED? @ IF SPREAD ELSE A-ROW THEN
+  LACED? @ IF SPREAD ELSE A-ROW THEN  PAUSE
   ROW @ ABOVE @ ROW ! ABOVE !  ABOVE @ ROW @ - LIFT !  0 ROW# !  1 ROW-Y +!
   -1 ROWS-LEFT +!  LACED? @ ROWS-LEFT @ 0= AND IF NEXT-PASS THEN ;
 : ROWS>    ( a u -- ) \ what is unpacked
@@ -156,7 +161,7 @@ VARIABLE PASS   VARIABLE FULL-W   VARIABLE LACED-AT   VARIABLE ROWS-LEFT       \
     R@ - SWAP R> + SWAP  ROW# @ ROW-N @ > IF ROW-DONE THEN REPEAT 2DROP ;
 : PIXELS>  ( -- a u ) \ what is packed
   BEGIN PART> 49444154 = 0= IF 2DROP 0 0 EXIT THEN DUP 0= WHILE 2DROP REPEAT ;
-: ALL-ROWS ( -- ) PNG-H @ FOR A-ROW 1 ROW-Y +! NEXT ;
+: ALL-ROWS ( -- ) PNG-H @ FOR A-ROW PAUSE 1 ROW-Y +! NEXT ;
 : UNPACKED ( to -- to )
   DUP ['] EXPAND ROWS-TO  PNG-H @ ROWS-LEFT !  BENCH ROW !  BENCH 20010 + ABOVE !  20010 LIFT !  0 ROW# !
   ROW-SIZE ROW-N !  LANES DEPTH @ * 7 + 3 RSHIFT BACK-BY !

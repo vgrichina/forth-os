@@ -7,8 +7,11 @@ VARIABLE OUR-IP   VARIABLE GATEWAY   VARIABLE NETMASK   VARIABLE NAME-SERVER
 : BE2@     ( a -- n ) COUNT 8 LSHIFT SWAP C@ OR ;
 : BE2!     ( n a -- ) 2DUP 1+ C! SWAP 8 RSHIFT SWAP C! ;
 : T4,      ( n -- ) DUP 10 RSHIFT T,, T,, ;
-: SOON?    ( xt ms -- f ) \ does xt ( -- f ) say yes in that time?
+: AT-ONCE? ( xt ms -- f ) \ does xt ( -- f ) say yes in that time? For words that others must not interrupt
   FOR WLAN-DO DUP EXECUTE IF R> 2DROP -1 EXIT THEN 1 MS NEXT DROP 0 ;
+: SOON?    ( xt ms -- f ) \ the same, but others have their turns meanwhile; with HASTE it is asked only once
+  BEGIN >R  WLAN-DO DUP EXECUTE IF R> 2DROP -1 EXIT THEN  R> DUP 0 > HASTE @ 0= AND WHILE
+    TICKS PAUSE 1 MS  TICKS SWAP - HZ 3E8 / / 1 MAX 40 MIN - REPEAT 2DROP 0 ;    \ a long turn is not their silence
 
 \ --- ARP: who has that address ---
 CREATE NEIGHBORS 80 ALLOT   VARIABLE NEIGHBOR#    \ 8 times: address, MAC address
@@ -27,11 +30,11 @@ CREATE EVERYONE -1 , -1 ,
   DUP 6 + BE2@ 1 = IF DUP 8 + SWAP 2 SWAP E + BE@ ARP ELSE DROP THEN ;
 : NEXT-HOP ( ip -- ip ) DUP OUR-IP @ XOR NETMASK @ AND IF DROP GATEWAY @ THEN ;
 VARIABLE SOUGHT   : MET? ( -- f ) SOUGHT @ NEIGHBOR ;
-: ETHER-OF ( ip -- mac ) \ asks five times; everyone's, if nobody has it
+: ETHER-OF ( ip -- mac ) \ asks five times; everyone's, if nobody has it. No PAUSE: a packet is built in one turn
   DUP -1 = IF DROP EVERYONE EXIT THEN
   NEXT-HOP SOUGHT !
   5 FOR MET? ?DUP IF 4 + R> DROP EXIT THEN
-    EVERYONE 1 SOUGHT @ ARP  ['] MET? C8 SOON? DROP NEXT EVERYONE ;
+    EVERYONE 1 SOUGHT @ ARP  ['] MET? C8 AT-ONCE? DROP NEXT EVERYONE ;
 
 \ --- IP ---
 VARIABLE IP-AT   VARIABLE IP-ID                   \ the one we write
@@ -180,8 +183,9 @@ VARIABLE SEG   VARIABLE SEG#   VARIABLE FROM-SEQ   VARIABLE TO-SEQ
   TCB @ #TCP FOR R@ 1- TCP-USE FOR-IT? IF SEG-IN TCB ! R> DROP EXIT THEN NEXT
   #TCP TCP-USE  TCP-FLAGS 14 AND 10 = IF  FROM-IP @ TCP-IP !  SEG @ BE2@ TCP-PORT !  SEG @ 2 + BE2@ TCP-OURS !
     SEG @ 8 + BE@ TCP-SEQ !  1 ACK-DUE ! THEN TCB ! ;
-: TCP-DO   ( -- ) \ takes what has come, answers on all connections
-  WLAN-DO  TCB @ #TCP 1+ FOR R@ 1- TCP-USE  ACK-DUE @ ?DUP IF
+VARIABLE HANDS-OFF   0 HANDS-OFF !                \ set while the chip starts anew: whoever has a turn then leaves it alone
+: TCP-DO   ( -- ) \ takes what has come, answers on all connections. No PAUSE in it, so anybody may say it at any time
+  HANDS-OFF @ IF EXIT THEN  WLAN-DO  TCB @ #TCP 1+ FOR R@ 1- TCP-USE  ACK-DUE @ ?DUP IF
     R@ #TCP > IF DROP 4 TCP[ ]TCP ELSE TCP-STATE @ IF 5 MIN FOR 10 TCP[ ]TCP NEXT ELSE DROP 0 ACK-DUE ! THEN THEN
   THEN NEXT TCB ! ;
 : ARRIVED? ( -- f ) TCP-DO TCP-SEEN @ TCP-SEQ @ = TCP-STATE @ 0= OR ;
@@ -197,6 +201,7 @@ VARIABLE PORT#   TICKS PORT# !
     DUP TCP[ >R 2DUP T,S ]TCP R>
     OVER OVER 1 AND + TCP-SEQ +!  ['] ARRIVED? 1F4 SOON?
     IF R> 2DROP 2DROP TCP-STATE @ 0= 0= EXIT THEN
+    HASTE @ IF 14 TCP[ ]TCP R> DROP 1 >R THEN             \ we are stopped, so it is once, and good-bye
     OVER OVER 1 AND + NEGATE TCP-SEQ +!
   NEXT DROP 2DROP 0 TCP-STATE ! 0 ;
 : TCP-SEND ( a n -- ok? )
@@ -210,7 +215,7 @@ VARIABLE PORT#   TICKS PORT# !
 : TCP-READ ( a max -- n ) ['] GOT? 2710 SOON? DROP TCP-TAKE ;   \ 0: no more comes
 VARIABLE TIME-LIMIT   7530 TIME-LIMIT !
 : TCP-GET  ( a max -- n ) \ 0: they are done. -1: broken, or silent for TIME-LIMIT ms
-  ['] GOT? TIME-LIMIT @ SOON? DROP TCP# @ IF TCP-TAKE ELSE 2DROP TCP-STATE @ 3 = 0= THEN ;
+  PAUSE  ['] GOT? TIME-LIMIT @ SOON? DROP TCP# @ IF TCP-TAKE ELSE 2DROP TCP-STATE @ 3 = 0= THEN ;
 : TCP-CLOSE ( -- ) TCP-STATE @ IF 0 0 11 PIECE-OUT DROP 0 TCP-STATE ! THEN ;
 : TCP-HANG-UP ( -- ) \ at once, also while they send
   TCP-STATE @ 3 = IF TCP-CLOSE ELSE TCP-STATE @ 1 > IF 14 TCP[ ]TCP THEN 0 TCP-STATE ! THEN ;
@@ -259,10 +264,12 @@ VARIABLE UP?
   UP? @ IF WELL? IF WLAN-LEAVE -1 EXIT THEN THEN  0 JOINING !
   ANDROID-PARTS 0= IF 0 EXIT THEN  RPM-ON 0= IF 0 EXIT THEN
   WIFI-BOOT IF WLAN-ON ELSE 0 THEN  DUP UP? ! ;
-: ONLINE?  ( -- f ) \ if we had an address: still there? If not, joins again with the same key
+: REJOIN   ( -- f ) WIFI-UP 0= IF 0 EXIT THEN  2 FOR WLAN-AGAIN 0= IF R> DROP NET-ON EXIT THEN NEXT 0 ;
+: ONLINE?  ( -- f ) \ if we had an address: still there? If not, joins again with the same key; only the main program does
   OUR-IP @ 0= IF 0 EXIT THEN
   JOINING @ IF WELL? IF GATEWAY @ PING 0< 0= IF -1 EXIT THEN THEN THEN
-  WIFI-UP 0= IF 0 EXIT THEN  2 FOR WLAN-AGAIN 0= IF R> DROP NET-ON EXIT THEN NEXT 0 ;
+  HASTE @ TASK# @ OR IF 0 EXIT THEN  OUR-IP @  1 HANDS-OFF !  ['] REJOIN CATCH  0 HANDS-OFF !      ( ip f 0 | ip code )
+  ?DUP IF SWAP OUR-IP ! THROW THEN NIP ;                                  \ stopped halfway: the next page tries again
 : ASK      ( a max -- n ) \ typed, but neither shown nor sent over USB
   OVER + OVER >R BEGIN KEY DUP D = OVER A = OR 0= WHILE               ( a end c )
     DUP 8 = OVER 7F = OR IF DROP OVER R@ SWAP U< IF SWAP 1- SWAP 8 EMIT SPACE 8 EMIT THEN

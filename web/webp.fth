@@ -7,7 +7,6 @@ HEX  NATIVE-ON
 \ A tree: which bits to look up; for them symbol * 10 + length, F: longer than 8; then, as LONG-CODE wants them, counts and symbols
 BENCH CONSTANT L-LENS   L-LENS A00 + CONSTANT L-COUNTS   L-COUNTS 40 + CONSTANT L-CODES   L-CODES 40 + CONSTANT L-PLACES
 VARIABLE L-TREE   VARIABLE L-MOST             \ the longest code
-: L-OPEN   ( a u -- ) OVER + Z-END ! Z-AT !  0 BITS ! 0 BIT# ! 1 PAST ! ;
 : L-RARE   ( tree -- a ) DUP @ 2 + 4 * + ;    \ its counts
 : L-PLUS1  ( length table -- n ) SWAP 4 * + DUP @ 1 ROT +! ;
 : L-ONLY   ( n -- tree ) \ one symbol: it takes no bits
@@ -26,8 +25,8 @@ VARIABLE L-TREE   VARIABLE L-MOST             \ the longest code
   DUP 1- L-TREE @ !  FOR F L-TREE @ R@ 4 * + ! NEXT  L-MOST @ 8 > IF L-COUNTS L-TREE @ L-RARE 10 CELLS+ 2DROP THEN
   0 BEGIN 2DUP > WHILE DUP L-LENS + C@ ?DUP IF OVER SWAP L-CODE! THEN 1+ REPEAT 2DROP  L-TREE @ ;
 : L-SYMBOL ( tree -- symbol )
-  REFILL  DUP @ BITS @ AND 4 * OVER + 4 + @  DUP F AND DUP F = IF 2DROP L-RARE 1000 - LONG-CODE EXIT THEN
-  DUP NEGATE BIT# +!  BITS @ SWAP RSHIFT BITS !  4 RSHIFT NIP ;
+  DUP @ Z-PEEK AND 4 * OVER + 4 + @  DUP F AND DUP F = IF 2DROP L-RARE 1000 - LONG-CODE EXIT THEN
+  Z-PASS  4 RSHIFT NIP ;
 
 \ --- a tree in the file: one or two symbols, or the lengths of all codes, which are packed themselves ---
 CREATE L-ORDER H, 11120001020304051006070809 H, 0A0B0C0D0E0F
@@ -35,15 +34,15 @@ VARIABLE L-N   VARIABLE L-I   VARIABLE L-LAST \ so many lengths; so many are the
 : L-HAS    ( symbol -- ) DUP L-N @ < SURE  1 SWAP L-LENS + C! ;
 : L-SAME   ( length n -- ) DUP L-I @ + L-N @ > 0= SURE  FOR DUP L-LENS L-I @ + C!  1 L-I +! NEXT DROP ;
 : L-LENGTHS ( -- )
-  L-LENS 14 ZEROS  4 TAKE 4 + DUP FOR DUP R@ - L-ORDER + C@ 3 BITS> SWAP L-LENS + C! NEXT DROP
+  L-LENS 14 ZEROS  4 Z-TAKE 4 + DUP FOR DUP R@ - L-ORDER + C@ 3 Z-BITS> SWAP L-LENS + C! NEXT DROP
   SPARE @  13 L-TREE!                                                                                 ( old tree )
-  1 BITS> IF 3 TAKE 2* 2 + BITS> 2 + DUP L-N @ > 0= SURE ELSE L-N @ THEN  L-LENS L-N @ ZEROS  0 L-I !  8 L-LAST !
+  1 Z-BITS> IF 3 Z-TAKE 2* 2 + Z-BITS> 2 + DUP L-N @ > 0= SURE ELSE L-N @ THEN  L-LENS L-N @ ZEROS  0 L-I !  8 L-LAST !
   FOR L-I @ L-N @ < IF DUP L-SYMBOL
     DUP 10 < IF DUP IF DUP L-LAST ! THEN 1 L-SAME ELSE
-    DUP 10 = IF DROP L-LAST @ 2 BITS> 3 + L-SAME ELSE
-    11 = IF 0 3 BITS> 3 + ELSE 0 7 BITS> B + THEN L-SAME THEN THEN THEN NEXT  DROP SPARE ! ;
+    DUP 10 = IF DROP L-LAST @ 2 Z-BITS> 3 + L-SAME ELSE
+    11 = IF 0 3 Z-BITS> 3 + ELSE 0 7 Z-BITS> B + THEN L-SAME THEN THEN THEN NEXT  DROP SPARE ! ;
 : L-TREE>  ( n -- tree )
-  DUP L-N !  1 BITS> IF L-LENS OVER ZEROS  1 TAKE  1 TAKE IF 8 ELSE 1 THEN TAKE L-HAS  IF 8 TAKE L-HAS THEN ELSE L-LENGTHS THEN  L-TREE! ;
+  DUP L-N !  1 Z-BITS> IF L-LENS OVER ZEROS  1 Z-TAKE  1 Z-TAKE IF 8 ELSE 1 THEN Z-TAKE L-HAS  IF 8 Z-TAKE L-HAS THEN ELSE L-LENGTHS THEN  L-TREE! ;
 
 \ --- pixels, A R G B: one by one, or again some of those before, or one of those that were used lately ---
 CREATE L-NEAR \ distances to pixels nearby: how many rows, and 8 less how many to the left
@@ -61,7 +60,7 @@ VARIABLE L-META   VARIABLE L-BLOCK   VARIABLE L-GROUPS   VARIABLE L-GROUP   VARI
   14 * L-GROUPS @ + L-GROUP ! ;
 : L-KEEP   ( pixel -- ) DUP 1E35A7BD * 20 L-CACHE# @ - RSHIFT 4 * L-CACHE @ + ! ;
 : L-PUT    ( pixel -- ) L-CACHE# @ IF DUP L-KEEP THEN  L-AT @ !  4 L-AT +!  1 L-X +!  L-X @ L-LINE @ = IF 0 L-X ! THEN ;
-: L-NUMBER ( symbol -- n ) DUP 4 < IF 1+ EXIT THEN  2 - DUP 1 RSHIFT >R 1 AND 2 + R@ LSHIFT R> BITS> + 1+ ;
+: L-NUMBER ( symbol -- n ) DUP 4 < IF 1+ EXIT THEN  2 - DUP 1 RSHIFT >R 1 AND 2 + R@ LSHIFT R> Z-BITS> + 1+ ;
 : L-FAR    ( n -- distance ) DUP 78 > IF 78 - EXIT THEN  1- L-NEAR + C@ DUP 4 RSHIFT L-LINE @ * SWAP F AND - 8 + 1 MAX ;
 : L-COPY   ( symbol -- )
   L-NUMBER  L-GROUP @ 10 + @ L-SYMBOL L-NUMBER L-FAR                                                  ( n distance )
@@ -76,25 +75,25 @@ VARIABLE L-META   VARIABLE L-BLOCK   VARIABLE L-GROUPS   VARIABLE L-GROUP   VARI
 : L-READ   ( w h bits meta -- a )
   L-META !  DUP L-CACHE# ! IF 4 L-CACHE# @ LSHIFT DUP SPARE, DUP L-CACHE ! SWAP ZEROS THEN
   OVER L-LINE !  * 4 * DUP SPARE, DUP L-START ! DUP L-AT ! + L-END !  L-GROUPS>  0 L-X !  -1 L-MOVED? !
-  BEGIN L-AT @ L-END @ U< WHILE
+  BEGIN L-AT @ L-END @ U< WHILE  L-AT @ 2 RSHIFT ?PAUSE
     L-MOVED? @ L-X @ -1 L-BLOCK @ LSHIFT -1 XOR AND 0= OR IF L-GROUP! THEN
     L-GROUP @ @ L-SYMBOL  DUP 100 < IF L-ONE ELSE DUP 118 < IF 100 - L-COPY ELSE 118 - 4 * L-CACHE @ + @ L-PUT THEN THEN REPEAT
   L-START @ ;
-: L-CACHE> ( -- bits ) 1 BITS> DUP IF DROP 4 TAKE DUP 1- B U< SURE THEN ;
+: L-CACHE> ( -- bits ) 1 Z-BITS> DUP IF DROP 4 Z-TAKE DUP 1- B U< SURE THEN ;
 : L-SMALL  ( w h -- a ) L-CACHE> 0 L-READ ;   \ a picture that says something about the squares of the large one
 : L-LARGE  ( -- a )
-  L-CACHE>  1 BITS> IF 3 TAKE 2 + DUP L-SQUARES L-SMALL SWAP L-BLOCK ! ELSE 0 THEN  >R L-W @ L-H @ ROT R> L-READ ;
+  L-CACHE>  1 Z-BITS> IF 3 Z-TAKE 2 + DUP L-SQUARES L-SMALL SWAP L-BLOCK ! ELSE 0 THEN  >R L-W @ L-H @ ROT R> L-READ ;
 
 \ --- what was done to the pixels before, and has to be undone, the last one first ---
 CREATE L-DONE 40 ALLOT   VARIABLE L-DONE#   VARIABLE L-SEEN                       \ up to 4: kind, bits, a picture, the width
 : L-PLUS   ( p q -- p+q ) 2DUP FF00FF AND SWAP FF00FF AND + FF00FF AND >R  FF00FF00 AND SWAP FF00FF00 AND + FF00FF00 AND R> OR ;
 : L-COLORS> ( -- bits a ) \ up to 100 colors, each less the one before; if they are few several are in a pixel
-  8 BITS> 1+ DUP 1 L-SMALL  400 SPARE, DUP 400 ZEROS DUP L-TREE !                                     ( n from to )
+  8 Z-BITS> 1+ DUP 1 L-SMALL  400 SPARE, DUP 400 ZEROS DUP L-TREE !                                     ( n from to )
   0 L-LAST !  ROT DUP >R FOR OVER @ L-LAST @ L-PLUS DUP L-LAST ! OVER !  4 + SWAP 4 + SWAP NEXT 2DROP
   R> DUP 3 < IF DROP 3 ELSE DUP 5 < IF DROP 2 ELSE 11 < 1 AND THEN THEN  L-TREE @ ;
 : L-DONE>  ( -- ) \ one of them
-  2 TAKE  1 OVER LSHIFT DUP L-SEEN @ AND 0= SURE L-SEEN +!                                            ( kind )
-  DUP 2 < IF 3 TAKE 2 + DUP L-SQUARES L-SMALL ELSE DUP 2 = IF 0 0 ELSE L-COLORS> THEN THEN            ( kind bits a )
+  2 Z-TAKE  1 OVER LSHIFT DUP L-SEEN @ AND 0= SURE L-SEEN +!                                            ( kind )
+  DUP 2 < IF 3 Z-TAKE 2 + DUP L-SQUARES L-SMALL ELSE DUP 2 = IF 0 0 ELSE L-COLORS> THEN THEN            ( kind bits a )
   L-DONE# @ 10 * L-DONE +  >R  R@ 8 + !  R@ 4 + !  DUP R@ !  L-W @ R> C + !  1 L-DONE# +!
   3 = IF L-W @ L-DONE# @ 1- 10 * L-DONE + 4 + @ L-SOME L-W ! THEN ;
 VARIABLE L-PIXELS   VARIABLE L-P   VARIABLE L-UP   VARIABLE L-BITS                \ all; the one at hand; bytes in a row; of the squares
@@ -130,21 +129,22 @@ VARIABLE L-DO
     1 L-BITS @ LSHIFT  L-X @ OVER 1- AND -  L-LINE @ L-X @ - MIN  DUP L-X +!  L-DO @ EXECUTE REPEAT DROP ;
 : L-WAY    ( squares -- )
   ['] L-BY-WAY L-DO !  ['] L-G0 1 L-GUESSED  ['] L-LEFT L-LINE @ 1- L-GUESSED
-  L-H @ 1- FOR ['] L-ABOVE 1 L-GUESSED  1 L-X !  L-H @ R@ - L-ALONG NEXT DROP ;
-: L-TINT   ( squares -- ) ['] L-TINTED L-DO !  L-H @ FOR 0 L-X !  L-H @ R@ - L-ALONG NEXT DROP ;
-: L-GREEN  ( -- ) L-LINE @ L-H @ * FOR L-P @ @ DUP 8 RSHIFT FF AND 10001 * OVER FF00FF AND + FF00FF AND SWAP FF00FF00 AND OR L-P @ ! 4 L-P +! NEXT ;
+  L-H @ 1- FOR ['] L-ABOVE 1 L-GUESSED  1 L-X !  L-H @ R@ - L-ALONG PAUSE NEXT DROP ;
+: L-TINT   ( squares -- ) ['] L-TINTED L-DO !  L-H @ FOR 0 L-X !  L-H @ R@ - L-ALONG PAUSE NEXT DROP ;
+: L-GREEN  ( -- ) L-LINE @ L-H @ * FOR R@ ?PAUSE  L-P @ @ DUP 8 RSHIFT FF AND 10001 * OVER FF00FF AND + FF00FF AND SWAP FF00FF00 AND OR L-P @ ! 4 L-P +! NEXT ;
 : L-BY#    ( colors -- ) \ pixels are numbers of colors
   L-BITS @ IF L-LINE @ L-H @ * 4 * SPARE, L-PIXELS ! THEN  L-PIXELS @                                 ( colors to )
   1 8 L-BITS @ RSHIFT LSHIFT 1- L-A !
   L-H @ FOR  L-LINE @ FOR  L-LINE @ R@ - 1 L-BITS @ LSHIFT 1- AND 0= IF L-P @ @ 8 RSHIFT FF AND L-B ! 4 L-P +! THEN
-    OVER L-B @ L-A @ AND 4 * + @ OVER ! 4 +  L-B @ 8 L-BITS @ RSHIFT RSHIFT L-B ! NEXT NEXT 2DROP ;
+    OVER L-B @ L-A @ AND 4 * + @ OVER ! 4 +  L-B @ 8 L-BITS @ RSHIFT RSHIFT L-B ! NEXT PAUSE NEXT 2DROP ;
 : L-UNDO   ( done -- )
   L-PIXELS @ L-P !  DUP C + @ DUP L-LINE ! 4 * L-UP !  DUP 4 + @ L-BITS !  DUP 8 + @ SWAP @           ( a kind )
   DUP 0= IF DROP L-WAY EXIT THEN  1- DUP 0= IF DROP L-TINT EXIT THEN  1- IF L-BY# ELSE DROP L-GREEN THEN ;
 : L-ALL    ( w h -- ) \ to L-PIXELS
-  L-H ! L-W !  0 L-SEEN !  0 L-DONE# !  BEGIN 1 BITS> WHILE L-DONE> REPEAT
+  L-H ! L-W !  0 L-SEEN !  0 L-DONE# !  BEGIN 1 Z-BITS> WHILE L-DONE> REPEAT
   L-LARGE L-PIXELS !  BEGIN L-DONE# @ WHILE -1 L-DONE# +!  L-DONE# @ 10 * L-DONE + L-UNDO REPEAT ;
 
+NATIVE-OFF   \ what is not done for each pixel need not be fast, but small
 \ --- the file: RIFF, length, WEBP, then parts: 4 letters, length, data, a byte more if that is odd ---
 VARIABLE W-DATA   VARIABLE W-DATA#   VARIABLE W-LOSS?                \ the pixels
 VARIABLE W-HOLES   VARIABLE W-HOLES#   VARIABLE W-CLEAR?            \ how clear each one is, if there is loss; if there is none: are there holes?
@@ -166,6 +166,7 @@ VARIABLE W-HOLES   VARIABLE W-HOLES#   VARIABLE W-CLEAR?            \ how clear 
   GIF-X @ GIF-W @ + PNG-W @ > 0= GIF-Y @ GIF-H @ + PNG-H @ > 0= AND SURE ;
 : WEBP-OPEN ( a u -- w h | 0 0 ) ['] W-HEAD OPENED ;
 
+NATIVE-ON
 \ --- holes of a picture with loss: a byte a pixel, maybe less what is at the left or above, maybe packed as the green of one without ---
 VARIABLE W-MASK
 : W-LESS   ( a n back -- a' ) L-BY !  FOR DUP L-BY @ - C@ OVER C@ + OVER C! 1+ NEXT ;
@@ -176,7 +177,7 @@ VARIABLE W-MASK
 : W-HOLES> ( -- )
   0 W-MASK !  W-HOLES @ 0= IF EXIT THEN  W-HOLES# @ 1 > SURE
   GIF-W @ GIF-H @ * DUP SPARE, W-MASK !  SPARE @ SWAP  W-HOLES @ 1+ W-HOLES# @ 1-                     ( old n a u )
-  W-HOLES @ C@ 3 AND DUP 2 < SURE IF L-OPEN  GIF-W @ GIF-H @ L-ALL  L-PIXELS @ 1+ W-MASK @ ROT FOR OVER C@ OVER C! 1+ SWAP 4 + SWAP NEXT 2DROP
+  W-HOLES @ C@ 3 AND DUP 2 < SURE IF Z-FROM  GIF-W @ GIF-H @ L-ALL  L-PIXELS @ 1+ W-MASK @ ROT FOR OVER C@ OVER C! 1+ SWAP 4 + SWAP NEXT 2DROP
   ELSE ROT DUP >R < 0= SURE  W-MASK @ R> BYTES> THEN  SPARE !
   W-HOLES @ C@ 2 RSHIFT 3 AND  DUP 1 = IF 1 ELSE GIF-W @ THEN L-LAST !  W-WHOLE ;
 
@@ -204,7 +205,7 @@ BENCH 8000 + CONSTANT W-BLUES   BENCH 10000 + CONSTANT W-REDS
   PIXELS PNG-W @ 4 * ZEROS  ROW-Y @ GIF-Y @ - DUP GIF-H @ U< 0= IF DROP EXIT THEN  GIF-X @ 4 * PIXELS +
   W-LOSS? @ 0= IF L-ROW EXIT THEN  2DUP W-ROW  W-MASK @ IF W-HOLED ELSE 2DROP THEN ;
 : W-DRAW   ( to -- to )
-  W-LOSS? @ IF W-HOLES>  W-DATA @ W-DATA# @ VP8 ELSE W-DATA @ 5 + W-DATA# @ 5 - L-OPEN  GIF-W @ GIF-H @ L-ALL THEN
+  W-LOSS? @ IF W-HOLES>  W-DATA @ W-DATA# @ VP8 ELSE W-DATA @ 5 + W-DATA# @ 5 - Z-FROM  GIF-W @ GIF-H @ L-ALL THEN
   DUP ['] WEBP-ROW ROWS-TO  ALL-ROWS ;
 : WEBP-DRAW ( to -- ok? ) ['] W-DRAW FINE? NIP ;
 NATIVE-OFF

@@ -48,7 +48,7 @@ VARIABLE G-AT   VARIABLE G-LONG              \ what the last code stands for
 : G-UNPACK ( -- )
   1 G-NEXT C@ DUP 1- 8 U< SURE  1 SWAP LSHIFT G-FRESH !  0 G-REST ! 0 G-BITS ! 0 G-BIT# !  0 G-DONE !
   GIF-W @ GIF-H @ * SPARE, G-PIXELS !  G-AGAIN
-  BEGIN G-DONE @ GIF-W @ GIF-H @ * < WHILE G-CODE
+  BEGIN G-DONE @ GIF-W @ GIF-H @ * < WHILE G-CODE  G-DONE @ ?PAUSE
     DUP G-FRESH @ - DUP 1 = IF 2DROP EXIT THEN IF G-PUT ELSE DROP G-AGAIN THEN REPEAT ;
 
 : G-ROW#   ( y -- n ) \ as which one it came: first all 8th, then those in the middle, and so on

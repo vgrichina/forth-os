@@ -142,6 +142,7 @@ VARIABLE J-NEW
 : A-WAVE   ( k -- ) DUP J-KEPT DUP IF OVER WAVE! LAST-K @ MAX LAST-K ! ELSE 2DROP THEN ;
 : ITS-WAVES ( -- ) 0 LAST-K !  20 FOR R@ 1- 2* DUP 2* W-AT @ + @ IF DUP A-WAVE 1+ A-WAVE ELSE DROP THEN NEXT ;       \ to WAVES
 
+NATIVE-OFF   \ what is not done for each pixel need not be fast, but small
 \ --- the head ---
 : J-MARK   ( -- n | 0 ) \ the next marker; 0: the end
   BEGIN PNG-END @ PNG> @ - 2 < IF 0 EXIT THEN  PNG> @ C@ FF = PNG> @ 1+ C@ DUP 0= SWAP FF = OR 0= AND 0= WHILE 1 PNG> +! REPEAT
@@ -203,6 +204,7 @@ CREATE J-SCAN C ALLOT   VARIABLE #SCAN         \ numbers of colors
   BY-BITS @ 0= IF 1 FROM-K ! 3F TO-K ! 0 J-LOW ! 0 J-MORE? ! EXIT THEN
   J-LOW @ E <  FROM-K @ IF #SCAN @ 1 = AND FROM-K @ TO-K @ > 0= AND TO-K @ 40 < AND ELSE TO-K @ 0= AND THEN SURE ;
 
+NATIVE-ON
 \ --- units: some blocks of each color ---
 VARIABLE U-X   VARIABLE U-Y   VARIABLE 'BLOCK \ where we are; what to do for each block
 VARIABLE ALONE?                              \ if one color comes alone a unit is one block of it
@@ -257,11 +259,11 @@ VARIABLE TO-W   VARIABLE J-BEFORE
   'BLOCK !  0 ALONE? !
   #COMPS @ DUP #SCAN ! FOR R@ 1- DUP 4 * J-SCAN + !  R@ 1- COMP!  FACTORS
     .BLOCKS-W @ J-PIECE @ * 4 + .WIDE !  .WIDE @ .DOWN @ * J-PIECE @ * DUP SPARE, DUP .PLANE ! SWAP ZEROS NEXT
-  UNITS-H @ FOR UNITS-H @ R@ - U-Y !  UNITS-W @ UNIT-ROW ROWS-OUT NEXT ;
+  UNITS-H @ FOR UNITS-H @ R@ - U-Y !  UNITS-W @ UNIT-ROW PAUSE ROWS-OUT PAUSE NEXT ;
 : KEPT-SCAN ( -- )
   J-FRESH  #SCAN @ 1 = ALONE? !
   BY-BITS @ 0= IF ['] ALL-IN ELSE FROM-K @ 0= IF ['] MEANS-IN ELSE J-MORE? @ IF ['] MORE-IN ELSE ['] FIRST-IN THEN THEN THEN 'BLOCK !
-  J-SCAN @ COMP!  0 U-Y !  ALONE? @ IF .ALONE-W @ .ALONE-H @ ELSE UNITS-W @ UNITS-H @ THEN FOR DUP UNIT-ROW 1 U-Y +! NEXT DROP ;
+  J-SCAN @ COMP!  0 U-Y !  ALONE? @ IF .ALONE-W @ .ALONE-H @ ELSE UNITS-W @ UNITS-H @ THEN FOR DUP UNIT-ROW PAUSE 1 U-Y +! NEXT DROP ;
 : ALL-SCANS ( -- ) \ 100 at most, so that nobody keeps us busy for ever
   #COMPS @ FOR R@ 1- COMP!  .BLOCKS-W @ UNITS-H @ * .DOWN @ * 7 LSHIFT 4 + DUP SPARE, DUP .WAVES ! SWAP ZEROS NEXT
   100 FOR KEPT-SCAN HEADS DUP 0= IF R> 2DROP EXIT THEN DA = SURE SCAN> NEXT BAD-PNG ;
@@ -273,7 +275,7 @@ VARIABLE T-FROM   VARIABLE T-X   VARIABLE T-Y         \ from a pixel to that at 
   18C TURN-IN? IF MAKE-W @ 1- 4 * T-FROM +!  -4 T-X ! THEN
   D8 TURN-IN? IF MAKE-H @ 1- T-Y @ * T-FROM +!  T-Y @ NEGATE T-Y ! THEN
   TURNS @ 4 > IF T-X T-Y SWAPPED  MAKE-W MAKE-H SWAPPED THEN
-  MAKE-H @ FOR T-FROM @ MAKE-W @ FOR 2DUP @ SWAP ! T-X @ + SWAP 4 + SWAP NEXT DROP  T-Y @ T-FROM +! NEXT DROP ;
+  MAKE-H @ FOR T-FROM @ MAKE-W @ FOR 2DUP @ SWAP ! T-X @ + SWAP 4 + SWAP NEXT DROP  T-Y @ T-FROM +! PAUSE NEXT DROP ;
 : TO-MEMORY ( to -- to )
   TURNS @ 4 > IF PNG-W PNG-H SWAPPED  MAKE-W MAKE-H SWAPPED THEN
   FIT NUMBERS IN 20 ZEROS  DUP ['] JPEG-ROW ROWS-TO

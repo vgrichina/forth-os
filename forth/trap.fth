@@ -31,8 +31,10 @@ CODE DI D50342DF ;          \ msr daifset,#2
 : .PLACES  ( -- ) \ where it was, in machine code or the VM below us; then two callers, as the return stack has them
   ."  in " BAD 8 + @ PHYS DUP 0< IF DROP BAD C + @ 4 - .PLACE 2 ELSE .PLACE 2 BAD 10 + @ .FROM + THEN
   BAD 14 + @ PHYS  0C FOR OVER IF DUP 100000 U< IF DUP @ .FROM ROT + SWAP 4 + THEN THEN NEXT 2DROP ;
+: DEEP?   ( page -- f ) \ is it where a stack ran out? Those from 120 on are of tasks.fth
+  DUP E0 = OVER F1 = OR  OVER 120 140 WITHIN ROT 3 AND 0= AND OR ;
 : FAULT
-  BAD 4 + @ PHYS C RSHIFT DUP E0 = SWAP F1 = OR BAD @ 1A RSHIFT 25 = AND IF ." Stack overflow" .PLACES FAIL THEN
+  BAD 4 + @ PHYS C RSHIFT DEEP? BAD @ 1A RSHIFT 25 = AND IF ." Stack overflow" .PLACES FAIL THEN
   ." CPU fault"  BAD @ 1A RSHIFT 25 = IF    \ a load or store
     BAD @ 40 AND IF ." : write to " ELSE ." : read of " THEN  BAD 4 + @ PHYS U.
   THEN .PLACES FAIL ;

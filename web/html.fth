@@ -9,6 +9,12 @@ NATIVE-ON
 800000 CONSTANT WEB-AT             \ room for pages: texts, trees, lines
 17F0000 CONSTANT WEB-END             \ behind it: buffers of text.fth, from 17F8000 to 1FF0000 what makes pictures, and pictures.fth
 VARIABLE WEB>   WEB-AT WEB> !      \ free from here. PARSE puts its nodes there, but does not move it
+VARIABLE LISTS                     \ behind the boxes of layout.fth: records to paint start here
+VARIABLE PAINT-END   0 PAINT-END ! \ and end here; 0: this tree is not laid out
+VARIABLE 'GIVE-WAY   0 'GIVE-WAY ! \ ( -- ) ends what runs beside us and needs the page as it is, see view.fth
+: GIVE-WAY ( -- ) 'GIVE-WAY @ ?DUP IF EXECUTE THEN ;
+: ASIDE    ( -- a | 0 ) \ room for 4 MB behind the page at hand, which stays whole then; 0: there is not so much
+  WEB-END 408000 -  DUP LISTS @ 80000 + U<  PAINT-END @ 0= OR IF DROP 0 THEN ;
 VARIABLE NODES   VARIABLE #NODES
 : NODE     ( n -- a ) C * NODES @ + ;
 : TREE-END ( -- a ) #NODES @ NODE ;
@@ -625,7 +631,7 @@ VARIABLE OUT
 : CELLS>   ( from to bytes -- ) 2 RSHIFT FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;
 VARIABLE PLAIN   0 PLAIN !         \ set: the text is no HTML, to be shown as it is
 : PARSE    ( a u -- )
-  OVER + TXT-END !  TXT> !
+  GIVE-WAY  0 PAINT-END !  OVER + TXT-END !  TXT> !
   TXT> @ C> EF = IF TXT> @ 1+ C> BB = IF 3 TXT> +! THEN THEN        \ a mark for UTF-8
   WEB> @ 3 + -4 AND DUP NODES ! NEW> !
   WEB-END NODES @ - 28 U/MOD NIP DUP 10 < IF S" NO ROOM FOR A PAGE" ERROR THEN  1C * NODES @ + NEW-END !

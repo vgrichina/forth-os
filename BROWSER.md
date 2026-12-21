@@ -93,7 +93,15 @@ the page's own sheets: display, flex, spaces and sizes in steps (`p-4`), sizes a
 `max-w-..`, `sm:` and `md:` for what shows and hides. Not: `hover:` and other states, `lg:` and up, `[12px]` in brackets, shadows, round
 corners, columns of a grid, gradients, negative margins, a config of the page. About 4000 rules, kept only while LAYOUT runs.
 
-**Pictures.** The text stands first. Then, while nobody touches anything, `view.fth` fetches one picture after the other: those in
+**Loading.** The page scrolls, zooms and takes taps while the network works, see "Tasks" in DESIGN.md. Pictures come in a task.
+While a page is opened the one before stays, and the bar says `Loading 12 KB, 3 s: address`; Back, Close or another link stop it at
+once. Only while the style sheets of the new page come is there nothing to scroll, as there is no layout yet. Whatever stops a load
+closes its connection and wipes its keys. `LONGEST` has the longest time, in ticks, that a finger waited for its turn. On the emulated
+phone, on a Mac with other work, 10 to 45 ms in the best runs, of which TLS and pictures take less than what cannot pause: to parse
+and lay out a page, 55 ms for a long one there, and more on the phone, which is not measured. A restart of the Wi-Fi chip, if the
+network is lost, takes seconds without an answer.
+
+**Pictures.** The text stands first. Then, while nobody touches anything, `view.fth` begins one picture after the other: those in
 the window, then those one window above and below. Which kind it is its first bytes say, not its name. All are made
 in the size shown, row by row: smaller by the average, larger between four pixels. If the page gave no size it is laid out once more, and what was at the top stays there.
 The pixels lie behind the page, 7.6 MB; what was unseen for longest goes first, and if that is not enough a picture is made less fine.
@@ -101,7 +109,7 @@ The pixels lie behind the page, 7.6 MB; what was unseen for longest goes first, 
 All of it comes from strangers: lengths, check sums, sizes and palette are checked, and a broken picture stays the gray box. Gray stay also AVIF,
 `data:` addresses, and http in a page of https; a server that did not prove its name gives nothing.
 Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures are asked for on a page, and after three failures in a row no more.
-`srcset` is read if there is no `src` or only a place holder; `<source>` and `loading` are not. While one picture comes over the network the page does not move.
+`srcset` is read if there is no `src` or only a place holder; `<source>` and `loading` are not.
 
 | kind | what is read | what is not | memory while it is made |
 |---|---|---|---|
@@ -111,8 +119,9 @@ Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures 
 | WebP | lossy, lossless, alpha, of a moving one the first | the others | lossy 1.5 bytes a pixel and 1 for alpha, lossless 4 to 8 |
 | SVG | path, rect, circle, ellipse, line, polyline, polygon, g, use, symbol, viewBox, transform, fill, stroke, opacity, currentColor, `<style>` with a name, a class or an id; as a file or in the page | text, pictures in it, clip paths, masks, patterns, filters, dashes, markers, motion; a gradient is its first color | 4 bytes a pixel shown |
 
-A JPEG that is shown small is made from the long waves of its blocks only. There are 16 MB for the page and a picture together: a lossy WebP of
-4000 x 3000 or a progressive JPEG of that size does not fit and stays gray, a baseline JPEG does.
+A JPEG that is shown small is made from the long waves of its blocks only. The page and the picture that is made share
+16 MB, half a megabyte of it to paint in: a progressive JPEG or a WebP of 4000 x 3000 does not fit and stays gray, a baseline JPEG does.
+All say PAUSE every row or so, and an SVG between its elements and in its rows, so the page can be moved meanwhile.
 
 **What it does not do.**
 
@@ -128,7 +137,7 @@ made by the test. All are within 2 pixels, plus 1 for each 400 down the page (4 
 (cut, shuffled, with rubbish in them, thousands of levels deep) give no fault, no endless loop, an empty stack. Saved real pages, kept in
 build/, have no line over another and about Chrome's height. `test/png.js` compares 555 pictures with node's pixels and tries 600 damaged ones;
 `test/kinds.js` makes JPEG, GIF, WebP and SVG pictures, compares them with Chrome's pixels, and tries 700 damaged ones of each;
-`test/get.js` types the lines above at the phone's prompt, with https servers of its own; `test/pictures.js` says which ones a page asks for; `canvas.js` and `tiles.js` look at them on the glass.
+`test/get.js` types the lines above at the phone's prompt, with https servers of its own; `test/loading.js` scrolls, taps, goes back and closes while its server holds a picture or a page back; `test/pictures.js` says which ones a page asks for; `canvas.js` and `tiles.js` look at them on the glass.
 
 **How fast**, milliseconds, one page after another, QEMU and Node on a Mac that had other work; the phone is not measured:
 

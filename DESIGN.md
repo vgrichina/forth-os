@@ -164,6 +164,7 @@ CODE word built on this in boot.fth.
     108000   system variables, then those made before SEAL
     10A000   GDT, task states
     110000   FAT sector, input events, file name, user screen and Claude code buffers
+    120000   four places for tasks, 8000 each: two stacks, a missing page below each
     180000   tables of the native code compiler while it works
     1FE000   page tables
     200000   left panel, 300000 right panel
@@ -557,6 +558,39 @@ TCP's or TLS's.
 A program's words are forgotten when it ends, but a radio chip goes on, and takes seconds to start. So `phone/sys/reside.fth`
 keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to
 physical 14000000..14400000.
+
+### Tasks
+
+Several programs on one core (`tasks.fth`, on all systems) take turns. Nobody is interrupted: the turn goes on only in PAUSE,
+so between two PAUSEs nobody needs a lock. KEY and all that waits for the network say PAUSE, and so do long
+computations, every few milliseconds.
+
+    ' JOB S" copy" RUN-TASK ( -- n | 0 )      .TASKS      n STOP-TASK
+
+A task has its own stacks with missing pages below, CATCH, BASE, STATE, HOLD, HASTE, input text and `'PAUSE`. Everything else is
+there once, above all HERE, LATEST, the screen and the keys: no compiling and no KEY in a task. A THROW or a fault ends only
+the task and says so. Ctrl-C is for the main program; a task that says no PAUSE for half a second after it ends, too. To stop
+one is to THROW `STOPPED` out of its PAUSE: its CATCHes clean up, and HASTE tells all that waits not to.
+
+What two could use at the same time has one owner:
+
+| what | whose |
+|---|---|
+| page, tree, LAYOUT and its lists, `WEB>`, history, screen, fingers, keys | main program |
+| network from GET to the end: links, HTTP, TLS, crypto, `gzip`'s window, `URL-BUF`, `U-..`, `HREF`; decoders and the pictures' pool | whoever is loading: main while it opens a page, else the one picture task |
+| Wi-Fi's driver and the TCP links between two packets | nobody for longer than TCP-DO runs, which has no PAUSE |
+
+The browser keeps to it with three words. GIVE-WAY stops the picture task; all that changes the page or uses the network says it
+first. While a page is being opened the viewer has its turns inside PAUSE of the main program itself; what a finger wants then is
+a WISH, which stops the loading (HASTE) and is done right after it. And what comes lies ASIDE, at the end of the browser's
+memory, until it is whole, so that the page we see stays usable.
+
+In JavaScript a word runs on the stack of JavaScript, which nobody can leave and take up again. So in web-os a task runs on top of
+the main program, to its end, and in each of its PAUSEs the main program has one turn, `'MEANWHILE`. For the browser that is the same;
+at the prompt the task is done before the next ok, and there is one at most.
+
+Later: the same words on every core, each core with its ring; a program with memory of its own; ports, that is small messages through
+CLAIM, between cores. PAUSE on another core does nothing today. Tests: `test/tasks.js`, `test/loading.js`.
 
 ### Forth while programs run
 

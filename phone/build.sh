@@ -19,7 +19,7 @@ sed '/^: SHA384/,$d' ../web/crypto.fth > $G/sha.fth                           # 
 sed -n -e '/^\\ CPU-HAS/,/^  4C00A800/p' -e '/^: FAST-SHA/p' ../web/crypto64.fth >> $G/sha.fth
 # A line from \ PART on is a part that may fail, see parts.fth; a word after its name runs first
 node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.fth text.fth font.fth glass.fth \
-  touch.fth usb.fth console.fth trap.fth keys.fth room.fth stitch64.fth stitch.fth $G/fastfind.fth watchdog.fth remote.fth source.fth pages.fth $G/parts.fth \
+  touch.fth usb.fth console.fth trap.fth keys.fth room.fth stitch64.fth stitch.fth $G/fastfind.fth watchdog.fth remote.fth source.fth pages.fth tasks.fth $G/parts.fth \
   '\ PART rails' rpm.fth  '\ PART storage' emmc.fth ext4.fth files.fth \
   '\ PART sound' $sound mix64.fth  '\ PART mic' $mic \
   '\ PART gpu NATIVE-ON' gpu.fth  '\ PART sensors NATIVE-ON' sensors.fth  '\ PART motor NATIVE-ON' buzz.fth \
