@@ -4,7 +4,7 @@ HEX
 ROOT TX0   ROOT TX1   ROOT TX2   ROOT TX3                  \ the last four stay
 : U,      ( c -- ) U-AT @ C! 1 U-AT +! ;
 : UTF8,   ( c -- )
-  DUP 80 < IF U, EXIT THEN  DUP 800 < IF DUP 6 RSHIFT C0 OR U, ELSE
+  DUP 80 < IF U, EXIT THEN  DUP 800 < IF DUP 6 RSHIFT 0C0 OR U, ELSE
     DUP 10000 < IF DUP C RSHIFT E0 OR U, ELSE DUP 12 RSHIFT F0 OR U, DUP C RSHIFT 3F AND 80 OR U, THEN  DUP 6 RSHIFT 3F AND 80 OR U, THEN
   3F AND 80 OR U, ;
 : STAYS   ( a -- ) TX2 @ TX3 !  TX1 @ TX2 !  TX0 @ TX1 !  TX0 ! ;
@@ -37,7 +37,7 @@ ROOT KEEPS   VARIABLE KEEP-FREE
 \ --- functions and properties made here. An object o is a value ---
 : METHOD  ( a u n xt o -- )
   DROP >R SWAP 2SWAP TEXT>KEY                             ( xt n key )
-  DUP >R NAME-OF 0 NEW-NATIVE O>V R> %WC R> DEFINE ;
+  DUP >R NAME-OF 0 NEW-NATIVE O>V R> %WEC R> DEFINE ;
 : ACCESSOR ( a u 'get 'set o -- ) \ 'set may be 0
   DROP >R 2SWAP TEXT>KEY >R  18 %ACC ALLOC                ( 'get 'set pair  R: o key )
   2 OVER 4 + !  UNDEF 2PICK 10 + V!  R> SWAP >R           ( 'get 'set key  R: o pair )
@@ -67,9 +67,9 @@ VARIABLE HO-N   VARIABLE HO-C
     DUP 1 > IF DUP 10 + @ HO-N @ = SWAP 18 + @ HO-C @ = AND IF NIP NIP EXIT THEN DROP ELSE 2DROP THEN 1+ REPEAT  2DROP 2DROP 0 ;
 : HOST    ( n class -- v ) \ always the same object for the same n
   2DUP HOST-AT ?DUP IF NIP NIP @ O>V EXIT THEN
-  HOSTS @ 0= IF 100 TABLE HOSTS ! THEN  ['] HASH-HOST T-HASH !  HOSTS ROOMY
+  HOSTS @ 0= IF 100 TABLE HOSTS ! THEN
   DUP @ 2 2 ROOT-SHAPE  OVER 10 + @ 2PICK 14 + @ OR IF 10 OVER SFLAGS FLAG! THEN  2 %HOST MADE    ( n class o )
-  >R %INT R@ 18 + V!  %INT R@ 10 + V!  R@ HOSTS @ PUT-IN  R> O>V ;
+  >R %INT R@ 18 + V!  %INT R@ 10 + V!  ['] HASH-HOST T-HASH !  HOSTS ROOMY  R@ HOSTS @ PUT-IN  R> O>V ;
 : HOST-GONE ( n class -- ) HOST-AT ?DUP IF 0 OVER @ 18 + !  1 SWAP ! THEN ;
 : HOST?   ( v class -- n -1 | 0 )
   >R %OBJ = IF DUP C@ %HOST = ELSE 0 THEN 0= IF DROP R> DROP 0 EXIT THEN

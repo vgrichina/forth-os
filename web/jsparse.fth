@@ -35,7 +35,7 @@ NAME: $THIS this   NAME: $ARGUMENTS arguments   NAME: $NEWTARGET new.target   NA
 NAME: $OF of   NAME: $ASYNC async   NAME: $LET let   NAME: $STATIC static   NAME: $YIELD yield   NAME: $AWAIT await
 NAME: $PROTO __proto__   NAME: $EVAL eval   NAME: $FIELDS <fields>   NAME: $TARGET target
 VARIABLE SCOPE   VARIABLE FN   VARIABLE NO-IN   VARIABLE NESTED
-: DEEPER  ( -- ) NESTED @ 7D0 > RP@ JCTX C + @ 800 + < OR IF S" nested too deep" SYNTAX THEN 1 NESTED +! ;
+: DEEPER  ( -- ) NESTED @ NEST# > RP@ JCTX C + @ 800 + < OR IF S" nested too deep" SYNTAX THEN 1 NESTED +! ;
 : HIGHER  ( -- ) -1 NESTED +! ;
 : FN-INFO ( -- info ) FN @ 4 + @ ;
 : FN-FLAGS ( -- n ) FN-INFO IFLAGS ;
@@ -138,10 +138,17 @@ VARIABLE 'STATEMENT
   P" [" MUST ASSIGN-INSIDE P" ]" MUST 1 ;
 
 \ --- targets: let [a, {b = 1}] = .. The tree is the same as for an expression ---
-: BIND-NAME ( name kind -- node ) OVER >R DECLARE R> SCOPE @ ROT N-ID NODE 1 SWAP E! ;
+: ?STRICT ( name -- ) \ strict code must not write to these
+  IN-STRICT? IF DUP $EVAL @ = SWAP $ARGUMENTS @ = OR IF S" Unexpected eval or arguments in strict mode" SYNTAX THEN ELSE DROP THEN ;
+: BIND-NAME ( name kind -- node )
+  OVER ?STRICT  OVER >R DUP >R DECLARE R> R> SWAP V-VAR = IF ID NIP ELSE SCOPE @ ROT N-ID NODE THEN 1 SWAP E! ;       \ var e in catch (e): the e of catch
+: UNNAMED? ( node -- f ) \ a function or class without a name?
+  DUP @ N-CLASS = IF DUP .A IF DROP 0 EXIT THEN .D ELSE DUP @ N-FUNC = IF .A ELSE DROP 0 EXIT THEN THEN  20 + @ 0= ;
+: NAME-IT ( name node -- ) \ it gets that of its variable
+  DUP UNNAMED? IF DUP @ N-CLASS = IF .D ELSE .A THEN 20 + ! ELSE 2DROP THEN ;
 : READY   ( -- ) \ the variables declared last have their values from here on
   SCOPE @ 4 + @ BEGIN DUP IF DUP 14 + @ 7FFFFFFF = ELSE 0 THEN WHILE TOK-LAST @ OVER 14 + ! @ REPEAT DROP ;
-: OR-ELSE ( target -- node ) P" =" TAKE? IF ASSIGN-INSIDE 0 N-ASSIGN NODE THEN ;
+: OR-ELSE ( target -- node ) P" =" TAKE? IF ASSIGN-INSIDE  OVER @ N-ID = IF OVER .A OVER NAME-IT THEN  0 N-ASSIGN NODE THEN ;
 : 3PICK   ( a b c d -- a b c d a ) >R 2PICK R> SWAP ;
 : BINDING ( kind -- node )
   DEEPER  P" [" TAKE? IF
@@ -200,9 +207,7 @@ VARIABLE OPEN                      \ brackets, in the arena: before, sign, place
 
 \ --- values ---
 : FUNC-NODE ( info -- node ) SCOPE @ N-FUNC N2 ;
-: NAME-IT ( name node -- ) \ a function without a name gets that of its variable
-  DUP @ N-CLASS = IF DUP .A IF 2DROP EXIT THEN .D ELSE DUP @ N-FUNC = IF .A ELSE 2DROP EXIT THEN THEN
-  DUP 20 + @ IF 2DROP ELSE 20 + ! THEN ;
+
 : FUNC-EXPR ( flags -- node ) \ behind the word function
   P" *" TAKE? IF %GEN OR THEN  TOK @ 1 = IF TAKE-NAME SWAP %SELF OR ELSE 0 SWAP THEN  0 INSIDE FUNC-NODE ;
 : ARGS    ( -- list ) \ behind (
@@ -217,6 +222,9 @@ VARIABLE OPEN                      \ brackets, in the arena: before, sign, place
 \ a property of an object or class: a key, or 0, b value, c flags
 1 CONSTANT %COMPUTED   2 CONSTANT %GETTER   4 CONSTANT %SETTER   8 CONSTANT %METH   20 CONSTANT %SPREAD
 40 CONSTANT %STATIC    80 CONSTANT %FIELD   100 CONSTANT %BLOCK   200 CONSTANT %DEFAULTED
+: ACC?    ( flags -- where|0 ) DUP %GETTER AND IF DROP 8 ELSE %SETTER AND IF 10 ELSE 0 THEN THEN ;
+: ACC-NAME ( s where -- s ) \ where: 0, 8 getter, 10 setter
+  ?DUP IF 8 = IF S" get " ELSE S" set " THEN A>S SWAP CONCAT THEN ;
 VARIABLE PF       \ flags of the property
 VARIABLE FNF       \ and of its function
 : PREFIX? ( atom -- f ) WORD? IF ['] KEY-NEXT? AHEAD ELSE 0 THEN ;
@@ -224,7 +232,9 @@ VARIABLE FNF       \ and of its function
   $GET @ PREFIX? IF NEXT-TOK %GETTER PF FLAG! THEN  $SET @ PREFIX? IF NEXT-TOK %SETTER PF FLAG! THEN
   $ASYNC @ PREFIX? IF NEXT-TOK %ASYNC FNF FLAG! THEN  P" *" TAKE? IF %GEN FNF FLAG! THEN ;
 : KEY-PART ( -- key ) PF @ >R FNF @ >R KEY-NODE R> FNF ! R> OR PF ! ;
-: METHOD-NODE ( key -- key node ) DUP @ N-STR = IF DUP .A S>KEY DUP INDEX? IF DROP 0 THEN ELSE 0 THEN  FNF @ 0 INSIDE FUNC-NODE ;
+: KEY-NAME ( key -- atom|0 ) \ the name of a function that belongs to this key
+  DUP @ N-STR = IF .A PF @ ACC? ACC-NAME ATOM ELSE DROP 0 THEN ;
+: METHOD-NODE ( key -- key node ) DUP KEY-NAME FNF @ 0 INSIDE FUNC-NODE ;
 : PROPERTY ( -- node )
   0 PF ! %METHOD FNF !
   P" ..." TAKE? IF 0 ASSIGN-INSIDE %SPREAD N-PROP NODE EXIT THEN
@@ -232,7 +242,7 @@ VARIABLE FNF       \ and of its function
   P" (" IS? IF R> DROP PF @ >R METHOD-NODE R> %METH OR N-PROP NODE EXIT THEN
   P" :" TAKE? IF R> DROP PF @ >R ASSIGN-INSIDE  OVER @ N-STR = IF OVER .A OVER NAME-IT THEN  R> N-PROP NODE EXIT THEN
   R> 0= PF @ OR IF S" : expected" SYNTAX THEN
-  DUP .A ID  P" =" TAKE? IF ASSIGN-INSIDE 0 N-ASSIGN NODE %DEFAULTED ELSE 0 THEN N-PROP NODE ;
+  DUP .A ID  P" =" IS? IF OR-ELSE %DEFAULTED ELSE 0 THEN N-PROP NODE ;
 : OBJECT-NODE ( -- node ) \ behind {
   LIST >R BEGIN P" }" TAKE? 0= WHILE PROPERTY R@ LIST+  P" }" IS? 0= IF P" ," MUST THEN REPEAT R> @ N-OBJ N1 ;
 : TEMPLATE-NODE ( -- node ) \ a: texts, each one and as it was written, b: what is between
@@ -255,7 +265,7 @@ VARIABLE 'POSTFIX   VARIABLE CTOR   VARIABLE CFLAGS   VARIABLE #FIELDS
       CTOR @ IF S" a class has one constructor" SYNTAX THEN  DROP DUP CFLAGS @ 0 INSIDE CTOR ! 0 EXIT THEN THEN
     PF @ >R METHOD-NODE R> %METH OR N-PROP NODE EXIT THEN
   PF @ >R  R@ %STATIC AND 0= IF 1 #FIELDS +! THEN
-  P" =" TAKE? IF DUP @ N-STR = IF DUP .A S>KEY DUP INDEX? IF DROP 0 THEN ELSE 0 THEN FNF @ 3 INSIDE FUNC-NODE ELSE 0 THEN
+  P" =" TAKE? IF DUP KEY-NAME FNF @ 3 INSIDE FUNC-NODE ELSE 0 THEN
   SEMI R> %FIELD OR N-PROP NODE ;
 : CLASS-NODE ( -- node ) \ behind the word class. a name, b what it extends, c members, d info of its constructor, e scope
   DEEPER  2 OPEN-SCOPE >R
@@ -315,7 +325,7 @@ VARIABLE 'POSTFIX   VARIABLE CTOR   VARIABLE CFLAGS   VARIABLE #FIELDS
 : POSTFIX ( -- node ) K-NEW KW? IF NEW-NODE ELSE PRIMARY THEN -1 TAILS ;   ' POSTFIX 'POSTFIX !
 
 \ --- operators ---
-: SIMPLE? ( node -- f ) @ DUP N-ID = OVER N-GET = OR OVER N-AT = OR SWAP N-SUPERAT = OR ;
+: SIMPLE? ( node -- f ) DUP @ N-ID = IF DUP .A ?STRICT THEN  @ DUP N-ID = OVER N-GET = OR OVER N-AT = OR SWAP N-SUPERAT = OR ;
 : TARGET? ( node -- f ) \ can it be assigned to? Patterns too
   DEEPER DUP SIMPLE? IF DROP -1 ELSE
     DUP @ N-ASSIGN = IF DUP .C IF DROP 0 ELSE .A RECURSE THEN ELSE  DUP @ N-SPREAD = IF .A RECURSE ELSE
@@ -413,7 +423,8 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
   >R >R N-TRY NODE R> SWAP E! R> SWAP D! ;
 : SWITCH-NODE ( -- node ) \ a value b list of cases c scope
   IN-BRACKETS  3 OPEN-SCOPE >R  P" {" MUST  LIST BEGIN P" }" TAKE? 0= WHILE
-    K-CASE KW? IF EXPRESSION ELSE K-DEFAULT KW? 0= IF S" case expected" SYNTAX THEN 0 THEN  P" :" MUST
+    K-CASE KW? IF EXPRESSION ELSE K-DEFAULT KW? 0= IF S" case expected" SYNTAX THEN 0
+      OVER @ BEGIN DUP WHILE EACH .A 0= IF S" More than one default clause in switch statement" SYNTAX THEN NEXT-ONE REPEAT DROP THEN  P" :" MUST
     LIST BEGIN KW K-CASE = KW K-DEFAULT = OR P" }" IS? OR TOK @ 0= OR 0= WHILE STATEMENT OVER LIST+ REPEAT @
     N-CASE N2 OVER LIST+ REPEAT @  R> N-SWITCH NODE  CLOSE-SCOPE ;
 : OUTSIDE-TOO ( name -- node ) \ a function in a block is a var of the function around it, too, from here on, if no let is in the way
@@ -427,8 +438,10 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
   R> R> SWAP >R >R  OVER SCOPE @ R> N-ID NODE 1 SWAP E!  SWAP V-FUNC N-DECL NODE  SCOPE @ 1C + LIST+                      ( name )
   R> %GEN %ASYNC OR AND IF DROP 0 N-EMPTY N1 ELSE OUTSIDE-TOO THEN ;
 : LABEL?  ( -- label|0 ) TOK @ 1 = TOK-NL @ 0= AND KW 0= AND IF TAKE-NAME ELSE 0 THEN ;
+: CLAUSE  ( -- node ) \ of if. A function there is as if it stood in a block
+  KW K-FUNCTION = IN-STRICT? 0= AND IF 2 OPEN-SCOPE STATEMENT LIST TUCK LIST+ @ N-BLOCK N1 E! CLOSE-SCOPE ELSE STATEMENT THEN ;
 : KW-STATEMENT ( k -- node -1 | k 0 )
-  DUP K-IF = IF DROP NEXT-TOK IN-BRACKETS STATEMENT K-ELSE KW? IF STATEMENT ELSE 0 THEN N-IF NODE -1 EXIT THEN
+  DUP K-IF = IF DROP NEXT-TOK IN-BRACKETS CLAUSE K-ELSE KW? IF CLAUSE ELSE 0 THEN N-IF NODE -1 EXIT THEN
   DUP K-FOR = IF DROP NEXT-TOK FOR-NODE -1 EXIT THEN
   DUP K-RETURN = IF DROP FN @ 8 + @ 8 + @ 5 = IF S" Illegal return statement" SYNTAX THEN NEXT-TOK
     P" ;" IS? P" }" IS? OR TOK-NL @ OR TOK @ 0= OR IF 0 ELSE EXPRESSION THEN SEMI N-RETURN N1 -1 EXIT THEN
@@ -472,7 +485,7 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
   DUP 0= IF DROP P" (" MUST PARAMS BLOCK-BODY EXIT THEN
   DUP 1 = IF DROP P" (" MUST PARAMS P" =>" MUST ARROW-BODY EXIT THEN
   DUP 2 = IF DROP TAKE-ID V-PARAM BIND-NAME PARAMETER 1 FN-INFO 24 + ! P" =>" MUST ARROW-BODY EXIT THEN
-  DUP 3 = IF DROP ASSIGN N-RETURN N1 ONE EXIT THEN
+  DUP 3 = IF DROP ASSIGN FN-INFO 20 + @ ?DUP IF OVER NAME-IT THEN N-RETURN N1 ONE EXIT THEN
   DUP 4 = IF DROP DIRECTIVES STATEMENTS ALL-OF TOK @ IF S" this is not expected here" SYNTAX THEN EXIT THEN
   6 = IF BLOCK-BODY THEN ;   ' BODY 'BODY !
 : READ-FUNCTION ( info -- ) \ makes FN, with tree and scopes, for the code generator

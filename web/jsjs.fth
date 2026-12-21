@@ -7,6 +7,7 @@ CODE SETUP J.f = new Float64Array(1); J.i = new Int32Array(J.f.buffer); J.sp = 0
   J.d = (lo, hi) => { J.i[0] = lo; J.i[1] = hi; return J.f[0]; };
   J.is = x => { if (x !== x) x = NaN; J.f[0] = x; } ;
 SETUP
+CODE LTICKS -- performance.now()*1000%4294967296 performance.now()*1000/4294967296 ;       \ TICKS in 64 bits
 CODE JSP@ -- J.sp ;
 CODE JSP! a -- { J.sp=a } ;
 CODE FP@ -- J.fp ;
@@ -47,3 +48,6 @@ CODE RP+ n -- { r+=n; } ;
 : JOUT     ( -- ) 20 RP+ ;             \ that is where it ends
 : IN-ROOM  ( from to -- ) 2DROP ;      \ js86.fth needs these two
 : OUT-ROOM ( -- ) ;
+
+320 CONSTANT NEST#                 \ how deep source may be nested: the host's stack is what ends
+: FP-ON ;

@@ -59,6 +59,8 @@ CODE VCOPY 5A5856518D0C1B57 8D340701D7F3A55F 595E5B ;
 CODE VFILL 565189D98B542408 01FA8B4424108B74 240C85C9740B8902 89720483C2084975 F5595E83C40C5B ;
 \ ( -- n ): rdtsc; shrd eax,edx,6; push ebx; mov ebx,eax
 CODE TICKS 0F310FACD0065389 C3 ;
+\ ( -- lo hi ) the same in 64 bits: rdtsc; shrd eax,edx,6; shr edx,6; push ebx; push eax; mov ebx,edx
+CODE LTICKS 0F310FACD006C1EA 06535089D3 ;
 VARIABLE HZ-IS
 : HZ      ( -- n ) HZ-IS @ ;
 TICKS A MS TICKS SWAP - 64 * HZ-IS !
@@ -78,4 +80,6 @@ VARIABLE OLD-LO   VARIABLE OLD-SPAN
 : IN-ROOM  ( from to -- ) DP-LO @ OLD-LO !  DP-SPAN @ OLD-SPAN !  OVER - DP-SPAN !  DP-LO ! ;
 : OUT-ROOM ( -- ) OLD-LO @ DP-LO !  OLD-SPAN @ DP-SPAN ! ;
 : JIN ;   : JOUT ;                    \ jsjs.fth measures its own stack with these
+7D0 CONSTANT NEST#                 \ how deep source may be nested
+: FP-ON ;
 

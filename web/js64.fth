@@ -13,13 +13,17 @@ HEX
 CODE JSP@ B81FCEF6 4B140356 ;
 \ ( a -- ): add x26,x20,x22; ldr w22,[x23],#4
 CODE JSP! 8B16029A B84046F6 ;
+\ ( -- lo hi ) TICKS in 64 bits: str w22,[x23,#-4]!; mrs x0,cntvct_el0; str w0,[x23,#-4]!; lsr x22,x0,#32
+CODE LTICKS B81FCEF6 D53BE040 B81FCEE0 D360FC16 ;
 \ ( -- a ): str w22,[x23,#-4]!; sub w22,w28,w20
 CODE FP@ B81FCEF6 4B140396 ;
 \ ( a -- ): add x28,x20,x22; ldr w22,[x23],#4
 CODE FP! 8B16029C B84046F6 ;
-\ ( a -- ) also lets this core count with doubles: add x29,x20,x22; ldr w22,[x23],#4; mov x0,#0x300000; msr
-\   cpacr_el1,x0; isb; msr fpcr,xzr
-CODE CTX! 8B16029D B84046F6 D2A00600 D5181040 D5033FDF D51B441F ;
+\ ( a -- ) and the usual rounding: add x29,x20,x22; ldr w22,[x23],#4; msr fpcr,xzr
+CODE CTX! 8B16029D B84046F6 D51B441F ;
+\ lets this core count with doubles; only outside of forth/inside.fth, which has done it: mov x0,#0x300000; msr
+\   cpacr_el1,x0; isb
+CODE FP-ON D2A00600 D5181040 D5033FDF ;
 \ --- values ---
 \ ( a -- v ): add x0,x20,x22; ldp w1,w22,[x0]; str w1,[x23,#-4]!
 CODE V@ 8B160280 29405801 B81FCEE1 ;
@@ -305,4 +309,5 @@ CODE BYTES 28C102E1 8B000280 8B010281 710022D6 54000083 F8408402 F8008422 17FFFF
 : IN-ROOM  ( from to -- ) \ code goes there. bl reaches 128 MB
   DROP ['] F+ - ABS 7000000 > IF S" JS: too far from the dictionary" ERROR THEN ;
 : OUT-ROOM ( -- ) ;
+7D0 CONSTANT NEST#                 \ how deep source may be nested
 
