@@ -7,6 +7,9 @@ h1,h2,h3,h4,h5,h6{font-size:1em;font-weight:400}a{color:inherit;text-decoration:
 button,input,textarea,select{font:inherit;padding:0}button{background:none;color:inherit}img,svg,video,canvas{display:block;max-width:100%}hr{border-top-width:1px}
 .block{display:block}.inline-block{display:inline-block}.inline{display:inline}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}
 .table{display:table}.hidden{display:none}.flex-row{flex-direction:row}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.flex-1{flex:1}.flex-auto{flex:auto}
+.flex-row-reverse{flex-direction:row-reverse}.flex-col-reverse{flex-direction:column-reverse}.inline-grid{display:inline-grid}.col-span-full{grid-column:1/-1}
+.self-start{align-self:flex-start}.self-center{align-self:center}.self-end{align-self:flex-end}.order-first{order:-9999}.order-last{order:9999}
+.place-items-center{place-items:center}.justify-items-center{justify-items:center}.sticky{position:sticky}.top-full{top:100%}.z-10{z-index:10}.z-50{z-index:50}
 .flex-none{flex:none}.grow,.flex-grow{flex-grow:1}.shrink-0,.flex-shrink-0{flex-shrink:0}.items-start{align-items:flex-start}.items-center{align-items:center}
 .items-end{align-items:flex-end}.justify-start{justify-content:flex-start}.justify-center{justify-content:center}.justify-end{justify-content:flex-end}
 .justify-between{justify-content:space-between}.justify-around{justify-content:space-around}.object-cover{object-fit:cover}.object-contain{object-fit:contain}.mx-auto{margin-left:auto;margin-right:auto}.mt-auto{margin-top:auto}
@@ -22,6 +25,9 @@ button,input,textarea,select{font:inherit;padding:0}button{background:none;color
 .whitespace-nowrap{white-space:nowrap}.overflow-hidden,.overflow-x-auto{overflow:hidden}.list-disc{list-style:disc}.list-decimal{list-style:decimal}
 .relative{position:relative}.absolute{position:absolute}.fixed{position:fixed}.sr-only{display:none}.border{border-width:1px}.border-2{border-width:2px}
 .border-t{border-top-width:1px}.border-b{border-bottom-width:1px}.border-l{border-left-width:1px}.border-r{border-right-width:1px}.text-white{color:#fff}
+.rounded-sm{border-radius:.125rem}.rounded{border-radius:.25rem}.rounded-md{border-radius:.375rem}.rounded-lg{border-radius:.5rem}.rounded-xl{border-radius:.75rem}
+.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.shadow,.shadow-sm{box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.shadow-md{box-shadow:0 4px 6px rgba(0,0,0,.1)}.shadow-lg,.shadow-xl{box-shadow:0 10px 15px rgba(0,0,0,.1)}.opacity-50{opacity:.5}.opacity-75{opacity:.75}
 .text-black{color:#000}.bg-white{background:#fff}.bg-black{background:#000}@media (min-width:640px){.sm\:block{display:block}.sm\:inline{display:inline}
 .sm\:flex{display:flex}.sm\:hidden{display:none}.sm\:flex-row{flex-direction:row}}@media (min-width:768px){.md\:block{display:block}.md\:inline{display:inline}
 .md\:flex{display:flex}.md\:hidden{display:none}.md\:flex-row{flex-direction:row}}" ;
@@ -31,6 +37,10 @@ button,input,textarea,select{font:inherit;padding:0}button{background:none;color
 : STEPS3    ( -- a u ) S" .pt-~{padding-top:calc($*.25rem)}.pr-~{padding-right:calc($*.25rem)}.pb-~{padding-bottom:calc($*.25rem)}.pl-~{padding-left:calc($*.25rem)}
 .mt-~{margin-top:calc($*.25rem)}.mr-~{margin-right:calc($*.25rem)}.mb-~{margin-bottom:calc($*.25rem)}.ml-~{margin-left:calc($*.25rem)}" ;
 : STEPS4    ( -- a u ) S" .space-y-~>*+*{margin-top:calc($*.25rem)}.space-x-~>*+*{margin-left:calc($*.25rem)}" ;
+: STEPS5    ( -- a u ) S" .gap-x-~{column-gap:calc($*.25rem)}.gap-y-~{row-gap:calc($*.25rem)}.top-~{top:calc($*.25rem)}.right-~{right:calc($*.25rem)}
+.bottom-~{bottom:calc($*.25rem)}.left-~{left:calc($*.25rem)}.inset-~{inset:calc($*.25rem)}" ;
+: COUNTS1   ( -- a u ) S" .grid-cols-~{grid-template-columns:repeat(~,minmax(0,1fr))}.col-span-~{grid-column:span ~/span ~}.row-span-~{grid-row:span ~/span ~}" ;
+: COUNTS2   ( -- a u ) S" .col-start-~{grid-column-start:~}.order-~{order:~}" ;
 : COLORS-TEXT ( -- a u ) S" .text-~-$00{color:#^}.bg-~-$00{background:#^}.border-~-$00{border-color:#^}" ;
 : HUES     ( -- a u ) \ each from 50, 100, 200 to 900
   S" gray f9fafbf3f4f6e5e7ebd1d5db9ca3af6b72804b55633741511f2937111827
@@ -55,12 +65,14 @@ VARIABLE FILL>   VARIABLE TILDE-A   VARIABLE TILDE-U   VARIABLE DOLLAR-A   VARIA
 : SHADES   ( a -- ) \ ten of 6 digits
   DUP CARET-A ! S" 5" DOLLAR-U ! DOLLAR-A !  S" .text-~-50{color:#^}.bg-~-50{background:#^}.border-~-50{border-color:#^}" FILL-IN
   1 DOLLAR-U !  9 FOR  6 +  A R@ - S" 123456789" DROP + 1- DOLLAR-A !  DUP CARET-A !  COLORS-TEXT FILL-IN NEXT DROP ;
-: EACH-STEP ( xt -- )
-  >R  S" 0 0.5 1 1.5 2 2.5 3 3.5 4 5 6 7 8 10 12 14 16 20 24 32 40 48 64" BEGIN NEXT-WORD DUP WHILE
+: EACH-OF  ( xt a u -- )
+  ROT >R BEGIN NEXT-WORD DUP WHILE
     2DUP TILDE-U ! TILDE-A ! DOLLAR-U ! DOLLAR-A !  R@ EXECUTE FILL-IN REPEAT 2DROP 2DROP R> DROP ;
+: EACH-STEP ( xt -- ) S" 0 0.5 1 1.5 2 2.5 3 3.5 4 5 6 7 8 10 12 14 16 20 24 32 40 48 64" EACH-OF ;
 : UTILITIES ( -- )
   CLASSES-TEXT SHEET
-  ['] STEPS1 EACH-STEP ['] STEPS2 EACH-STEP ['] STEPS3 EACH-STEP ['] STEPS4 EACH-STEP
+  ['] STEPS1 EACH-STEP ['] STEPS2 EACH-STEP ['] STEPS3 EACH-STEP ['] STEPS4 EACH-STEP ['] STEPS5 EACH-STEP
+  ['] COUNTS1 S" 1 2 3 4 5 6 7 8 9 10 11 12" 2DUP >R >R EACH-OF  ['] COUNTS2 R> R> EACH-OF
   HUES BEGIN NEXT-WORD DUP WHILE TILDE-U ! TILDE-A !  NEXT-WORD DROP SHADES REPEAT 2DROP 2DROP ;
 ' UTILITIES 'CLASSES !
 NATIVE-OFF

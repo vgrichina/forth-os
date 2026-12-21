@@ -8,25 +8,29 @@
 \     ' WORD port box PORT                       WORD ( x y box -- r ) answers  x y port ASK  inside; port 4 to 1F
 \     a to n box BOX> ( -- f )                   n bytes from its address a; from to n box >BOX  the other way: only to data
 \     a n box BOX-AT ( -- a' | 0 )               where we see its data. It may be different after each RUN: copy, check, use
-\     box KILL-INSIDE                            ends it, its memory is free     .INSIDE   who there is
+\     ms box LIMIT-INSIDE                        so long may it run for a message; 0: any time
+\     bytes ms box BUDGET-INSIDE                 so much may it print for one, so long may we work for it; 0: any
+\     box KILL-INSIDE                            ends it, its memory is free     .INSIDE   who there is     n INSIDE# ( -- box | 0 )  by number
 \ Inside: ASK, HEAR ( a max -- n ) waits for a message, IDLE gives up the turn, BYE, MEMORY ( -- a n ) for heaps.
 HEX
 LATEST @                           \ most names here are hidden at the end
 
 \ --- the way in and out: all interrupts are off. A box begins with its registers: x0 to x30 from 0, F8 stack, 100 pc,
 \ 108 flags, 110 table and number, 120 fpcr fpsr, 130 what happened and at which address, 140 why it came out,
-\ 180 our x18 to x30, 1E8 our daif fpcr, 1F8 our timer, 200 the vector registers ---
+\ 180 our x18 to x30, 1E8 our daif fpcr, 1F8 our timer, 200 the vector registers, 500 ours, 700 our fpsr ---
 \ ( ticks box -- why ) 0 a request or a fault, 1 the time or an interrupt, 2 3 others, 4: not on this core
 \ mrs x0,vbar_el1; add x1,x20,#VECTORS; cmp x0,x1; b.eq 1f; add x23,x23,#4; mov w22,#4; ret; 1: add x9,x20,x22;
 \ ldr w10,[x23],#4; mrs x11,daif; msr daifset,#15; stp x18..x29,[x9,#180]..; str x30,[x9,#1E0]; mrs x12,fpcr;
 \ stp x11,x12,[x9,#1E8]; mrs x13,cntv_cval; str x13,[x9,#1F8]; mrs x14,cntvct; add x14,x14,x10; cmp x14,x13;
-\ csel x14,x14,x13,lo; msr cntv_cval,x14; mov sp,x9; x0,x1 from 0F8: msr sp_el0,x0; msr elr_el1,x1; 108: msr spsr_el1,x0;
+\ csel x14,x14,x13,lo; msr cntv_cval,x14; add x0,x9,#500; st1 v0 to v31;
+\ mrs x1,fpsr; str x1,[x9,#700]; mov sp,x9; x0,x1 from 0F8: msr sp_el0,x0; msr elr_el1,x1; 108: msr spsr_el1,x0;
 \ 120: msr fpcr,x0; msr fpsr,x1; add x0,sp,#200; ld1 v0 to v31; msr tpidr_el0,xzr; msr tpidrro_el0,xzr; ldp x0,x1,[sp];
 \ msr tpidr_el1,x0; ldp x2..x29,[sp,#10]..; ldr x30,[sp,#F0]; ldr x0,[sp,#110]; dsb sy; b GO in the page of the vectors
 CODE RUN
   D538C000 91442E81 EB01001F 54000080 910012F7 52800096 D65F03C0 8B160289 B84046EA D53B422B D5034FDF A9184D32
   A9195534 A91A5D36 A91B6538 A91C6D3A A91D753C F900F13E D53B440C A91EB12B D53BE34D F900FD2D D53BE04E 8B0A01CE
-  EB0D01DF 9A8D31CE D51BE34E 9100013F A94F87E0 D5184100 D5184021 F94087E0 D5184000 A95207E0 D51B4400 D51B4421
+  EB0D01DF 9A8D31CE D51BE34E
+  91140120 4C9F2C00 4C9F2C04 4C9F2C08 4C9F2C0C 4C9F2C10 4C9F2C14 4C9F2C18 4C9F2C1C D53B4421 F9038121 9100013F A94F87E0 D5184100 D5184021 F94087E0 D5184000 A95207E0 D51B4400 D51B4421
   910803E0 4CDF2C00 4CDF2C04 4CDF2C08 4CDF2C0C 4CDF2C10 4CDF2C14 4CDF2C18 4CDF2C1C D51BD05F D51BD07F A94007E0
   D518D080 A9410FE2 A94217E4 A9431FE6 A94427E8 A9452FEA A94637EC A9473FEE A94847F0 A9494FF2 A94A57F4 A94B5FF6
   A94C67F8 A94D6FFA A94E77FC F9407BFE F9408BE0 D5033F9F 14000000 ;
@@ -37,13 +41,14 @@ CODE GO D5182000 D5033FDF D538D080 D69F03E0 ;
 CODE CAME D518D080 F0000780 D5182000 D5033FDF F90007E1 52800001 14000000 ;
 \ str x1,[sp,#140]; mrs x1,tpidr_el1; str x1,[sp]; stp x2..x29; str x30; sp_el0, elr_el1 to F8; spsr_el1: its flags only,
 \ and 240; fpcr, fpsr to 120; esr_el1, far_el1 to 130; add x0,sp,#200; st1 v0 to v31; mov x9,sp; ldp x18..x30, x11, x12, x13;
-\ msr cntv_cval,x13; msr fpcr,x12; ldr w22,[x9,#140]; add x0,x20,#VECTORS; mov sp,x0; msr daif,x11; isb
+\ msr cntv_cval,x13; msr fpcr,x12; add x0,x9,#500; ld1 v0 to v31; ldr x1,[x9,#700]; msr fpsr,x1; ldr w22,[x9,#140]; add x0,x20,#VECTORS; mov sp,x0; msr daif,x11; isb
 CODE OUT
   F900A3E1 D538D081 F90003E1 A9010FE2 A90217E4 A9031FE6 A90427E8 A9052FEA A90637EC A9073FEE A90847F0 A9094FF2
   A90A57F4 A90B5FF6 A90C67F8 A90D6FFA A90E77FC F9007BFE D5384100 D5384021 A90F87E0 D5384000 92640C00 D2804801
   AA010000 F90087E0 D53B4400 D53B4421 A91207E0 D5385200 D5386001 A91307E0 910803E0 4C9F2C00 4C9F2C04 4C9F2C08
   4C9F2C0C 4C9F2C10 4C9F2C14 4C9F2C18 4C9F2C1C 910003E9 A9584D32 A9595534 A95A5D36 A95B6538 A95C6D3A A95D753C
-  F940F13E A95EB12B F940FD2D D51BE34D D51B440C B9414136 91442E80 9100001F D51B422B D5033FDF ;
+  F940F13E A95EB12B F940FD2D D51BE34D D51B440C
+  91140120 4CDF2C00 4CDF2C04 4CDF2C08 4CDF2C0C 4CDF2C10 4CDF2C14 4CDF2C18 4CDF2C1C F9438121 D51B4421 B9414136 91442E80 9100001F D51B422B D5033FDF ;
 \ What EL0 may do, for good: cpacr_el1 300000 floating point; cntkctl_el1 2 read the counter; pmuserenr_el0 0 no cycle counters;
 \ mdscr_el1 1000 no debug channel; sctlr_el1 without 405C200: no daif, dc zva, ctr_el0, wfi, wfe, dc and ic
 CODE EL0-MAY D2A00600 D5181040 D2800040 D518E100 D51B9E1F D2820000 D5100240 D5381000 52984001 72A080A1 8A210000 D5181000
@@ -52,17 +57,19 @@ CODE EL0-MAY D2A00600 D5181040 D2800040 D518E100 D51B9E1F D2820000 D5100240 D538
 CODE NEW-PAGES D3503EC0 D5033F9F D5088340 D5033B9F D5033FDF B84046F6 ;
 \ ( a n -- ) ldr w0,[x23],#4; add x0,x20,x0; 1: stp xzr,xzr,[x0] four times; add x0,x0,#64; subs w22,w22,#64; b.hi 1b; ldr w22,[x23],#4
 CODE ZEROS B84046E0 8B000280 A9007C1F A9017C1F A9027C1F A9037C1F 91010000 710102D6 54FFFF48 B84046F6 ;
-\ ( from to n -- ) ldp w1,w0,[x23],#8; add x0,x20,x0; add x1,x20,x1; 1: subs w2,w22,#32; b.lo 2f; ldp q0,q1,[x0],#32;
-\ stp q0,q1,[x1],#32; mov w22,w2; b 1b; 2: cbz w22,3f; ldrb w2,[x0],#1; strb w2,[x1],#1; sub w22,w22,#1; b 2b; 3: ldr w22,[x23],#4
-CODE COPIES 28C102E1 8B000280 8B010281 710082C2 540000A3 ACC10400 AC810420 2A0203F6 17FFFFFB 340000B6 38401402 38001422 510006D6
+\ ( from to n -- ) ldp w1,w0,[x23],#8; add x0,x20,x0; add x1,x20,x1; 1: subs w2,w22,#32; b.lo 2f; ldp x3,x4,[x0],#16;
+\ ldp x5,x6,[x0],#16; stp x3,x4,[x1],#16; stp x5,x6,[x1],#16; mov w22,w2; b 1b; 2: cbz w22,3f; ldrb w2,[x0],#1; strb w2,[x1],#1; sub w22,w22,#1; b 2b; 3: ldr w22,[x23],#4
+CODE COPIES 28C102E1 8B000280 8B010281 710082C2 540000E3 A8C11003 A8C11805 A8811023 A8811825 2A0203F6
+  17FFFFF9 340000B6 38401402 38001422 510006D6
   17FFFFFC B84046F6 ;
 : B-TO     ( to from -- ) SWAP OVER - 2 RSHIFT 3FFFFFF AND 14000000 OR SWAP ! ;
 VECTORS 600 + CONSTANT GO-AT
-: WAYS     ( -- ) \ vectors 8 to 11 are for EL0. INTERRUPTS of trap.fth puts others there
-  ['] GO 4 + GO-AT 10 MOVE  GO-AT RUN-B B-TO  RUN-B DUP 4 + SYNC
+: SET-WAYS ( -- ) \ vectors 8 to 11 are for EL0. INTERRUPTS of trap.fth puts others there. GO is last: it says that all is done
+  GO-AT RUN-B B-TO  RUN-B DUP 4 + SYNC
   4 FOR ['] CAME 4 +  R@ 7 + 80 * VECTORS +  DUP >R 1C MOVE
     R> R@ 1- 5 LSHIFT 52800001 OR OVER 14 + !  ['] OUT 4 + SWAP 18 + B-TO NEXT
-  VECTORS DUP 800 + SYNC  EL0-MAY ;
+  EL0-MAY  ['] GO 4 + GO-AT 10 MOVE  VECTORS DUP 800 + SYNC ;
+: WAYS     ( -- ) ['] SET-WAYS SAFELY ;
 
 \ --- a box: its registers, then ---
 : I#       ( box -- a ) 400 + ;    \ its number, 1 to 8, which is also that of its pages in the TLB
@@ -74,11 +81,13 @@ VECTORS 600 + CONSTANT GO-AT
 : I-IN     ( box -- a ) 418 + ;    \ RUN-INSIDE is at work with it
 : I-EAR    ( box -- a ) 41C + ;    \ where the next message goes, and in 420 how much may
 : I-LEFT   ( box -- a ) 424 + ;    \ ticks until RUN-INSIDE comes back
-: I-BUSY   ( box -- a ) 428 + ;    \ ticks since the last message
+: I-BUSY   ( box -- a ) 428 + ;    \ ticks since the last message, its own and ours for it
 : I-LIMIT  ( box -- a ) 42C + ;    \ and how many it may have, 0: any
 : I-TURNS  ( box -- a ) 430 + ;    \ pages turned, and in 434 pages it has
 : I-TASK   ( box -- a ) 438 + ;
 : I-NAME   ( box -- a ) 43C + ;    \ with its length, 1F at most
+: I-WORK   ( box -- a ) 460 + ;    \ ticks we have worked for it since the last message, in 464 how many may be
+: I-SAID   ( box -- a ) 468 + ;    \ bytes it has printed since then, in 46C how many may be; 470 when it came out
 : I-PORTS  ( box -- a ) 480 + ;    \ 20 words
 CREATE BOXES 24 ALLOT  BOXES 24 ERASE        \ by number
 VARIABLE THE-MOULD   0 THE-MOULD !           \ nobody may tell it anything, as the others are its copies
@@ -150,30 +159,43 @@ VARIABLE LO   VARIABLE HI   VARIABLE NEW     \ NEW: the new one
 : GIVE-BACK ( box -- ) DUP I# @  0 OVER 4 * BOXES + !  NEW-PAGES  0 SWAP I# ! ;  \ who gets a page finds zeros
 
 \ --- what it asks: ( x y box -- r ) ---
-: SAYS     ( a n -- ) FOR COUNT DUP 20 7F WITHIN OVER 8 E WITHIN OR 0= IF DROP 2E THEN EMIT NEXT DROP ;
-: SAID     >R 1000 MIN SWAP OVER R> READ-AT ?DUP IF SWAP SAYS 0 ELSE DROP -1 THEN ;
+: ITS-NAME ( box -- a u ) I-NAME COUNT ;
+\ What a task's inside prints has its name before each line and each request, so that it cannot look like us
+: MARK     ( box -- ) DUP I-TASK @ IF ITS-NAME TYPE ." | " ELSE DROP THEN ;
+: SAYS     ( a n box -- )
+  DUP MARK ROT ROT FOR COUNT DUP D = IF DROP ELSE                                       ( box a c )
+    DUP A = IF DROP CR R@ 1 > IF OVER MARK THEN ELSE DUP 20 7F WITHIN 0= IF DROP 2E THEN EMIT THEN THEN NEXT 2DROP ;
+: SAID     >R 100 MIN  DUP 0 MAX R@ I-SAID +!  SWAP OVER R@ READ-AT ?DUP IF SWAP R> SAYS 0 ELSE R> 2DROP -1 THEN ;
 : ENDS     NIP SWAP OVER I-EAR !  2 SWAP I-STATE !  0 ;
-: HEARS    >R  R@ 420 + !  R@ I-EAR !  1 R@ I-STATE !  0 R> I-BUSY !  0 ;
+: HEARS    >R  R@ 420 + !  R@ I-EAR !  1 R@ I-STATE !  0 R@ I-BUSY !  0 R@ I-WORK !  0 R> I-SAID !  0 ;
 : GIVES-UP NIP NIP 0 SWAP I-LEFT !  0 ;
 CREATE FIRST-PORTS ' ENDS , ' HEARS , ' GIVES-UP , ' SAID ,
 : ASKS     ( box -- )
   >R  R@ 40 + @ DUP 20 U< IF 4 * DUP 10 U< IF FIRST-PORTS ELSE R@ I-PORTS THEN + @ ELSE DROP 0 THEN
   ?DUP IF R@ @ R@ 8 + @ ROT  -1 R@ !  R@ SWAP EXECUTE ELSE -1 THEN  R@ !  0 R> 4 + ! ;
-: DIES     ( why box -- ) 3 OVER I-STATE !  I-EAR ! ;            \ why: 0 a fault, 1 the time, 2 the memory broke
+: DIES     ( why box -- ) 3 OVER I-STATE !  I-EAR ! ;            \ why: 0 a fault, else see .DEATH
+: PAST?    ( n limit -- f ) ?DUP IF SWAP U< ELSE DROP 0 THEN ;
+VARIABLE QUIET                     \ since when no inside runs
+: MAY-RUN  ( box -- ticks ) \ to the end of its turn, or of its limit
+  DUP I-LEFT @  OVER I-LIMIT @ ?DUP IF ROT I-BUSY @ - 1 MAX MIN ELSE NIP THEN ;
+: SPENT    ( box -- )
+  DUP I-STATE @ IF DROP EXIT THEN  DUP I-BUSY @ OVER I-LIMIT @ PAST? IF 1 OVER DIES THEN
+  DUP I-WORK @ OVER 464 + @ PAST? IF 3 OVER DIES THEN  DUP I-SAID @ OVER 46C + @ PAST? IF 4 OVER DIES THEN DROP ;
 : ONCE     ( box -- )
-  >R  TICKS  DUP R@ I-LEFT @ R@ RUN  SWAP TICKS SWAP - R@ I-BUSY +!                      ( when why )
+  >R  TICKS  DUP R@ MAY-RUN R@ RUN  SWAP DROP TICKS DUP QUIET ! R@ 470 + !                          ( when why )
   DUP 0= IF R@ 130 + @ 1A RSHIFT 15 = IF R@ ASKS ELSE R@ I-FAULT 0= IF 0 R@ DIES THEN THEN THEN
   DUP 3 = IF 2 R@ DIES THEN  4 = IF S" insides run on core 0 only" ERROR THEN
-  R@ I-LIMIT @ ?DUP IF R@ I-BUSY @ U<  R@ I-STATE @ 0= AND IF 1 R@ DIES THEN THEN
-  TICKS - R> I-LEFT +! ;                       \ our answers are part of its turn, or it could print for ever
+  TICKS DUP R@ 470 + @ - R@ I-WORK +!  - DUP R@ I-LEFT +!       \ our answers are part of its turn and its time
+  R@ I-STATE @ 1 = IF DROP ELSE NEGATE R@ I-BUSY +! THEN  R> SPENT ;
 : GOES     ( box -- ) BEGIN DUP I-STATE @ 0=  OVER I-LEFT @ 0 > AND WHILE DUP ONCE REPEAT DROP ;
-: MS>      ( ms -- ticks ) 0 MAX 10000 MIN HZ 3E8 / * ;
+: MS>      ( ms -- ticks ) HZ 3E8 / 7FFFFFFF OVER / ROT MIN 0 MAX * ;
 : RUN-INSIDE ( ms box -- state )
   DUP BOX? 0= IF 2DROP 4 EXIT THEN  DUP I-IN @ IF 2DROP 0 EXIT THEN        \ another task runs it
   GO-AT @ ['] GO 4 + @ = 0= IF WAYS THEN
-  >R  MS> R@ I-LEFT !  1 R@ I-IN !  R@ ['] GOES CATCH DUP IF NIP THEN  0 R@ I-IN !
+  >R  MS> R@ I-LEFT !  1 R@ I-IN !  R@ ['] GOES CATCH DUP IF NIP  R@ I-STATE @ 2 U< IF 5 R@ DIES THEN THEN  0 R@ I-IN !     \ half done: no more
   R@ I-STATE @ DUP 4 = IF R@ GIVE-BACK THEN  R> DROP SWAP THROW ;
 : LIMIT-INSIDE ( ms box -- ) SWAP MS> SWAP I-LIMIT ! ;
+: BUDGET-INSIDE ( bytes ms box -- ) >R MS> R@ 464 + !  R> 46C + ! ;
 : PORT     ( xt n box -- ) I-PORTS SWAP 1F AND 4 * + ! ;
 : TELL-INSIDE ( a u box -- f )
   DUP THE-MOULD @ = IF 2DROP DROP 0 EXIT THEN
@@ -218,6 +240,9 @@ S" NATIVE-ON" FIND !
 ~ CONSTANT TEXT#   CONSTANT TEXT
 
 \ --- the mould ---
+\ ( .. xt -- .. ) No Ctrl-C half way, and if it comes to nothing, neither is a new box left
+: WHOLE    0 NEW !  ['] SAFELY CATCH ?DUP IF NEW @ DUP BOX? OVER THE-MOULD @ = 0= AND IF DUP GIVE-BACK THEN DROP THROW THEN ;
+: INSIDE#  ( n -- box | 0 ) DUP 1 9 WITHIN IF 4 * BOXES + @ ELSE DROP 0 THEN ;         \ by its number, see .INSIDE
 VARIABLE T   VARIABLE T#   VARIABLE AT
 : CUT      ( a n text u -- a n' ) \ before that text
   T# ! T !  OVER + OVER BEGIN 2DUP = 0= WHILE DUP T @ T# @ SAME? 0= WHILE 1+ REPEAT THEN  NIP OVER - ;
@@ -241,7 +266,8 @@ VARIABLE T   VARIABLE T#   VARIABLE AT
   ORIGIN F30 - DUP R@ C8 + !  R@ 100 + !  ORIGIN F00 - R@ F0 + !  ORIGIN 118000 + R@ F8 + !  240 R> 108 + ! ;
 : END!     ( box -- ) 110000 4 NEW @ BOX-AT  SWAP I-END @ SWAP ! ;    \ where its memory ends, for MEMORY
 : .DEATH   ( box -- )
-  DUP I-EAR @ IF DROP ." its time is over " EXIT THEN
+  DUP I-EAR @ ?DUP IF NIP DUP 1 = IF ." its time is over " THEN DUP 2 = IF ." the memory gave an error " THEN
+    DUP 3 = IF ." it made us work too long " THEN DUP 4 = IF ." it printed too much " THEN 5 = IF ." we were stopped " THEN EXIT THEN
   >R  R@ 130 + @ 1A RSHIFT DUP 20 = OVER 24 = OR IF
     20 = IF ." jump to " ELSE R@ 130 + @ 40 AND IF ." write to " ELSE ." read of " THEN THEN
     R@ 13C + @ ?DUP IF U. THEN R@ 138 + @ PHYS
@@ -249,7 +275,7 @@ VARIABLE T   VARIABLE T#   VARIABLE AT
 : TEXT-PAGES ( low high -- ) ROM C RSHIFT FOR
     OVER DUP IF R@ C LSHIFT ORIGIN + OR THEN  OVER R@ C LSHIFT MADE NEXT 2DROP ;
 : BAKED?   ( box -- f ) BEGIN 64 OVER RUN-INSIDE ?DUP 0= WHILE REPEAT NIP 1 = ;          \ no PAUSE: there is one NEW
-: MOULD    ( -- box | 0 ) \ made when it is first asked for
+: NEW-MOULD ( -- box | 0 )
   THE-MOULD @ ?DUP IF EXIT THEN  1000000 NEW-BOX ?DUP 0= IF 0 EXIT THEN >R
   POOL0 @ CORE-OF  POOL0 @ ORIGIN + WRITES OR NOT-RUN 0 MADE
   ORIGIN 1000 - RUNS OR IT-ONLY -1000 MADE  VECTORS ORIGIN + WAY OR WE-ONLY VECTORS MADE
@@ -258,6 +284,7 @@ VARIABLE T   VARIABLE T#   VARIABLE AT
   4E20 R@ LIMIT-INSIDE  R@ BAKED? IF
     0 0 TEXT-PAGES  RUNS NOT-RUN 0 R@ TURN DROP  0 R@ I-LIMIT !  R> DUP THE-MOULD ! EXIT THEN
   ." The mould: " R@ .DEATH CR R> GIVE-BACK 0 ;
+: MOULD    ( -- box | 0 ) ['] NEW-MOULD WHOLE ;        \ made when it is first asked for
 
 \ --- copies ---
 VARIABLE OLD                       \ the old one
@@ -265,7 +292,7 @@ VARIABLE OLD                       \ the old one
   >R  R@ OLD @ OURS R@ NEW @ OURS 1000 COPIES  1 NEW @ 434 + +!
   R@ NEW @ OURS ORIGIN + OVER @ FFF AND OR  SWAP 4 + @  R@ MADE
   R@ NEW @ ENTRY @ FFF AND RUNS = IF R@ NEW @ OURS DUP 1000 + SYNC THEN R> DROP ;
-: LARGER-INSIDE ( n box -- box' | 0 )
+: LARGER   ( n box -- box' | 0 )
   DUP BOX? 0= IF 2DROP 0 EXIT THEN  DUP I-STATE @ 1 > OVER I-IN @ OR IF 2DROP 0 EXIT THEN
   DUP OLD !  I-END @ MAX NEW-BOX DUP 0= IF EXIT THEN DROP
   -1000 BEGIN DUP OLD @ ENTRY DUP @ ?DUP IF                                               ( offset entry low )
@@ -273,13 +300,15 @@ VARIABLE OLD                       \ the old one
     ELSE DROP THEN  1000 + DUP OLD @ I-END @ = UNTIL DROP
   OLD @ NEW @ 110 MOVE  OLD @ 120 + NEW @ 120 + 10 MOVE  OLD @ 200 + NEW @ 200 + 200 MOVE        \ its registers
   OLD @ I-STATE @ NEW @ I-STATE !  OLD @ I-EAR NEW @ I-EAR 8 MOVE  NEW @ DUP END! ;
+: LARGER-INSIDE ( n box -- box' | 0 ) ['] LARGER WHOLE ;
 : COPY-INSIDE ( box -- box' | 0 ) 0 SWAP LARGER-INSIDE ;
 
 \ --- a task for each, see tasks.fth ---
 VARIABLE NEW-ONE
-: ITS-NAME ( box -- a u ) I-NAME COUNT ;
+: OTHERS   ( -- ) \ have a millisecond after each turn of an inside. A line typed over USB needs 2000 PAUSEs: else they last 4 ms each
+  BEGIN PAUSE TICKS QUIET @ - HZ 3E8 / U< 0= UNTIL ;
 : KEEPS    ( box -- ) \ port 0 of PORT hears how it ended: ( state code box -- r )
-  BEGIN 4 OVER RUN-INSIDE DUP 2 U< WHILE DROP PAUSE REPEAT                               ( box state )
+  BEGIN 4 OVER RUN-INSIDE DUP 2 U< WHILE DROP OTHERS REPEAT                              ( box state )
   DUP 4 = IF 2DROP EXIT THEN
   DUP 3 = IF CR ." Inside " OVER ITS-NAME TYPE ." : " OVER .DEATH CR THEN
   OVER I-PORTS @ ?DUP IF >R OVER I-EAR @ ROT R> EXECUTE THEN DROP ;
@@ -298,12 +327,17 @@ VARIABLE NEW-ONE
 : PHONE'S  ( blocks -- ) \ physical 22000000 to 2A000000, where no driver is, see DESIGN.md. Nobody may run it but EL0
   >R  ORIGIN -200000 AND 22000000 +  705 OVER 40 R> EXECUTE
   40 FOR 600000 OVER 15 RSHIFT R@ 1- + 1FF AND 8 * 1FF004 + ! NEXT  0 NEW-PAGES  PHYS 8000000 POOL ;
-\ The board of the emulator has 128 MB: the last 94 of them, once MOULD is asked for
-: INSIDE-POOL ( -- ) S" BLOCKS" FIND ?DUP IF 4 + @ PHONE'S ELSE 1F7F000 5E00000 POOL THEN  WAYS ;   INSIDE-POOL
+\ The board of the emulator: its last 128 MB, but only what is behind the browser's house, see ROOMS. If it has 256 or more,
+\ its device tree is at 48000000, with a node memory@40000000 that has a cell 40000000 and, 8 bytes on, the size: high byte first
+: RAM#     ( -- n )
+  7F7F000  3F7F000 @ EDFE0DD0 = IF DROP 8000000 EXIT THEN  DUP @ EDFE0DD0 = 0= IF DROP 8000000 EXIT THEN
+  BEGIN 4 + DUP @ 34407972 = UNTIL  BEGIN 4 + DUP @ 40 = UNTIL  8 + DUP C@ 18 LSHIFT SWAP 1+ C@ 10 LSHIFT OR ;
+: BOARD'S  ( -- ) 40000000 PHYS RAM# +  DUP 8000000 - 4800000 MAX  SWAP OVER - POOL ;
+: INSIDE-POOL ( -- ) S" BLOCKS" FIND ?DUP IF 4 + @ PHONE'S ELSE BOARD'S THEN  WAYS ;   INSIDE-POOL
 
-\ What stays visible, as ONLY in source.fth does it
+\ What stays visible, in the order of its making, as ONLY in source.fth does it
 : SHOWN    ( from "names ;" -- )
   BEGIN PARSE-NAME 2DUP 1 = SWAP C@ 3B = AND 0= WHILE FIND ?DUP 0= IF ERROR THEN SWAP OVER ! REPEAT 2DROP LATEST !
   S" SEEN" FIND ?DUP IF 4 + @ EXECUTE -1 SWAP ! THEN ;        \ the table of the phone's faster FIND has them all
-SHOWN I-STATE BOX? BOX-AT BOX> >BOX RUN-INSIDE LIMIT-INSIDE PORT TELL-INSIDE KILL-INSIDE MOULD LARGER-INSIDE COPY-INSIDE
-  START-INSIDE .INSIDE ;
+SHOWN I-STATE BOX? BOX-AT BOX> >BOX RUN-INSIDE LIMIT-INSIDE BUDGET-INSIDE PORT TELL-INSIDE KILL-INSIDE INSIDE# MOULD LARGER-INSIDE
+  COPY-INSIDE START-INSIDE .INSIDE ;

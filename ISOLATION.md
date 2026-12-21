@@ -54,8 +54,18 @@ inside puts in its table: `( x y box -- r )`. Only what a port allows can happen
 check the range and refuse the dictionary for writing. What lies there is hostile and may be different after the next RUN: copy, check, use.
 Time comes from the CPU's counter without a request.
 
+**Rule: every new port is reviewed by itself**, by somebody who did not write it, before a page can reach it. The review asks: what does it believe that
+comes from inside (numbers, ranges, handles, text, and twice reading the same memory)? What can be called in the middle of it, if it says PAUSE? How long can it take,
+and how often can it be asked? All the time a port takes is counted for the inside, against its turn and its limit, so ports need no clock of their own,
+but a single call must be short or say PAUSE, as nobody else has a turn before it returns.
+
 **Time**: before RUN the timer is set to the end of the slice, 4 ms if nothing else is said, and back afterwards, so the prompt,
-USB and TICK go on as before whatever the inside does. A limit ends one that does not wait for messages for too long.
+USB and TICK go on as before whatever the inside does. A limit ends one that does not wait for messages for too long; faults, printing
+and ports count, too. BUDGET-INSIDE limits our work and its printing apart from that. Between two turns of insides all
+others have a millisecond, however many insides there are, so that the browser and the prompt over USB, which poll, go on. This leaves the insides at most four fifths of the core.
+
+**What it prints** comes out as text without control characters, 100h of them a request. If it has a task, each line begins with its name and `|`, so it cannot
+pass for a prompt or a message of ours.
 
 **What is inside:** JS engine, DOM tree, canvas in 2D. Next HTML, CSS and pictures, which read hostile bytes too: a decoder is a good first
 user, as it needs one message in and a bitmap out. **Outside:** network, TLS, keys, Wi-Fi, storage, screen, other pages, GPU.
@@ -67,7 +77,7 @@ user, as it needs one message in and a bitmap out. **Outside:** network, TLS, ke
 | SYNC: `ic iallu` is not allowed | does nothing: turning the page does it. Code of CODE words goes to pages of their own |
 | VBAR!, MMU, NEW-MAP, EI, DI, COUNTDOWN | a fault, nobody calls them |
 | TICKS, HZ: the counter | allowed by CNTKCTL_EL1; the timer's registers are not |
-| floating point | allowed; its registers are saved and loaded, so nothing of our crypto stays in them |
+| floating point | allowed; its 32 registers are loaded before and ours after, so nothing of our crypto is seen, and ours are as before |
 | `dc`, `ic`, `wfe`, DAIF, CTR_EL0, CPU cycle counters, debug channel | trapped: SCTLR_EL1, PMUSERENR_EL0, MDSCR_EL1 |
 | REPLACE, FAST in the core | only while the mould boots; later a fault |
 | TICK, Ctrl-C | no interrupts inside; stop it from outside |
@@ -102,6 +112,44 @@ origin. `START-INSIDE` is not there on both; whoever runs scripts of the real we
 - Rowhammer, faults of the chip, the secure firmware, bugs in RUN itself: some 100 instructions, to be read by a second pair of eyes.
 - EL1 itself is as before: a bug in our own code outside can still do everything.
 
+## An inside on another core (not built)
+
+Now an inside and the browser share core 0 in slices of 4 ms. For both at once there are two ways:
+
+**First a small core, 1 to 3.** They are Cortex-A53 like core 0, smp.fth starts them already, and they open nothing new. It takes:
+
+- RUN there as a job of cores.fth, from its own page of vectors, with its own stack. That page is in both tables, as 10B000 is. CAME, OUT and
+  the check of VBAR use the core's own instead of VECTORS.
+- The timer interrupt of that core, or no slices at all: core 0 ends an inside with the signal that cores.fth has.
+- Two halves of RUN-INSIDE. The other core runs the inside, turns pages and gives new ones: that touches only the box, which belongs to one core
+  at a time. On a request it stops and notes that; the keeper on core 0 sees it, answers, and starts it again. So ports, console and
+  allocation stay on core 0, as they may not be used in a job, and an inside never runs while it is answered. BOX> and the others stay as they are.
+- A request then costs two signals between cores, and the wait until the keeper has its turn: PAINT should be one request a picture, not one a box.
+- SYNC tells only its own core, with `ic iallu`. TO-RUN needs the form for all cores, `ic ialluis`, if an inside changes cores.
+
+**Then a big one, 4 or 5**, Cortex-A57: perhaps 2 to 4 times faster for one thread, a guess until it runs. In addition:
+
+- Its rail, clock and second level cache. smp.fth has the steps from Google's kernel, but they have never run. They start it at 600 MHz; more needs the
+  kernel's steps for voltage and clock together, within stock values, and a brake by heat that slows down instead of stopping.
+- Coherence between the two groups of cores: SMPEN and the interconnect, which our entry code does not set or check.
+- The kernel's list of errata for the A57 in that chip.
+
+**What Spectre opens on an A57** (from ARM's papers as remembered; to be read again before anything is built):
+
+| variant | what it could reach | what helps |
+|---|---|---|
+| 1, wrong guess of a condition | in the inside: all of its own memory, so what the engine hides from the script. Ours: only through code of ours on that core that takes its numbers | our answers stay on core 0; one inside for each origin, never two sites in one |
+| 2, trained jumps | the code around RUN and for faults on that core, and the next inside there | keep that code short and without indirect jumps (threaded Forth is made of them: so machine code); empty the predictor when insides change. ARM does it in the firmware; whether this phone's can is not known |
+| 3a, system registers | addresses such as TTBR0 and VBAR | no secret is ever in one |
+| 4, a load before an older store | old data at an address just written, so also in a page just zeroed | `dsb` before each return to EL0, as RUN has; a bit in CPUACTLR turns it off, if the firmware lets us write it |
+
+Meltdown (3) is not in the A57. Even then passwords and keys are in no table that the core uses in EL0, but **in EL1 the big core has our whole table**, and there
+2 could reach them. A table with only what RUN, faults and the box need, for EL1 on that core, closes this: it should be part of the work, not an extra.
+The groups have separate second level caches and there is no third, so watching core 0 through the cache is harder than now. The exact clock makes all of it easier:
+it can be closed for EL0 (CNTKCTL_EL1), and the engine can give a coarse time.
+
+So: build the small core first, measure JavaScript there, and take a big one only if that is too slow, with a table of its own and one origin at a time on it.
+
 ## State
 
     MOULD COPY-INSIDE                       a new one. All words are at the start of forth/inside.fth
@@ -111,12 +159,14 @@ origin. `START-INSIDE` is not there on both; whoever runs scripts of the real we
     ' PAINTS 4 box PORT                     then  a n 4 ASK  inside calls PAINTS ( a n box -- r ) here
     box S" page" START-INSIDE               the task. ' GONE 0 box PORT: GONE ( state code box -- r ) hears of its end
 
-Pool: physical 22000000 to 2A000000 on the phone, 128 MB. At most 8 with the mould, which is 16 MB as its copies are, so 7 copies, or fewer that are larger.
+Pool: physical 22000000 to 2A000000 on the phone, 128 MB. On the board of the emulator its last 128 MB, but only what is behind the browser's house at
+4000000: with -m 512 all of it, with the 128 MB it has without -m the mould and 3 copies. At most 8 with the mould, which is 16 MB as its copies are, so 7 copies, or fewer that are larger.
 
 Tested on the board of the emulator (Cortex-A53) and with the phone's system there, on an emulated A53 and on a Mac's CPU:
 reads, writes and jumps to our words, stacks, vectors, page tables, devices, the VM, the core and above 4 GB; 27 instructions that only
 we may use; full stacks; its page table entry by entry; code that runs data or writes to itself; endless loops, also of one instruction, and
-endless printing; sizes and addresses for BOX> >BOX BOX-AT that lie; 512 copies made and given back; old data of the one before; three tasks at once, with
+endless printing; sizes and addresses for BOX> >BOX BOX-AT that lie, also against a model with wide numbers; each entry of its table, all 64 bits, by a second list; all registers
+over the way in and out, its and ours; 262144 system instructions (but on the Mac's CPU); 512 programs of random numbers; Ctrl-C and errors half way; 512 copies made and given back; old data of the one before; three tasks at once, with
 the prompt answering. Each time only the inside dies, and a note says of what.
 
 | costs | A53, emulated | Mac's CPU |

@@ -86,16 +86,17 @@ VARIABLE LEFTMOST   VARIABLE COLS   VARIABLE SPARE              \ the last: 1/10
   0 COLS ! BEGIN FF AND DUP WHILE 1 COLS +! 2* REPEAT DROP ;
 : PC-WIDTH  ( c -- n ) COLUMNS COLS @ 8 LSHIFT SPARE @ + ;      \ in 1/100 of a column
 \ Columns are narrower than rows are high: an em is 10 of them, or E rows
+: BOXED?    ( -- f ) \ UC is what no font here has, as little pictures and Chinese: there will be an empty box, as wide as high
+  UC @ DUP 3F = IF DROP 0 EXIT THEN  DUP LONGER IF 2DROP 0 EXIT THEN  TO-PC 3F = ;
 : PC-ADVANCE ( -- w )
+  BOXED? IF EM @ EXIT THEN
   UC @ LONGER ?DUP IF 0 SWAP FOR >R COUNT PC-WIDTH R> + NEXT NIP ELSE UC @ TO-PC DUP IF PC-WIDTH THEN THEN
   EM @ * 800 + C RSHIFT ;
 
 : ADVANCE   ( unicode face size -- w )
   KEY-OF DUP SLOT-OF 8 * WIDTHS-AT +  2DUP @ = IF NIP 4 + @ EXIT THEN  SWAP OVER !
   SMEARED? DROP  F-MAP @ IF UC @ GLYPH# ELSE 0 THEN ?DUP IF TT-WIDTH ELSE PC-ADVANCE THEN  DUP ROT 4 + ! ;
-: NO-GLYPH? ( c -- f ) \ a symbol that no font here has: better nothing than a question mark. Little pictures, arrows, stars
-  DUP FE00 FE10 WITHIN OVER 1F000 1FC00 WITHIN OR IF DROP -1 EXIT THEN  DUP 2190 2C00 WITHIN 0= IF DROP 0 EXIT THEN
-  0 RECORD F-MAP @ IF DUP GLYPH# IF DROP 0 EXIT THEN THEN  DUP LONGER DUP IF 2DROP DROP 0 ELSE DROP TO-PC 3F = THEN ;
+
 : PC-UP     ( -- n ) EM @ C * 7 + E / ;
 : PC-DOWN   ( -- n ) EM @ 4 * 7 + E / ;
 : UP        ( -- n ) F-MAP @ IF F-UP @ SCALED ELSE PC-UP THEN ;
@@ -145,6 +146,12 @@ VARIABLE SHARP   VARIABLE BLACK   VARIABLE UU   VARIABLE U+   VARIABLE V
   EM @ 8 * F / 8 MAX DUP SHARP !  10 * 80 - BLACK !  1000 EM @ / U+ !
   PC-DOWN LEAN NEGATE  UP PC-UP -  PC-ADVANCE THICKER @ + PC-UP PC-DOWN + LEAN +  PC-UP PC-DOWN +  1 ROOM-FOR
   G @ G-INK  H FOR H R@ - PC-ROW NEXT DROP  THICKER @ SMEAR ;
+
+: AT-RIM?   ( n size thick -- f ) >R OVER - R@ > 0= SWAP R> < OR ;
+: A-BOX     ( -- ) \ for a letter of nobody's, E000 to F8FF, only the room: sites have fonts of their own that draw signs there
+  EM @ 3 * 4 / 1 MAX >R  EM @ A /  UP R@ -  EM @ 8 * A / 1 MAX  R> 1 ROOM-FOR
+  UC @ E000 F900 WITHIN 0= IF
+    W H * FOR R@ 1- W /MOD H EM @ 18 / 1 MAX AT-RIM?  SWAP W EM @ 18 / 1 MAX AT-RIM? OR IF 99 G @ G-INK R@ 1- + C! THEN NEXT THEN ;
 
 \ --- outlines: each line of the edge leaves in the half cells of the row it crosses how much the ink changes there;
 \ summed up from the left that is the ink. Each row is crossed 10 times. Places are in 1/100 of a pixel ---
@@ -248,6 +255,6 @@ VARIABLE KEY#
   KEY-OF KEY# !  SLOT @ ?DUP IF EXIT THEN
   #GLYPHS @ 300 >  GLYPH> @ EM @ DUP * 4 * + 1000 + LETTERS-END > OR IF FORGET-GLYPHS THEN
   GLYPH> @ G !  KEY# @ G @ !  SMEARED? IF THICK ELSE 0 THEN THICKER !
-  F-MAP @ IF UC @ GLYPH# ELSE 0 THEN ?DUP IF OUTLINED ELSE PC-PICTURE THEN
+  F-MAP @ IF UC @ GLYPH# ELSE 0 THEN ?DUP IF OUTLINED ELSE BOXED? IF A-BOX ELSE PC-PICTURE THEN THEN
   G @ SLOT !  1 #GLYPHS +!  G @ G-INK W H * + 3 + -4 AND GLYPH> !  G @ ;
 NATIVE-OFF
