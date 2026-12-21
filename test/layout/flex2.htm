@@ -1,0 +1,22 @@
+<!doctype html><title>Flex boxes, the other way round</title>
+<style>
+body { font-size: 20px; line-height: 24px; margin: 10px }
+.f { display: flex; background: #eee; margin: 5px 0 } .f > * { background: #cde }
+.r { flex-direction: row-reverse } .cr { flex-direction: column-reverse } .c { flex-direction: column } .h { height: 160px } .flow { flex-flow: row wrap; gap: 4px 10px } .w { width: 150px }
+.first { order: -1 } .last { order: 2 }
+</style>
+<div class="f r"><div>one</div><div>two</div><div>three</div></div>
+<div class="f r" style="justify-content:flex-end"><div>one</div><div>two</div></div>
+<div class="f r" style="justify-content:space-between;gap:5px"><div>one</div><div>two</div></div>
+<div class="f cr"><div>one</div><div>two</div></div>
+<div class=f><div class=last>one</div><div>two</div><div class=first>three</div><div>four</div></div>
+<div class="f c"><div class=last>one</div><div>two</div><div class=first>three</div></div>
+<div class="f flow"><div class=w>one</div><div class=w>two</div><div class=w>three</div></div>
+<div class=f><div>one<br>two<br>three</div><div style="align-self:center">mid</div><div style="align-self:flex-end">end</div><div style="align-self:flex-start">start</div></div>
+<div class="f c"><div style="align-self:center">mid</div><div style="align-self:flex-end">end</div><div>all</div></div>
+<div class="f c h"><div>head</div><div style="flex:1">main</div><div>foot</div></div>
+<div class="f c h" style="justify-content:center"><div>a</div><div>b</div></div>
+<div class="f c h" style="justify-content:space-between"><div>a</div><div>b</div><div>c</div></div>
+<div class="f c h" style="justify-content:flex-end;gap:6px"><div>a</div><div>b</div></div>
+<div class="f c h"><div>a</div><div style="margin-top:auto">b</div></div>
+<p>words <span class=f style="display:inline-flex;padding:8px 10px;align-items:center"><b>up</b><i>two<br>lines</i></span> and <span class="f c" style="display:inline-flex"><b>one</b><b>two</b></span> go on</p>

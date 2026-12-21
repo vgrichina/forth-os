@@ -23,8 +23,12 @@ VARIABLE NODES   VARIABLE #NODES
 : TAG-OF   ( n -- tag ) NODE C@ ;
 : FLAGS-OF ( n -- flags ) NODE 1+ C@ ;
 : PLACE-OF ( n -- a ) NODE 4 + @ ; \ 0: made up, it has no text
+VARIABLE EXTRA                     \ are there nodes for ::before and ::after? See rules.fth
+CREATE KEPT 40 ALLOT   VARIABLE #KEPT   0 #KEPT !      \ variables that hold a node; they get its new number when those come or go
+: KEEP     ( a -- ) #KEPT @ 8 < IF #KEPT @ 8 * KEPT + !  1 #KEPT +! ELSE DROP THEN ;
+: KEEP-UP  ( old new -- ) #KEPT @ FOR OVER R@ 1- 8 * KEPT + 4 + @ = IF DUP R@ 1- 8 * KEPT + @ ! THEN NEXT 2DROP ;
 \ Flags of a text: 1 no entities in it, 2 ends with its blanks, 4 ends at ]]>.
-\ Of an element: 8 SVG, 10 MathML. While the tree is built 80: is still open
+\ 40: made for ::before or ::after, a cell with the length and then the text. Of an element: 8 SVG, 10 MathML. While the tree is built 80: is still open
 
 \ --- tags are numbers ---
 CREATE TAG-NAMES 400 ALLOT   VARIABLE #TAGS
@@ -635,7 +639,7 @@ VARIABLE PLAIN   0 PLAIN !         \ set: the text is no HTML, to be shown as it
   TXT> @ C> EF = IF TXT> @ 1+ C> BB = IF 3 TXT> +! THEN THEN        \ a mark for UTF-8
   WEB> @ 3 + -4 AND DUP NODES ! NEW> !
   WEB-END NODES @ - 28 U/MOD NIP DUP 10 < IF S" NO ROOM FOR A PAGE" ERROR THEN  1C * NODES @ + NEW-END !
-  0 #OPEN ! 0 #FORMATS ! 0 #TEMPLATES ! 0 FOSTER ! 0 HEAD-EL ! 0 FORM-EL ! 0 QUIRKS ! 0 RAW-TAG ! 1 FRAMES-OK !
+  0 #OPEN ! 0 #FORMATS ! 0 #TEMPLATES ! 0 FOSTER ! 0 HEAD-EL ! 0 FORM-EL ! 0 QUIRKS ! 0 EXTRA ! 0 RAW-TAG ! 1 FRAMES-OK !
   @START AS !
   0 0 T #document NEW-NODE DUP ROOT-NODE ! OPENS ! 1 #OPEN !
   PLAIN @ IF T html OPEN-NEW T head OPEN-NEW SHUT T body OPEN-NEW T pre OPEN-NEW
@@ -730,7 +734,7 @@ VARIABLE FIRST-AT
 
 \ --- asking the tree ---
 : TEXT-OF  ( n -- a u ) \ the text of a text, as it is in the page
-  DUP PLACE-OF SWAP FLAGS-OF  OVER SWAP
+  DUP FLAGS-OF 40 AND IF PLACE-OF DUP 4 + SWAP @ EXIT THEN  DUP PLACE-OF SWAP FLAGS-OF  OVER SWAP
   DUP 4 AND IF DROP S" ]]>" TO-STRING ELSE 2 AND IF PAST-WHITE ELSE 1+ 3C TO-CHAR THEN THEN OVER - ;
 : FOR-TEXT ( n xt -- ) >R DUP TEXT-OF ROT FLAGS-OF 1 AND R> DECODED ;   \ xt for each character
 : FOREIGN-NODE? ( n -- f ) FLAGS-OF 18 AND ;

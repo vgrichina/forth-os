@@ -37,14 +37,14 @@ made so that it can come later.
 |---|---|
 | `web/url.fth` `html.fth` `text.fth` | addresses; nodes, `PARSE`, `SELECT`, `EACH`; text mode, links |
 | `web/letters.fth` | TrueType letters, their widths |
-| `web/css.fth` `classes.fth` | sheets, a style for each node; the common classes of Tailwind |
-| `web/layout.fth` | boxes, lines, the paint list |
+| `web/css.fth` `rules.fth` `classes.fth` | sheets and their values; a style for each node; the common classes of Tailwind |
+| `web/layout.fth` `grid.fth` `places.fth` | boxes and lines; `display: grid`; `position`, `z-index`, clipping, the paint list |
 | `web/get.fth` | `GET`, `SHEETS` |
 | `web/png.fth` `jpeg.fth` `gif.fth` `vp8.fth` `webp.fth` `svg.fth` | pictures to pixels; vp8 is what a lossy WebP has inside |
 | `web/kinds.fth` `pictures.fth` | which kind a picture is; which pictures are fetched, and where they are kept |
 | `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
 
-They are loaded in the order gzip url html text letters css classes layout get png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
+They are loaded in the order gzip url html text letters css rules classes layout grid places get png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
 and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
 
 At the prompt, with a file or a page of the network. On the phone `INCLUDE /web.fth` brings these words, and those of the list above.
@@ -77,21 +77,40 @@ A record of the paint list, the order is the order to paint in:
          2  letters: a and count are the text, face has 1 bold, 2 italic, 4 monospace
          3  a picture: 18 is its node, 14: 0 stretched, 1 object-fit: cover, 2 contain
          4  a line around a box, 1C thick
+         5  from here on nothing is seen outside of this box, up to the next 5: what `overflow: hidden` cuts off
+            and with 18 its corners are round: how much, in the upper half which ones; 1C then has room for the pixels behind them
+         6  a gradient; 18 where its colors are, 1C round corners
+         7  the shadow of a box; 14 color, 18 round corners, 1C how soft. The next record is the box, there it is not painted
+    A color has 7 bits each and 6 for how much shows through where that is not all. A picture (3) that lies behind a box is followed by a
+    record of kind 0 with the place of one tile of it.
     The first record is the paper: the whole strip in the color of the page.
 
 **What of CSS.** Selectors by name, class, id and attribute, all four ways to stand beside and in each other, `:not`, `:is`, `:where`,
 `:nth-child` and its like, `:link`, `:root`; lists, specificity, `!important`, inheritance. `@media` by width, light not dark, no mouse;
 `@import`, `@supports`, `@layer` (all layers are one). `var()` with fallbacks, of variables that stand at :root, html, body or *; `calc()`
-from left to right. All units but `lh` and those of containers. Colors by name, hex, `rgb`, `hsl`, `light-dark`: a color it cannot read is left
+from left to right. All units but `lh` and those of containers. Colors by name, hex, `rgb`, `hsl`, `oklch`, `oklab`, `color-mix`, `light-dark`: a color it cannot read is left
 out, it never gets black.
-Layout: blocks, margins that collapse, floats, lines with sub, super and inline blocks, lists, tables with spans, flex rows and columns,
-`text-align`, `white-space`, `max-width`, `box-sizing`, borders.
+Layout: blocks, margins that collapse, floats, lines with sub, super and inline blocks, lists, tables with spans, flex rows and columns, both
+also the other way round, with `order` and `align-self`; grids: columns of px, %, fr, `auto`, `minmax()`, `repeat()` also with `auto-fill` and
+`auto-fit`, spans, line numbers, gaps, both ways to fill them; `text-align`, `white-space`, `max-width`, `box-sizing`, borders.
+
+**What has a position.** `relative` moves a box after all is laid out, `absolute` takes it out and puts it at its insets in the next box around that
+has a position. `fixed` and `sticky` boxes are painted over the page and stay on the glass: in the canvas their rows are painted once more when
+the page has moved, on the GPU they are pictures of their own. A tap asks the uppermost first. Sticky is only `top`, and what is higher
+than half the window, in a table or in a box that cuts off goes with the page. `z-index` is the order of painting among boxes with a position in one box around them.
+At most 1024 clips and layers and 64 boxes that stay; what is more is painted as if it had none.
+
+**How a box looks.** Round corners, also of pictures and of what a box cuts off; one soft shadow; linear gradients; one picture behind a box:
+`cover`, `contain`, `no-repeat`, a place; `opacity`; `::before` and `::after` with a text, also an empty one. All in Forth on the CPU, once for each strip.
+
+**Letters that no font has**, as little pictures and Chinese, are an empty box as wide as high. The phone uses Roboto from its own disk, web-os and the PC the letters of
+the PC; ticks, hearts, stars and triangles come from there. No font of ours is added. What sites draw with fonts of their own (E000 to F8FF) gets only the room.
 
 **classes.fth.** Many pages have no style of their own but the classes of Tailwind, whose sheet is made by a script that we do not
 run. Without it such a page is a heap of words. If a `<script src>` has "tailwind" in its address, the common classes count before
 the page's own sheets: display, flex, spaces and sizes in steps (`p-4`), sizes and colors of letters, background, borders,
-`max-w-..`, `sm:` and `md:` for what shows and hides. Not: `hover:` and other states, `lg:` and up, `[12px]` in brackets, shadows, round
-corners, columns of a grid, gradients, negative margins, a config of the page. About 4000 rules, kept only while LAYOUT runs.
+`max-w-..`, `grid-cols-..`, `col-span-..`, `top-..`, `sm:` and `md:` for what shows and hides. Not: `hover:` and other states, `lg:` and up, `[12px]` in brackets,
+gradients, negative margins, a config of the page. About 4000 rules, kept only while LAYOUT runs.
 
 **Loading.** The page scrolls, zooms and takes taps while the network works, see "Tasks" in DESIGN.md. Pictures come in a task.
 While a page is opened the one before stays, and the bar says `Loading 12 KB, 3 s: address`; Back, Close or another link stop it at
@@ -127,17 +146,19 @@ All say PAUSE every row or so, and an SVG between its elements and in its rows, 
 
 **What it does not do.**
 
-- Grids are one column with their gap. No `align-self`, `order`, `flex-direction` the other way round.
-- `position` moves nothing: `absolute` and `fixed` stand where they are in the text, and are hidden if they were put away beside the page.
-- No `::before` and `::after`, no animation, shadow, round corner, background picture; an icon made by a mask shows nothing.
-- No `oklch`, `lab`, `color-mix`: such a color is left out. `opacity` only if 0.
-- No AVIF, no motion in pictures; an SVG that needs text, masks or clip paths looks wrong. Where a line of an SVG runs back over itself its edge is up to half a pixel too fat. Emoji and symbols that no font has are left out, without a gap.
+- Grids: no names of lines and areas, no heights by `grid-template-rows`, not `dense`; at most 64 columns, without sideways scrolling: too wide ones get narrower.
+- A box lower than what is in it grows, unless it cuts off; what has `overflow: auto` grows too and does not scroll by itself.
+- `relative` in the middle of a line moves letters only up and down. A window that covers all the glass (as a cookie question does) is left out on long pages.
+- One radius for all round corners of a box; 50% makes a pill, not an ellipse. A soft shadow has square corners before it gets soft: seen at pills.
+- Only the first shadow and the first picture behind a box, no `inset`, no `background-size` in pixels. Radial, conic and repeating gradients are their first color.
+- `content` only as text, no `attr()` and counters. No animation; an icon made by a mask shows nothing. `opacity` fades each part by itself, not the box as a whole.
+- No AVIF, no `data:` pictures, no motion in pictures; an SVG that needs text, masks or clip paths looks wrong. No colored emoji.
 - More than 30 boxes in each other, hex: from there on only the text.
 
 **How good.** `test/layout.js` asks headless Chrome for each box and each line of our pages in `test/layout`, at 360 and 500 pixels, with a font
-made by the test. All are within 2 pixels, plus 1 for each 400 down the page (4 for `old.htm`, without a doctype). 433 broken pages
+made by the test. All are within 2 pixels, plus 1 for each 400 down the page (4 for `old.htm`, without a doctype). 455 broken pages
 (cut, shuffled, with rubbish in them, thousands of levels deep) give no fault, no endless loop, an empty stack. Saved real pages, kept in
-build/, have no line over another and about Chrome's height. `test/png.js` compares 555 pictures with node's pixels and tries 600 damaged ones;
+build/, have no line over another and about Chrome's height. `layout.js looks` compares the pixels of 21 boxes with Chrome's. `test/png.js` compares 555 pictures with node's pixels and tries 600 damaged ones;
 `test/kinds.js` makes JPEG, GIF, WebP and SVG pictures, compares them with Chrome's pixels, and tries 700 damaged ones of each;
 `test/get.js` types the lines above at the phone's prompt, with https servers of its own; `test/loading.js` scrolls, taps, goes back and closes while its server holds a picture or a page back; `test/pictures.js` says which ones a page asks for; `canvas.js` and `tiles.js` look at them on the glass.
 
@@ -150,12 +171,14 @@ build/, have no line over another and about Chrome's height. `test/png.js` compa
 | berrry.io (Tailwind) | 480 | 0.3, 12 | 8, 39 | 20 KB |
 | Wikipedia, "Forth" | 5975 | 5.6, 55 | 37, 126 | 157 KB |
 
+Positions, grids and looks came later than this table. Best of 20 layouts on arm64 in QEMU, against the browser before them: pages that use none of it
+-35 to +4%, Lobsters +12%, Wikipedia +16% (it has all of it, and 150 nodes more for `::before` and `::after`).
 In web-os the first page takes three to four times as long, as it is compiled on the way. On large sheets most time goes to finding the rules of
 each node, else to the lines. "Behind the page" are nodes, styles, boxes and lines.
 
 ## Data
 
-As first planned; built are: styles of 5C bytes, hex, rules of 14 and their settings, gone after LAYOUT, and one list of records of 14 bytes for boxes,
+As first planned; built are: styles of 84 bytes, hex, rules of 14 and their settings, gone after LAYOUT, and one list of records of 14 bytes for boxes,
 pieces of lines and pictures together. So a line needs not be laid out again when it is painted.
 
 

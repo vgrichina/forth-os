@@ -39,19 +39,19 @@ VARIABLE J-BITS   VARIABLE J-BIT#   VARIABLE J-PAST          \ from the top; how
 
 \ --- trees: for 9 bits symbol * 100 + length; at 800 the symbols; by length, at 900 the first 16 bits that are longer, at 948
 \ what is to add to a code ---
-VARIABLE TREE-AT   VARIABLE A-CODE   VARIABLE SYM#   VARIABLE LONG
+VARIABLE TREE-AT   VARIABLE A-CODE   VARIABLE SYM#   VARIABLE CODE-LONG
 : J-LIMIT    ( length -- a ) 4 * TREE-AT @ + 900 + ;
 : SHORT-ONE ( -- ) \ for all 9 bits that begin with A-CODE
-  SYM# @ TREE-AT @ + 800 + C@ 8 LSHIFT LONG @ OR  1 9 LONG @ - LSHIFT DUP >R A-CODE @ * 4 * TREE-AT @ +
+  SYM# @ TREE-AT @ + 800 + C@ 8 LSHIFT CODE-LONG @ OR  1 9 CODE-LONG @ - LSHIFT DUP >R A-CODE @ * 4 * TREE-AT @ +
   R> FOR 2DUP ! 4 + NEXT 2DROP ;
 : A-TREE   ( a u -- a' u' )
   DUP 10 > SURE  OVER C@ DUP EC AND 0= SURE  DUP F AND SWAP 2 RSHIFT OR A00 * H-TABLES + TREE-AT !
-  TREE-AT @ A00 ZEROS  0 A-CODE !  0 SYM# !  1 LONG !
+  TREE-AT @ A00 ZEROS  0 A-CODE !  0 SYM# !  1 CODE-LONG !
   OVER 0 SWAP 10 FOR 1+ DUP C@ ROT + SWAP NEXT DROP                         ( a u symbols )
   DUP 101 < SURE  2DUP 11 + < 0= SURE  >R  OVER 11 + TREE-AT @ 800 + R@ MOVE
-  10 FOR  SYM# @ A-CODE @ - LONG @ J-LIMIT 48 + !
-    OVER LONG @ + C@ FOR LONG @ A < IF A-CODE @ LONG @ RSHIFT 0= SURE SHORT-ONE THEN  1 A-CODE +!  1 SYM# +! NEXT
-    A-CODE @ R@ 1- LSHIFT  DUP 10000 > 0= SURE  LONG @ J-LIMIT !  A-CODE @ 2* A-CODE !  1 LONG +! NEXT
+  10 FOR  SYM# @ A-CODE @ - CODE-LONG @ J-LIMIT 48 + !
+    OVER CODE-LONG @ + C@ FOR CODE-LONG @ A < IF A-CODE @ CODE-LONG @ RSHIFT 0= SURE SHORT-ONE THEN  1 A-CODE +!  1 SYM# +! NEXT
+    A-CODE @ R@ 1- LSHIFT  DUP 10000 > 0= SURE  CODE-LONG @ J-LIMIT !  A-CODE @ 2* A-CODE !  1 CODE-LONG +! NEXT
   R> 11 + DUP >R - SWAP R> + SWAP ;
 : LONG-ONE ( tree -- symbol )
   TREE-AT !  9 BEGIN 1+ DUP 11 < SURE  J-BITS @ 10 RSHIFT OVER J-LIMIT @ < UNTIL                       ( length )

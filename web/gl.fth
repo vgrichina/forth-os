@@ -8,4 +8,5 @@ HEX  NATIVE-ON
 : GL-MESH   ( corners -- ) MESH ;              : GL-BATCH  ( indices n -- ) BATCH ;
 : GL-PLACE  ( matrix -- ) PLACE ;              : GL-SHADED ( -- ) SHADED ;
 : GL-CLEAR  ( rgb -- ) CLEAR ;                 : GL-SHOWN  ( -- ok? ) NEXT-SHOWN ;
+: GL-BLEND  ( mode -- ) BLEND ;
 NATIVE-OFF

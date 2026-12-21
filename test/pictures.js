@@ -16,7 +16,10 @@ const PAGE = CSS + `<img src=a.png width=20 height=15><hr><img src="/b.png"><hr>
 <img class=o src=c.png><hr><img width=30 height=30><img src="" width=30 height=30><img src="https://gone.test/x.png" width=30 height=30><hr><img src=j.png alt="words for it"><hr><svg width=20 height=20></svg><hr><img src="data:image/gif;base64,AAAA" srcset="no.png 100w, k.png 400w, no2.png 2000w" width=30 height=30><hr><img src=l.avif width=30 height=30><div style="height:5000px"></div><img src=i.png width=30 height=30>
 <hr><img src=m.svg style="width:60px"><hr><div style="color:#c86400"><svg viewBox="0 0 10 10" style="display:block;width:40px;height:40px"><rect width=5 height=10 /><rect x=5 width=5 height=5 fill="#0064c8" /></svg></div>`;
 const MANY = CSS + Array.from({ length: 14 }, (_, i) => `<img src="${i}.png" style="width:100%;height:240px">`).join('');
-const files = { page: Buffer.from(PAGE), many: Buffer.from(MANY), 'a.png': png(40, 30, 200, 0, 0), 'b.png': png(60, 20, 0, 200, 0), 'c.png': png(100, 50, 200, 200, 0), 'd.jpg': gif({ w: 10, h: 10, p: Buffer.alloc(100, 2), colors: [[0, 0, 0], [1, 1, 1], [10, 200, 30], [3, 3, 3]], size: 2 }), 'k.png': png(30, 30, 90, 0, 90), 'm.svg': Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h5v10H0z" fill="#00f"/></svg>'), 'e.png': png(9, 9, 1, 1, 1), 'f.png': broken, 'h.png': png(1, 1, 1, 1, 1), 'i.png': png(30, 30, 0, 200, 200), 'j.png': png(800, 100, 200, 0, 200) };
+// pictures behind boxes, 60 apart: each 100 x 50
+const BACK = CSS + '<link rel=stylesheet href=s/x.css><style>div{position:relative;width:100px;height:50px;margin-bottom:10px;background-color:#eee}.q::before{content:"";position:absolute;left:50px;top:0;width:40px;height:30px;background:url("a.png")}</style>'
+  + ['background-image:url(c.png);background-size:cover;border-radius:20px', 'background:#eee url(a.png) no-repeat center', "background-image:url('a.png')", 'background:url(b.png) 0 0/contain no-repeat #eee', '" class=q x="', '" class=y x="', '" class=z x="', 'background:url(no.avif)', 'background:url(a.png) right bottom no-repeat,url(b.png);opacity:.5'].map(s => `<div style="${s}"></div>`).join('');
+const files = { page: Buffer.from(PAGE), back: Buffer.from(BACK), 's/x.css': Buffer.from('.y{background:url(q.png)}.z{background:url(../a.png)}'), 's/q.png': png(100, 50, 0, 120, 120), 'no.avif': Buffer.from('no'), many: Buffer.from(MANY), 'a.png': png(40, 30, 200, 0, 0), 'b.png': png(60, 20, 0, 200, 0), 'c.png': png(100, 50, 200, 200, 0), 'd.jpg': gif({ w: 10, h: 10, p: Buffer.alloc(100, 2), colors: [[0, 0, 0], [1, 1, 1], [10, 200, 30], [3, 3, 3]], size: 2 }), 'k.png': png(30, 30, 90, 0, 90), 'm.svg': Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h5v10H0z" fill="#00f"/></svg>'), 'e.png': png(9, 9, 1, 1, 1), 'f.png': broken, 'h.png': png(1, 1, 1, 1, 1), 'i.png': png(30, 30, 0, 200, 200), 'j.png': png(800, 100, 200, 0, 200) };
 for (let i = 0; i < 14; i++) files[i + '.png'] = png(1000, 720, 100 + i, 10 * i, 0);
 const table = [], blobs = []; let at = 0; for (const [n, b] of Object.entries(files)) { table.push(`S" ${n}" DATA ${hex(at)} + ${hex(b.length)} FILE`); blobs.push(b, Buffer.alloc(-b.length & 3)); at += b.length + (-b.length & 3); }
 const FORTH = `
@@ -41,7 +44,9 @@ const TEST = `HEX SUM DECIMAL S" https://p.test/page" OPEN ." LAID " PAGE-H . CR
 1 5 SEE 10 5 SEE 18 5 SEE 25 5 SEE   30 35 SEE 70 35 SEE  25 80 SEE 2 80 SEE  5 120 SEE 5 160 SEE
 ." DRAWN" CR 28 PAGE-H 80 - SEE 31 PAGE-H 80 - SEE 18 PAGE-H 30 - SEE 21 PAGE-H 30 - SEE 21 PAGE-H 10 - SEE
 ." BOXES" CR .BOXES ." END" CR
-." AGAIN" CR PICTURES  3 ZOOM ! 360 LAYOUT 1 QUIET ! PICTURES 30 15 SEE  ." MANY" CR
+." AGAIN" CR PICTURES  3 ZOOM ! 360 LAYOUT 1 QUIET ! PICTURES 30 15 SEE  1 ZOOM ! 0 QUIET ! ." BACK" CR S" https://p.test/back" GET PARSE SHEETS 360 LAYOUT PICTURES
+5 25 SEE 50 25 SEE 1 1 SEE  5 65 SEE 31 85 SEE 50 85 SEE 90 85 SEE  41 165 SEE 50 165 SEE 97 125 SEE 85 165 SEE  5 190 SEE 50 190 SEE 50 225 SEE  45 245 SEE 51 245 SEE 70 245 SEE 70 275 SEE
+5 325 SEE 50 325 SEE 1 385 SEE 20 385 SEE 50 445 SEE 80 505 SEE 20 505 SEE 97 525 SEE 1 QUIET !  3 ZOOM !  ." MANY" CR
 S" https://p.test/many" OPEN HEX LOOP-MANY GUARD? SUM ." DONE" CR
 BYE`;
 // each screen of the second page in turn, at 3 pixels to one of CSS: more than there is room for
@@ -51,7 +56,7 @@ const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WH
   fs.writeFileSync(DIR + '/zip.fth', 'HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\n');
   fs.writeFileSync(DIR + '/nodisk.fth', 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\n');
   await Promise.all(list.map(async cpu => {
-    const out = await run(cpu, 'pictures', [DIR + '/nodisk.fth', DIR + '/zip.fth', ...'gzip url html text letters css classes layout get png jpeg gif vp8 webp svg kinds paint pictures'.split(' ').map(f => `web/${f}.fth`)],
+    const out = await run(cpu, 'pictures', [DIR + '/nodisk.fth', DIR + '/zip.fth', ...'gzip url html text letters css rules classes layout grid places get png jpeg gif vp8 webp svg kinds paint pictures'.split(' ').map(f => `web/${f}.fth`)],
       FORTH + '\n' + `HEX ${MANYTEST} DECIMAL\n` + TEST, Buffer.concat(blobs), cpu === 'x86' ? 600000 : 120000);     // emulated: 211 s on a Mac with much else to do
     const say = (ok, ...w) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', cpu, ...w); }, between = (a, b) => out.slice(out.indexOf('\n' + a) + 1, out.indexOf('\n' + b)), asked = s => [...s.matchAll(/ASKED (\S+)/g)].map(m => m[1].replace('https://p.test/', '')).join(' ');
     const see = (s, x, y) => s.match(new RegExp(`^${x} ${y} IS (.*?) *$`, 'm'))?.[1], states = [...out.matchAll(/STATE .*/g)].map(m => m[0]);
@@ -68,6 +73,10 @@ const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WH
     say(/ img 0 25 60 20 /.test(between('BOXES', 'AGAIN')), 'the page is laid out with a size that came with the picture', between('BOXES', 'AGAIN').match(/.* img .*/g)?.slice(0, 3).join(' | '));
     { const sums = [...out.matchAll(/SUM (.*)/g)].map(m => m[1]); say(sums.length === 2 && sums[0] === sums[1], 'nothing is written into the files', sums.join(' ')); }
     say(see(between('AGAIN', 'MANY'), 30, 15) === '200 0 0', 'and at another zoom');
+    { const back = between('BACK', 'MANY'), want = { '5 25': '0 0 255', '50 25': '200 200 0', '1 1': '255 255 255', '5 65': '238 238 238', '31 85': '0 0 255', '50 85': '200 0 0', '90 85': '238 238 238', '41 165': '0 0 255', '50 165': '200 0 0', '97 125': '200 0 0', '85 165': '200 0 0',
+        '5 190': '0 0 255', '50 190': '0 200 0', '50 225': '238 238 238', '45 245': '238 238 238', '51 245': '0 0 255', '70 245': '200 0 0', '70 275': '238 238 238', '5 325': '0 0 255', '50 325': '0 120 120', '1 385': '0 0 255', '20 385': '200 0 0', '50 445': '255 255 255', '80 505': '228 127 127', '20 505': '255 255 255', '97 525': '127 127 255' };
+      const off = Object.entries(want).filter(([p, c]) => (see(back, ...p.split(' ')) || 'x').split(' ').some((v, i) => !(Math.abs(v - c.split(' ')[i]) < 3))).map(([p, c]) => p + ': ' + see(back, ...p.split(' ')) + ' instead of ' + c);
+      say(!off.length, 'pictures behind boxes: large and small, once and again, by ::before and from a sheet elsewhere', off.join(' | ')); say(asked(back) === 'back s/x.css c.png a.png b.png s/q.png a.png', 'each asked for once, but for one that is written in two ways', asked(back)); }
     const many = out.slice(out.indexOf('\nMANY')), wrong = Array.from({ length: 14 }, (_, i) => [see(many, '21C', hex(i * 720 + 256)), `${hex(100 + i)} ${hex(10 * i)} 0`]).filter(([a, b]) => a !== b);
     say(!wrong.length && !/TOO MANY/.test(many) && /GUARD 0 DEPTH F0000/.test(many), 'more than there is room for: those we look at are there', wrong.slice(0, 3).join(' | '), many.match(/GUARD.*/)?.[0]);
   }));
