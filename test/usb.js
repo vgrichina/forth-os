@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node test/usb.js [bin rd]: the tools that use the phone's USB line, on the emulated phone, as they are: each one alone, then at
 // once, then past the lock, and a damaged file. After: phone/build.sh fake. script(1) makes the Mac's end of the line.
+require('./ends');
 const { spawn } = require('child_process'), fs = require('fs');
 const { phone, computer, until, sleep } = require('./phone.js');
 const [bin = 'build/nc-fake.bin', rd = 'build/nc-fake.rd'] = process.argv.slice(2);

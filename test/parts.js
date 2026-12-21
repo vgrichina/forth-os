@@ -44,7 +44,7 @@ async function safe() {
   const check = (ok, what, s) => { console.log(ok ? 'ok  ' : 'FAIL', 'parts safe:', what); if (!ok) { bad++; console.log(s); } };
   try {
     await c.running(); await c.event(0x101); await c.event(0x201); await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
-    let s = await say('.PARTS'); check((s.match(/not loaded/g) || []).length === 12, 'nothing is loaded', s);
+    let s = await say('.PARTS'); check((s.match(/not loaded/g) || []).length === 13, 'nothing is loaded', s);
     s = await say('LOAD nix'); check(/nix is no part/.test(s), 'it knows its parts', s);
     s = await say('LOAD gpu'); check(/gpu +FAILED \S+ \? GPU line/.test(s), 'the GPU needs rails and storage', s);
     s = await say('LOAD rails') + await say('LOAD storage'); check(/rails +ok/.test(s) && /storage +ok/.test(s), 'which load', s);

@@ -2,6 +2,7 @@
 // Canvas mode of the browser on three machines: web/letters.fth, web/paint.fth. Run ./build.sh first.
 //   paint.js [js|arm|x86 ..]     without: all, beside each other
 //   SEE=file.ttf paint.js js     also draws with that font; the pictures of all are in build/paint-test
+require('./ends');
 const { spawn, execFileSync } = require('child_process'), fs = require('fs');
 process.chdir(__dirname + '/..');
 const DIR = 'build/paint-test'; fs.mkdirSync(DIR, { recursive: true });

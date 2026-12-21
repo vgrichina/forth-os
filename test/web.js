@@ -2,6 +2,7 @@
 // Forth in a page, in headless Chrome with a profile of its own, see WEB.md. Needs no QEMU.
 //   test/web.js              all groups; test/web.js disk ... only those
 // Screenshots go to build/shots. Run web-os/build.sh first.
+require('./ends');
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os');
 process.chdir(__dirname + '/..');
