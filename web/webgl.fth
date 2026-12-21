@@ -79,17 +79,17 @@
 \ Hostile are all numbers and all data. Each index is held against the vertices of its buffer before the GPU sees it, and what
 \ it can see is only its own memory: its page table is out of its reach. An object: 100 bytes, see OBJECT.
 HEX  NATIVE-ON
-\ dup v0.4s,w0; str q0,[x1],#16 ..: a cell again and again
-CODE WIPE    \ ( n a bytes -- )
+\ ( n a bytes -- ) a cell again and again: dup v0.4s,w0; str q0,[x1],#16 ..
+CODE WIPE
   B84046E1 B84046E0 4E040C00 8B010281 710042D6 54000063 3C810420 17FFFFFD 310042D6 54000080 B8004420 710012D6 54FFFFC8 B84046F6 ;
-\ umax of 16 bytes at a time, as 16, 8 or 4 numbers; umaxv; the last ones singly. shift: 0 bytes, 1 of 16 bits, 2 of 32
-CODE BIGGEST    \ ( a n shift -- max )
+\ ( a n shift -- max ) umax of 16 bytes at a time, as 16, 8 or 4 numbers; umaxv; the last ones singly. shift: 0 bytes, 1 of 16 bits, 2 of 32
+CODE BIGGEST
   B84046E1 B84046E0 8B000280 52800002 1AD62021 4F000401 71004021 54000143 3CC10400 34000096 370800B6 6E606421 17FFFFFA
   6E206421 17FFFFF8 6EA06421 17FFFFF6 11004021 340001C1 340000B6 370800F6 78402403 51000821 14000006 38401403 51000421
   14000003 B8404403 51001021 6B02007F 1A828062 17FFFFF3 34000096 370800B6 6E70A820 14000004 6E30A820 14000002 6EB0A820
   1E260003 6B02007F 1A828076 ;
-\ ldrh w2,[x0],#2; ldrb w4,[x0],#1; orr w2,w2,w4,lsl #16; orr w2,w2,#ff000000; str w2,[x1],#4 ..
-CODE RGB>RGBA    \ ( from to pixels -- )
+\ ( from to pixels -- ) ldrh w2,[x0],#2; ldrb w4,[x0],#1; orr w2,w2,w4,lsl #16; orr w2,w2,#ff000000; str w2,[x1],#4 ..
+CODE RGB>RGBA
   28C102E1 8B000280 8B010281 52BFE003 710006D6 540000E3 78402402 38401404 2A044042 2A030042 B8004422 17FFFFF9 B84046F6 ;
 
 \ --- arguments and errors. A word for others takes its arguments off the stack; what it calls finds them as P1 .. PA,
