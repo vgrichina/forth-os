@@ -95,7 +95,10 @@ corners, columns of a grid, gradients, negative margins, a config of the page. A
 **Loading.** The page scrolls, zooms and takes taps while the network works, see "Tasks" in DESIGN.md. Pictures come in a task.
 While a page is opened the one before stays, and the bar says `Loading 12 KB, 3 s: address`; Back, Close or another link stop it at
 once. Only while the style sheets of the new page come is there nothing to scroll, as there is no layout yet. Whatever stops a load
-closes its connection and wipes its keys. `LONGEST` has the longest time, in ticks, that a finger waited for its turn.
+closes its connection and wipes its keys. `LONGEST` has the longest time, in ticks, that a finger waited for its turn. On the emulated
+phone, on a Mac with other work, 10 to 45 ms in the best runs, of which TLS and pictures take less than what cannot pause: to parse
+and lay out a page, 55 ms for a long one there, and more on the phone, which is not measured. A restart of the Wi-Fi chip, if the
+network is lost, takes seconds without an answer.
 
 **Pictures.** The text stands first. Then, while nobody touches anything, `view.fth` begins one picture after the other: those in
 the window, then those one window above and below. `png.fth` reads all kinds and depths of PNG but interlaced ones, row by row into
