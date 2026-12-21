@@ -268,6 +268,7 @@ VARIABLE S-JX   VARIABLE S-JY   VARIABLE S-COMMON
   .S-ENDS S-S DUP 0= IF DROP 2DROP 2DROP EXIT THEN  1 = IF 2DROP S-DOT EXIT THEN
   S-KY ! S-KX !  2DUP S-KY @ S-HW @ S* + SWAP S-KX @ S-HW @ S* + SWAP  S-KX @ S-KY @ S-BAR ;
 VARIABLE S-AX   VARIABLE S-AY   VARIABLE S-WX   VARIABLE S-WY      \ the last point, and the way there
+VARIABLE S-EX0   VARIABLE S-EY0   VARIABLE S-AGAIN?                   \ where the last bar began; does this one go back over it?
 VARIABLE S-PARTS   VARIABLE S-CLOSED?      \ 1: the piece has its first point, 2: another, 3: one that is elsewhere
 : S-HERE   ( -- x y ) S-HX @ S-HY @ ;
 : S-DONE   ( -- ) \ with a piece
@@ -275,10 +276,14 @@ VARIABLE S-PARTS   VARIABLE S-CLOSED?      \ 1: the piece has its first point, 2
   S-PARTS @ 2 = IF S-HERE 10000 0 S-END  .S-ENDS S-S 2 = IF S-HERE -10000 0 S-END THEN EXIT THEN
   S-CLOSED? @ IF S-HERE S-WX @ S-WY @ S-FX @ S-FY @ S-JOIN EXIT THEN
   S-HERE S-FX @ NEGATE S-FY @ NEGATE S-END  S-AX @ S-AY @ S-WX @ S-WY @ S-END ;
+: S-AGAIN! ( -- ) S-VX @ S-WX @ S* S-VY @ S-WY @ S* + 0<  S-VX @ S-WY @ S* S-VY @ S-WX @ S* - ABS 20 <  AND S-AGAIN? ! ;
+: S-ALONG  ( x y -- ) \ the bar from the last point to there. What lies on the last bar is not drawn again: its edges would count twice
+  2DUP S-AY @ - SWAP S-AX @ - S-LONG  S-AX @ S-EX0 @ - S-AY @ S-EY0 @ - S-LONG  > 0= S-AGAIN? @ AND IF 2DROP EXIT THEN
+  S-AGAIN? @ IF S-EX0 @ S-EY0 @ ELSE S-AX @ S-AY @ THEN 2SWAP S-WX @ S-WY @ S-BAR ;
 : S-ON     ( x y -- ) \ to the next point; the way to one very near is not to be trusted
   S-PARTS @ 2 MAX S-PARTS !  2DUP S-AY @ - SWAP S-AX @ - SWAP  2DUP S-FARTHER 8 < IF 2DROP 2DROP EXIT THEN  S-UNIT S-VY ! S-VX !
-  S-PARTS @ 3 = IF S-AX @ S-AY @ S-WX @ S-WY @ S-VX @ S-VY @ S-JOIN ELSE S-VX @ S-FX ! S-VY @ S-FY !  3 S-PARTS ! THEN
-  S-VX @ S-WX !  S-VY @ S-WY !  2DUP S-AX @ S-AY @ 2SWAP S-WX @ S-WY @ S-BAR  S-AY ! S-AX ! ;
+  0 S-AGAIN? !  S-PARTS @ 3 = IF S-AGAIN!  S-AX @ S-AY @ S-WX @ S-WY @ S-VX @ S-VY @ S-JOIN ELSE S-VX @ S-FX ! S-VY @ S-FY !  3 S-PARTS ! THEN
+  S-VX @ S-WX !  S-VY @ S-WY !  2DUP S-ALONG  S-AX @ S-EX0 ! S-AY @ S-EY0 !  S-AY ! S-AX ! ;
 : S-STROKE ( -- ) \ the edges of the line around what was kept
   .S-ENDS S-S 1 = .S-JOINS S-S 1 = OR IF S-DOTS! THEN  0 S-PARTS !
   S-POINTS @ S-# @ FOR DUP @ OVER 4 + @ OVER 1 AND IF                                               ( at x y )
