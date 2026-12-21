@@ -122,6 +122,9 @@ ROOT GOT                           \ text that comes in pieces
   0 NEW-ARRAY O>V >JS  0 BEGIN 2DUP D-FIND NIP DUP WHILE DUP NODE>V TOP @ APPEND REPEAT 2DROP JS> ;   3 M: find
 : X-FITS   0 N-ARG 1 T-ARG D-SELECT IF D-FITS? BOOL>V ELSE DROP UNDEF THEN ;   2 M: fits
 : X-BYID   0 T-ARG DUP IF D-BY-ID ELSE 2DROP 0 THEN NODE>V ;   1 M: byId
+VARIABLE NAMES                         \ a class with one object, which has the elements that have an id under their names
+: BY-NAME  ( n key -- v -1 | 0 ) NIP DUP 0< 0= IF DROP 0 EXIT THEN  KEY-TEXT DUP IF OVER C@ 3 < ELSE -1 THEN 0= IF D-BY-ID ELSE 2DROP 0 THEN  DUP IF NODE>V -1 THEN ;
+: X-NAMES  1 NAMES @ HOST ;   0 M: names
 : X-VERSION EDITS# @ INT>V ;   0 M: version
 
 \ --- the layout, and what of it is on the glass ---
@@ -327,7 +330,7 @@ VARIABLE 'DRAWN     ' NO-DRAWER 'DRAWN !                       \ ( -- ) after th
 : +CONTEXT ( f a u -- ) \ getContext of that name is this function of a script, KEEP has it; see domcanvas.fth
   E PAGE[ TEXT>V >JS KEPT >JS 3 ]PAGE DROP ;
 : SET-PAGE ( -- f ) \ domjs.fth runs; it gives us PAGE-FN
-  0 TAG-CLASSES# !  BASE-CLASSES NODE-GETTERS
+  0 TAG-CLASSES# !  BASE-CLASSES NODE-GETTERS  0 S" WindowProperties" HOST-CLASS NAMES !  ['] BY-NAME 0 NAMES @ HOST-INDEX
   'MORE IF 'MORE WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN THEN  DOM-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN
   JUNDEF NEW-OBJECT DOM-LIB OVER INSTALL O>V >JS 1 ['] JS-CALL WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN
   JS> KEEP PAGE-FN !  LIVES-OF-NODES  'DRAWERS @ EXECUTE -1 ;

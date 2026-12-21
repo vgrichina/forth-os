@@ -10,8 +10,10 @@ VARIABLE HOPS   CREATE HOP-URL URL-ROOM ALLOT
 CREATE NAME-BUF 42 ALLOT
 : IN-LIST?  ( name u list u -- f ) \ the list has | around each
   2SWAP 2DUP S" |" HOLDS? IF 2DROP 2DROP 0 EXIT THEN  40 MIN DUP >R NAME-BUF 1+ SWAP MOVE  7C NAME-BUF C!  7C NAME-BUF R@ + 1+ C!  NAME-BUF R> 2 + HOLDS? ;
+VARIABLE BODY-GONE                    \ the way led from a POST to a GET
 : FORBIDDEN? ( name u -- f ) \ those a script may not say itself
   2DUP S" |accept-charset|accept-encoding|access-control-request-headers|access-control-request-method|connection|content-length|cookie|cookie2|date|dnt|expect|host|keep-alive|origin|referer|te|trailer|transfer-encoding|upgrade|via|user-agent|" IN-LIST? IF 2DROP -1 EXIT THEN
+  BODY-GONE @ IF 2DUP S" |content-type|content-language|content-encoding|content-location|" IN-LIST? IF 2DROP -1 EXIT THEN THEN
   DUP 4 < IF 2DROP 0 EXIT THEN  2DUP DROP S" sec-" SAME? ROT ROT 5 > IF S" proxy-" SAME? ELSE DROP 0 THEN OR ;
 : PLAIN-LINE?  ( value u name u -- f ) \ goes elsewhere without asking first
   2DUP S" |accept|accept-language|content-language|" IN-LIST? IF 2DROP 2DROP -1 EXIT THEN
@@ -43,11 +45,11 @@ VARIABLE TOLD-ALL
   0 REQ-HEADS# !  ANSWER-HEAD BEGIN DUP WHILE LINE-OF BEGIN DUP IF 2DUP + 1- C@ D = ELSE 0 THEN WHILE 1- REPEAT
     DUP IF 2DUP AT-COLON 2DROP NIP IF TELL-HEAD ELSE 2DROP THEN ELSE 2DROP THEN REPEAT 2DROP ;
 : NOTHING-CAME ( -- a u ) 0 REQ-CODE !  REQ-TEXT-AT 0 ;
-: TO-GET   ( -- ) S" GET" REQ-METHOD SWAP DUP REQ-METHOD# ! MOVE  0 REQ-BODY# ! ;
+: TO-GET   ( -- ) S" GET" REQ-METHOD SWAP DUP REQ-METHOD# ! MOVE  0 REQ-BODY# !  -1 BODY-GONE ! ;
 : NEXT-HOP ( -- ) \ 303, and what everybody does with 301 and 302 after a POST
   HTTP-CODE @ DUP 12F = SWAP 12D 12F WITHIN S" POST" METHOD-IS AND OR IF S" HEAD" METHOD-IS 0= IF TO-GET THEN THEN ;
 : ASKS-WEB ( url u -- a u ) \ the whole way of a request, with at most 5 turns; each of them is looked at as the first one
-  REQ-TEXT-AT 400000 REGION  6 HOPS !  -1 TOLD-ALL !
+  REQ-TEXT-AT 400000 REGION  6 HOPS !  -1 TOLD-ALL !  0 BODY-GONE !
   BEGIN -1 HOPS +!  HOPS @ 0= IF 2DROP NOTHING-CAME EXIT THEN
     2DUP MAY-SEND? 0= IF 2DROP NOTHING-CAME EXIT THEN  SENT-TO DROP
     HTTP-CODE @ 0= IF NOTHING-CAME EXIT THEN
