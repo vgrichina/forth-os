@@ -1,16 +1,20 @@
 \ webgl.fth: the words of web/webgl.fth for a web page: WebGL 1 on a canvas that nobody sees, in the Worker that Forth runs in.
 \ The top of web/webgl.fth says what they take and give. The picture gets to the glass as an IMAGE of gpu.fth, a copy here.
-\ Node has no WebGL: there WG-OPEN says 0.
+\ Node has no WebGL: there WG-OPEN says 0. The pictures lie in the memory that WG-OPEN gets; with none, among the images of gpu.fth.
 HEX  NATIVE-ON
 200 BUFFER WG-ANSWER
 CREATE WG-SCRATCH 2000 ALLOT          \ texts that we give
 CODE WG-HOST  {
   const W = J.wg = { all: new Map, objects: [null], n: 0, on: null, answer: 0, scratch: 0 }, f32 = new Float32Array(1), i32 = new Int32Array(f32.buffer);
   const kinds = [, 'WebGLBuffer', 'WebGLTexture', 'WebGLShader', 'WebGLProgram', 'WebGLFramebuffer', 'WebGLRenderbuffer'];
+  W.used = new Map; W.room = [0, 0];      /* pictures: where, how long */
+  W.take = n => { n = n + 63 & -64; let at = W.room[0] + 63 & -64; for (const [a, m] of [...W.used].sort((x, y) => x[0] - y[0])) { if (a - at >= n) break; at = Math.max(at, a + m); }
+    if (at + n > W.room[0] + W.room[1]) return 0; W.used.set(at, n); return at; };
   W.f = n => (i32[0] = n, f32[0]);  W.bits = x => (f32[0] = x, i32[0]);
   W.text = (a, u) => String.fromCharCode(...B.slice(a, a + u));
   W.put = (s, a, most) => { s = String(s ?? '').slice(0, most); for (let i = 0; i < s.length; i++) B[a + i] = s.charCodeAt(i); return s.length; };
   W.keep = x => { if (!x) return 0; let i = W.objects.indexOf(x); if (i < 0) i = W.objects.push(x) - 1; return i; };
+  W.kinds = kinds;
   const err = 1282;
   W.obj = (h, kind) => { if (!h) return null; const x = W.objects[h]; return x && x instanceof globalThis[kinds[kind]] ? x : undefined; };
   /* one call: nothing happens without a context; an exception or a handle of the wrong kind is INVALID_OPERATION */
@@ -30,16 +34,16 @@ CODE WG-HOST  {
   W.param = n => { const c = W.on; if (!c) return [0, 0]; const v = c.g.getParameter(n); if (FLOATS.has(n) && typeof v === 'number') { M[W.answer >> 2] = W.bits(v); return [2, 1]; } return W.reply(v); };
   W.unpremultiply = d => { for (let i = 0; i < d.length; i += 4) { const a = d[i + 3]; if (a && a < 255) for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, d[i + k] * 255 / a + .5 | 0); } return d; };
 } ;
-CODE WG-START  a s -- ok { J.wg.answer = a; J.wg.scratch = s; const ok = typeof OffscreenCanvas === 'function' && !!new OffscreenCanvas(1, 1).getContext('webgl') ? -1 : 0 } ;
-CODE WG-FORGET J.wg.all.forEach(c => c.g.getExtension('WEBGL_lose_context')?.loseContext()); J.wg.all.clear(); J.wg.on = null; J.wg.objects = [null] ;
-: WG-OPEN   ( a n -- ok? ) 2DROP WG-HOST WG-ANSWER WG-SCRATCH WG-START ;
+CODE WG-START  a s room n -- ok { J.wg.answer = a; J.wg.scratch = s; J.wg.room = [room, n]; J.wg.used.clear(); const ok = typeof OffscreenCanvas === 'function' && !!new OffscreenCanvas(1, 1).getContext('webgl') ? -1 : 0 } ;
+CODE WG-FORGET J.wg.all.forEach(c => c.g.getExtension('WEBGL_lose_context')?.loseContext()); J.wg.all.clear(); J.wg.on = null; J.wg.objects = [null]; J.wg.used.clear() ;
+: WG-OPEN   ( a n -- ok? ) >R >R WG-HOST WG-ANSWER WG-SCRATCH R> R> WG-START ;
 : WG-TIDY   ( -- ) WG-FORGET ;
 CODE (NEW)  w h flags -- c { let c = 0; const W = J.wg, o = { alpha: !!(flags & 1), depth: !!(flags & 2), stencil: !!(flags & 4), antialias: false, premultipliedAlpha: !!(flags & 16), preserveDrawingBuffer: true };
   const g = J.wg && W.all.size < 8 && new OffscreenCanvas(Math.min(4096, Math.max(1, w)), Math.min(4096, Math.max(1, h))).getContext('webgl', o);
   if (g) { c = ++W.n; W.all.set(c, W.on = { g, c, flags, drew: 0, error: 0, image: 0, was: 0 }); } } ;
 : WG-NEW    ( w h flags -- c | 0 ) (NEW) ;
 CODE WG-ON    c -- { J.wg.on = J.wg.all.get(c) ?? null } ;
-CODE WG-GONE  c -- { const W = J.wg, x = W.all.get(c); if (x) { x.g.getExtension('WEBGL_lose_context')?.loseContext(); W.all.delete(c); if (W.on === x) W.on = null; } } ;
+CODE WG-GONE  c -- { const W = J.wg, x = W.all.get(c); if (x) { W.used.delete(x.image); x.g.getExtension('WEBGL_lose_context')?.loseContext(); W.all.delete(c); if (W.on === x) W.on = null; } } ;
 CODE WG-SIZE  w h -- { J.wg.go((g, c) => { g.canvas.width = Math.min(4096, Math.max(1, w)); g.canvas.height = Math.min(4096, Math.max(1, h)); c.drew = 0; }) } ;
 CODE WG-SIZE? -- w h { const g = J.wg.on?.g, w = g ? g.drawingBufferWidth : 0, h = g ? g.drawingBufferHeight : 0 } ;
 
@@ -54,21 +58,32 @@ CODE (AFTER)  J.wg.go((g, c) => { c.drew = 0; if (c.flags & 32) return; const f 
   g.bindFramebuffer(g.FRAMEBUFFER, null); g.disable(g.SCISSOR_TEST); g.colorMask(true, true, true, true); g.clearColor(0, 0, 0, 0); g.clearDepth(1); g.depthMask(true); g.clearStencil(0); g.stencilMask(255); g.clear(17664);
   g.bindFramebuffer(g.FRAMEBUFFER, f); if (s) g.enable(g.SCISSOR_TEST); g.colorMask(...m); g.clearColor(...cc); g.clearDepth(z); g.depthMask(d); g.clearStencil(t); g.stencilMaskSeparate(g.FRONT, w); g.stencilMaskSeparate(g.BACK, W); }) ;
 CODE (PICTURE)  -- image wh { const c = J.wg.on, image = c ? c.image : 0, wh = c ? c.was : 0 } ;
-CODE (PICTURE!) image wh -- { const c = J.wg.on; if (c) { c.image = image; c.was = wh; } } ;
+CODE (PICTURE!) image wh -- { const c = J.wg.on; if (c) { if (c.image !== image) J.wg.used.delete(c.image); c.image = image; c.was = wh; } } ;
+CODE (TAKE) bytes -- a { const W = J.wg, a = W.room[1] ? W.take(bytes) : -1 } ;
+: OWN-IMAGE ( w h -- image | 0 )        \ in the room of WG-OPEN
+  OVER 4 * 1F + -20 AND OVER * 80 + (TAKE)  DUP 0< IF DROP 1 10 IMAGE EXIT THEN  DUP 0= IF NIP NIP EXIT THEN
+  ARENA> @ >R  ARENA> !  1 10 IMAGE  R> ARENA> ! ;
 CODE (WRONG)  { const c = J.wg.on; if (c) c.error ||= 1282 } ;
 CODE (ON?)  -- c { const c = J.wg.on ? J.wg.on.c : 0 } ;
 : (FRAME)   ( -- new? )
-  (DREW?) 0= IF 0 EXIT THEN  WG-SIZE? 10 LSHIFT OR  (PICTURE) ROT DUP >R = 0= IF DROP WG-SIZE? 1 10 IMAGE THEN  DUP R> (PICTURE!)
+  (DREW?) 0= IF 0 EXIT THEN  WG-SIZE? 10 LSHIFT OR  (PICTURE) ROT DUP >R = 0= IF DROP WG-SIZE? OWN-IMAGE THEN  DUP R> (PICTURE!)
   DUP 0= IF EXIT THEN  0 SWAP LEVEL DROP 2DROP 1 (READ-ALL) (AFTER) -1 ;
 : WG-FRAME  ( c -- new? ) (ON?) >R WG-ON (FRAME) R> WG-ON ;
 : WG-IMAGE  ( c -- image | 0 ) (ON?) >R WG-ON (PICTURE) DROP R> WG-ON ;
-: WG-PIXELS ( to bytes c -- ) (ON?) >R WG-ON  WG-SIZE? * 2 LSHIFT < IF DROP (WRONG) ELSE 0 (READ-ALL) THEN R> WG-ON ;
+CODE (UPSIDE) to a w h line -- { for (let y = 0; y < h; y++) B.copyWithin(to + y * w * 4, a + (h - 1 - y) * line, a + (h - 1 - y) * line + w * 4); } ;
+: FROM-PICTURE ( to -- )                \ what it drew is in the picture now
+  (PICTURE) DROP ?DUP 0= IF WG-SIZE? * 2 LSHIFT ERASE EXIT THEN  0 SWAP LEVEL (UPSIDE) ;
+: WG-PIXELS ( to bytes c -- )
+  (ON?) >R WG-ON  WG-SIZE? * 2 LSHIFT < IF DROP (WRONG) ELSE (DREW?) IF 0 (READ-ALL) ELSE FROM-PICTURE THEN THEN R> WG-ON ;
 
 \ --- objects ---
 CODE WG-CREATEBUFFER -- h { const h = J.wg.go(g => J.wg.keep(g.createBuffer())) } ;            CODE WG-CREATETEXTURE -- h { const h = J.wg.go(g => J.wg.keep(g.createTexture())) } ;
 CODE WG-CREATEPROGRAM -- h { const h = J.wg.go(g => J.wg.keep(g.createProgram())) } ;          CODE WG-CREATEFRAMEBUFFER -- h { const h = J.wg.go(g => J.wg.keep(g.createFramebuffer())) } ;
 CODE WG-CREATERENDERBUFFER -- h { const h = J.wg.go(g => J.wg.keep(g.createRenderbuffer())) } ; CODE WG-CREATESHADER k -- h { const h = J.wg.go(g => J.wg.keep(g.createShader(k))) } ;
 CODE WG-DELETE h k -- { J.wg.go(g => { const W = J.wg, x = W.h(h, k); if (x) g['delete' + ['', 'Buffer', 'Texture', 'Shader', 'Program', 'Framebuffer', 'Renderbuffer'][k]](x); }) } ;
+CODE WG-LET-GO h k -- f { J.wg.objects[h] = null; const f = -1 } ;   \ it lives on as long as WebGL needs it
+CODE WG-KIND? h -- k { const x = J.wg.objects[h], k = x ? J.wg.kinds.findIndex(n => n && x instanceof globalThis[n]) : 0 } ;
+CODE WG-ERROR! n -- { const c = J.wg.on; if (c && !c.g.isContextLost()) c.error ||= n } ;
 CODE WG-IS? h k -- f { const f = J.wg.go(g => { const x = J.wg.obj(h, k); return x && g['is' + ['', 'Buffer', 'Texture', 'Shader', 'Program', 'Framebuffer', 'Renderbuffer'][k]](x) ? 1 : 0; }) } ;
 CODE WG-BINDBUFFER t h -- { J.wg.go(g => g.bindBuffer(t, J.wg.h(h, 1))) } ;                    CODE WG-BINDTEXTURE t h -- { J.wg.go(g => g.bindTexture(t, J.wg.h(h, 2))) } ;
 CODE WG-BINDFRAMEBUFFER t h -- { J.wg.go(g => g.bindFramebuffer(t, J.wg.h(h, 5))) } ;          CODE WG-BINDRENDERBUFFER t h -- { J.wg.go(g => g.bindRenderbuffer(t, J.wg.h(h, 6))) } ;

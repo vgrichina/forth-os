@@ -32,6 +32,7 @@
 \   WG-LET-GO ( h kind -- gone? )  nobody knows this object any more: as WG-DELETE, but 0 and nothing if it is bound or part of
 \                                a framebuffer; ask again then. Whichever context is on
 \   WG-IS? ( h kind -- f )       isBuffer ..; as there, an object that was never bound is none
+\   WG-KIND? ( h -- kind | 0 )    what h is, in any context; 0: nothing any more   WG-ERROR! ( code -- )  the script did wrong
 \   WG-BINDBUFFER WG-BINDTEXTURE WG-BINDFRAMEBUFFER WG-BINDRENDERBUFFER ( target h -- )   WG-ACTIVETEXTURE ( unit -- )
 \   WG-BUFFERDATA ( target a u usage -- )   WG-BUFFERSUBDATA ( target offset a u -- )
 \   WG-PIXELSTOREI ( name n -- )
@@ -846,6 +847,8 @@ VARIABLE ALL-CTX                     \ how many there have been
 : WG-LET-GO ( h kind -- gone? )      \ in its own context, whichever is on
   TABLES @ 0= IF 2DROP -1 EXIT THEN  OVER OBJ  DUP 8 + @ 3 PICK =  OVER @ 3 PICK = AND 0= IF DROP 2DROP -1 EXIT THEN
   CTX @ >R  4 + @ CTX !  LOST? IF 2DROP -1 ELSE 2 ARGS ['] (LET-GO) CATCH IF -1 THEN THEN  R> CTX ! ;
+: WG-KIND? ( h -- kind | 0 ) TABLES @ 0= OVER 0= OR IF DROP 0 EXIT THEN  DUP OBJ TUCK 8 + @ = IF @ ELSE DROP 0 THEN ;
+: WG-ERROR! ( code -- ) LOST? IF DROP ELSE ERR THEN ;
 : (IS?)    ( h kind -- f )
   P1 P2 LIVE ?DUP 0= IF 0 EXIT THEN
   P2 3 = P2 4 = OR IF DROP 1 ELSE C + @ YES? THEN ;

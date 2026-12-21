@@ -125,6 +125,7 @@ const alike = (a, b) => a === b || typeof a === 'number' && typeof b === 'number
 // The words of the web page, web-os/sys/webgl.fth: the image for JavaScript in a Worker of Chrome, its main thread taken for Node's
 async function onWeb(text, bytes) {
   fs.writeFileSync(D + '/image.fth', `HEX
+VARIABLE ARENA>
 : IMAGE ( w h levels kind -- image ) 2DROP HERE >R SWAP , ,  R@ @ 1F + -20 AND 2 LSHIFT R@ 4 + @ * ALLOT R> ;
 : LEVEL ( n image -- a w h line ) NIP DUP 8 + SWAP DUP @ SWAP 4 + @ OVER 1F + -20 AND 2 LSHIFT ;
 CODE SPEAK  -- { if (typeof process !== 'object') self.process = {}; } ;  SPEAK
