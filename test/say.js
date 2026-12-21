@@ -2,7 +2,7 @@
 // forth/say.fth in the phone's commander on QEMU. After: node tools/words.js; phone/build.sh fake
 // say.js [folder for the sounds]. What goes to the speaker is kept in memory, nothing is played.
 // The samples must be those of synth() here, bit for bit. If tiny-eco is there, it must understand enough
-const fs = require('fs'), path = require('path'), { phone, computer, sleep, until } = require('./phone.js'), { ears, errors } = require('./ears.js'), { pack, DIR } = require('../tools/words.js');
+const fs = require('fs'), path = require('path'), { phone, computer, sleep, until } = require('./phone.js'), { ears, errors } = require('./ears.js'), { pack, DIR } = require('../tools/words.js'), { put } = require('../tools/put.js');
 process.chdir(path.join(__dirname, '..'));
 const BASE = 0x40081000, TAPE = 0x1000000, RATE = 22050, SOURCE = fs.readFileSync('forth/say.fth', 'latin1'), folder = process.argv[2];
 let failed = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'say', what); failed |= !ok; return ok; };
@@ -99,6 +99,10 @@ if (require.main === module) (async () => {
     const { all: known } = pack(...['us_gold', 'us_silver'].map(f => JSON.parse(fs.readFileSync(`${DIR}/${f}.json`)))), words = [...known].filter(([w], i) => i % 431 === 7 && w !== 'the'), bad = [];
     for (let i = 0; i < words.length; i += 8) { const w = words.slice(i, i + 8), got = (await shown(w.map(x => x[0]).join(' '))).replace(/\.$/, '').split(' '); w.forEach(([x, s], j) => got[j] === s || bad.push(`${x} ${s} ${got[j]}`)); }
     check(!bad.length, `${words.length} words from all over the ${known.size} of the dictionary ${bad.slice(0, 5).join(', ')}`);
+    // no folder /say on the disk: then from the store, and without that by rules
+    await type('HEX 0 WD ! S" say" FOUND E5 SWAP C! SAVE-DIR'); const h = await type('OPEN-WORDS WORDS-AT @ .'); check(/\n?0  ok\n$/.test(h), 'no folder /say is no error' + (/0  ok\n$/.test(h) ? '' : ': ' + h));
+    let n0 = c.heard().length; await put('words', fs.readFileSync(DIR + '/words.bin'), { send: b => c.feed(b), heard: () => { const h = c.heard().slice(n0); n0 += h.length; return h; } });
+    await type('OPEN-WORDS'); const kept = await shown('nation lighthouse'); check(kept === "n'1S@n l'3th`5s.", `the dictionary from the store: ${kept}`);
     await type('0 WORDS-AT !'); const alone = await shown('nation apple 12'); check(alone === "n'1S@n 'ap@l tw'elv." || /^\S+ \S+ \S+$/.test(alone), `without the dictionary: ${alone}`);
   } catch (e) { check(false, e.stack); } finally { c.stop(); await sleep(50); p.stop(); }
   process.exit(failed);
