@@ -11,7 +11,8 @@
 \   WG-NEW ( w h flags -- c | 0 )  a context. flags as in getContext: 1 alpha 2 depth 4 stencil 10 premultipliedAlpha
 \                                20 preserveDrawingBuffer; the usual is 13. antialias (8) we have not. This also does WG-ON
 \   WG-ON ( c -- )               all words further down are for this one; cheap     WG-GONE ( c -- )  the canvas is gone
-\   WG-SIZE ( w h -- )           canvas.width or height was set: empty again     WG-SIZE? ( -- w h ) drawingBufferWidth and Height
+\   WG-SIZE ( w h -- )           canvas.width or height was set: empty again; smaller than that if there is no room
+\   WG-SIZE? ( -- w h )          drawingBufferWidth and Height
 \   WG-FRAME ( c -- new? )       when the script's turn is over (requestAnimationFrame or another): what it drew becomes the
 \                                picture, if it drew; and the next one starts empty, but with preserveDrawingBuffer
 \   WG-IMAGE ( c -- image | 0 )  the picture for GL-USE, RECTANGLE of tiles.fth, no copy: colors times alpha. Its lowest line is
@@ -28,6 +29,8 @@
 \ --- the calls, named and with arguments as in WebGL ---
 \   WG-CREATEBUFFER WG-CREATETEXTURE WG-CREATEPROGRAM WG-CREATEFRAMEBUFFER WG-CREATERENDERBUFFER ( -- h )  WG-CREATESHADER ( type -- h )
 \   WG-DELETE ( h kind -- )      kind 1 buffer 2 texture 3 shader 4 program 5 framebuffer 6 renderbuffer
+\   WG-LET-GO ( h kind -- gone? )  nobody knows this object any more: as WG-DELETE, but 0 and nothing if it is bound or part of
+\                                a framebuffer; ask again then. Whichever context is on
 \   WG-IS? ( h kind -- f )       isBuffer ..; as there, an object that was never bound is none
 \   WG-BINDBUFFER WG-BINDTEXTURE WG-BINDFRAMEBUFFER WG-BINDRENDERBUFFER ( target h -- )   WG-ACTIVETEXTURE ( unit -- )
 \   WG-BUFFERDATA ( target a u usage -- )   WG-BUFFERSUBDATA ( target offset a u -- )
@@ -173,7 +176,7 @@ VARIABLE OBJ>
   OBJ> @ OBJ >R  R@ 8 + @ FFFFF000 AND 1000 + 7FFFFFFF AND OBJ> @ OR  R@ 100 ERASE  R@ 8 + !  CTX @ R@ 4 + !  R@ !  R> ;
 : HANDLE   ( a -- h ) 8 + @ ;
 : KEEP-IN  ( a u field -- )          \ a text; field and the cell after it say where
-  >R  R@ @ R@ 4 + @ GIVE-BACK  0 R@ !  DUP R@ 4 + !  DUP IF DUP ROOM DUP R@ ! SWAP POUR ELSE 2DROP THEN R> DROP ;
+  >R  R@ @ R@ 4 + @ GIVE-BACK  0 R@ !  0 R@ 4 + !  DUP IF DUP ROOM DUP R@ ! OVER R@ 4 + ! SWAP POUR ELSE 2DROP THEN R> DROP ;
 
 VARIABLE DIRTY                       \ memory has changed that the GPU may have in its cache
 \ --- buffers: 10 where 14 bytes 18 target 1C until when the GPU uses it 20 usage 24 how often changed ---
@@ -803,7 +806,10 @@ VARIABLE ALL-CTX                     \ how many there have been
   .WH S@ LINE-FOR .WH 4 + S@ *  2 FOR DUP ROOM DUP .C-AT R@ 1- 2 LSHIFT + S!  OVER .FLAGS S@ 1 AND IF 0 ELSE FF000000 THEN ROT ROT WIPE NEXT
   .FLAGS S@ 6 AND IF ROOM .Z-AT S! ELSE DROP THEN  1 .EMPTY S!  0 .DREW S!  -1 DIRTY ! ;
 : SIZE!    ( w h -- ) 1 MAX 1000 MIN SWAP 1 MAX 1000 MIN .WH S! .WH 4 + S! ;
-: (SIZE)   ( w h -- ) NO-TARGETS P1 P2 SIZE! TARGETS ;
+: SOME-TARGETS ( -- )               \ if there is no room, smaller ones, as the standard allows; without any the context is lost
+  BEGIN ['] TARGETS CATCH ?DUP WHILE  NO-TARGETS  DUP 505 = 0=  .WH S@ .WH 4 + S@ * 2 < OR IF 1 .GONE S! THROW THEN DROP
+    .WH S@ 1 RSHIFT .WH 4 + S@ 1 RSHIFT SIZE! REPEAT ;
+: (SIZE)   ( w h -- ) NO-TARGETS P1 P2 SIZE! SOME-TARGETS ;
 : WG-SIZE 2 ARGS ['] (SIZE) GUARD ;
 : WG-SIZE? ( -- w h ) CTX @ IF .WH S@ .WH 4 + S@ ELSE 0 0 THEN ;
 : START    ( -- )                    \ the state as a new context has it
@@ -826,6 +832,20 @@ VARIABLE ALL-CTX                     \ how many there have been
     R@ 10 + @ R@ 14 + @ GIVE-BACK THEN
   0 R> ! ;
 : WG-DELETE 2 ARGS ['] (DELETE) GUARD ;
+\ Of an object that nobody knows any more: deleted, unless its context still uses it, bound or in a framebuffer: then 0
+: HELD?    ( field n -- f )          \ is it in one of n cells of the state?
+  0 SWAP FOR OVER R@ 1- 2 LSHIFT + S@ P1 = OR NEXT NIP ;
+: IN-FRAMES? ( -- f )
+  0 1000 FOR R@ 1- 8 LSHIFT TABLES @ + DUP @ 5 = OVER 4 + @ CTX @ = AND IF
+    DUP 14 + @ P1 = OVER 10 + @ 8D41 = P2 6 = = AND  3 FOR OVER 20 + R@ 1- 2 LSHIFT + @ P1 = P2 6 = AND OR NEXT  ROT OR SWAP THEN DROP NEXT ;
+: USED?    ( -- f )
+  P2 1 = IF .VERTICES 2 HELD?  10 FOR .ARRAYS R@ 1- 30 * + 4 + 1 HELD? OR NEXT EXIT THEN
+  P2 2 = IF .TEXTURES 20 HELD? IN-FRAMES? OR EXIT THEN  P2 5 = IF .TARGET 1 HELD? EXIT THEN
+  P2 6 = IF .RB 1 HELD? IN-FRAMES? OR ELSE 0 THEN ;
+: (LET-GO) ( h kind -- gone? ) USED? IF 0 ELSE (DELETE) -1 THEN ;
+: WG-LET-GO ( h kind -- gone? )      \ in its own context, whichever is on
+  TABLES @ 0= IF 2DROP -1 EXIT THEN  OVER OBJ  DUP 8 + @ 3 PICK =  OVER @ 3 PICK = AND 0= IF DROP 2DROP -1 EXIT THEN
+  CTX @ >R  4 + @ CTX !  LOST? IF 2DROP -1 ELSE 2 ARGS ['] (LET-GO) CATCH IF -1 THEN THEN  R> CTX ! ;
 : (IS?)    ( h kind -- f )
   P1 P2 LIVE ?DUP 0= IF 0 EXIT THEN
   P2 3 = P2 4 = OR IF DROP 1 ELSE C + @ YES? THEN ;
@@ -845,7 +865,7 @@ VARIABLE GIVEN'   VARIABLE GIVEN#    \ of WG-OPEN
   FREE-CTX DUP 0= IF >R 2DROP DROP R> EXIT THEN
   DUP 7 AND C LSHIFT STATES + CTX !  .ID S!  .FLAGS S!  SIZE!  OPENED# @ .TIMES S!  0 .GONE S! 0 .ERROR S! 0 .EXT S! 0 .FRONT S!
   0 .C-AT S! 0 .C-AT 4 + S! 0 .Z-AT S!  0 .PICTURE 10 + S!
-  START  0 LAST-AT !  -1 NEW-VALUES !  ['] TARGETS CATCH IF .ID S@ WG-GONE 0 ELSE .ID S@ THEN ;
+  0 LAST-AT !  -1 NEW-VALUES !  ['] SOME-TARGETS CATCH IF .ID S@ WG-GONE 0 ELSE START .ID S@ THEN ;
 : WG-NEW   ( w h flags -- c | 0 ) TABLES @ 0= DEAD @ OR IF 2DROP DROP 0 ELSE NEWEST THEN ;
 : BUILT    ( vs-text u fs-text u -- p )
   1 GLSL-COMPILE >R 0 GLSL-COMPILE R> 2DUP 0= SWAP 0= OR 505 ?E  GLSL-LINK DUP 0= 505 ?E  DUP GLSL-READY 0= 505 ?E ;
