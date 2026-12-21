@@ -1,13 +1,14 @@
 \ places.fth: the second half of layout.fth: boxes with a position, what is painted over what, the page as a whole, and what
 \ paint.fth has to paint. Needs layout.fth.
 HEX
+-1 OF-PAGE !
 NATIVE-ON
 \ --- absolute and fixed boxes: laid out when all else has its place, their records come behind the others ---
 VARIABLE LEVELS   VARIABLE LV      \ a walk through the tree keeps 20 bytes for each level: 0 the first node after it, 4 the node around
 : LEVEL    ( offset -- a ) LV @ 20 * + LEVELS @ + ;    \ that holds absolute boxes; the others see LAYER-IT
 : FOR-NODES ( xt -- ) \ xt ( n -- ) for all that can be seen; what it puts into the level counts for all in it
   DEEPEST 10 + 20 * BORROW LEVELS !  LEVELS @ 20 ERASE  #NODES @ LEVELS @ !  0 LV !
-  1 BEGIN DUP #NODES @ < WHILE
+  1 BEGIN DUP #NODES @ < WHILE  BREATH
     BEGIN DUP 0 LEVEL @ < 0= LV @ AND WHILE -1 LV +! REPEAT
     LV @ DEEPEST E + < IF 0 LEVEL DUP 20 + 20 CELLS> 1 LV +! THEN  DUP NEXT-OF 0 LEVEL !
     2DUP SWAP EXECUTE  DUP TAG-OF 3 > IF DUP DISPLAY-OF 0= ELSE 0 THEN IF NEXT-OF ELSE 1+ THEN REPEAT 2DROP ;
@@ -15,7 +16,7 @@ VARIABLE NOTES                     \ 0, or 8 bytes for each node: the record of 
 : NOTE-OF  ( n -- a ) 8 * NOTES @ + ;
 : TAKE-NOTES ( -- ) #NODES @ 8 * DUP BORROW DUP NOTES ! SWAP NAUGHTS ;
 : BOXES-IN ( from to -- ) \ notes these records
-  SWAP BEGIN 2DUP > WHILE
+  SWAP BEGIN 2DUP > WHILE  BREATH
     DUP KIND-OF 5 AND 0= IF DUP NODE-AT NOTE-OF DUP @ IF DROP ELSE OVER SWAP ! THEN THEN 14 + REPEAT 2DROP ;
 : HOLDS?   ( -- f ) .PLACE S@ SHIFTS? OR ;               \ absolute boxes in it are placed in its box
 : AROUND-IT ( n -- ) \ for FOR-NODES
@@ -139,9 +140,9 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   TAKE-NOTES  LAYERS# 20 * BORROW DUP LAYERS ! 20 ERASE  1 #LAYERS !  LAYERS# 14 * BORROW CLIPS !  1 #CLIPS !
   STUCK# 18 * BORROW STUCKS !  0 #STUCK !  -8000 0 CLIP !  -40000000 0 CLIP 4 + !  10000 0 CLIP 8 + !  3FFFFFFF 0 CLIP C + !  0 0 CLIP 10 + !
   BOXES @ LAID> @ BOXES-IN  ['] LAYER-IT FOR-NODES
-  LAID> @ BOXES @ BEGIN 2DUP > WHILE DUP COUNT-IT 14 + REPEAT 2DROP
+  LAID> @ BOXES @ BEGIN 2DUP > WHILE BREATH DUP COUNT-IT 14 + REPEAT 2DROP
   LAID> @ BOXES @ - DUP ROOM?  LAID> @ 0 IN-TURN DROP
-  LAID> @ BOXES @ BEGIN 2DUP > WHILE DUP IN-PART 2DUP @ 14 CELLS> 14 SWAP +! 14 + REPEAT 2DROP
+  LAID> @ BOXES @ BEGIN 2DUP > WHILE BREATH DUP IN-PART 2DUP @ 14 CELLS> 14 SWAP +! 14 + REPEAT 2DROP
   LAID> @ BOXES @ ROT CELLS> ;
 \ --- the page ---
 40 CONSTANT CHUNK                  \ records at most; of each chunk of them we keep 14 bytes: where it begins and ends in memory and
@@ -150,7 +151,7 @@ VARIABLE TOPMOST   VARIABLE LOWEST
 : CUT-KEY  ( rec -- n ) \ clip and stuck
   NOTES @ IF NODE-AT NOTE-OF 4 + DUP 2 + W@ SWAP W@ LAYER 10 + @ 10 LSHIFT OR ELSE DROP 0 THEN ;
 : A-CHUNK  ( from most -- to )
-  OVER CUT-KEY >R  OVER L, 0 L,  7FFFFFFF TOPMOST !  NOWHERE LOWEST !
+  BREATH  OVER CUT-KEY >R  OVER L, 0 L,  7FFFFFFF TOPMOST !  NOWHERE LOWEST !
   BEGIN 2DUP < WHILE SWAP
     NOTES @ IF DUP CUT-KEY R@ = 0= ELSE 0 THEN IF NIP DUP ELSE
     DUP REC-END LOWEST @ MAX LOWEST !  DUP Y-OF TOPMOST @ MIN TOPMOST !  NOTES @ 0= IF DUP X-OF OVER W-OF + WIDEST @ MAX WIDEST ! THEN
@@ -173,12 +174,12 @@ VARIABLE PAPER                     \ the node whose background is that of the wh
   -1 PAPER !  0 BEGIN 1+ DUP #NODES @ < WHILE
     DUP TAG-OF IN{ html body } IF DUP STYLE-OF DUP .BACK + @ FE000000 U< SWAP .IMAGE + W@ OR IF PAPER ! EXIT THEN  DUP TAG-OF T body = IF DROP EXIT THEN THEN REPEAT DROP ;
 : LAYOUT   ( css-width -- )
-  GIVE-WAY  0 PAINT-END !  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH DUP FULL = 0= AND THROW                        \ no more room: the page ends there
+  OVER-NOW  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH ?FULL                        \ no more room: the page ends there
   Y @ FLOW-H @ ?DUP IF NIP THEN PAGE-END !  0 #STUCK !  0 NOTES !
   BOXES @ ?DUP IF LAID> @ SWAP - 14 / 14 * BOXES @ + LAID> !
     BOXES @ BEGIN DUP LAID> @ < WHILE DUP KIND-OF 4 = IF 1 OVER 3 + C! THEN 14 + REPEAT DROP
-    WEB-END -4 AND ROOF !  LAID> @ >R  ['] LAY-OUT CATCH ?DUP IF  DUP FULL = 0= AND THROW     \ no room to sort them? As they are
-      R@ LAID> !  0 NOTES !  0 SORT? !  0 #STUCK !  WEB-END -4 AND ROOF !  ['] LAY-OUT CATCH DROP THEN  R> DROP
+    WEB-END -4 AND ROOF !  LAID> @ >R  ['] LAY-OUT CATCH ?DUP IF  ?FULL     \ no room to sort them? As they are
+      R@ LAID> !  0 NOTES !  0 SORT? !  0 #STUCK !  WEB-END -4 AND ROOF !  ['] LAY-OUT CATCH ?FULL THEN  R> DROP
   ELSE TREE-END DUP LAID> ! DUP BOXES ! CHUNKS ! 0 #CHUNKS ! THEN
   LAID> @ LISTS !  WEB-END -4 AND PAINT-END !  BOXES @ TREE-END = IF -1 PAPER ! ELSE FIND-PAPER THEN ;
 : FOR-BOXES ( xt -- ) \ xt ( rec -- )
@@ -335,4 +336,5 @@ VARIABLE B-X   VARIABLE B-Y   VARIABLE B-H
   DUP STUCK 14 + @ DUP B-X ! 0= IF DROP 0 EXIT THEN  DUP STUCK-AT B-H ! B-Y !
   #STUCK @ SWAP - FOR #STUCK @ R@ - 1+ DUP STUCK 14 + @ B-X @ = IF STUCK-AT B-H @ < 0= SWAP B-Y @ = AND IF R> DROP -1 EXIT THEN ELSE DROP THEN NEXT 0 ;
 NATIVE-OFF
+0 OF-PAGE !
 DECIMAL

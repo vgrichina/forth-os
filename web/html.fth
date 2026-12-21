@@ -8,14 +8,37 @@ HEX
 NATIVE-ON
 800000 CONSTANT WEB-AT             \ room for pages: texts, trees, lines
 17F0000 CONSTANT WEB-END             \ behind it: buffers of text.fth, from 17F8000 to 1FF0000 what makes pictures, and pictures.fth
+
+\ --- two pages. The variables of a page lie in one block: so the page on the glass and the one that is being made behind it can
+\ change places, in each turn that others have meanwhile. See get.fth, "beside the old page" ---
+VARIABLE OPENING?   0 OPENING? !   \ -1: a page is being opened, 1: the one at hand is laid out anew; the viewer has its turns
+VARIABLE TWIN   0 TWIN !           \ the other block has 0 nothing, 1 a page that is over, 2 a whole one
+VARIABLE UNMADE   0 UNMADE !       \ it was stopped, and no page is whole: SHOW-PAGE makes the tree once more
+VARIABLE TWIN-AT   VARIABLE TWIN-TO           \ with 2: here the new one is made, behind the old; and there it goes when it is done
+800 CONSTANT TWIN#   CREATE TWIN-A TWIN# ALLOT   TWIN-A TWIN# ERASE   CREATE TWIN-B TWIN# ALLOT
+VARIABLE TWIN>   TWIN-A TWIN> !
+VARIABLE OF-PAGE   -1 OF-PAGE !    \ do variables go there?
+: PAGE-ROOM ( n "name" -- ) TWIN> @ CONSTANT  TWIN> +!  TWIN> @ TWIN-A TWIN# + > IF S" TWIN# IS TOO SMALL" ERROR THEN ;
+: VARIABLE ( "name" -- ) OF-PAGE @ IF 4 PAGE-ROOM ELSE VARIABLE THEN ;
+: TRADE    ( -- )
+  TWIN-B TWIN-A TWIN> @ OVER - 2 RSHIFT FOR OVER @ OVER @ >R OVER ! 4 + SWAP R> OVER ! 4 + SWAP NEXT 2DROP ;
+0 OF-PAGE !   VARIABLE BREATHS   VARIABLE #TREES   0 #TREES !   -1 OF-PAGE !
+9 CONSTANT CANNOT-GO               \ thrown when a page is not to be had, or not wanted any more
+: BREATH   ( -- ) \ said in all that takes long: PAUSE each 8th time. Nobody needs what the letters, addresses or decoders had before
+  1 BREATHS +!  BREATHS @ 7 AND IF EXIT THEN  PAUSE  OPENING? @ IF HASTE @ IF CANNOT-GO THROW THEN THEN ;
+
 VARIABLE WEB>   WEB-AT WEB> !      \ free from here. PARSE puts its nodes there, but does not move it
 VARIABLE LISTS                     \ behind the boxes of layout.fth: records to paint start here
 VARIABLE PAINT-END   0 PAINT-END ! \ and end here; 0: this tree is not laid out
 VARIABLE 'GIVE-WAY   0 'GIVE-WAY ! \ ( -- ) ends what runs beside us and needs the page as it is, see view.fth
 : GIVE-WAY ( -- ) 'GIVE-WAY @ ?DUP IF EXECUTE THEN ;
+: OVER-NOW ( -- ) \ the page at hand is no more, a new tree or layout begins
+  GIVE-WAY  0 PAINT-END !  OPENING? @ TWIN @ 0= AND IF 1 TWIN !  TWIN-A TWIN-B TWIN# MOVE THEN ;
+: FREE-FROM ( a -- ) \ here the text ends that the next tree is made of; an old page there stays whole
+  3 + -4 AND  TWIN @ 2 = IF DUP TWIN-AT @ U< IF TWIN-TO ! TWIN-AT @ THEN THEN WEB> ! ;
 : ASIDE    ( -- a | 0 ) \ room for 4 MB behind the page at hand, which stays whole then; 0: there is not so much
   WEB-END 408000 -  DUP LISTS @ 80000 + U<  PAINT-END @ 0= OR IF DROP 0 THEN ;
-VARIABLE NODES   VARIABLE #NODES
+VARIABLE NODES   VARIABLE #NODES   VARIABLE TREE#   \ the last: another number for each tree that PARSE makes
 : NODE     ( n -- a ) C * NODES @ + ;
 : TREE-END ( -- a ) #NODES @ NODE ;
 : CHILD    ( n -- n ) 1+ ;
@@ -163,6 +186,8 @@ VARIABLE ROOT-NODE                 \ the page
 : >FIRST   14 + ;
 : >LAST    18 + ;
 7 CONSTANT FULL                    \ thrown when there is no more room: the tree ends there
+: ?FULL    ( n -- ) \ after CATCH: the page ends where the room did; but with an old one before it, it gets all the room first
+  DUP FULL = TWIN @ 2 = 0= AND 0= AND THROW ;
 : NEW-NODE ( place flags tag -- node )
   NEW> @ DUP NEW-END @ < 0= IF FULL THROW THEN  1C NEW> +!
   7 FOR 0 OVER ! 4 + NEXT 1C -                     \ ERASE is slow: it is older than the stitcher
@@ -619,7 +644,7 @@ VARIABLE PUB   VARIABLE PUB#   VARIABLE SYST   VARIABLE SYST#
     TOK @ 0 T #doctype NEW-NODE ROOT-NODE @ APPEND  TOK @ DOCTYPE-AT OLD-PAGE? QUIRKS !  @HTML AS ! THEN 0 EXIT THEN
   FOREIGN? IF IN-FOREIGN ELSE BY-STATE THEN ;
 : BUILD    ( -- )
-  BEGIN CUR 1+ C@ 18 AND IN-FOREIGN? !  TOKEN
+  BEGIN BREATH  CUR 1+ C@ 18 AND IN-FOREIGN? !  TOKEN
     40 BEGIN 1- DUP IF ONE-STEP ELSE 0 THEN WHILE CUR 1+ C@ 18 AND IN-FOREIGN? ! REPEAT DROP  TK @ 0= UNTIL ;
 VARIABLE OUT
 : RECORD   ( node -- ) \ the next one of 12 bytes; >PREV becomes its address, skip: just itself
@@ -627,7 +652,7 @@ VARIABLE OUT
   1 #NODES +!  #NODES @ OUT @ 8 + !  C OUT +! ;
 : FLATTEN  ( -- ) \ in the order of the page, behind the links
   0 #NODES !  NEW> @ OUT !  0 ROOT-NODE @              ( depth node )
-  BEGIN DUP RECORD  DUP >FIRST @ ?DUP IF NIP SWAP 1+ SWAP ELSE
+  BEGIN BREATH  DUP RECORD  DUP >FIRST @ ?DUP IF NIP SWAP 1+ SWAP ELSE
     BEGIN DUP ROOT-NODE @ = IF 0 ELSE DUP >NEXT @ 0= THEN WHILE
       >UP @ SWAP 1- SWAP
       OVER DEEPEST < IF #NODES @ OVER >PREV @ 8 + ! THEN REPEAT
@@ -635,7 +660,7 @@ VARIABLE OUT
 : CELLS>   ( from to bytes -- ) 2 RSHIFT FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;
 VARIABLE PLAIN   0 PLAIN !         \ set: the text is no HTML, to be shown as it is
 : PARSE    ( a u -- )
-  GIVE-WAY  0 PAINT-END !  OVER + TXT-END !  TXT> !
+  OVER-NOW  1 #TREES +! #TREES @ TREE# !  OVER + TXT-END !  TXT> !
   TXT> @ C> EF = IF TXT> @ 1+ C> BB = IF 3 TXT> +! THEN THEN        \ a mark for UTF-8
   WEB> @ 3 + -4 AND DUP NODES ! NEW> !
   WEB-END NODES @ - 28 U/MOD NIP DUP 10 < IF S" NO ROOM FOR A PAGE" ERROR THEN  1C * NODES @ + NEW-END !
@@ -644,7 +669,7 @@ VARIABLE PLAIN   0 PLAIN !         \ set: the text is no HTML, to be shown as it
   0 0 T #document NEW-NODE DUP ROOT-NODE ! OPENS ! 1 #OPEN !
   PLAIN @ IF T html OPEN-NEW T head OPEN-NEW SHUT T body OPEN-NEW T pre OPEN-NEW
     T plaintext RAW-TAG ! 1 RAW-FLAGS ! @BODY AS ! THEN
-  ['] BUILD CATCH DUP FULL = 0= AND THROW
+  ['] BUILD CATCH ?FULL  0 UNMADE !
   FLATTEN  NEW> @ NODES @ #NODES @ C * CELLS> ;
 
 \ --- characters: UTF-8, and what starts with & ---
@@ -832,4 +857,5 @@ VARIABLE MORE   VARIABLE MORE-END
 : FOR-EACH ( xt -- ) >R FIRST BEGIN DUP WHILE R> 2DUP >R >R EXECUTE R> NEXT-ONE REPEAT DROP R> DROP ;
 NATIVE-OFF
 : EACH     ( "word" -- ) ' FOR-EACH ;       \ word ( n -- ) for each chosen node
+0 OF-PAGE !
 DECIMAL
