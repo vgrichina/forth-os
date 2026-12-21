@@ -3,8 +3,8 @@
 \   SHEETS 360 LAYOUT                      SHEETS is not needed if the page has its style in itself
 \ If there is nothing to get, it says why, and the page is empty.
 HEX
-CREATE LINKED 140 ALLOT  VARIABLE #LINKED              \ up to 10 sheets: sum of the address as the page has it, text, length, and
-VARIABLE FROM-A   VARIABLE FROM-U                      \ the address of what asks for it
+CREATE LINKED 140 ALLOT  VARIABLE #LINKED              \ up to 10 sheets: sum of the address as the page has it, text, length,
+VARIABLE FROM-A   VARIABLE FROM-U                      \ and the address of what asks for it, later its own
 : LINKED#  ( i -- a ) 14 * LINKED + ;
 : ROOM-OK? ( -- f ) WEB-END WEB> @ - 800000 < 0= ;
 : ?LOAD    ( -- f ) \ what is at NEW-ADDRESS; it becomes THE-PAGE
@@ -21,7 +21,7 @@ VARIABLE FROM-A   VARIABLE FROM-U                      \ the address of what ask
     FROM-A @ R@ C + !  FROM-U @ R> 10 + !  1 #LINKED +! ELSE 2DROP THEN 0 0 ;
 : A-SHEET  ( entry -- ) \ from its address to its text, and what that imports
   >R  R@ C + @ R@ 10 + @  R@ 4 + @ R@ 8 + @  0 R@ 8 + !  TO-HREF URL-JOIN  DUP ROOM-OK? AND IF
-    2DUP ADDRESS!  WEB> @ FROM-A ! DUP FROM-U !  WEB> @ SWAP DUP 3 + -4 AND WEB> +! MOVE
+    2DUP ADDRESS!  WEB> @ FROM-A ! DUP FROM-U !  WEB> @ SWAP DUP 3 + -4 AND WEB> +! MOVE  FROM-A @ R@ C + !  FROM-U @ R@ 10 + !
     THE-PAGE @ >R  ?LOAD IF KEPT ELSE 0 0 THEN  R> THE-PAGE !  2DUP R@ 8 + ! R@ 4 + !  ['] IMPORTS READING-IT ELSE 2DROP THEN R> DROP ;
 : SHEETS   ( -- ) \ fetches what the page links to, and parses it again behind that
   3 PAGE'S @ 4 PAGE'S @ + TXT-END @ = THE-PAGE @ NO-PAGE = 0= AND 0= IF EXIT THEN

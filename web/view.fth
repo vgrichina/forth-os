@@ -120,7 +120,7 @@ VARIABLE 'SHEETS                   \ ( -- ) gets the style sheets that the page 
 : SHEETS?   ( -- ) S" AT-HAND" FIND IF S" SHEETS" FIND 4 + @ ELSE ['] NOTHING THEN 'SHEETS ! ;   SHEETS?   \ css.fth has a SHEETS too
 : LAY-NEW   ( -- ) 'SHEETS @ EXECUTE LAY ;
 : ARRIVED   ( y -- ) 1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
-VARIABLE AT-NODE
+VARIABLE AT-NODE   AT-NODE KEEP
 : TOP-NODE  ( rec -- ) DUP Y-OF VIEW-Y @ < 0= AT-NODE @ 0= AND IF NODE-AT AT-NODE ! ELSE DROP THEN ;
 : LAY-AGAIN ( -- ) \ the sizes of some pictures are known now; what is at the top stays there
   0 AT-NODE !  VIEW-Y @ IF ['] TOP-NODE FOR-BOXES THEN

@@ -25,6 +25,9 @@ button,input,textarea,select{font:inherit;padding:0}button{background:none;color
 .whitespace-nowrap{white-space:nowrap}.overflow-hidden,.overflow-x-auto{overflow:hidden}.list-disc{list-style:disc}.list-decimal{list-style:decimal}
 .relative{position:relative}.absolute{position:absolute}.fixed{position:fixed}.sr-only{display:none}.border{border-width:1px}.border-2{border-width:2px}
 .border-t{border-top-width:1px}.border-b{border-bottom-width:1px}.border-l{border-left-width:1px}.border-r{border-right-width:1px}.text-white{color:#fff}
+.rounded-sm{border-radius:.125rem}.rounded{border-radius:.25rem}.rounded-md{border-radius:.375rem}.rounded-lg{border-radius:.5rem}.rounded-xl{border-radius:.75rem}
+.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.shadow,.shadow-sm{box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.shadow-md{box-shadow:0 4px 6px rgba(0,0,0,.1)}.shadow-lg,.shadow-xl{box-shadow:0 10px 15px rgba(0,0,0,.1)}.opacity-50{opacity:.5}.opacity-75{opacity:.75}
 .text-black{color:#000}.bg-white{background:#fff}.bg-black{background:#000}@media (min-width:640px){.sm\:block{display:block}.sm\:inline{display:inline}
 .sm\:flex{display:flex}.sm\:hidden{display:none}.sm\:flex-row{flex-direction:row}}@media (min-width:768px){.md\:block{display:block}.md\:inline{display:inline}
 .md\:flex{display:flex}.md\:hidden{display:none}.md\:flex-row{flex-direction:row}}" ;

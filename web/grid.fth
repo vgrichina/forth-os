@@ -2,7 +2,6 @@
 \ Known: columns of px, %, fr, auto, minmax(), repeat() also with auto-fill and auto-fit, lines and spans, gaps, items put beside each other
 \ in turn. Not: names of lines and areas, heights of rows other than by what is in them, dense.
 HEX
-NATIVE-ON
 \ The frame is that of tables, with what we know of a column, 40 at most; the items are those of flex boxes: 0 node, 4 column, 8 row, C and 10
 \ how many of them, 14 its record, 18 height with margins, 1C the most it could use
 40 CONSTANT MAX-COLS
@@ -174,5 +173,4 @@ VARIABLE G-IT
     R@ 1- DUP MOST-W @ SWAP WANT-W @ ?DUP IF  >R 3E8 R@ SCALE MAX SWAP R> + SWAP ELSE >R ROT R> + ROT ROT THEN NEXT
   7FFF MIN SWAP 3E8 SCALE 7FFF MIN + + M-PEN +!  R> R> TB- ;
 ' M-GRID 'M-GRID !
-NATIVE-OFF
 DECIMAL

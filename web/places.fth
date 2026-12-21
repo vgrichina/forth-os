@@ -2,6 +2,7 @@
 \ paint.fth has to paint. Needs layout.fth.
 HEX
 NATIVE-ON
+NATIVE-OFF                         \ small counts here, it runs seldom
 \ --- absolute and fixed boxes: laid out when all else has its place, their records come behind the others ---
 VARIABLE LEVELS   VARIABLE LV      \ a walk through the tree keeps 20 bytes for each level: 0 the first node after it, 4 the node around
 : LEVEL    ( offset -- a ) LV @ 20 * + LEVELS @ + ;    \ that holds absolute boxes; the others see LAYER-IT
@@ -68,8 +69,8 @@ VARIABLE LAST-NODE                 \ STY and LETTERS-OF are for this one
 400 CONSTANT LAYERS#   40 CONSTANT STUCK#
 VARIABLE LAYERS   VARIABLE #LAYERS \ 20 bytes: 0 node, 4 z, 8 the next one in the same, C the first one in it, 10 stuck,
 : LAYER    ( i -- a ) 20 * LAYERS @ + ;                  \ 14 records of its box and 18 of the rest: how many, then where to, 1C how deep
-VARIABLE CLIPS    VARIABLE #CLIPS  \ 10 bytes: x y x y, what is outside is not to be seen; 0: all is
-: CLIP     ( i -- a ) 10 * CLIPS @ + ;
+VARIABLE CLIPS    VARIABLE #CLIPS  \ 14 bytes: x y x y, what is outside is not to be seen; 0: all is; 10 radius and corners
+: CLIP     ( i -- a ) 14 * CLIPS @ + ;
 VARIABLE STUCKS   VARIABLE #STUCK  \ 18 bytes: what stays on the glass: 0: 0 at the top, 1 at the bottom, 2 sticky; 4 its first line and
 : STUCK    ( i -- a ) 1- 18 * STUCKS @ + ;               \ 8 its end as if the page was not scrolled; for 2: C + EYE-Y so far it is moved, 10 at most;
                                                          \ 14 x and width, if one sees nothing through it
@@ -85,7 +86,7 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
 : NEW-STUCK ( far most kind -- ) \ for the layer 8 LEVEL
   1 #STUCK +!  #STUCK @ DUP 8 LEVEL @ LAYER 10 + !  STUCK >R  R@ ! R@ 10 + ! R@ C + !  0 R@ 14 + !  7FFFFFFF R@ 4 + !  NOWHERE R> 8 + ! ;
 : ?SOLID   ( rec stuck -- rec stuck )
-  OVER KIND-OF OVER 14 + @ OR 0= IF  OVER NODE-AT DUP STYLE-OF .BACK + @ FF000000 AND 0=  SWAP DUP NOTE-OF 4 + W@ LAYER @ = AND IF
+  OVER KIND-OF OVER 14 + @ OR 0= IF  OVER NODE-AT DUP STYLE-OF DUP .BACK + @ FF000000 AND 0=  OVER .OPAQUE + C@ FF = AND  SWAP .CORNERS + C@ 0= AND  SWAP DUP NOTE-OF 4 + W@ LAYER @ = AND IF
     OVER 8 + @ OVER 14 + ! THEN THEN ;
 : ?STUCK   ( rec -- )
   #STUCK @ STUCK# < 0= IF DROP EXIT THEN
@@ -95,9 +96,14 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   OVER H-OF 2* WINDOW-H < AND  8 LEVEL @ LAYER 10 + @ 0= AND  18 LEVEL @ AND IF
     WINDOW-H HOST-H !  WINDOW-W CW !  DUP Y-OF 0 SIDE SWAP -  SWAP DUP Y-OF SWAP H-OF + 18 LEVEL @ NOTE-OF @ DUP Y-OF SWAP H-OF + SWAP - 0 MAX  2 NEW-STUCK
   ELSE DROP THEN ;
+: ROUND-OF ( w h -- radius ) \ and which corners, from the bit 10000 on; 0: none is round
+  .CORNERS S@ DUP 0= IF NIP NIP EXIT THEN ROT ROT  MIN 0 MAX  .ROUND SW@ DUP E000 AND E000 = IF E000 - OVER 640 U*/ ELSE 4000 - THEN
+  SWAP 2 / MIN 3FF MIN DUP 1 < IF 2DROP 0 ELSE SWAP 10 LSHIFT OR THEN ;
+: LESS-ROUND ( radius n -- radius' ) OVER FFFF AND OVER > IF - ELSE 2DROP 0 THEN ;
 : NEW-CLIP ( rec clip -- clip' ) \ what of it is in the box as well
   #CLIPS @ LAYERS# < 0= IF NIP EXIT THEN
-  #CLIPS @ CLIP >R  CLIP R@ 10 CELLS>  .HOW S@ SWAP                                    ( how rec ; clip )
+  #CLIPS @ CLIP >R  CLIP R@ 14 CELLS>  .HOW S@ SWAP                                    ( how rec ; clip )
+  OVER 44 AND 44 = IF DUP W-OF OVER H-OF ROUND-OF 0 BORDER-W LESS-ROUND ?DUP IF R@ 10 + ! THEN THEN
   OVER 4 AND IF  DUP X-OF 3 BORDER-W + R@ @ MAX R@ !  DUP X-OF OVER W-OF + 1 BORDER-W - R@ 8 + @ MIN R@ 8 + ! THEN
   OVER 40 AND IF  DUP Y-OF 0 BORDER-W + R@ 4 + @ MAX R@ 4 + !  DUP Y-OF OVER H-OF + 2 BORDER-W - R@ C + @ MIN R@ C + ! THEN
   2DROP  R> DROP  #CLIPS @ 1 #CLIPS +! ;
@@ -129,13 +135,14 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   BEGIN DUP IF DUP LAYER 4 + @ 0< ELSE 0 THEN WHILE DUP >R RECURSE R> LAYER 8 + @ REPEAT
   SWAP R> 18 + PLACE-FOR SWAP  BEGIN DUP WHILE DUP >R RECURSE R> LAYER 8 + @ REPEAT DROP ;
 : SORTED   ( -- ) \ the records, as they are painted
-  TAKE-NOTES  LAYERS# 20 * BORROW DUP LAYERS ! 20 ERASE  1 #LAYERS !  LAYERS# 10 * BORROW CLIPS !  1 #CLIPS !
-  STUCK# 18 * BORROW STUCKS !  0 #STUCK !  -8000 0 CLIP !  -40000000 0 CLIP 4 + !  10000 0 CLIP 8 + !  3FFFFFFF 0 CLIP C + !
+  TAKE-NOTES  LAYERS# 20 * BORROW DUP LAYERS ! 20 ERASE  1 #LAYERS !  LAYERS# 14 * BORROW CLIPS !  1 #CLIPS !
+  STUCK# 18 * BORROW STUCKS !  0 #STUCK !  -8000 0 CLIP !  -40000000 0 CLIP 4 + !  10000 0 CLIP 8 + !  3FFFFFFF 0 CLIP C + !  0 0 CLIP 10 + !
   BOXES @ LAID> @ BOXES-IN  ['] LAYER-IT FOR-NODES
   LAID> @ BOXES @ BEGIN 2DUP > WHILE DUP COUNT-IT 14 + REPEAT 2DROP
   LAID> @ BOXES @ - DUP ROOM?  LAID> @ 0 IN-TURN DROP
   LAID> @ BOXES @ BEGIN 2DUP > WHILE DUP IN-PART 2DUP @ 14 CELLS> 14 SWAP +! 14 + REPEAT 2DROP
   LAID> @ BOXES @ ROT CELLS> ;
+NATIVE-ON
 \ --- the page ---
 40 CONSTANT CHUNK                  \ records at most; of each chunk of them we keep 14 bytes: where it begins and ends in memory and
 VARIABLE CHUNKS   VARIABLE #CHUNKS \ on the page, its clip (2) and the number of what is stuck (2)
@@ -148,11 +155,11 @@ VARIABLE TOPMOST   VARIABLE LOWEST
     NOTES @ IF DUP CUT-KEY R@ = 0= ELSE 0 THEN IF NIP DUP ELSE
     DUP REC-END LOWEST @ MAX LOWEST !  DUP Y-OF TOPMOST @ MIN TOPMOST !  NOTES @ 0= IF DUP X-OF OVER W-OF + WIDEST @ MAX WIDEST ! THEN
     14 + SWAP THEN REPEAT DROP
-  DUP LAID> @ 4 - !  TOPMOST @ L, LOWEST @ L, R> L, ;
+  DUP LAID> @ 4 - !  TOPMOST @ REACH @ - L, LOWEST @ REACH @ + L, R> L, ;
 : INDEX    ( -- )
   0 #CHUNKS !  LAID> @ DUP CHUNKS !  BOXES @ BEGIN 2DUP > WHILE
     2DUP CHUNK 14 * + MIN  14 ROOM? A-CHUNK REPEAT 2DROP  LAID> @ CHUNKS @ - 14 / #CHUNKS !
-  NOTES @ IF  #CLIPS @ 10 * DUP #STUCK @ 18 * DUP >R + ROOM?  CLIPS @ LAID> @ ROT  OVER CLIPS ! DUP LAID> +! CELLS>
+  NOTES @ IF  #CLIPS @ 14 * DUP #STUCK @ 18 * DUP >R + ROOM?  CLIPS @ LAID> @ ROT  OVER CLIPS ! DUP LAID> +! CELLS>
     STUCKS @ LAID> @ R>  OVER STUCKS ! DUP LAID> +! CELLS> THEN ;
 : LAY-OUT  ( -- ) -1 LAST-NODE !  SORT? @ IF SORTED THEN INDEX ;
 : LAY-ALL  ( -- )
@@ -165,7 +172,7 @@ VARIABLE LISTS                     \ records to paint start here
 VARIABLE PAPER                     \ the node whose background is that of the whole page, or -1: white
 : FIND-PAPER ( -- ) \ <html> or <body>
   -1 PAPER !  0 BEGIN 1+ DUP #NODES @ < WHILE
-    DUP TAG-OF IN{ html body } IF DUP STYLE-OF .BACK + @ FE000000 AND 0= IF PAPER ! EXIT THEN  DUP TAG-OF T body = IF DROP EXIT THEN THEN REPEAT DROP ;
+    DUP TAG-OF IN{ html body } IF DUP STYLE-OF DUP .BACK + @ FE000000 U< SWAP .IMAGE + W@ OR IF PAPER ! EXIT THEN  DUP TAG-OF T body = IF DROP EXIT THEN THEN REPEAT DROP ;
 : LAYOUT   ( css-width -- )
   1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH DUP FULL = 0= AND THROW                        \ no more room: the page ends there
   Y @ FLOW-H @ ?DUP IF NIP THEN PAGE-END !  0 #STUCK !  0 NOTES !
@@ -198,7 +205,7 @@ VARIABLE TAP-X   VARIABLE TAP-Y   VARIABLE FOUND         \ -1: nothing, 0: somet
 : LOOK-AT  ( rec -- ) \ is it there, over what was found before?
   TAP-Y @ OVER Y-OF < IF DROP EXIT THEN  TAP-X @ OVER X-OF - OVER W-OF U< 0= IF DROP EXIT THEN
   TAP-Y @ OVER REC-END < 0= IF DROP EXIT THEN  DUP OF-REC  .HIDDEN S@ IF DROP EXIT THEN
-  DUP NODE-AT LINK-OF ?DUP IF FOUND ! DROP EXIT THEN  KIND-OF 1 AND 0= .BACK STY @ + @ FE000000 AND 0= AND IF 0 FOUND ! THEN ;
+  DUP NODE-AT LINK-OF ?DUP IF FOUND ! DROP EXIT THEN  KIND-OF 1 AND 0= .BACK STY @ + @ FE000000 U< .IMAGE SW@ OR 0= 0= AND IF 0 FOUND ! THEN ;
 : LOOK-IN  ( stuck -- ) \ 0: in the page
   >R  #CHUNKS @ CHUNKS @ BEGIN OVER WHILE                                              ( n chunk ; stuck )
     DUP 10 + @ DUP 10 RSHIFT R@ = SWAP IN-CLIP? AND  OVER 8 + @ TAP-Y @ > 0= AND  OVER C + @ TAP-Y @ > AND IF
@@ -215,36 +222,67 @@ VARIABLE FIRST-Y   VARIABLE LAST-Y
 : O!       ( n offset -- ) PAINT> @ + ! ;
 : OUT,     ( x y w h color kind -- )
   20 PAINT> +!  20 ROOM?  20 LAID> +!  1 #PAINT +!  0 O!  14 O!  10 O!  C O!  8 O!  4 O!  0 18 O!  0 1C O! ;
-: A-COLOR? ( color -- f ) FE000000 AND 0= ;
+: A-COLOR? ( color -- f ) FE000000 U< ;
+: MUCH-OF  ( color -- color' ) \ with the opacity of the box
+  DUP THROUGH DUP 0= IF 2DROP FF000000 ELSE FF XOR 18 LSHIFT SWAP FFFFFF AND OR THEN ;
+: ON-GROUND ( color -- color' ) \ as it looks over what is behind the letters
+  DUP THROUGH DUP FF = IF DROP EXIT THEN  DUP 0= IF 2DROP FE000000 EXIT THEN  SWAP FFFFFF AND .GROUND STY @ + @ ROT BLENDED ;
 : FILL,    ( x y w h color -- ) \ only what is in the strip
   DUP A-COLOR? 0= IF DROP 2DROP 2DROP EXIT THEN >R
   ROT SWAP OVER +  LAST-Y @ MIN SWAP FIRST-Y @ MAX SWAP OVER -                          ( x w y h )
   DUP 0 > IF ROT SWAP R> 1 OUT, ELSE 2DROP 2DROP R> DROP THEN ;
-: TINT-OF     ( side -- color ) DUP BORDER-W IF 4 * .TINT + STY @ + @ DUP FF000000 = IF DROP .INK STY @ + @ THEN ELSE DROP FE000000 THEN ;
+: TINT-OF     ( side -- color ) DUP BORDER-W IF 4 * .TINT + STY @ + @ DUP FF000000 = IF DROP .INK STY @ + @ THEN ON-GROUND ELSE DROP FE000000 THEN ;
 : ALL-ALIKE? ( -- f ) \ are the four borders?
   3 FOR R@ BORDER-W 0 BORDER-W = R@ TINT-OF 0 TINT-OF = AND 0= IF R> DROP 0 EXIT THEN NEXT -1 ;
 VARIABLE BX   VARIABLE BY   VARIABLE BW   VARIABLE BH
 : EDGES-OF    ( -- )
-  ALL-ALIKE? IF 0 TINT-OF A-COLOR? IF BX @ BY @ BW @ BH @ 0 TINT-OF 4 OUT, 0 BORDER-W 1C O! THEN EXIT THEN
+  ALL-ALIKE? IF 0 TINT-OF A-COLOR? IF BX @ BY @ BW @ BH @ 0 TINT-OF 4 OUT, 0 BORDER-W 1C O!  BW @ BH @ ROUND-OF 18 O! THEN EXIT THEN
   BX @ BY @ BW @ 0 BORDER-W 0 TINT-OF FILL,  BX @ BY @ BH @ + 2 BORDER-W - BW @ 2 BORDER-W 2 TINT-OF FILL,
   BX @ BY @ 3 BORDER-W BH @ 3 TINT-OF FILL,  BX @ BW @ + 1 BORDER-W - BY @ 1 BORDER-W BH @ 1 TINT-OF FILL, ;
 : RIM      ( side -- n ) \ border and padding; percent: never mind
   DUP BORDER-W SWAP 2* .PADDING + DUP FIXED? IF SW@ 4000 - 0 MAX + ELSE DROP THEN ;
+: FILL-ROUND ( x y w h color radius -- ) ?DUP IF >R DUP A-COLOR? IF 1 OUT, R> 18 O! ELSE R> 2DROP 2DROP 2DROP THEN ELSE FILL, THEN ;
+VARIABLE OVER#                     \ what PAINT-LIST is for: 0 the page, or one of what is stuck
+: SHADOW,  ( -- ) \ a record of kind 7 and the box over it
+  .SHADOW SW@ 0=  OVER# @ OR IF EXIT THEN
+  3 SHADE-AT >R  BX @ R@ - 0 SHADE-AT +  BY @ R@ - 1 SHADE-AT +  BW @ R@ 2* + 0 MAX  BH @ R> 2* + 0 MAX
+  .SHADOW SW@ LONG 10 + @  DUP 90000001 = IF DROP .INK STY @ + @ ELSE COLOR-CELL THEN MUCH-OF
+  DUP A-COLOR? 0= IF DROP 2DROP 2DROP EXIT THEN  7 OUT,  BW @ BH @ ROUND-OF 18 O!  2 SHADE-AT 0 MAX 200 MIN 1C O!
+  .BACK STY @ + @ MUCH-OF FF000000 AND 0= IF EXIT THEN
+  BX @ BY @ BW @ BH @ .GROUND STY @ + @ BW @ BH @ ROUND-OF FILL-ROUND ;
+VARIABLE 'OWN-SIZE                 \ ( node -- w h ) of the picture behind it, in pixels of its own; 0 0: not known yet
+: NO-SIZE  DROP 0 0 ;   ' NO-SIZE 'OWN-SIZE !
+VARIABLE PW   VARIABLE PH          \ how large that picture is to be
+: HOW-LARGE ( node -- )
+  'OWN-SIZE @ EXECUTE  2DUP * 0= IF PH ! PW ! EXIT THEN  4000 MIN ZOOM @ * PH !  4000 MIN ZOOM @ * PW !
+  .PICTURED S@ 3 AND DUP 3 = IF BW @ PW ! BH @ PH ! THEN  DUP 1 3 WITHIN IF
+    PH @ BW @ PW @ U*/ BH @ < OVER 1 = = IF PW @ BH @ PH @ U*/ 1 MAX PW ! BH @ PH ! ELSE PH @ BW @ PW @ U*/ 1 MAX PH ! BW @ PW ! THEN THEN DROP ;
+: LIES-AT  ( room v -- n ) DUP E000 AND E000 = IF E000 - 640 SCALE ELSE NIP 4000 - THEN ;
+: BEHIND,  ( node -- ) \ the picture or gradient of the box
+  .IMAGE SW@ 0= IF DROP EXIT THEN  BW @ BH @ ROUND-OF >R
+  A-GRADIENT ?DUP IF NIP  BX @ BY @ BW @ BH @ 0 6 OUT, 18 O! ELSE
+    BX @ BY @ BW @ BH @ .OPAQUE S@ FF XOR 8 LSHIFT 4 OR 3 OUT,  80000000 OR DUP 18 O!  HOW-LARGE  R@ 1C O!
+    BX @ BW @ PW @ - .BACK-X SW@ LIES-AT +  BY @ BH @ PH @ - .BACK-Y SW@ LIES-AT +  PW @ PH @  .PICTURED S@ 4 AND 0 OUT,  R> DROP EXIT THEN
+  R> 1C O!  .OPAQUE S@ FF XOR 8 LSHIFT 14 O! ;
 : PAINT-BOX ( rec -- )
-  DUP X-OF BX ! DUP Y-OF BY ! DUP W-OF BW ! DUP H-OF BH !
-  DUP NODE-AT PAPER @ = .HOW S@ 8 AND OR 0= IF BX @ BY @ BW @ BH @ .BACK STY @ + @ FILL, THEN
+  DUP X-OF BX ! DUP Y-OF BY ! DUP W-OF BW ! DUP H-OF BH !  SHADOW,
+  DUP NODE-AT PAPER @ = IF
+    .IMAGE SW@ IF 0 BX ! 0 BY ! PAGE-W BW ! PAGE-H BH ! DUP NODE-AT BEHIND, DUP X-OF BX ! DUP Y-OF BY ! DUP W-OF BW ! DUP H-OF BH ! THEN ELSE
+    .HOW S@ 8 AND 0= IF BX @ BY @ BW @ BH @ .BACK STY @ + @ MUCH-OF BW @ BH @ ROUND-OF FILL-ROUND  DUP NODE-AT BEHIND, THEN THEN
   0 BORDER-W 1 BORDER-W OR 2 BORDER-W OR 3 BORDER-W OR IF EDGES-OF THEN
   DUP KIND-OF 2 = IF
-    BX @ 3 RIM +  BY @ 0 RIM +  BW @ 3 RIM - 1 RIM - 0 MAX  BH @ 0 RIM - 2 RIM - 0 MAX  .HOW S@ 4 RSHIFT 3 OUT,  NODE-AT 18 O! ELSE DROP THEN ;
+    BX @ 3 RIM +  BY @ 0 RIM +  BW @ 3 RIM - 1 RIM - 0 MAX  BH @ 0 RIM - 2 RIM - 0 MAX  2DUP ROUND-OF >R
+    .HOW S@ 4 RSHIFT 3 AND  .OPAQUE S@ FF XOR 8 LSHIFT OR 3 OUT,  R> 0 RIM LESS-ROUND 1C O!  NODE-AT 18 O! ELSE DROP THEN ;
 VARIABLE LET>   VARIABLE LETS      \ where the next letter goes, and the first
 : FOR-LETTERS ( n -- ) 2* 7 + -4 AND BORROW DUP LET> ! LETS ! ;
 : LET,     ( c -- ) LET> @ W!  2 LET> +! ;
 : LETTER,  ( c -- ) \ blanks in a row are one
   DUP BLANK-W IF DROP 0 WW !  SPACES-OF @ 1 AND 0=  LET> @ LETS @ = IF 0 ELSE LET> @ 2 - W@ 20 = THEN AND 0= IF 20 LET, THEN EXIT THEN
-  DUP UNDRAWN? IF DROP ELSE AS-SHOWN DUP FFFF > IF DROP FFFD THEN LET, 1 WW ! THEN ;
-: OUT-LETTERS ( x y w -- ) TALL# @ .INK STY @ + @ 2 OUT,  FACE# @ PAINT> @ 1+ C!  SIZE# @ PAINT> @ 2 + W!  LETS @ 18 O!  LET> @ LETS @ - 1 RSHIFT 1C O! ;
+  DUP UNDRAWN? IF DROP ELSE AS-SHOWN LET, 1 WW ! THEN ;
+: OUT-LETTERS ( x y w -- )
+  .INK STY @ + @ ON-GROUND DUP A-COLOR? 0= IF 2DROP 2DROP EXIT THEN  TALL# @ SWAP 2 OUT,  FACE# @ PAINT> @ 1+ C!  SIZE# @ PAINT> @ 2 + W!  LETS @ 18 O!  LET> @ LETS @ - 1 RSHIFT 1C O! ;
 : RULED    ( rec up -- ) \ a line over or under its letters, so far from the base line
-  >R  DUP X-OF  OVER Y-OF UP# @ + R> - ROT W-OF  SIZE# @ 7 + E / 1 MAX  .INK STY @ + @ FILL, ;
+  >R  DUP X-OF  OVER Y-OF UP# @ + R> - ROT W-OF  SIZE# @ 7 + E / 1 MAX  .INK STY @ + @ ON-GROUND FILL, ;
 : PAINT-TEXT ( rec -- )
   DUP END-OF DUP 0= IF 2DROP EXIT THEN FOR-LETTERS  0 WW !  .SPACES S@ SPACES-OF !  .CAPITALS S@ CAPITALS !
   DUP NODE-AT DUP TAG-OF T #text = IF FLAGS-OF 1 AND ELSE DROP 2 THEN                  ( rec how )
@@ -267,17 +305,18 @@ CREATE ROMANS 3E8 , 6D , 384 , 6D63 , 1F4 , 64 , 190 , 6463 , 64 , 63 , 5A , 637
   0 LETS @ BEGIN DUP LET> @ < WHILE DUP W@ WIDTH-OF ROT + SWAP 2 + REPEAT DROP          ( rec w )
   OVER X-OF OVER - ROT Y-OF ROT OUT-LETTERS ;
 : PAINT-REC ( rec -- )
-  DUP Y-OF LAST-Y @ < 0= IF DROP EXIT THEN  DUP REC-END FIRST-Y @ > 0= IF DROP EXIT THEN
+  REACH @ IF DUP KIND-OF 1 AND IF 0 ELSE DUP OF-REC .SHADOW SW@ DUP IF DROP ITS-REACH THEN THEN ELSE 0 THEN >R          ( rec ; reach )
+  DUP Y-OF R@ - LAST-Y @ < 0= IF R> 2DROP EXIT THEN  DUP REC-END R> + FIRST-Y @ > 0= IF DROP EXIT THEN
   DUP OF-REC  .HIDDEN S@ IF DROP EXIT THEN
   DUP KIND-OF DUP 1 = IF DROP PAINT-TEXT ELSE 3 = IF PAINT-MARK ELSE PAINT-BOX THEN THEN ;
-: PAPER-COLOR ( -- color ) PAPER @ 0< IF FFFFFF ELSE PAPER @ STYLE-OF .BACK + @ THEN ;
-VARIABLE OVER#                     \ what PAINT-LIST is for: 0 the page, or one of what is stuck
+: PAPER-COLOR ( -- color ) PAPER @ 0< IF FFFFFF ELSE PAPER @ STYLE-OF .GROUND + @ THEN ;
 VARIABLE NOW-CUT
 : CUT-TO   ( key -- f ) \ the next ones are cut to that. Is something left?
   FFFF AND  DUP NOW-CUT @ = IF DROP -1 EXIT THEN  DUP NOW-CUT !
   DUP 0= IF DROP -8000 -40000000 20000 7FFFFFFF 0 5 OUT, -1 EXIT THEN
-  CLIP >R  R@ @  R@ 4 + @  R@ 8 + @ R@ @ - 0 MAX  R@ C + @ R> 4 + @ - 0 MAX             ( x y w h )
-  2DUP 0= SWAP 0= OR IF 2DROP 2DROP  -1 NOW-CUT ! 0 ELSE 0 5 OUT, -1 THEN ;
+  CLIP >R  R@ @  R@ 4 + @  R@ 8 + @ R@ @ - 0 MAX  R@ C + @ R@ 4 + @ - 0 MAX             ( x y w h )
+  2DUP 0= SWAP 0= OR IF 2DROP 2DROP R> DROP  -1 NOW-CUT ! 0 ELSE 0 5 OUT,
+    R> 10 + @ DUP FFFF AND DUP 1 41 WITHIN  ROOF @ LAID> @ - 80000 > AND IF DUP * 10 * BORROW 1C O!  18 O! ELSE 2DROP THEN -1 THEN ;
 : PAINT-ALL ( -- )
   OVER# @ 0= IF 0 FIRST-Y @ PAGE-W LAST-Y @ FIRST-Y @ - PAPER-COLOR 1 OUT, THEN  0 NOW-CUT !
   #CHUNKS @ CHUNKS @ BEGIN OVER WHILE                                                  ( n chunk )

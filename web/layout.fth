@@ -196,8 +196,10 @@ WHAT-TEXT CONSTANT TEXT-NODE   WHAT-TEXT 4 + CONSTANT SPACES-OF   WHAT-TEXT 8 + 
 : BLANK-W    ( c -- f ) 21 < ;
 : ALONE?   ( c -- f ) 2E80 FFA0 WITHIN ;                  \ Chinese and the like: a line may be broken beside each
 : AS-SHOWN ( c -- c' ) \ with text-transform; CAPITALS 3 is for the first letter of a word
-  CAPITALS @ IF DUP LETTER? IF CAPITALS @ 2 = IF LOW ELSE CAPITALS @ 1 = WW @ 0= OR IF UPC THEN THEN THEN THEN ;
-: UNDRAWN? ( c -- f ) DUP AD = OVER 200B 2010 WITHIN OR OVER FEFF = OR SWAP DUP 218F > IF NO-GLYPH? ELSE DROP 0 THEN OR ;
+  CAPITALS @ IF DUP LETTER? IF CAPITALS @ 2 = IF LOW ELSE CAPITALS @ 1 = WW @ 0= OR IF UPC THEN THEN THEN THEN
+  DUP FFFF > IF DROP FFFF THEN ;                         \ no font here has those, see BOXED?
+: UNDRAWN? ( c -- f ) \ what only says how the one before it is to look, or where a line may end
+  DUP 200B < IF AD = EXIT THEN  DUP 2010 < OVER FE00 FE10 WITHIN OR OVER FEFF = OR OVER 1F3FB 1F400 WITHIN OR SWAP E0000 E1000 WITHIN OR ;
 : LETTERS> ( -- ) \ a word from T>
   T> @ DUP  0 WW !                                                                     ( start here )
   BEGIN DUP STOP @ < WHILE
@@ -399,7 +401,7 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
     SWAP Y @ LEFT-AT MAX SWAP
   ELSE OVER + Y @ RIGHT-AT MIN SWAP Y @ LEFT-AT MAX SWAP OVER - 0 MAX THEN ;
 : CLEAR-TO ( sides -- )
-  ?DUP IF HERE-Y SWAP FLOATS-END DUP HERE-Y > IF SETTLE Y ! ELSE DROP THEN THEN ;
+  ?DUP IF #WAITS @ WAIT0 @ > IF SETTLE THEN  HERE-Y SWAP FLOATS-END DUP HERE-Y > IF SETTLE Y ! ELSE DROP THEN THEN ;
 : ITS-OWN? ( -- f ) \ do floats and margins of what is in it stay in it? Of STY
   .SHOW S@ DUP 5 = OVER B = OR OVER D = OR SWAP C = OR .HOW S@ 2 AND OR HOST-NODE @ 0= OR  HOST-NODE @ DISPLAY-OF B D WITHIN OR ;
 : IN-CELL? ( -- f ) QUIRKS @ HOST-NODE @ TAG-OF IN{ td th } AND ;
@@ -453,7 +455,7 @@ VARIABLE FL-W   VARIABLE FL-H   VARIABLE FL-Y
   .RISE S@ DUP 3 = IF DROP 1 24 RN! ELSE DUP 5 = IF DROP 2 24 RN! ELSE 4 = IF DROP DUP 2 / SIZE# @ 2 RSHIFT + ELSE RAISED + THEN THEN THEN
   SHIFTED-BY @ +  DUP 14 RN!  DUP RAISED-BY @ + NEGATE 0 MARGIN + 1C RN!  - 18 RN!
   0 AFTER-BLANK? !  0 TRAIL !  R> DROP  LINE-WRAPS? IF 0 MARKED THEN ;
-: ANY-BOX? ( -- f ) .BACK STY @ + @ FF000000 = 0=  0 BORDER-W 1 BORDER-W 2 BORDER-W 3 BORDER-W OR OR OR 0= 0= OR .PLACE S@ OR ;
+: ANY-BOX? ( -- f ) .BACK STY @ + @ FF000000 = 0=  .IMAGE SW@ .SHADOW SW@ OR 0= 0= OR  0 BORDER-W 1 BORDER-W 2 BORDER-W 3 BORDER-W OR OR OR 0= 0= OR .PLACE S@ OR ;
 : CLOSE-DECO ( node -- )
   -1 #DECOS +!  RUNS> @ RUNS0 @ - FOR R@ 1- PART#  20 RN. 2 = 24 RN. AND IF DUP 0 RN. = IF PEN @ C RN. - 10 RN!  0 24 RN! THEN THEN NEXT DROP ;
 : INLINE   ( n -- )

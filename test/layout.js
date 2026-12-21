@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Where web/css.fth and web/layout.fth put things, against headless Chrome, see BROWSER.md. Run ./build.sh first.
-//   layout.js [js|arm|x86 ..] [boxes|damage|words|pages]    without: all; the machines beside each other
+//   layout.js [js|arm|x86 ..] [boxes|looks|damage|words|pages]    without: all; the machines beside each other
 //   ONE=flow SHOW=1 layout.js js boxes     one of the pages in test/layout, with all boxes of both
 // Both use fonts made here, whose letters are 3 to 6 tenths of an em wide, so that the same words fit in a line. An element or
 // a line of letters may be 2 pixels off (Chrome keeps fractions, we round each letter), and 1 more for each 400 down the page.
@@ -110,7 +110,7 @@ async function boxes(cpus) {
       for (const i in them.b) { count++; if (!near(us.b[i], them.b[i])) wrong.push(`element ${i} ${[...pages[n >> 1].matchAll(/<([a-z0-9]+) i=(\d+)[^>]*/g)].find(m => m[2] === i)?.[0]}>: ${us.b[i]}, Chrome ${them.b[i]}`); }
       const a = joined(us.l, name), b = joined(them.l, name);
       b.forEach((r, j) => { count++; const q = a.find(x => x[0] === r[0] && near(x.slice(1), r.slice(1))); if (!q) wrong.push(`letters in ${r[0]}: Chrome ${r.slice(1)}, ours ${a.filter(x => x[0] === r[0]).map(x => x.slice(1).join()).join(' / ')}`); });
-      for (const r of a) if (!new RegExp(`<input i=${r[0]} `).test(pages[n >> 1]) && !b.some(q => q[0] === r[0] && near(r.slice(1), q.slice(1)))) wrong.push(`letters in ${r[0]} at ${r.slice(1)}, not in Chrome`);
+      for (const r of a) if (+r[0] && !new RegExp(`<input i=${r[0]} `).test(pages[n >> 1]) && !b.some(q => q[0] === r[0] && near(r.slice(1), q.slice(1)))) wrong.push(`letters in ${r[0]} at ${r.slice(1)}, not in Chrome`);
       if (!/^old/.test(name) && !near([0, h], [0, want[n].h])) wrong.push(`page ${h} high, Chrome ${want[n].h}`);
       if (process.env.SHOW) console.log(lines.join('\n'), want[n].out.map(x => x.join(' ')).join('\n'));
       bad += wrong.length; console.log(`${name}: ${count - wrong.length} of ${count} the same, at most ${off.toFixed(1)} off${wrong.map(w => '\n  ' + w).join('')}`);
@@ -220,14 +220,14 @@ no network
 3 0 0 8 8 9 9 1 0 
 3 0 0 8 11 9 9 2 0 
 3 0 0 8 1A 9 9 0 0 
-2 0 10 8 33 2F 13 0 6 
+2 0 10 8 33 4F 13 0 8 
 
 0 none.css ?
 11 0 
 1 0 0 0 0 168 80 FFFFFF 0 
 2 2 10 8 8 8 13 A141E 1 
 2 0 10 10 8 4 13 0 1 
-2 1 10 14 8 8 13 84898E 1 
+2 1 10 14 8 8 13 81868B 1 
 2 0 10 1C 8 4 13 0 1 
 2 0 10 20 8 8 13 8000 1 
 1 0 0 20 18 8 1 8000 0 
@@ -282,6 +282,12 @@ function broken(many) {
     'broken tracks': css(['repeat(', 'repeat(auto-fill', 'repeat(auto-fit,minmax(', 'repeat(2,repeat(3,1px))', '[', '[a', 'minmax(1fr', 'repeat(-1,1px)', 'repeat(auto-fill,1px) repeat(auto-fill,1px)', 'repeat(3,' + x('1fr ', 3000) + ')', x('1fr ', 3000), 'fit-content(', '1fr/'].map(t => `.a,b{display:grid;grid-template-columns:${t};grid:${t}/${t};grid-area:${t}}`).join('')),
     'many tracks': '<style>div{display:grid;grid-template-columns:repeat(64,1fr);gap:1px}i{grid-column:span 64;grid-row:span 60}</style><div>' + x('<i>a</i><b>b</b>', 2000), 'many rows': '<style>div{display:grid;grid-template-columns:1fr 1fr}i{grid-row:127/span 63}</style><div>' + x('<i>a</i>', 3000),
     'many lists': css(Array.from({ length: 3000 }, (_, i) => `.a{grid-template-columns:${i}px 1fr ${i * 7}px}`).join('')) , 'deep grid': x('<div style="display:grid;grid-template-columns:auto 1fr">a', 300), 'deep column': x('<div style="display:flex;flex-direction:column-reverse;height:99px;justify-content:space-around">a', 300),
+    'looks': css('*{border-radius:99999999px;box-shadow:99999999px -99999999px 99999999px 99999999px rgb(0 0 0/50%);background:linear-gradient(1e30deg,red -99999999px,blue 99999999%);opacity:1e-9}b{border-radius:-5px;box-shadow:0 0 -9px -99999px red;opacity:-3}p{border-radius:1e9%;opacity:50%;border:9px solid rgb(1 2 3/40%);overflow:hidden;background:url(a.png) 99999999% -99999999px/cover}'),
+    'broken looks': css(['linear-gradient(', 'linear-gradient()', 'linear-gradient(red)', 'linear-gradient(to,red,blue)', 'linear-gradient(to top bottom left,red,blue)', 'linear-gradient(' + x('red,', 3000) + 'blue)', 'linear-gradient(' + x('linear-gradient(', 3000), 'url(', 'url("', 'url()', 'url(' + x('a', 9000) + ')', x('url(a),', 3000), 'color-mix(', 'color-mix(in oklab)', 'color-mix(in srgb,red 0%,blue 0%)', x('color-mix(in srgb,', 3000), 'oklch(', 'oklch(1e30 1e30 1e30/1e30)', 'oklab(-9 -9 -9)', 'color(srgb', 'linear-gradient(red 50%,blue 20%,lime,tan -9px)']
+      .map(t => `.a,b,p{background:${t};background-image:${t};color:${t};box-shadow:1px 2px 3px ${t};border-radius:${t};opacity:${t};background-position:${t};background-size:${t}}`).join('')),
+    'many shadows': '<style>i{box-shadow:0 0 9px red;border-radius:9px;overflow:hidden;display:block;background:linear-gradient(9deg,red,blue)}</style>' + x('<i>a', 1500), 'many gradients': css(Array.from({ length: 3000 }, (_, i) => `.a{background:linear-gradient(${i}deg,red,blue)}`).join('')),
+    'made up': css('*::before,.a::after,b::before,p::before{content:"' + x('\\41 ', 3000) + '";position:absolute;display:flex}b::after{content:"') + css('.a::before{content:"\\"}b::before{content:"\\110000\\0\\ffffffffffff"}::before::after{content:"x"}.a::before b{content:"y"}'),
+    'many made up': '<style>i::before{content:"a"}i::after{content:"b";display:block}</style>' + x('<i>', 3000), 'made beside': '<style>i::before{content:""}b::after{content:"\\1f353"}</style>' + x('<i>a</i><b>c</b>', 3000),
     'all orders': '<div style="display:flex;flex-flow:row-reverse wrap">' + Array.from({ length: 2000 }, (_, i) => `<i style="order:${i * 7919 % 999 - 500}">a</i>`).join(''),
     'nothing': '', 'a nought': 'a\0b<style>a{\0}b\0{color:\0}</style><p>c', 'style only': '<style>p{', 'bytes': Array.from({ length: 3000 }, () => String.fromCharCode(rnd(256))).join(''),
     'pictures': '<img width=99999999 height=99999999><img width=-5 height=-5><img width=0 height=0><img width=100% height=50%><img style="width:1e9px;height:auto">', 'many classes': css(Array.from({ length: 4000 }, (_, i) => `.c${i}{color:#${(i + 4096).toString(16)}}`).join('')) + `<p class="${Array.from({ length: 4000 }, (_, i) => 'c' + i).join(' ')}">x` };
@@ -295,6 +301,47 @@ function broken(many) {
     list['scrambled ' + i] = s; }
   return process.env.CASE ? Object.fromEntries(Object.entries(list).filter(([n]) => n.includes(process.env.CASE))) : list;
 }
+// --- what boxes look like: the pixels against Chrome's; round edges, soft shadows and slow changes of color may differ a little ---
+const LOOKS = `<!doctype html><style>body{margin:0;background:#fff}i{position:absolute;width:80px;height:60px}</style>` + [
+  'border-radius:16px;background:#2060a0', 'border-radius:99px;background:#c03010;height:80px', 'border-radius:12px 12px 0 0;background:#208040', 'border-radius:14px;border:4px solid #802080;background:#ffe0a0',
+  'background:linear-gradient(#ff0000,#0000ff)', 'background:linear-gradient(to right,#ffff00 20%,#008000 80%)', 'background:linear-gradient(45deg,#fff,#000)', 'background:linear-gradient(to bottom right,red,lime 50%,blue)',
+  'background:#fff;box-shadow:0 4px 12px rgba(0,0,0,.5)', 'border-radius:10px;background:#def;box-shadow:3px 5px 0 #888', 'background:rgba(255,0,0,.4)', 'opacity:.5;background:#0000ff;border-radius:8px',
+  'overflow:hidden;border-radius:20px;background:#eee"><i style="left:0;top:0;background:#c04000', 'overflow:hidden"><i style="left:40px;top:30px;background:#c04000', 'background:oklch(60% .15 250)', 'background:color-mix(in srgb,#ff0000 25%,#0000ff)',
+  'background:linear-gradient(90deg,rgba(255,0,0,0),#ff0000)', 'border-radius:9px;background:linear-gradient(200deg,#204080,#80c0ff)', 'border:6px solid #456;border-radius:50%;width:60px', 'box-shadow:0 0 20px 4px #f80;border-radius:8px;background:#000', 'box-shadow:0 5px 20px rgba(0,0,0,.4);border-radius:12px;background:#fff'
+].map((s, i) => `<i style="left:${10 + i % 3 * 115}px;top:${15 + (i / 3 | 0) * 100}px;${s}">${s.includes('<i') ? '</i>' : ''}</i>`).join('');
+async function looks(cpus) {
+  const W = 360, H = 720; let shot;
+  await chrome(async send => { await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }); const { frameTree } = await send('Page.getFrameTree');
+    await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: LOOKS }); shot = Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'); });
+  const hex = n => n.toString(16).toUpperCase(), them = unpng(shot), text = WORDS + `VARIABLE PX   VARIABLE PY
+: SIX ( n digits -- ) FOR DUP R@ 1- 4 * RSHIFT F AND 41 + EMIT NEXT DROP ;
+: ALIKE ( a end -- a n ) OVER >R SWAP BEGIN 2DUP SWAP U< OVER R@ - 3FFC < AND IF DUP @ R@ @ = ELSE 0 THEN WHILE 4 + REPEAT NIP R> SWAP OVER - 2 RSHIFT ;
+: ALL FONTS PAGE PARSE  1 ZOOM ! ${hex(W)} LAYOUT  2000000 ${hex(W * 4)} ${hex(W)} ${hex(H)} 0 0 PAINT-TO
+  0 PY ! BEGIN PY @ ${hex(H)} < WHILE  0 PX ! BEGIN PX @ ${hex(W)} < WHILE
+    PY @ ${hex(W * 4)} * PX @ 4 * + 2200000 +  ${hex(W * 4)}  ${hex(W)} PX @ - 47 MIN  ${hex(H)} PY @ - 1D MIN  PX @ PY @ PAINT-TO  47 PX +! REPEAT  1D PY +! REPEAT
+  ." PIECES " 0 ${hex(W * H)} FOR R@ 1- 4 * DUP 2000000 + @ SWAP 2200000 + @ = 0= - NEXT . CR
+  ." PIXELS" CR  2000000 BEGIN DUP ${hex(0x2000000 + W * H * 4)} U< WHILE DUP @ 6 SIX  ${hex(0x2000000 + W * H * 4)} ALIKE DUP 3 SIX 4 * + REPEAT DROP ." DONE" CR ;
+ALL BYE`;
+  const outs = await Promise.all(cpus.map(c => run(c, 'looks', [...files(c), 'web/paint.fth'], text, packed([LOOKS]), 200000)));
+  cpus.forEach((cpu, k) => { const got = outs[k].split('PIXELS')[1]?.replace(/DONE[^]*|[^A-P]/g, '').replace(/(.{6})(...)/g, (_, c, n) => c.repeat(parseInt(n.replace(/./g, l => (l.charCodeAt(0) - 65).toString(16)), 16))) || ''; if (got.length < W * H * 6) { bad++; console.log(cpu + ': stopped: ' + outs[k].slice(-300)); return; }
+    const [, pieces] = outs[k].match(/PIECES (\w+)/) || []; if (pieces !== '0') { bad++; console.log(`${cpu}: painted in pieces of 71 x 29 other pixels: ${pieces} (hex)`); }
+    const us = Buffer.alloc(W * H * 3); for (let i = 0; i < us.length; i++) us[i] = (got.charCodeAt(2 * i) - 65) * 16 + got.charCodeAt(2 * i + 1) - 65;
+    for (let i = 0; i < us.length; i += 3) [us[i], us[i + 2]] = [us[i + 2], us[i]];      // r is first in memory
+    fs.writeFileSync(DIR + `/looks-${cpu}.ppm`, Buffer.concat([Buffer.from(`P6 ${2 * W} ${H} 255\n`), ...Array.from({ length: H }, (_, y) => Buffer.concat([us.subarray(y * W * 3, (y + 1) * W * 3), them.subarray(y * W * 3, (y + 1) * W * 3)]))]));
+    const said = []; for (let i = 0; i < 21; i++) { let far = 0, sum = 0; const x0 = i % 3 * 115, y0 = (i / 3 | 0) * 100 + 5; for (let y = y0; y < y0 + 100; y++) for (let x = x0; x < x0 + 115; x++) { const p = (y * W + x) * 3, d = Math.max(...[0, 1, 2].map(j => Math.abs(us[p + j] - them[p + j]))); sum += d; if (d > 40) far++; }
+      const mean = sum / 11500; if (process.env.SHOW) console.log(i, far, mean.toFixed(2)); if (far > 60 || mean > 3) { bad++; said.push(`\n  box ${i}: ${far} pixels far off, all by ${mean.toFixed(1)}: ${LOOKS.split('<i style="left:')[i + 1]?.slice(0, 120)}`); } }
+    console.log(`${cpu}: boxes as Chrome has them, ${said.length} not${said.join('')}`); });
+}
+// an image of Chrome's: 8 bits, r g b (and alpha), not interlaced
+function unpng(b) {
+  let p = 8, w, h, n; const parts = []; while (p < b.length) { const len = b.readUInt32BE(p), t = b.toString('latin1', p + 4, p + 8), d = b.subarray(p + 8, p + 8 + len); if (t === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); n = d[9] === 6 ? 4 : 3; } if (t === 'IDAT') parts.push(d); p += len + 12; }
+  const z = require('zlib').inflateSync(Buffer.concat(parts)), row = w * n, out = Buffer.alloc(w * h * 3); let up = Buffer.alloc(row);
+  for (let y = 0; y < h; y++) { const f = z[y * (row + 1)], r = Buffer.from(z.subarray(y * (row + 1) + 1, (y + 1) * (row + 1)));
+    for (let i = 0; i < row; i++) { const a = i >= n ? r[i - n] : 0, c = i >= n ? up[i - n] : 0, q = up[i], e = a + q - c, pa = Math.abs(e - a), pb = Math.abs(e - q), pc = Math.abs(e - c);
+      r[i] += [0, a, q, a + q >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? q : c][f]; }
+    for (let x = 0; x < w; x++) for (let j = 0; j < 3; j++) out[(y * w + x) * 3 + j] = r[x * n + j]; up = r; }
+  return out;
+}
 async function damage(cpus) {
   const list = broken(+(process.env.MANY ?? 400)), names = Object.keys(list), N = names.length.toString(16);
   fs.writeFileSync(DIR + '/broken.json', JSON.stringify(list));
@@ -303,11 +350,19 @@ async function damage(cpus) {
 : GUARDS ( -- ) 40 FOR 5A5AA5A5 WEB-END R@ 4 * + 4 - !  NEXT ;
 : GUARDS? ( -- f ) -1 40 FOR WEB-END R@ 4 * + 4 - @ 5A5AA5A5 = AND NEXT ;
 VARIABLE SP   VARIABLE #BAD
-: LOOK   ( a n -- ) DUP IF FOR DUP C@ DUP 1 < SWAP 5 > OR IF 1 #BAD +! THEN
-    DUP C@ 2 = IF DUP 18 + @ OVER 1C + @ 2 * OURS? 0= IF 1 #BAD +! THEN THEN  20 + NEXT ELSE DROP THEN DROP ;
+: LOOK   ( a n -- ) DUP IF FOR DUP C@ DUP 0= IF DROP DUP 20 - C@ 3 = 0= ELSE 7 > THEN IF 1 #BAD +! THEN
+    DUP C@ 2 = IF DUP 18 + @ OVER 1C + @ 2 * OURS? 0= IF 1 #BAD +! THEN THEN
+    DUP C@ 6 = IF DUP 18 + @ 90 OURS? 0= IF 1 #BAD +! THEN THEN  DUP C@ 5 = IF DUP 1C + @ DUP IF OVER 18 + @ FFFF AND DUP * 10 * OURS? 0= IF 1 #BAD +! THEN ELSE DROP THEN THEN  20 + NEXT ELSE DROP THEN DROP ;
+2000000 CONSTANT PAPER-AT
+: MARK   ( a -- ) 5A5A5A5A SWAP ! ;
+: MARK?  ( a -- ) @ 5A5A5A5A = 0= IF 1 #BAD +! THEN ;
+: AROUND ( xt -- ) \\ a paper of 160 x 1F0: in front, behind, and the 8 pixels at the right of each row
+  400 FOR PAPER-AT R@ 4 * - OVER EXECUTE  PAPER-AT AE600 + R@ 4 * 4 - + OVER EXECUTE NEXT
+  1F0 FOR PAPER-AT R@ 5A0 * + 8 FOR 4 - 2DUP SWAP EXECUTE NEXT DROP NEXT DROP ;
+: DRAWN  ( y -- ) ['] MARK AROUND  >R  PAPER-AT 5A0 160 1F0 0 R> PAINT-TO  ['] MARK? AROUND ;
 : TRY    ( a u n -- ) >R DECIMAL R@ . HEX  PARSE GUARDS  SP@ SP !
   R> 1 AND IF 168 ELSE 20 THEN LAYOUT  0 #BAD !
-  0 400 PAINT-LIST LOOK  PAGE-H 2 / 100 PAINT-LIST LOOK  PAGE-H 200 - 400 PAINT-LIST LOOK  -5000 7FFFFFF0 PAINT-LIST LOOK
+  0 DRAWN  PAGE-H 2 / DRAWN  0 400 PAINT-LIST LOOK  PAGE-H 2 / 100 PAINT-LIST LOOK  PAGE-H 200 - 400 PAINT-LIST LOOK  -5000 7FFFFFF0 PAINT-LIST LOOK
   20 FOR R@ 7 * R@ 11 * LINK-AT-XY DUP 0 < SWAP #NODES @ < 0= OR IF 1 #BAD +! THEN NEXT
   #STUCK @ FOR R@ OVER# ! R@ STUCK-AT 0 < IF 1 #BAD +! THEN R@ STUCK-BY - 800 PAINT-LIST LOOK NEXT 0 OVER# !
   #NODES @ NODE-Y DROP  -1 NODE-Y DROP
@@ -315,7 +370,7 @@ VARIABLE SP   VARIABLE #BAD
 : ALL    FONTS 0 BEGIN DUP ${N} < WHILE DUP >R BYTES@ R@ TRY R> 1+ REPEAT DROP ." DONE" CR ;
 ALL BYE`;
   const latin = Object.values(list).map(s => Buffer.from(s, 'latin1'));
-  const outs = await Promise.all(cpus.map(c => { const t = Date.now(); return run(c, 'damage', files(c), text, packed(latin), 240000).then(s => ({ s, t: Date.now() - t })); }));
+  const outs = await Promise.all(cpus.map(c => { const t = Date.now(); return run(c, 'damage', [...files(c), 'web/paint.fth'], text, packed(latin), 240000).then(s => ({ s, t: Date.now() - t })); }));
   cpus.forEach((cpu, k) => { const { s, t } = outs[k], rows = [...s.matchAll(/^(\d+) (\S+) (\S+) (\S+) (\S+) $/gm)], wrong = rows.filter(r => r.slice(2).join(' ') !== '0 -1 -1 0');
     if (!/DONE/.test(s)) { bad++; console.log(`${cpu}: stopped at ${names[rows.length]}: ${s.slice(-200)}`); }
     bad += wrong.length; console.log(`${cpu}: ${rows.length} broken pages in ${(t / 1000).toFixed(1)} s, ${wrong.length} wrong${wrong.slice(0, 20).map(r => `\n  ${names[r[1]]}: records ${r[2]} end ${r[3]} stack ${r[4]} height ${r[5]}`).join('')}`); });
@@ -348,7 +403,7 @@ ALL BYE`;
 
 module.exports = { WORDS, packed, FILES, font, chrome, FACES, ASK };
 if (require.main === module) (async () => {
-  const a = process.argv.slice(2), cpus = a.filter(x => CPU[x]), what = a.filter(x => !CPU[x]), ALL = { boxes, words, damage, pages };
+  const a = process.argv.slice(2), cpus = a.filter(x => CPU[x]), what = a.filter(x => !CPU[x]), ALL = { boxes, looks, words, damage, pages };
   for (const g of Object.keys(ALL)) if (!what.length || what.includes(g)) { console.log('== ' + g); await ALL[g](cpus.length ? cpus : ['js', 'arm', 'x86']); }
   console.log(bad ? `${bad} wrong` : 'all good'); process.exit(bad ? 1 : 0);
 })();

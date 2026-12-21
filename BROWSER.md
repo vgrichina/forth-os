@@ -77,12 +77,17 @@ A record of the paint list, the order is the order to paint in:
          3  a picture: 18 is its node, 14: 0 stretched, 1 object-fit: cover, 2 contain
          4  a line around a box, 1C thick
          5  from here on nothing is seen outside of this box, up to the next 5: what `overflow: hidden` cuts off
+            and with 18 its corners are round: how much, in the upper half which ones; 1C then has room for the pixels behind them
+         6  a gradient; 18 where its colors are, 1C round corners
+         7  the shadow of a box; 14 color, 18 round corners, 1C how soft. The next record is the box, there it is not painted
+    A color has 7 bits each and 6 for how much shows through where that is not all. A picture (3) that lies behind a box is followed by a
+    record of kind 0 with the place of one tile of it.
     The first record is the paper: the whole strip in the color of the page.
 
 **What of CSS.** Selectors by name, class, id and attribute, all four ways to stand beside and in each other, `:not`, `:is`, `:where`,
 `:nth-child` and its like, `:link`, `:root`; lists, specificity, `!important`, inheritance. `@media` by width, light not dark, no mouse;
 `@import`, `@supports`, `@layer` (all layers are one). `var()` with fallbacks, of variables that stand at :root, html, body or *; `calc()`
-from left to right. All units but `lh` and those of containers. Colors by name, hex, `rgb`, `hsl`, `light-dark`: a color it cannot read is left
+from left to right. All units but `lh` and those of containers. Colors by name, hex, `rgb`, `hsl`, `oklch`, `oklab`, `color-mix`, `light-dark`: a color it cannot read is left
 out, it never gets black.
 Layout: blocks, margins that collapse, floats, lines with sub, super and inline blocks, lists, tables with spans, flex rows and columns, both
 also the other way round, with `order` and `align-self`; grids: columns of px, %, fr, `auto`, `minmax()`, `repeat()` also with `auto-fill` and
@@ -94,11 +99,17 @@ the page has moved, on the GPU they are pictures of their own. A tap asks the up
 than half the window, in a table or in a box that cuts off goes with the page. `z-index` is the order of painting among boxes with a position in one box around them.
 At most 1024 clips and layers and 64 boxes that stay; what is more is painted as if it had none.
 
+**How a box looks.** Round corners, also of pictures and of what a box cuts off; one soft shadow; linear gradients; one picture behind a box:
+`cover`, `contain`, `no-repeat`, a place; `opacity`; `::before` and `::after` with a text, also an empty one. All in Forth on the CPU, once for each strip.
+
+**Letters that no font has**, as little pictures and Chinese, are an empty box as wide as high. The phone uses Roboto from its own disk, web-os and the PC the letters of
+the PC; ticks, hearts, stars and triangles come from there. No font of ours is added. What sites draw with fonts of their own (E000 to F8FF) gets only the room.
+
 **classes.fth.** Many pages have no style of their own but the classes of Tailwind, whose sheet is made by a script that we do not
 run. Without it such a page is a heap of words. If a `<script src>` has "tailwind" in its address, the common classes count before
 the page's own sheets: display, flex, spaces and sizes in steps (`p-4`), sizes and colors of letters, background, borders,
-`max-w-..`, `grid-cols-..`, `col-span-..`, `top-..`, `sm:` and `md:` for what shows and hides. Not: `hover:` and other states, `lg:` and up, `[12px]` in brackets, shadows, round
-corners, gradients, negative margins, a config of the page. About 4000 rules, kept only while LAYOUT runs.
+`max-w-..`, `grid-cols-..`, `col-span-..`, `top-..`, `sm:` and `md:` for what shows and hides. Not: `hover:` and other states, `lg:` and up, `[12px]` in brackets,
+gradients, negative margins, a config of the page. About 4000 rules, kept only while LAYOUT runs.
 
 **Pictures.** The text stands first. Then, while nobody touches anything, `view.fth` fetches one picture after the other: those in
 the window, then those one window above and below. `png.fth` reads all kinds and depths of PNG but interlaced ones, row by row into
@@ -115,15 +126,16 @@ Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures 
 - Grids: no names of lines and areas, no heights by `grid-template-rows`, not `dense`; at most 64 columns, without sideways scrolling: too wide ones get narrower.
 - A box lower than what is in it grows, unless it cuts off; what has `overflow: auto` grows too and does not scroll by itself.
 - `relative` in the middle of a line moves letters only up and down. A window that covers all the glass (as a cookie question does) is left out on long pages.
-- No `::before` and `::after`, no animation, shadow, round corner, background picture; an icon made by a mask shows nothing.
-- No `oklch`, `lab`, `color-mix`: such a color is left out. `opacity` only if 0.
-- No pictures but PNG. Emoji and symbols that no font has are left out, without a gap.
+- One radius for all round corners of a box; 50% makes a pill, not an ellipse. A soft shadow has square corners before it gets soft: seen at pills.
+- Only the first shadow and the first picture behind a box, no `inset`, no `background-size` in pixels. Radial, conic and repeating gradients are their first color.
+- `content` only as text, no `attr()` and counters. No animation; an icon made by a mask shows nothing. `opacity` fades each part by itself, not the box as a whole.
+- No pictures but PNG. No colored emoji.
 - More than 30 boxes in each other, hex: from there on only the text.
 
 **How good.** `test/layout.js` asks headless Chrome for each box and each line of our pages in `test/layout`, at 360 and 500 pixels, with a font
-made by the test. All are within 2 pixels, plus 1 for each 400 down the page (4 for `old.htm`, without a doctype). 449 broken pages
+made by the test. All are within 2 pixels, plus 1 for each 400 down the page (4 for `old.htm`, without a doctype). 455 broken pages
 (cut, shuffled, with rubbish in them, thousands of levels deep) give no fault, no endless loop, an empty stack. Saved real pages, kept in
-build/, have no line over another and about Chrome's height. `test/png.js` compares 375 pictures with node's pixels and tries 600 damaged ones;
+build/, have no line over another and about Chrome's height. `layout.js looks` compares the pixels of 21 boxes with Chrome's. `test/png.js` compares 375 pictures with node's pixels and tries 600 damaged ones;
 `test/get.js` types the lines above at the phone's prompt, with https servers of its own; `test/pictures.js` says which ones a page asks for; `canvas.js` and `tiles.js` look at them on the glass.
 
 **How fast**, milliseconds, one page after another, QEMU and Node on a Mac that had other work; the phone is not measured:
@@ -140,7 +152,7 @@ each node, else to the lines. "Behind the page" are nodes, styles, boxes and lin
 
 ## Data
 
-As first planned; built are: styles of 7C bytes, hex, rules of 14 and their settings, gone after LAYOUT, and one list of records of 14 bytes for boxes,
+As first planned; built are: styles of 84 bytes, hex, rules of 14 and their settings, gone after LAYOUT, and one list of records of 14 bytes for boxes,
 pieces of lines and pictures together. So a line needs not be laid out again when it is painted.
 
 
