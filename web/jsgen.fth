@@ -17,10 +17,11 @@ VARIABLE RELOCS                    \ list: offsets of the cells that are offsets
 : UNLESS  ( -- off ) ['] 0BRANCH E, AT-OFF 0 OFF, ;        \ if the flag is 0
 : LANDS   ( off -- ) AT-OFF SWAP W0 @ + ! ;
 : BEGIN-CELLS ( -- ) ALIGN HERE LATEST @ , 0 , 0 C, ALIGN HERE OVER 4 + ! LATEST !  HERE W0 !  LIST RELOCS ! ;
+VARIABLE 'TRANSLATE   0 'TRANSLATE !   \ jsarm.fth: makes the code itself
 : END-CELLS ( -- xt )
   AT-OFF 10 * 400 + CODE-END @ HERE - > IF S" too much code" JS-RANGEERROR THEN
   RELOCS @ @ BEGIN DUP WHILE W0 @ OVER @ W0 @ + +! NEXT-ONE REPEAT DROP
-  SEMIS EXECUTE  LATEST @ 4 + @  DUP @ 5 = 0= IF S" this function is too long" JS-RANGEERROR THEN ;
+  'TRANSLATE @ ?DUP IF EXECUTE ELSE SEMIS EXECUTE THEN  LATEST @ 4 + @  DUP @ 5 = 0= IF S" this function is too long" JS-RANGEERROR THEN ;
 : INNER   ( node xt -- xt' ) \ a word in the middle of another one: xt makes its cells. Ours move behind it
   W0 @ >R AT-OFF >R RELOCS @ >R  BEGIN-CELLS EXECUTE END-CELLS
   R> R> R>  BEGIN-CELLS                                    ( xt' relocs n from )
@@ -41,7 +42,14 @@ VARIABLE CHAIN                     \ jumps to the end of a?.b
 \ --- variables. An environment has those that functions inside use, its description their names:
 \ how many * 2 + 1, the description of the one outside + 1, then name + 2 may be too early, + 4 const, + 8 own name ---
 : GLOBAL-VAR? ( var -- f ) DUP 18 + @ 8 + @ 5 = SWAP 8 + @ V-SPECIAL = 0= AND ;
-: ENV-CODE ( -- ) CUR-ENV @ 0< IF ~ FP@ ~ @ 18 ~N ELSE ~ FP@ CUR-ENV @ 8 * ~N THEN ~ + ~ @ ;
+: MYENV   ( -- env ) FP@ @ 18 + @ ;                        \ the one our function was made in
+: OURENV  ( slot -- env ) 8 * FP@ + @ ;                    \ one that it made itself
+: OUTER   ( level -- env ) MYENV SWAP FOR 4 + @ NEXT ;
+: JFREE@  ( offset level -- ) OUTER + V@ >JS ;             \ push a variable from outside
+: JFREE!  ( offset level -- ) OUTER + JS> ROT V! ;         \ value ->
+: JVAR@   ( offset slot -- ) OURENV + V@ >JS ;             \ the same for one that a function inside uses, too
+: JVAR!   ( offset slot -- ) OURENV + JS> ROT V! ;
+: ENV-CODE ( -- ) CUR-ENV @ 0< IF ~ MYENV ELSE CUR-ENV @ ~N ~ OURENV THEN ;
 : FREE,   ( x -- ) LIST> @ DUP 4 + LIST-END @ U> IF S" too much code" JS-RANGEERROR THEN ! 4 LIST> +! ;
 : VAR-MARKS ( var -- n )
   DUP 8 + @ DUP LEXICAL? 2 AND OVER V-CONST = 4 AND OR SWAP V-SELF = 8 AND OR
@@ -58,11 +66,11 @@ VARIABLE CHAIN                     \ jumps to the end of a?.b
   DUP IF
     2DUP DESCRIBE  ENV-CODE DUP ~N ~ JNEWENV  NEW-SLOT DUP CUR-ENV ! DUP ~N ~ LOCAL!  2PICK 14 + !
   THEN 2DROP ;
-: ENV-VAR ( n -- ) 8 * 8 + ~N ~ + ;                        \ environment -> address of its variable
-: VAR-ADDR ( var -- ) DUP 18 + @ 14 + @ ~ FP@ 8 * ~N ~ + ~ @  10 + @ ENV-VAR ;                  \ of one that is captured
+: ENV-VAR ( n -- ) 8 * 8 + ~N ;                            \ where it is in its environment
+: VAR-ADDR ( var -- ) DUP 10 + @ ENV-VAR  18 + @ 14 + @ ~N ;                                    \ of one that is captured
 : CAPTURED? ( var -- f ) C + @ 1 AND ;
-: VAR@,   ( var -- ) DUP CAPTURED? IF VAR-ADDR ~ JCONST ELSE 10 + @ ~N ~ LOCAL@ THEN ;
-: VAR!,   ( var -- ) DUP CAPTURED? IF ~ JS> VAR-ADDR ~ V! ELSE 10 + @ ~N ~ LOCAL! THEN ;        \ value ->
+: VAR@,   ( var -- ) DUP CAPTURED? IF VAR-ADDR ~ JVAR@ ELSE 10 + @ ~N ~ LOCAL@ THEN ;
+: VAR!,   ( var -- ) DUP CAPTURED? IF VAR-ADDR ~ JVAR! ELSE 10 + @ ~N ~ LOCAL! THEN ;        \ value ->
 : EARLY-HOLES ( scope -- ) \ those that may be used too early start with a hole
   4 + @ BEGIN DUP WHILE
     DUP C + @ 3 AND 0<> OVER 8 + @ LEXICAL? AND OVER GLOBAL-VAR? 0= AND IF ~ JHOLE DUP VAR!, THEN @ REPEAT DROP ;
@@ -74,7 +82,7 @@ VARIABLE FV-NAME
 : FREE-VAR ( name -- level i marks -1 | 0 )
   FV-NAME !  0 FN-INFO 1C + @ BEGIN DUP WHILE             ( level desc )
     DUP IN-DESC IF 2SWAP DROP ROT ROT -1 EXIT THEN  4 + @ 1- SWAP 1+ SWAP REPEAT 2DROP 0 ;
-: FREE-ADDR ( level i -- ) ~ FP@ ~ @ 18 ~N ~ + ~ @  SWAP FOR 4 ~N ~ + ~ @ NEXT ENV-VAR ;
+: FREE-ADDR ( level i -- ) ENV-VAR ~N ;
 : KEY,    ( name -- ) DUP S>V NEW-CONST DROP ~N ;             \ it stays as a constant
 : NEW-IC, ( name -- ) S>KEY NEW-IC ~N ;
 VARIABLE UNCHECKED   0 UNCHECKED !   \ super() writes this for the first time
@@ -84,7 +92,7 @@ VARIABLE UNCHECKED   0 UNCHECKED !   \ super() writes this for the first time
     DUP GLOBAL-VAR? IF DROP .A NEW-IC, ~ JGLOBAL@ EXIT THEN
     VAR@,  DUP .D IF .A ['] JHOLE? HOLE, ELSE DROP THEN EXIT THEN
   .A DUP $UNDEFINED @ = IF DROP ~ JUNDEF EXIT THEN
-  FREE-VAR IF >R FREE-ADDR ~ JCONST  R> 2 AND IF FV-NAME @ FN-INFO NEED-FLAGS 2 AND 0= IF FV-NAME @ ['] JHOLE? HOLE, THEN THEN EXIT THEN
+  FREE-VAR IF >R FREE-ADDR ~ JFREE@  R> 2 AND IF FV-NAME @ FN-INFO NEED-FLAGS 2 AND 0= IF FV-NAME @ ['] JHOLE? HOLE, THEN THEN EXIT THEN
   FV-NAME @ NEW-IC, ~ JGLOBAL@ ;
 : SELF-SET, ( -- ) IN-STRICT? IF ~ JCONST-ERROR ELSE ~ JDROP THEN ;         \ f = 1 inside of function f
 : ID!,    ( node -- ) \ value ->
@@ -96,8 +104,8 @@ VARIABLE UNCHECKED   0 UNCHECKED !   \ super() writes this for the first time
     OVER .D UNCHECKED @ 0= AND IF DUP VAR@, OVER .A ['] JHOLE!? HOLE, THEN  VAR!, DROP EXIT THEN
   .A FREE-VAR IF                                          ( level i marks )
     DUP 4 AND IF DROP 2DROP ~ JCONST-ERROR EXIT THEN  DUP 8 AND IF DROP 2DROP SELF-SET, EXIT THEN
-    2 AND UNCHECKED @ 0= AND IF FV-NAME @ FN-INFO NEED-FLAGS 2 AND 0= IF 2DUP FREE-ADDR ~ JCONST FV-NAME @ ['] JHOLE!? HOLE, THEN THEN
-    ~ JS> FREE-ADDR ~ V! EXIT THEN
+    2 AND UNCHECKED @ 0= AND IF FV-NAME @ FN-INFO NEED-FLAGS 2 AND 0= IF 2DUP FREE-ADDR ~ JFREE@ FV-NAME @ ['] JHOLE!? HOLE, THEN THEN
+    FREE-ADDR ~ JFREE! EXIT THEN
   FV-NAME @ NEW-IC, ~ JGLOBAL! ~ JDROP ;
 
 \ --- expressions: each leaves one value on the JS stack ---
@@ -201,7 +209,21 @@ CREATE CMP-WORDS ' J< , ' J> , ' J<= , ' J>= , ' J=== , ' J== , ' J=== , ' J== ,
 : TEST,   ( kind -- off ) \ of && || ??: the value stays and that is all, or we go on without it
   DUP N-AND = IF DROP ~ JDUP ~ JTRUTH ELSE N-OR = IF ~ JDUP ~ JTRUTH ~ 0= ELSE ~ JNULLISH? THEN THEN UNLESS ~ JDROP DROPPED ;
 : G-LOGIC DUP .A EXPR DUP @ TEST, SWAP .B EXPR LANDS ;   N-AND GEN   : G-OR G-LOGIC ; N-OR GEN   : G-?? G-LOGIC ; N-NULLISH GEN
-: G-COND  DUP .A COND UNLESS >R  DUP .B EXPR DROPPED AHEAD-> R> LANDS  SWAP .C EXPR LANDS ;   N-COND GEN
+\ conditions jump: && || ! need no value then
+VARIABLE 'IF-TRUE
+: JF1     ( node list -- )
+  OVER @ N-NOT = IF SWAP .A SWAP 'IF-TRUE @ EXECUTE EXIT THEN
+  OVER @ N-AND = IF OVER .A OVER RECURSE  SWAP .B SWAP RECURSE EXIT THEN
+  OVER @ N-OR = IF LIST >R  OVER .A R@ 'IF-TRUE @ EXECUTE  SWAP .B SWAP RECURSE  R> LAND-ALL EXIT THEN
+  SWAP COND UNLESS SWAP LIST+ ;
+: IF-FALSE ( node list -- ) DEEPER JF1 HIGHER ;            \ is it false? Then a jump, for LAND-ALL
+: JT1     ( node list -- )
+  OVER @ N-NOT = IF SWAP .A SWAP IF-FALSE EXIT THEN
+  OVER @ N-OR = IF OVER .A OVER RECURSE  SWAP .B SWAP RECURSE EXIT THEN
+  OVER @ N-AND = IF LIST >R  OVER .A R@ IF-FALSE  SWAP .B SWAP RECURSE  R> LAND-ALL EXIT THEN
+  SWAP COND ~ 0= UNLESS SWAP LIST+ ;
+: IF-TRUE ( node list -- ) DEEPER JT1 HIGHER ;   ' IF-TRUE 'IF-TRUE !
+: G-COND  LIST >R  DUP .A R@ IF-FALSE  DUP .B EXPR DROPPED AHEAD-> R> LAND-ALL  SWAP .C EXPR LANDS ;   N-COND GEN
 : G-SEQ   DUP .A EFFECT .B EXPR ;   N-SEQ GEN
 : G-YIELD S" generators are not supported yet" SYNTAX ;   N-YIELD GEN
 : G-AWAIT S" async functions are not supported yet" SYNTAX ;   N-AWAIT GEN
@@ -236,8 +258,6 @@ VARIABLE 'TARGET!   : TARGET!, ( node -- ) 'TARGET! @ EXECUTE ;             \ va
 : COND1   ( node -- ) \ DEPTH is one too many afterwards, as if it were a value
   DUP @ N-CMP = IF CMP, DEPTH @ 1+ DEEP EXIT THEN
   DUP @ N-NOT = IF .A RECURSE ~ 0= EXIT THEN
-  DUP @ N-AND = IF DUP .A COND UNLESS >R .B COND AHEAD-> R> LANDS 0 ~N LANDS DEPTH @ 1+ DEEP EXIT THEN
-  DUP @ N-OR = IF DUP .A COND UNLESS >R -1 ~N AHEAD-> R> LANDS SWAP .B COND LANDS DEPTH @ 1+ DEEP EXIT THEN
   EXPR ~ JTRUTH ;   : COND2 DEEPER COND1 HIGHER ;   ' COND2 'COND !
 
 \ --- patterns: value -> ---
@@ -303,16 +323,16 @@ VARIABLE WO-T   VARIABLE WO-W
 : S-BLOCK DUP .A SWAP .E ['] STATS SCOPED ;   N-BLOCK GEN
 : S-VARS  .A BEGIN DUP WHILE EACH                         ( list decl )
     DUP .B IF DUP .B EXPR .A TARGET!, DROPPED ELSE DUP .C V-LET = IF ~ JUNDEF .A TARGET!, ELSE DROP THEN THEN NEXT-ONE REPEAT DROP ;   N-VARS GEN
-: S-IF    DUP .A COND UNLESS >R  DUP .B STAT  .C ?DUP IF AHEAD-> R> LANDS >R STAT THEN R> LANDS ;   N-IF GEN
+: S-IF    LIST >R  DUP .A R@ IF-FALSE  DUP .B STAT  .C ?DUP IF AHEAD-> R> LAND-ALL >R STAT R> LANDS ELSE R> LAND-ALL THEN ;   N-IF GEN
 : ENDS    ( -- ) CTX @ 8 + LAND-ALL CLOSE-CTX ;            \ those who break arrive here
 : GOES-ON ( -- ) CTX @ 10 + LAND-ALL ;
 : LOOP-CTX ( -- ) 1 OPEN-CTX DROP ;
-: S-WHILE LOOP-CTX  AT-OFF >R ~ JSAFE DUP .A COND UNLESS >R  .B STAT GOES-ON  R> R> JUMP LANDS ENDS ;   N-WHILE GEN
-: S-DO    LOOP-CTX  AT-OFF >R ~ JSAFE DUP .A STAT GOES-ON  .B COND ~ 0= ['] 0BRANCH E, R> OFF, ENDS ;   N-DO GEN
+: S-WHILE LOOP-CTX  AT-OFF >R ~ JSAFE  LIST >R DUP .A R@ IF-FALSE  .B STAT GOES-ON  R> R> JUMP LAND-ALL ENDS ;   N-WHILE GEN
+: S-DO    LOOP-CTX  AT-OFF >R ~ JSAFE DUP .A STAT GOES-ON  LIST TUCK SWAP .B SWAP IF-FALSE  R> JUMP LAND-ALL ENDS ;   N-DO GEN
 : FOR-CODE ( node -- )
-  LOOP-CTX  DUP .A ?DUP IF STAT THEN  AT-OFF >R ~ JSAFE  DUP .B ?DUP IF COND UNLESS ELSE -1 THEN >R                            ( node )
+  LOOP-CTX  DUP .A ?DUP IF STAT THEN  AT-OFF >R ~ JSAFE  LIST >R  DUP .B ?DUP IF R@ IF-FALSE THEN                               ( node )
   DUP .D STAT GOES-ON  DUP .E 14 + @ ?DUP IF DUP ~N ~ LOCAL@ ~ JCOPYENV ~N ~ LOCAL! THEN  .C ?DUP IF EFFECT THEN
-  R> R> JUMP  DUP 0< IF DROP ELSE LANDS THEN  ENDS ;
+  R> R> JUMP LAND-ALL  ENDS ;
 : S-FOR   DUP .E ['] FOR-CODE SCOPED ;   N-FOR GEN
 : EACH-BODY ( node -- ) \ value -> : it goes to the variable, and one time round
   DUP .A DUP @ N-DECL = IF .A THEN TARGET!, DROPPED .C STAT ;
