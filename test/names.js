@@ -29,7 +29,10 @@ const MEANT_OF = `text KEEP html, text PLAIN html, css LETTER? html, rules ROOM?
   places ROOM? css, places M-DEPTH layout, places APART layout, places SETTLE layout, get NOTE text, get PLAIN html, get CELLS> html, get BOXES layout, get CHUNKS places, get KIND-OF layout, paint G-H letters,
   change CELLS> html, change NAME-AT html, change LETTER? html, change PATIENCE rules, change FITS rules, change BOXES layout, change CHUNKS places, change KIND-OF layout,
   pictures NOTE text, pictures PLAIN html, view LETTER paint, view NOTE text, view KEEP html, tiles SCALE view, tiles MORE view,
-  tiles RING view, canvas ROW-AT view, canvas R-H view, session WITH-TLS page, session BY-ITSELF page, random WIPE crypto, tls SIGNED? x509`.split(/,\s*/).map(s => s.split(' '));
+  tiles RING view, canvas ROW-AT view, canvas R-H view, session WITH-TLS page, session BY-ITSELF page, random WIPE crypto, tls SIGNED? x509,
+  jpeg SURE png, jpeg OPENED png, jpeg ROW-Y png, gif SURE png, gif ZEROS jpeg, gif OPENED png, gif ROW-Y png, vp8 SURE png, vp8 ZEROS jpeg,
+  webp ZEROS jpeg, webp SURE png, webp SPARE png, webp G-NEXT gif, webp OPENED png, webp ROW-Y png, svg ZEROS jpeg, svg LETTER? html,
+  svg NAME-AT html, pictures SPARE png`.split(/,\s+/).map(s => s.split(' ')).concat([['webp', 'H,', 'vp8']]);
 { const made = new Map(), bad = [], list = fs.readFileSync('phone/sys/browse.fth', 'latin1').match(/S" [^"]* (?=")/g).slice(0, 2).flatMap(s => s.split(/\s+/).slice(2));
   for (const n of list) { const f = ['web/', 'phone/web/', 'phone/wifi/', 'forth/'].map(d => d + n + '.fth').find(fs.existsSync); if (!f) continue; const mine = makes(f);
     for (const w of new Set(words(f))) { const by = made.get(w) || []; if (by.length > 1 && !mine.has(w) && !MEANT_OF.some(m => m[0] === n && m[1] === w && m[2] === by[by.length - 1])) bad.push(`${n}: ${w} of ${by.join(', ')}`); }

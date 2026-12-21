@@ -11,6 +11,7 @@ HEX
   CAME-TO S" MOVED-IN" DROP 8 SAME? IF DISK-HOME EXIT THEN         \ this part is loaded again
   DISK-AT DUP 0= IF EXIT THEN >R
   705 ORIGIN -200000 AND 30000000 + 7F BLOCKS  FORGET-MAP    \ 64 MB, and behind it the place of store.fth
+  705 ORIGIN -200000 AND 4000000 + 5 BLOCKS  FORGET-MAP      \ the browser's house, see phone/sys/reside.fth
   PET  R@ DISK-HOME R@ 14 + @ MOVE
   PET  800000 DISK-HOME R@ 14 + @ +  R@ 10 + @ R> 14 + @ - MOVE  S" MOVED-IN" CAME-TO SWAP MOVE  DISK-HOME ;
 MOVE-IN CONSTANT DISK

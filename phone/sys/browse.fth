@@ -1,5 +1,5 @@
 \ browse.fth: the house of the web browser, text and pixels, for browser.fth and pixels.fth. It stands on Wi-Fi's house
-\ and has one of its own, which stays until hardware.fth needs the place.
+\ and has one of its own, the large one, where only browser.fth comes, too.
 INCLUDE /sys/reside.fth
 HEX
 S" wifi pcie wifi wpa wlan net time gzip url http page fetch " 0 HOUSE-IN
@@ -16,7 +16,7 @@ S" wifi pcie wifi wpa wlan net time gzip url http page fetch " 0 HOUSE-IN
 \ if there are words for the GPU
 : BROWSER-FILES ( -- a u )
   S" GPU-OPEN" FIND IF
-    S" web gl crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png paint paint64 pictures view canvas tiles session "
-  ELSE S" web crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png paint paint64 pictures view canvas session " THEN ;
+    S" web gl crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 pictures view canvas tiles session "
+  ELSE S" web crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 pictures view canvas session " THEN ;
 VARIABLE DISK-AT                  \ the newest word when ON-WIFI runs
 BROWSER-FILES ON-WIFI

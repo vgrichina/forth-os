@@ -35,7 +35,7 @@ put say build/say/words.bin build/say/words.txt            # made by tools/words
 put new phone/new/*.fth
 put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth forth/time.fth web/gzip.fth web/url.fth web/http.fth
 node tools/roots.js build/nc/roots.bin                     # whom the browser trusts
-put web web/html.fth web/text.fth web/crypto.fth web/crypto64.fth web/random.fth web/x509.fth web/tls.fth web/page.fth web/png.fth web/pictures.fth web/start.htm build/nc/roots.bin \
+put web web/html.fth web/text.fth web/crypto.fth web/crypto64.fth web/random.fth web/x509.fth web/tls.fth web/page.fth web/png.fth web/jpeg.fth web/gif.fth web/vp8.fth web/webp.fth web/svg.fth web/kinds.fth web/pictures.fth web/start.htm build/nc/roots.bin \
   web/gl.fth web/letters.fth web/css.fth web/rules.fth web/classes.fth web/layout.fth web/grid.fth web/places.fth web/get.fth web/change.fth web/paint.fth web/paint64.fth web/view.fth web/tiles.fth phone/web/*.fth
 put sys web/models.fth web/models.txt
 put bt phone/bt/*.fth forth/bt.fth

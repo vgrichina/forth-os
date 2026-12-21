@@ -22,6 +22,7 @@ const { phone, computer, sleep } = require('./phone.js'), safe = process.argv[2]
     await say('HERE T-DP ! DFE80 DP !');
     await full('a word below the stacks', ': T-LOW' + ' 11111111 DROP'.repeat(14) + ' ;', 'T-LOW', 'T-DP @ DP !');
     await say('HERE T-DP ! 2AFFD00 DP !'); await full('a house', 'CREATE T-HOUSE 400 ALLOT', 'T-HOUSE', 'T-DP @ DP !');
+    if (!safe) { await say('HERE T-DP ! 47FFD00 DP !'); await full('the house of the browser', 'CREATE T-LARGE 400 ALLOT', 'T-LARGE', 'T-DP @ DP !'); }
     await fails('a write to 0', '1 0 !', /CPU fault: write to 0 +in what was typed/);
     await fails('a word that does it', ': T-BAD 5 SWAP ! ; 0 T-BAD', /CPU fault: write to 0 +in T-BAD/);
     await fails('C!', ': T-BAD2 10 + 41 SWAP C! ; 0 T-BAD2', /CPU fault: write to 10 +in T-BAD2/);

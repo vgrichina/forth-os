@@ -18,6 +18,8 @@ function run(cpu, id, files, text, data = Buffer.alloc(4), time = 90000) {
   fs.writeFileSync(d + '/quiet.fth', cpu === 'arm' ? 'HEX 118000 CONSTANT VGA : CRTC 2DROP ;\n' : '');
   fs.writeFileSync(d + '/vars.fth', '0 VP !\nHEX\n' + (cpu === 'js' ? 'DISK? DROP\n' : ''));
   fs.writeFileSync(d + '/test.fth', `HEX ${c.data.toString(16)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DATA\n${text}\n`);
+  // an image holds 512 KB, and the browser with its comments is more: they stay out
+  files = files.map(f => { if (!f.startsWith('web/')) return f; const to = d + '/' + f.slice(4); fs.writeFileSync(to, fs.readFileSync(f, 'latin1').replace(/^\\ .*\n/gm, '').replace(/ {3,}\\ .*$/gm, ''), 'latin1'); return to; });
   const img = d + '/forth.img';
   execFileSync('node', ['tools/cross.js', img, ...c.files.split(' ').flatMap(f => [...f === 'text' && cpu === 'arm' ? [d + '/quiet.fth'] : [], f.includes('/') ? f + '.fth' : `forth/${f}.fth`]),
     d + '/vars.fth', ...files, d + '/test.fth', ...cpu === 'js' ? [] : ['forth/start.fth']]);

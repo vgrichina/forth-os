@@ -7,7 +7,7 @@
 HEX
 NATIVE-ON
 800000 CONSTANT WEB-AT             \ room for pages: texts, trees, lines
-17F0000 CONSTANT WEB-END             \ behind it: buffers of text.fth, from 17F8000 to 1FF0000 png.fth and pictures.fth
+17F0000 CONSTANT WEB-END             \ behind it: buffers of text.fth, from 17F8000 to 1FF0000 what makes pictures, and pictures.fth
 
 \ --- two pages. The variables of a page lie in one block: so the page on the glass and the one that is being made behind it can
 \ change places, in each turn that others have meanwhile. See get.fth, "beside the old page" ---
@@ -432,7 +432,8 @@ CREATE STATE-IN \ which state an element means
   DUP FORMAT-AT DUP 0< IF DROP ELSE FORMATS #FORMATS CUT-OUT THEN
   DUP OPEN? IF OPEN-AT SHUT-ONE ELSE DROP THEN ;
 : HIDDEN-INPUT? ( -- f ) TOK @ S" type" ATTR-AT IF 6 = IF S" hidden" SAME? ELSE DROP 0 THEN ELSE 0 THEN ;
-: FOREIGN-TAG ( flags tag -- flags tag ) \ 8 svg, 10 math; a title there counts as desc
+: FOREIGN-TAG ( flags tag -- flags tag ) \ 8 svg, 10 math; a title there counts as desc, and only svg in svg is known by its number
+  2DUP T svg = SWAP 8 = AND IF EXIT THEN
   DUP HTML-TAGS < IF T title = IF T desc ELSE FF THEN THEN
   2DUP T foreignobject T malignmark WITHIN SWAP 8 = = 0= IF DROP FF THEN ;  \ those two only count in svg, the rest in math
 : PUT-FOREIGN ( flags -- )
