@@ -19,7 +19,7 @@ CREATE PICTURE-LIST MOST-PICTURES 40 * ALLOT   VARIABLE #PICTURES
 VARIABLE THIS-LOOK   VARIABLE THIS-PAGE   VARIABLE TRIED   VARIABLE FAILED        \ the last in a row
 VARIABLE SIZES?
 : NO-PICTURES ( -- ) 0 #PICTURES !  1 THIS-LOOK !  0 THIS-PAGE !  0 SIZES? ! ;   NO-PICTURES
-: PAGE-NOW ( -- n ) THE-PAGE @ TXT-END @ + 1 OR ;
+: PAGE-NOW ( -- n ) TREE# @ ;
 : ITS-BASE ( a -- a u ) \ a url at a is meant from there: from its sheet, or from the page
   #LINKED @ FOR R@ 1- LINKED# 2DUP DUP 4 + @ SWAP 8 + @ >R - R> U< IF NIP DUP C + @ SWAP 10 + @ R> DROP EXIT THEN DROP NEXT DROP
   BASE-URL BASE-URL# @ ;

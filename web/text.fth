@@ -186,7 +186,7 @@ VARIABLE SPANS
   DUP T table = IF 0 COLUMNS? ! THEN
   DUP T li = IF FLUSH USED @ IF NEXT-LINE THEN ITEMS @ 0 > IF 2 ITEMS +! THEN THEN
   SWAP SPACED ;
-VARIABLE TARGET   VARIABLE TARGET-LINE           \ the node of the #part of an address, and its line
+4 PAGE-ROOM TARGET   VARIABLE TARGET-LINE           \ the node of the #part of an address, and its line
 TARGET KEEP
 : ALONE    ( n tag -- f ) \ tags that are all there is
   DUP T br = IF DROP DROP FLUSH AIRED NEXT-LINE -1 EXIT THEN
@@ -215,10 +215,9 @@ NATIVE-OFF                         \ from here on small counts more than fast
 \ --- pages, one after the other: each has a record and its text; the tree and the lines are there only for
 \ the last. Record: the page before, top line, link, text and length, is it plain, address's length, address ---
 CREATE NO-PAGE 20 ALLOT            \ for a tree that PARSE made
-VARIABLE THE-PAGE   NO-PAGE THE-PAGE !
+4 PAGE-ROOM THE-PAGE   NO-PAGE THE-PAGE !
 VARIABLE 'GET   0 'GET !
 VARIABLE NOTE   VARIABLE NOTE#   0 NOTE# !                \ what went wrong
-9 CONSTANT CANNOT-GO
 : CANNOT   ( a u -- ) NOTE# ! NOTE ! CANNOT-GO THROW ;
 : PAGE'S   ( i -- a ) 4 * THE-PAGE @ + ;
 : TOP-LINE ( -- a ) 1 PAGE'S ;
@@ -231,7 +230,9 @@ NEW-ADDRESS URL-ROOM + CONSTANT HREF   VARIABLE HREF#
 : +HREF    ( c -- ) HREF# @ URL-ROOM < IF HREF HREF# @ + C! 1 HREF# +! ELSE DROP THEN ;
 : +HREFS   ( unicode -- ) ['] +HREF UTF, ;
 : TO-HREF  ( a u -- a u ) 0 HREF# ! 2 ['] +HREFS DECODED HREF HREF# @ ;
-HREF URL-ROOM + CONSTANT BASE-URL   VARIABLE BASE-URL#
+HREF URL-ROOM + CONSTANT BASE-1   WEB-END CONSTANT BASE-2       \ one for each of two pages
+4 PAGE-ROOM BASE-AT   BASE-1 BASE-AT !   4 PAGE-ROOM BASE-URL#
+: BASE-URL ( -- a ) BASE-AT @ ;
 : BASED    ( url u -- ) DUP IF URL-ROOM MIN DUP BASE-URL# ! BASE-URL SWAP BYTES> ELSE 2DROP THEN ;
 : FIRST-OF ( tag -- n | 0 ) 0 BEGIN 1+ DUP #NODES @ < WHILE 2DUP TAG-OF = IF NIP EXIT THEN REPEAT 2DROP 0 ;
 : FIND-BASE ( -- ) \ what links start from: the page, or what its <base> says
@@ -274,21 +275,25 @@ VARIABLE TEXT-TO   0 TEXT-TO !     \ 0, or a place in ASIDE: what we get goes th
   HERE-URL? S" disk" SITE? OR IF 2DROP A-FILE ELSE
     URL-WEB? 0= IF S" not a page" CANNOT THEN  'GET @ DUP 0= IF S" no network" CANNOT THEN EXECUTE THEN
   DUP 0= IF NOTE# @ 0= IF S" nothing there" ELSE NOTE @ NOTE# @ THEN CANNOT THEN  400000 MIN ;
+VARIABLE AS-LINES   -1 AS-LINES !  \ 0: whoever shows the page has no use for the lines
+VARIABLE 'BESIDE                   \ ( bytes -- ) a text so long is there: now the page at hand is over, or it stays and the new one goes behind it
 : MAKE-WAY ( -- ) WEB-END WEB> @ - 800000 < IF WEB-AT WEB> !  NO-PAGE THE-PAGE ! THEN ;     \ the older pages have to go
+: NOT-BESIDE ( bytes -- ) DROP 0 PAINT-END ! MAKE-WAY ;   ' NOT-BESIDE 'BESIDE !
 : LOAD-PAGE ( -- )
   GIVE-WAY  TEXT-TO @ 0= IF 0 PAINT-END ! THEN  NEW-ADDRESS NEW-ADDRESS# @ WHAT-IS-AT
-  TEXT-TO @ IF 0 TEXT-TO !  0 PAINT-END !  MAKE-WAY THEN                 \ now the page we had is over
+  TEXT-TO @ IF 0 TEXT-TO !  DUP 'BESIDE @ EXECUTE THEN
   OVER NEW-TEXT = 0= IF 2DUP NEW-TEXT SWAP BYTES> THEN NIP             ( u )
   THE-PAGE @ DUP NO-PAGE = IF DROP 0 THEN  WEB> @ DUP THE-PAGE ! !
   0 TOP-LINE !  -1 THE-LINK !  NEW-TEXT 3 PAGE'S !  4 PAGE'S !  PLAIN @ 5 PAGE'S !
   NEW-ADDRESS NEW-ADDRESS# @ DUP 6 PAGE'S ! 7 PAGE'S SWAP BYTES> ;
-: CALLED?  ( n name u -- f ) ATTR-OF IF DUP HREF# @ = IF HREF SWAP SAME? ELSE 2DROP 0 THEN ELSE 0 THEN ;
+CREATE AIMED 100 ALLOT   VARIABLE AIMED#       \ in PAUSE the painter needs HREF for the addresses of pictures
+: CALLED?  ( n name u -- f ) ATTR-OF IF DUP AIMED# @ = IF AIMED SWAP SAME? ELSE 2DROP 0 THEN ELSE 0 THEN ;
 : AIM-AT   ( a u -- ) \ at the node with this id or name; 0 if none has
-  0 TARGET !  PLAIN% NIP 0= IF EXIT THEN
-  #NODES @ 1- 0 MAX FOR R@ S" id" CALLED?  R@ TAG-OF T a = IF R@ S" name" CALLED? OR THEN IF R@ TARGET ! THEN NEXT ;
+  0 TARGET !  PLAIN% 100 MIN DUP AIMED# !  DUP 0= IF 2DROP EXIT THEN  AIMED SWAP BYTES>
+  #NODES @ 1- 0 MAX FOR BREATH  R@ S" id" CALLED?  R@ TAG-OF T a = IF R@ S" name" CALLED? OR THEN IF R@ TARGET ! THEN NEXT ;
 : SHOW-PAGE ( -- ) \ its tree and lines, once more
-  3 PAGE'S @ 4 PAGE'S @ 2DUP + 3 + -4 AND WEB> !  5 PAGE'S @ PLAIN !  PARSE  0 PLAIN !
-  FIND-BASE  PAGE-ADDRESS URL-PARSE 2DROP URL-HASH AIM-AT  RENDER-PAGE ;
+  3 PAGE'S @ 4 PAGE'S @ 2DUP + FREE-FROM  5 PAGE'S @ PLAIN !  PARSE  0 PLAIN !
+  FIND-BASE  PAGE-ADDRESS URL-PARSE 2DROP URL-HASH AIM-AT  AS-LINES @ IF RENDER-PAGE ELSE 0 TARGET-LINE ! THEN ;
 : OPEN-URL ( url u -- f ) \ did it work?
   GIVE-WAY  ADDRESS!  0 NOTE# !  ASIDE DUP TEXT-TO !  ?DUP IF PAINT-END ! ELSE MAKE-WAY THEN
   ['] LOAD-PAGE CATCH ?DUP IF

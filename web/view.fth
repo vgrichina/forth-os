@@ -25,7 +25,6 @@ VARIABLE LEAVING
 \ whoever opens a page has a turn of the viewer in each of its PAUSEs. In such a turn nothing may change the page, use the
 \ network or take an address apart. What wants to is a WISH; it stops what goes on and is done right after that ---
 VARIABLE IN-TURN                   \ is this turn one within the PAUSE of another?
-VARIABLE OPENING?                  \ is a page being opened?
 VARIABLE LOADER#   0 LOADER# !     \ the task that gets a picture, also if it has ended by itself, or 0
 VARIABLE WISH   VARIABLE WISH-N    \ xt ( n -- ) or 0, and its n
 VARIABLE TURN-AT                   \ ticks at the end of the last turn
@@ -140,41 +139,56 @@ NATIVE-OFF
 : LAST-Y    ( -- y ) PAGE-H SEEN-H - 0 MAX ;
 : KEEP-IN   ( -- ) VIEW-Y @ LAST-Y MIN 0 MAX VIEW-Y !  VIEW-X @ PAGE-W GLASS-W - 0 MAX MIN 0 MAX VIEW-X ! ;
 : BY        ( x y -- ) PAINT-END @ IF VIEW-Y +! VIEW-X +! KEEP-IN ELSE 2DROP THEN ;    \ no page, no way
-: LAY       ( -- ) GLASS-W USUAL / LAYOUT ;
+: LAY       ( -- ) GLASS-W USUAL / LAYOUT  0 UNMADE ! ;
 VARIABLE 'SHEETS                   \ ( -- ) gets the style sheets that the page links to: SHEETS of get.fth, if it is there
 : SHEETS?   ( -- ) S" AT-HAND" FIND IF S" SHEETS" FIND 4 + @ ELSE ['] NOTHING THEN 'SHEETS ! ;   SHEETS?   \ css.fth has a SHEETS too
 : LAY-NEW   ( -- ) 'SHEETS @ EXECUTE LAY ;
-: ARRIVED   ( y -- ) 1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
-VARIABLE AT-NODE   AT-NODE KEEP
+: ARRIVED   ( y -- ) SETTLED  1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
+VARIABLE NEW-ZOOM                  \ for that
+: LAY-ZOOMED ( -- ) NEW-ZOOM @ ZOOM !  LAY ;
+: LAY-BESIDE ( -- ) \ the tree we have once more; the old page stays on the glass until SETTLED, if there is room
+  400000 BESIDE? 0= IF LAY-ZOOMED EXIT THEN
+  TREE-BESIDE  ['] LAY-ZOOMED CATCH  DUP FULL = IF DROP NO-TWIN LAY-ZOOMED ELSE THROW THEN ;
+VARIABLE AT-NODE   AT-NODE KEEP    VARIABLE AT-BY
 : TOP-NODE  ( rec -- ) DUP Y-OF VIEW-Y @ < 0= AT-NODE @ 0= AND IF NODE-AT AT-NODE ! ELSE DROP THEN ;
-: LAY-AGAIN ( -- ) \ the sizes of some pictures are known now; what is at the top stays there
-  0 AT-NODE !  VIEW-Y @ IF ['] TOP-NODE FOR-BOXES THEN
-  AT-NODE @ ?DUP IF NODE-Y VIEW-Y @ SWAP - ELSE 0 THEN  LAY  AT-NODE @ ?DUP IF NODE-Y + VIEW-Y ! ELSE DROP THEN  KEEP-IN 1 PAGE# +! ;
+: AT-TOP    ( -- ) 0 AT-NODE !  VIEW-Y @ IF ['] TOP-NODE FOR-BOXES THEN  AT-NODE @ ?DUP IF NODE-Y VIEW-Y @ SWAP - AT-BY ! THEN ;
+VARIABLE AGAIN?   0 AGAIN? !       \ the sizes of some pictures are known now: LAY-AGAIN
+: LAY-AGAIN ( -- ) \ what is at the top stays there, also if a finger moved the page meanwhile
+  AT-TOP  ZOOM @ NEW-ZOOM !  LAY-BESIDE  TWIN @ 2 = IF TRADE AT-TOP TRADE THEN
+  AT-NODE @ ?DUP IF NODE-Y AT-BY @ + VIEW-Y ! THEN  SETTLED  KEEP-IN 1 PAGE# +!  0 AGAIN? ! ;
 : TARGET-Y  ( -- y ) TARGET @ ?DUP IF NODE-Y ELSE 0 THEN ;
 : SHOW-NOW  ( -- ) BEGIN 'SHOW @ EXECUTE MORE @ 0= UNTIL ;
+: MADE      ( -- ) UNMADE @ THE-PAGE @ NO-PAGE = 0= AND IF SHOW-PAGE THEN ;            \ a whole tree at least
 : ANEW      ( ok? -- ) \ after OPEN-URL: another page, or the same one and what went wrong
   PAINT-END @ IF DROP  HASTE @ IF 0 ELSE 2 THEN NOTICE! KEEP-IN EXIT THEN                \ as it was; stopped by a finger: we know
-  LAY-NEW  DUP IF 0 ELSE 2 THEN NOTICE!  IF TARGET-Y ELSE TOP-LINE @ ZOOM @ * THEN ARRIVED ;
+  MADE LAY-NEW  DUP IF 0 ELSE 2 THEN NOTICE!  IF TARGET-Y ELSE TOP-LINE @ ZOOM @ * THEN ARRIVED ;
 : KEEP-PLACE ( -- ) PAINT-END @ IF VIEW-Y @ ZOOM @ / TOP-LINE ! THEN ;      \ for the way back, in CSS's pixels
 : LEAVE-HERE ( url u -- url u ) KEEP-PLACE  2DUP GOAL! 0 0 HINT!  1 NOTICE! SHOW-NOW ;
 
-\ --- to open a page: main does it, with a turn of the viewer in each PAUSE. The old page stays until the text of the
-\ new one is here; then, while its style sheets come, there is none, and only the bar answers ---
+\ --- to open a page: main does it, with a turn of the viewer in each PAUSE. The old page stays until the new one is laid out;
+\ if it has to go before, for lack of room, there is none for a while, and only the bar answers ---
 VARIABLE BEGAN   VARIABLE SECONDS  VARIABLE FORMER   VARIABLE 'TURN
 : GOES-ON   ( -- ) \ says so
   TICKS BEGAN @ - HZ U/MOD NIP DUP SECONDS SAME! 0= IF 'CAME @ EXECUTE A RSHIFT OVER HINT! CHANGED-BAR THEN DROP ;
 : ITS-TURN  ( -- ) 'TURN @ EXECUTE  KEEP-PLACE  GOES-ON ;
 : OPEN-TURN ( -- )
   FORMER @ ?DUP IF EXECUTE THEN  HASTE @ IN-TURN @ OR IF EXIT THEN
-  DUE? IF 1 IN-TURN !  ['] ITS-TURN CATCH  0 IN-TURN !  THROW THEN
+  DUE? IF 1 IN-TURN !  TWIN @ >R  R@ IF TRADE THEN  ['] ITS-TURN CATCH  R> IF TRADE THEN  0 IN-TURN !  THROW THEN
   DISTURBED? IF 1 HASTE ! S" stopped" CANNOT THEN ;
-: WITH-TURNS ( .. xt -- .. )
-  TICKS BEGAN !  0 SECONDS !  'PAUSE @ FORMER !  ['] OPEN-TURN 'PAUSE !  -1 OPENING? !
-  CATCH  FORMER @ 'PAUSE !  0 OPENING? !  0 HASTE !  THROW ;
-VARIABLE OPENER
-: ARRIVE-BY ( url u -- ) OPENER @ EXECUTE ANEW ;
+VARIABLE 'RESIZE                   \ RESIZE, below
+: NOT-WANTED ( -- ) \ stopped by a finger: the page we had is there again
+  OPENING? @ 0< IF 0 NOTICE! THEN  WISH @ 'RESIZE @ = 0= IF 10000 SCALE ! KEEP-IN THEN ;
+: WITH-TURNS ( kind xt -- ) \ kind is for OPENING?
+  SWAP OPENING? !  0 TWIN !  TICKS BEGAN !  0 SECONDS !  'PAUSE @ FORMER !  ['] OPEN-TURN 'PAUSE !
+  CATCH  FORMER @ 'PAUSE !  DUP IF NO-TWIN THEN  DUP CANNOT-GO = HASTE @ AND IF DROP NOT-WANTED 0 THEN
+  0 OPENING? !  0 HASTE !  0 TWIN !  THROW ;
+VARIABLE OPENER   VARIABLE O-URL   VARIABLE O-URL#
+: ARRIVE-BY ( -- ) O-URL @ O-URL# @ OPENER @ EXECUTE ANEW ;
+: ALL-ROOM  ( n -- ) \ after CATCH: the new page did not fit beside the old one
+  DUP FULL = TWIN @ 2 = AND IF DROP ALONE-NOW SHOW-PAGE -1 ANEW ELSE THROW THEN ;
+: ARRIVING  ( -- ) ['] ARRIVE-BY CATCH ALL-ROOM ;
 : OPEN-WITH ( url u xt -- ) \ xt ( url u -- ok? )
-  OPENER !  LEAVE-HERE  ['] ARRIVE-BY WITH-TURNS ;
+  OPENER !  LEAVE-HERE  O-URL# ! O-URL !  -1 ['] ARRIVING WITH-TURNS ;
 : NODE-URL  ( node -- url u | 0 0 )
   S" href" ATTR-OF IF TO-HREF BASE-URL BASE-URL# @ 2SWAP URL-JOIN ELSE 0 0 THEN ;
 : HERE?     ( url u -- url u f ) \ is it a place on this page? As in TO-LINK
@@ -185,12 +199,17 @@ VARIABLE OPENER
   NODE-URL DUP 0= IF 2DROP 0 NEW-ADDRESS# ! S" a bad address" NOTE# ! NOTE ! 2 NOTICE! EXIT THEN
   HERE? IF 2DROP URL-HASH AIM-AT TARGET-Y VIEW-Y ! KEEP-IN 0 NOTICE! EXIT THEN
   ['] OPEN-URL OPEN-WITH ;
-: THERE-AGAIN ( -- ) BACK-PAGE LAY-NEW  0 NOTICE!  TOP-LINE @ ZOOM @ * ARRIVED ;
+: BACK-THERE ( -- ) BACK-PAGE LAY-NEW ;
+: THERE-AGAIN ( -- )
+  900000 BESIDE? IF OTHER-BASE THEN  ['] BACK-THERE CATCH
+  DUP FULL = TWIN @ 2 = AND IF DROP NO-TWIN BACK-THERE ELSE THROW THEN  0 NOTICE!  TOP-LINE @ ZOOM @ * ARRIVED ;
 : GO-BACK   ( n -- ) \ alone
-  DROP 0 NOTICE!  THE-PAGE @ DUP NO-PAGE = IF DROP EXIT THEN  @ IF S" the page before" LEAVE-HERE 2DROP ['] THERE-AGAIN WITH-TURNS THEN ;
-: STEP-BACK ( -- ) 0 OPENING? @ PAINT-END @ AND IF ['] DROP ELSE ['] GO-BACK THEN WHEN-ALONE ;      \ the page that is coming is not wanted: that is all
+  DROP 0 NOTICE!  THE-PAGE @ DUP NO-PAGE = IF DROP EXIT THEN  @ IF S" the page before" LEAVE-HERE 2DROP -1 ['] THERE-AGAIN WITH-TURNS THEN ;
+: STEP-BACK ( -- )
+  THE-PAGE @ @ PAINT-END @ OR 0= IF EXIT THEN                                              \ the first page is not there yet
+  0 OPENING? @ 0< PAINT-END @ 0= 0= AND IF ['] DROP ELSE ['] GO-BACK THEN WHEN-ALONE ;       \ the page that is coming is not wanted: that is all
 : ASK       ( -- ) 0 TYPED-N ! 0 SHIFTED ! 0 NOTICE ! 1 TYPING ! CHANGED-BAR ;
-: ASKED     ( -- ) 0 TYPING !  OPENING? @ IF 1 NOTICE ! THEN  CHANGED-BAR KEEP-IN ;
+: ASKED     ( -- ) 0 TYPING !  OPENING? @ 0< IF 1 NOTICE ! THEN  CHANGED-BAR KEEP-IN ;
 : OPEN-FIELD ( n -- ) DROP TYPED-ADDRESS TYPED-N @ ['] OPEN-TYPED OPEN-WITH ;      \ alone
 : GO-TYPED  ( -- ) ASKED TYPED-N @ IF 0 ['] OPEN-FIELD WHEN-ALONE THEN ;
 : BY-PAGE   ( n -- ) SEEN-H 50 - * 0 SWAP BY ;
@@ -198,15 +217,21 @@ VARIABLE OPENER
 \ --- zoom: SCALE goes into ZOOM, and what was at P-X P-Y on the page stays at FX FY on the glass ---
 VARIABLE P-X   VARIABLE P-Y
 VARIABLE FX   VARIABLE FY          \ where a finger was, or the place between two
+: UNSCALED  ( n -- n' ) 10 LSHIFT SCALE @ / ;              \ on the glass, on the page
+: PLACES    ( -- ) VIEW-X @ FX @ UNSCALED + P-X !  VIEW-Y @ FY @ UNSCALED + P-Y ! ;
+: P-THERE   ( -- ) P-X @ FX @ UNSCALED - VIEW-X !  P-Y @ FY @ UNSCALED - VIEW-Y ! ;
+: RESIZED   ( -- ) \ the page may have been moved meanwhile
+  ZOOM @ >R  LAY-BESIDE  PLACES  10000 SCALE !
+  P-X @ ZOOM @ * R@ / P-X !  P-Y @ R@ /MOD ZOOM @ * SWAP ZOOM @ * R> / + P-Y !  P-THERE  SETTLED KEEP-IN ;
 : RESIZE    ( n -- ) \ alone: the page is laid out for the new size; ZOOM is whole
-  DROP ZOOM @ DUP SCALE @ * 8000 + 10 RSHIFT  10000 SCALE !             ( old new )
-  2DUP = 0= IF DUP ZOOM ! LAY THEN
-  2DUP P-X @ * SWAP / FX @ - VIEW-X !  P-Y @ * SWAP / FY @ - VIEW-Y !  KEEP-IN ;
+  DROP  ZOOM @ SCALE @ * 8000 + 10 RSHIFT  DUP NEW-ZOOM !
+  ZOOM @ = IF PLACES 10000 SCALE ! P-THERE KEEP-IN ELSE 1 ['] RESIZED WITH-TURNS THEN ;
+' RESIZE 'RESIZE !
 : PINCH-OFF ( -- ) \ not while a page is being opened: then it goes back to what it was
-  OPENING? @ IF 10000 SCALE !  P-X @ FX @ - VIEW-X !  P-Y @ FY @ - VIEW-Y !  KEEP-IN ELSE 0 ['] RESIZE WHEN-ALONE THEN ;
+  OPENING? @ 0< IF PLACES 10000 SCALE ! P-THERE KEEP-IN ELSE 0 ['] RESIZE WHEN-ALONE THEN ;
 : ZOOM-BY   ( n -- ) \ in the middle
-  GLASS-W 2 / DUP FX ! VIEW-X @ + P-X !  SEEN-H 2 / DUP FY ! VIEW-Y @ + P-Y !
-  ZOOM @ + 2 MAX 9 MIN 10 LSHIFT ZOOM @ / 1+ SCALE !  PINCH-OFF ;
+  GLASS-W 2 / FX !  SEEN-H 2 / FY !  PLACES
+  ZOOM @ + 2 MAX 9 MIN 10 LSHIFT ZOOM @ / 1+ SCALE !  P-THERE  PINCH-OFF ;
 
 \ --- keys ---
 : TYPED     ( c -- )
@@ -230,7 +255,7 @@ CREATE BUTTON-CODES 8 C, 67 C, C9 C, D1 C, 1B C, ALIGN
   DUP 2 = IF 2E TYPED 63 TYPED 6F TYPED 6D TYPED THEN  DUP 3 = IF 8 TYPED THEN  4 = IF D TYPED THEN ;
 : TAP-BAR   ( x y -- ) \ y from its top
   TYPING @ IF TAP-KEYS EXIT THEN
-  BAR-H BUTTONS-H - < IF DROP OPENING? @ 0= IF 0 NOTICE! KEEP-IN THEN EXIT THEN  D8 / 4 MIN BUTTON-CODES + C@ DO-KEY ;
+  BAR-H BUTTONS-H - < IF DROP OPENING? @ 0< 0= IF 0 NOTICE! KEEP-IN THEN EXIT THEN  D8 / 4 MIN BUTTON-CODES + C@ DO-KEY ;
 CREATE AROUND                      \ a finger is wider than a letter: x y
   0 , 0 , 0 , -C , 0 , C , -C , 0 , C , 0 , 0 , -18 , 0 , 18 , -18 , 0 , 18 , 0 , -18 , -18 , 18 , -18 , -18 , 18 , 18 , 18 ,
 : LINK-NEAR ( x y -- node | 0 )
@@ -260,14 +285,15 @@ VARIABLE REST                      \ 1/1000 of pixels still to go
   WHEN @ MSEC  TICKS WHEN !  DUP SPEED @ * REST @ +  DUP 3E8 / SWAP OVER 3E8 * - REST !      ( ms pixels )
   VIEW-Y @ >R  DUP 0 SWAP BY  VIEW-Y @ R> = AND IF 0 SPEED ! THEN                           \ the end of the page
   SPEED @ * 190 / SPEED @ 0< 2* 1+ +  SPEED @ SWAP -  DUP ABS 28 < IF DROP 0 THEN SPEED ! ;       \ at least 1 less, or it creeps on for ever
+VARIABLE P-SCALE                   \ SCALE then
 VARIABLE P-APART                   \ how far two fingers were from each other when they came
 : APART     ( -- n ) 0 XY 2 XY - ABS  1 XY 3 XY - ABS  2DUP MAX ROT ROT MIN 3 * 8 / +  1 MAX ;     \ nearly
 : MID-X     ( -- x ) 0 XY 2 XY + 2 / ;
 : MID-Y     ( -- y ) 1 XY 3 XY + 2 / ;
-: PINCH-ON  ( -- ) APART P-APART !  VIEW-X @ MID-X + P-X !  VIEW-Y @ MID-Y + P-Y !  0 SPEED !  3 HELD ! ;
+: PINCH-ON  ( -- ) APART P-APART !  SCALE @ P-SCALE !  MID-X FX ! MID-Y FY !  PLACES  0 SPEED !  3 HELD ! ;
 : PINCH     ( -- )
-  MID-X FX ! MID-Y FY !  APART 10 LSHIFT P-APART @ /  20000 ZOOM @ / MAX 90000 ZOOM @ / MIN SCALE !
-  P-X @ FX @ 10 LSHIFT SCALE @ / - VIEW-X !  P-Y @ FY @ 10 LSHIFT SCALE @ / - VIEW-Y ! ;
+  MID-X FX ! MID-Y FY !  APART P-SCALE @ * P-APART @ /  20000 ZOOM @ / MAX 90000 ZOOM @ / MIN SCALE !
+  P-THERE ;
 : LIFTED    ( -- )
   HELD @ 0 HELD !  DUP 1 = IF FX @ FY @ TAP THEN
   DUP 2 = IF WHEN @ MSEC 40 > IF 0 SPEED ! THEN  0 REST !  TICKS WHEN ! THEN  3 = IF PINCH-OFF THEN ;
@@ -287,8 +313,9 @@ CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
 : ?PICTURE  ( -- ) \ one at a time, begun while nobody does anything
   LOADING? IF EXIT THEN  LOADER# @ IF 0 LOADER# ! PICTURE-DONE -1 MORE ! THEN
   HELD @ SPEED @ OR TYPING @ OR MORE @ OR SCALE @ 10000 = 0= OR IF EXIT THEN
+  AGAIN? @ IF 1 ['] LAY-AGAIN WITH-TURNS EXIT THEN
   -1 3 FOR R@ 1- 4 * DUP PLACE + @ @ SWAP PLACE-WAS + SAME! AND NEXT  ALL-IN @ AND IF EXIT THEN
-  VIEW-Y @ SEEN-H PICTURE-NEXT DUP 0= ALL-IN !  0= IF SIZES IF LAY-AGAIN THEN EXIT THEN
+  VIEW-Y @ SEEN-H PICTURE-NEXT DUP 0= ALL-IN !  0= IF SIZES AGAIN? ! EXIT THEN
   ['] PICTURE-TASK S" picture" RUN-TASK 0= IF GET-MINE PICTURE-DONE -1 MORE ! THEN ;           \ 0: no room for another task
 : VIEW-TURN ( -- )
   TICKS TURN-AT @ - LONGEST MAX!  'IDLE @ EXECUTE  FINGERS? GLIDE ?SHOW
@@ -296,13 +323,14 @@ CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
 ' VIEW-TURN 'TURN !
 : AMID      ( -- ) \ where a task runs on top of us, see web-os/tasks.fth: our turn in its PAUSE
   DUE? IF 1 IN-TURN !  ['] VIEW-TURN CATCH  0 IN-TURN !  THROW THEN  DISTURBED? IF LOADER# @ ASK-STOP THEN ;
-: ?WISH     ( -- ) WISH @ ?DUP IF 0 WISH !  WISH-N @ SWAP WHEN-ALONE THEN ;
+: MADE-AGAIN ( -- ) MADE LAY-NEW TARGET-Y ARRIVED ;            \ what was stopped, and nothing else came of it
+: ?WISH     ( -- ) WISH @ ?DUP IF 0 WISH !  WISH-N @ SWAP WHEN-ALONE THEN  UNMADE @ LEAVING @ 0= AND IF -1 ['] MADE-AGAIN WITH-TURNS THEN ;
 : VIEW-LOOP ( -- ) \ while a picture comes our turn is every 8 ms, all else is for it
   BEGIN VIEW-TURN ?PICTURE ?WISH  BEGIN PAUSE LOADING? 0= DUE? OR UNTIL  LEAVING @ UNTIL ;
-: FIRST-SIGHT ( -- ) LAY-NEW TARGET-Y ARRIVED ;
-: LOOKED-AT ( -- ) ['] FIRST-SIGHT WITH-TURNS  VIEW-LOOP ;
-: LOOK-ON   ( -- ) ['] LOOKED-AT CATCH  0 'MEANWHILE !  NO-LOADER THROW ;
+: FIRST-SIGHT ( -- ) OVER-NOW MADE LAY-NEW TARGET-Y ARRIVED ;
+: LOOKED-AT ( -- ) -1 ['] FIRST-SIGHT WITH-TURNS  VIEW-LOOP ;
+: LOOK-ON   ( -- ) 0 AS-LINES !  ['] LOOKED-AT CATCH  -1 AS-LINES !  0 'MEANWHILE !  NO-LOADER THROW ;
 : VIEWER    ( xt -- )
-  DUP ['] SHOW-CANVAS = IF ['] RING-ANEW 'REDRAW ! THEN  'SHOW !  NO-PICTURES 0 ALL-IN !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED !  0 WISH ! 0 IN-TURN ! TICKS TURN-AT ! 0 LONGEST !  USUAL ZOOM !  HAVE-PAGE  NOTE# @ IF 2 ELSE 0 THEN NOTICE!
+  DUP ['] SHOW-CANVAS = IF ['] RING-ANEW 'REDRAW ! THEN  'SHOW !  NO-PICTURES 0 ALL-IN !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED !  0 WISH ! 0 AGAIN? ! 0 IN-TURN ! TICKS TURN-AT ! 0 LONGEST !  USUAL ZOOM !  HAVE-PAGE  NOTE# @ IF 2 ELSE 0 THEN NOTICE!
   0 PAINT-END !  0 ARRIVED  -1 MORE !  ['] AMID 'MEANWHILE !  ['] LOOK-ON 'HANDS @ EXECUTE  VIEW-Y @ ZOOM @ / TOP-LINE ! ;
 DECIMAL

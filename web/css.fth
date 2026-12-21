@@ -3,6 +3,7 @@
 \ Known: names, *, .class, #id, [attribute], :not() :nth-child() :first-child and a few more, blank > + ~ between them,
 \ lists, specificity, !important, @media with widths, var(), simple calc(). What is unknown is skipped, as the standard says.
 HEX
+-1 OF-PAGE !
 : ?NEW     ( text u name u -- ) FIND IF 2DROP ELSE EVALUATE THEN ;
 S" : TUCK SWAP OVER ;" S" TUCK" ?NEW   S" : 2SWAP ROT >R ROT R> ;" S" 2SWAP" ?NEW
 NATIVE-ON
@@ -613,4 +614,5 @@ VARIABLE ONLY-VARS                 \ the first time through all sheets
   ROOF @ >R VARS @ >R  LAID> @  BEGIN PAST-BLANKS P@ DUP IF 7D = 0= THEN WHILE P@ 3B = IF P+ ELSE DECLARATION THEN REPEAT  10 ROOM? FF B,
   R> R> ONLY-VARS @ IF 2DROP ELSE ROOF ! VARS ! THEN ;
 NATIVE-OFF
+0 OF-PAGE !
 DECIMAL

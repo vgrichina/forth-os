@@ -1,5 +1,6 @@
 \ rules.fth: the second half of css.fth: selectors, @media, and which settings count for which node. Needs css.fth.
 HEX
+-1 OF-PAGE !
 NATIVE-ON
 \ --- selectors, each part as bytes: 1 tag, 2 id, 3 class: a hash; 4 attribute: how, length, name, length, value;
 \ 5 first-child and the like; 6 nth-child: a, b; 7 not: one more; 8 is: choices, each 1, its parts, 0; 0 the end. Then, for the part before it:
@@ -126,7 +127,7 @@ VARIABLE 'MEDIA
   S" {;" TO-ONE  P@ 3B = IF DROP P+ EXIT THEN  IF P@ IF P+ THEN ELSE PAST-BLOCK THEN ;
 NATIVE-ON
 : RULES    ( -- )
-  BEGIN PAST-BLANKS P@ ?DUP WHILE
+  BEGIN BREATH PAST-BLANKS P@ ?DUP WHILE
     DUP 40 = IF DROP AT-RULE ELSE DUP 7D = IF DROP P+ ELSE DUP 3C = IF DROP 4 P> +! ELSE
       2D = IF P2@ 2D = ELSE 0 THEN IF 3 P> +! ELSE STYLE-RULE THEN THEN THEN THEN REPEAT ;
 NATIVE-OFF                         \ small counts here, it runs seldom
@@ -432,7 +433,7 @@ CREATE SHEET-LIST 200 ALLOT   VARIABLE #SHEETS
 : SHEET,   ( a u -- ) #SHEETS @ 40 < OVER AND IF #SHEETS @ 8 * SHEET-LIST + SWAP OVER 4 + ! !  1 #SHEETS +! ELSE 2DROP THEN ;
 : FOR-US?  ( n -- f ) S" media" ATTR-OF IF DUP IF 0 #READERS ! ['] MEDIA-LIST READING-IT EXIT THEN 2DROP THEN -1 ;
 : FIND-SHEETS ( -- )
-  0 #SHEETS !  0 BY-CLASSES !  1 BEGIN DUP #NODES @ < WHILE
+  0 #SHEETS !  0 BY-CLASSES !  1 BEGIN DUP #NODES @ < WHILE  BREATH
     DUP TAG-OF T style = IF DUP FOR-US? IF DUP CHILD OVER NEXT-OF 2DUP < IF 1- TEXT-OF + SWAP PLACE-OF TUCK - SHEET, ELSE 2DROP THEN THEN NEXT-OF ELSE
     DUP TAG-OF T script = IF DUP S" src" ATTR-OF IF S" tailwind" CONTAINS? IF -1 BY-CLASSES ! THEN THEN THEN
     DUP TAG-OF T link = IF DUP S" rel" ATTR-OF IF S" stylesheet" IS? ELSE 0 THEN IF DUP FOR-US? IF
@@ -469,7 +470,7 @@ VARIABLE OLD-NODES   VARIABLE M>   VARIABLE OPENED   VARIABLE #OPENED   \ of C b
 : TREE-AGAIN ( -- ) \ with those of MADE, without the ones it had
   DEEPEST 20 + C * BORROW OPENED !  0 #OPENED !  MADE @ M> !  -1 #MADE @ 10 * MADE @ + !
   #KEPT @ FOR R@ 1- 8 * KEPT + DUP @ @ SWAP 4 + ! NEXT
-  #NODES @ 0 #NODES !  0 BEGIN 2DUP > WHILE  DUP SHUT-TO                           ( all n )
+  #NODES @ 0 #NODES !  0 BEGIN 2DUP > WHILE  BREATH  DUP SHUT-TO                           ( all n )
     DUP OLD-NODE DUP 1+ C@ 40 AND IF DROP ELSE
       DUP @ OVER 4 + @ ROT 8 + @ >R OUT-NODE  2DUP KEEP-UP  #OPENED @ C * OPENED @ +  R> OVER !  TUCK 4 + !  0 SWAP 8 + !  1 #OPENED +!
       BEGIN M> @ @ OVER = WHILE  M> @ DUP 4 + @ 1 = IF OUT-MADE ELSE #OPENED @ 1- C * OPENED @ + 8 + ! THEN  10 M> +! REPEAT
@@ -484,7 +485,7 @@ VARIABLE OLD-NODES   VARIABLE M>   VARIABLE OPENED   VARIABLE #OPENED   \ of C b
 : TREE-STYLES ( -- )
   0 DEPTH# !  RECORDS @ /REC ERASE  #NODES @ 0 REC 4 + !  RECORDS @ /REC DEEPEST 4 + * + 0 REC 10 + !
   INITIAL 0 REC 30 + /STYLE CELLS>  INITIAL NUMBER-OF DROP  INITIAL .SIZE + W@ ROOT-SIZE !
-  1 BEGIN DUP #NODES @ < WHILE
+  1 BEGIN DUP #NODES @ < WHILE  BREATH
     BEGIN DUP DEPTH# @ REC 4 + @ < 0= WHILE -1 DEPTH# +! REPEAT
     DUP TAG-OF 4 < IF DEPTH# @ IF DUP OF-TEXT OVER NODE 2 + W! THEN 1+ ELSE
       DUP ELEMENT  STY @ NUMBER-OF OVER NODE 2 + W!  DEPTH# @ 1 = IF .SIZE SW@ ROOT-SIZE ! THEN
@@ -501,4 +502,5 @@ VARIABLE OLD-NODES   VARIABLE M>   VARIABLE OPENED   VARIABLE #OPENED   \ of C b
   #STYLES @ /STYLE * STYLES-TOP @ OVER - TREE-END ROT 2DUP + DUP STYLES-TOP ! LAID> ! CELLS>
   LONGS @ 1000 +  LAID> @  LONGS> @ 1000 -  OVER 1000 - LONGS !  DUP LAID> +!  CELLS>  MADE-TEXTS  WEB-END -4 AND ROOF ! ;
 NATIVE-OFF
+0 OF-PAGE !
 DECIMAL

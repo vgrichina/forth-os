@@ -26,7 +26,7 @@ const MEANT_OF = `text KEEP html, text PLAIN html, css LETTER? html, rules ROOM?
   rules CELLS> html, rules W! css, rules KEPT html, layout ROOM? css, layout W! css, layout CELLS> html, layout LETTER? html,
   layout HOW html, grid ITEM? layout, grid MEASURE layout, grid MARGIN layout, grid MOVED layout, grid ITEMS layout, places CELLS> html,
   places KIND-OF layout, places MARGIN layout, places MOVED layout, places BOXES layout, places W! css, places WIDEST layout,
-  places ROOM? css, places M-DEPTH layout, places APART layout, places SETTLE layout, get NOTE text, get PLAIN html, paint G-H letters,
+  places ROOM? css, places M-DEPTH layout, places APART layout, places SETTLE layout, get NOTE text, get PLAIN html, get CELLS> html, get BOXES layout, get CHUNKS places, get KIND-OF layout, paint G-H letters,
   pictures NOTE text, pictures PLAIN html, view LETTER paint, view NOTE text, view KEEP html, tiles SCALE view, tiles MORE view,
   tiles RING view, canvas ROW-AT view, canvas R-H view, session WITH-TLS page, session BY-ITSELF page, random WIPE crypto, tls SIGNED? x509`.split(/,\s*/).map(s => s.split(' '));
 { const made = new Map(), bad = [], list = fs.readFileSync('phone/sys/browse.fth', 'latin1').match(/S" [^"]* (?=")/g).slice(0, 2).flatMap(s => s.split(/\s+/).slice(2));
