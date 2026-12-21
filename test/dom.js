@@ -3,7 +3,7 @@
 // finger and keys; the final tree, what the console got and in what order have to be as Chrome has them (test/dom/chrome.json, made
 // by test/dom/chrome.js). Pages that want to do harm, or are left at a bad moment (test/dom/hostile.js), say themselves what must
 // come out. http.fth asks a net without a card (test/dom/net.fth), which answers out of the pages' files.
-//   dom.js [js|arm|x86 ..] [page ..]     MOST=n lines a page  PAGES=another list  TIME=seconds  HAND='forth words' instead of the pages, K shows the stack
+//   dom.js [js|arm|x86 ..] [page ..]     MOST=n lines a page  PAGES=another list  TIME=seconds  HAND='forth words' BEFORE='forth words before the pages' instead of the pages, K shows the stack
 //   test/dom/known.json: lines of a page that we know to be otherwise, by number
 require('./ends');
 const fs = require('fs'), { spawn, execFileSync } = require('child_process'); process.chdir(__dirname + '/..');
@@ -43,13 +43,17 @@ VARIABLE T0  VARIABLE ENDS  VARIABLE ACTS  VARIABLE DOWN 0 DOWN !  VARIABLE GOES
   1 = IF DOWN @ IF 0 DOWN ! C ACTS +! ELSE ACTS @ 4 + @ ZOOM @ * TOUCHES ! ACTS @ 8 + @ ZOOM @ * TOUCHES 4 + ! 1 DOWN ! THEN ELSE ACTS @ 4 + @ DO-KEY C ACTS +! THEN ;
 VARIABLE UP                           \\ do scripts run already? The time of a page counts from then
 VARIABLE MAY-TAKE   VARIABLE DRAWERS0 'DRAWERS @ DRAWERS0 !   : IS-UP ( -- ) ." up after " T0 @ MS-SINCE . CR  TICKS T0 !  -1 UP !  MAY-TAKE @ SPENT !  DRAWERS0 @ EXECUTE ;   ' IS-UP 'DRAWERS !
-: MY-IDLE ( -- ) UP @ 0= IF T0 @ MS-SINCE ENDS @ 4 * < IF EXIT THEN THEN  T0 @ MS-SINCE 1F4 > IF LAST-ACT @ MS-SINCE 32 > IF TICKS LAST-ACT ! ONE-ACT THEN THEN  ACTS @ @ 0= T0 @ MS-SINCE ENDS @ > AND IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
+VARIABLE GAP   ${hex(50 * slow)} GAP !         \\ ms between two acts: a slow machine takes longer for each
+: OURS? ( -- ) \\ as the phone's prompt does now and then: while a script is made, we must see our own dictionary
+  S" DUP" FIND 0= IF ." the dictionary is not ours" CR THEN  NATIVE-OFF  10 ALLOT -10 ALLOT ;
+: MY-IDLE ( -- ) OURS?  UP @ 0= IF T0 @ MS-SINCE ENDS @ 4 * < IF EXIT THEN THEN  T0 @ MS-SINCE 1F4 > IF LAST-ACT @ MS-SINCE GAP @ > IF TICKS LAST-ACT ! ONE-ACT THEN THEN  ACTS @ @ 0= T0 @ MS-SINCE ENDS @ > AND IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
 : AT-END ( -- ) AWAKE @ IF 3 EMIT D-ROOT -1 ['] TYPE D-AS-HTML 2 EMIT CR ELSE ." asleep" CR THEN SLEEPS ;   ' AT-END 'DOM-END !
 : NO-SHOW ( -- ) 0 MORE ! ;
 : PAGE ( url u acts ends -- ) ENDS ! ACTS ! CR ." PAGE " 2DUP TYPE CR 0 UP !  9C40 SPENT !  OPEN-TYPED DROP TICKS T0 ! TICKS LAST-ACT ! ['] NO-SHOW ['] VIEWER CATCH ?DUP IF ." threw " . THEN DROP ;
+${process.env.BEFORE || ''}
 ${process.env.HAND ? process.env.HAND : pages.map((p, i) => { const act = p.act || [];
   return act.filter(a => a[0] === 'go').map(a => `HERE S" http://127.0.0.1:1234/${a[1]}" DUP C, S, ALIGN CONSTANT GO${i}\n`).join('') +
-    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * (p.spent ? slow : 1))} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! PAGE`; }).join('\n')}
+    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * slow)} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! PAGE`; }).join('\n')}
 CR ." END " .S CR 4 EMIT BYE
 `;
 function run(cpu, id, pages) { // -> what it printed
@@ -69,7 +73,7 @@ function run(cpu, id, pages) { // -> what it printed
 }
 function judge(p, t) { // -> lines that say what is wrong
   if (!t) return ['did not run']; const log = [...t.matchAll(/\x01([^\x02]*)\x02/g)].map(m => m[1]).filter(l => !l.startsWith('A script did not come')), tree = t.match(/\x03([^\x02]*)\x02/)?.[1], bad = [], other = t.replace(/[\x01\x03][^\x02]*\x02/g, '').replace(/\nEND \n[^]*/, '').replace(/up after \S+/, '').trim();
-  if (/threw|fault| \? line \d/.test(other)) bad.push('also: ' + other.slice(0, 300)); const lines = want => { for (let k = 0; k < Math.max(want.length, log.length); k++) if (want[k] !== log[k]) bad.push(`${k} want: ${want[k]}\n    ${k} have: ${log[k]}`); };
+  if (/threw|fault|not ours| \? line \d/.test(other)) bad.push('also: ' + other.slice(0, 300)); const lines = want => { for (let k = 0; k < Math.max(want.length, log.length); k++) if (want[k] !== log[k]) bad.push(`${k} want: ${want[k]}\n    ${k} have: ${log[k]}`); };
   if (p.want) lines(p.want); else if (p.ends) { if (p.ends.length && log.slice(-p.ends.length).join('|') !== p.ends.join('|')) bad.push('ended with: ' + log.slice(-5).join(' | ')); }
   else if (CHROME[p.name]) { const W = CHROME[p.name]; lines(W.log); if (W.tree !== tree) { let k = 0; while (tree && W.tree[k] === tree[k]) k++; bad.push(`tree want: ${W.tree.slice(Math.max(0, k - 40), k + 80)}\n    tree have: ${tree?.slice(Math.max(0, k - 40), k + 80)}`); } }
   return bad;

@@ -1,11 +1,18 @@
 // pages that want to do harm, or that are left at a bad moment: what must come out is said here
 const H = (name, html, want, more = {}) => ({ name, html: `<!DOCTYPE html><title>${name}</title><p id=p>text</p>${html}`, want, ...more });
+const demo = f => require('fs').readFileSync(__dirname + '/../../web/' + f, 'utf8');
 module.exports = [
+// the demo pages: todo, then pairs as from the address bar, and a finger on a card, as on the phone
+{ name: 'todo', html: demo('todo.htm'), ends: [] },
+{ name: 'pairs', html: demo('pairs.htm') + `<script>table.addEventListener('click', e => setTimeout(() => console.log('after', e.target.className, document.getElementById('tries').textContent), 100)); console.log(document.querySelectorAll('.card').length)</script>`,
+  ends: ['16', 'after card up 0 tries'], act: [['tap', 53, 137]] },
 H('loop', `<script>console.log("a"); try { while (1); } catch (e) { console.log("caught"); } finally { console.log("finally"); }</script><script>console.log("b")</script>`, ['a', 'Uncaught the script was stopped', 'b'], { spent: 300 }),
 H('looptimer', `<script>let n = 0; setInterval(() => { if (n++ < 2) { console.log("tick " + n); for (;;) document.body.className = n; } else if (n === 4) console.log("goes on"); }, 1);</script>`, ['tick 1', 'Uncaught the script was stopped', 'tick 2', 'Uncaught the script was stopped', 'goes on'], { spent: 200 }),
 H('microtasks', `<script>const f = () => Promise.resolve().then(f); f(); console.log("a"); setTimeout(() => console.log("timer"), 0)</script>`, ['a', 'Uncaught the script was stopped', 'timer'], { spent: 300 }),
 H('deep', `<script>let d = 0; const f = () => { d++; f(); }; try { f(); } catch (e) { console.log(e instanceof RangeError, d > 500); } const g = { toString() { return "" + this; } }; try { "" + g; } catch (e) { console.log(e instanceof RangeError); }
 const q = p; let n = p; for (let i = 0; i < 3000; i++) { const m = document.createElement("b"); n.append(m); n = m; } n.append("deep"); console.log(p.textContent, p.innerHTML.length); q.remove(); document.body.append(q); q.textContent = ""; console.log(document.body.children.length)</script>`, ['true true', 'true', 'textdeep', '21004', '2'].slice(0, 2).concat(['textdeep 21008', '2'])),
+H('making', `<script>${Array.from({ length: 120 }, (_, i) => `function f${i}(x, y) { ${Array.from({ length: 12 }, (_, k) => `x = (x * 31 + ${k}) % 1000003; if (x % 7 === ${k % 7}) y.push(x);`).join(' ')} return x; }`).join('\n')}
+let x = 1, n = 0; const y = []; for (let i = 0; i < 120; i++) { x = window['f' + i](x, y); n++; } console.log('made', n);</script>`, ['made 120']),   // made while others use the dictionary
 H('flood', `<script>const all = []; try { for (;;) { const e = document.createElement("i"); e.append("some text"); all.push(e); document.body.append(e); if (all.length > 3e5) break; } } catch (e) { console.log(e.name); } console.log(all.length > 1000); document.body.replaceChildren(); console.log(document.body.innerHTML === "")</script>`, null, { ends: ['true', 'true'] }),
 H('bomb', `<script>let s = "x".repeat(1000); try { for (;;) s += s; } catch (e) { console.log(e instanceof RangeError || e instanceof Error); } s = 0; const a = []; try { for (;;) a.push(new Array(1000).fill(a.length)); } catch (e) { console.log(e instanceof Error); } a.length = 0; console.log("lives", [1, 2, 3].map(x => x * 2).join())</script>`, ['true', 'true', 'lives 2,4,6']),
 H('walk', `<ul id=u><li>1<li>2<li>3<li>4</ul><script>const v = u; for (const e of u.childNodes) e.remove(); console.log(u.innerHTML); u.innerHTML = "<li>a<li>b<li>c"; u.querySelectorAll("li").forEach(e => { u.innerHTML = ""; console.log(e.textContent, e.isConnected); });
