@@ -6,8 +6,9 @@ HEX  NATIVE-OFF
 VARIABLE CANVAS-AT   VARIABLE CANVAS-ROOM   0 CANVAS-ROOM !
 VARIABLE C-2D   VARIABLE C-GRADIENT   VARIABLE C-PATTERN                \ classes
 100 CONSTANT MOST-CANVASES  CREATE CANVASES MOST-CANVASES 8 * ALLOT   VARIABLE #CANVASES   0 #CANVASES !        \ element, canvas
+VARIABLE C-N
 : CANVAS-I  ( n offset -- a | 0 ) \ the entry with that element (0) or canvas (4)
-  #CANVASES @ FOR R@ 1- 8 * CANVASES +  2DUP + @ 3 PICK = IF NIP NIP R> DROP EXIT THEN DROP NEXT 2DROP 0 ;
+  SWAP C-N !  CANVASES #CANVASES @ FOR 2DUP + @ C-N @ = IF NIP R> DROP EXIT THEN  8 + NEXT 2DROP 0 ;
 : THIS-2D   ( -- ) C-2D @ THIS-HOST K-ON ;
 : ~ARG      ( i -- ~ ) ARG V>FLOAT ;
 : ~ARGS     ( n -- ~1 .. ~n ) 0 BEGIN 2DUP > WHILE DUP >R ~ARG SWAP R> 1+ REPEAT 2DROP ;
@@ -42,11 +43,11 @@ LIB: 2D-LIB
 : C-IN-STROKE 2 ON-2D K-IN-STROKE? BOOL>V ;   2 M: _inStroke
 
 \ texts of a few words, by number
+: TO-BAR    ( a u -- a u ) 2DUP BEGIN DUP IF OVER C@ 7C = 0= ELSE 0 THEN WHILE STEP REPEAT NIP - ;
 : WORD-AT   ( i a u -- a u ) \ the i-th word of those, with | between them
-  BEGIN 2PICK WHILE BEGIN OVER C@ 7C = 0= WHILE STEP REPEAT STEP ROT 1- ROT ROT REPEAT ROT DROP
-  2DUP BEGIN DUP IF OVER C@ 7C = 0= ELSE 0 THEN WHILE STEP REPEAT NIP - ;
+  BEGIN 2PICK WHILE BEGIN OVER C@ 7C = 0= WHILE STEP REPEAT STEP ROT 1- ROT ROT REPEAT ROT DROP TO-BAR ;
 : WORD-I    ( w u a u -- i -1 | 0 ) \ which of them is it?
-  0 >R BEGIN DUP WHILE 0 2OVER 2OVER WORD-AT 2PICK DROP  BYTES= IF 2DROP 2DROP R> -1 EXIT THEN
+  0 >R BEGIN DUP WHILE 2OVER 2OVER TO-BAR BYTES= IF 2DROP 2DROP R> -1 EXIT THEN
     BEGIN DUP IF OVER C@ 7C = 0= ELSE 0 THEN WHILE STEP REPEAT DUP IF STEP THEN  R> 1+ >R REPEAT 2DROP 2DROP R> DROP 0 ;
 : CAPS S" butt|round|square" ;   : JOINS S" miter|round|bevel" ;   : ALIGNS S" start|center|end|left|right" ;
 : BASES S" alphabetic|top|hanging|middle|ideographic|bottom" ;

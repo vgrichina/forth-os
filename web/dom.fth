@@ -122,6 +122,9 @@ ROOT GOT                           \ text that comes in pieces
   0 NEW-ARRAY O>V >JS  0 BEGIN 2DUP D-FIND NIP DUP WHILE DUP NODE>V TOP @ APPEND REPEAT 2DROP JS> ;   3 M: find
 : X-FITS   0 N-ARG 1 T-ARG D-SELECT IF D-FITS? BOOL>V ELSE DROP UNDEF THEN ;   2 M: fits
 : X-BYID   0 T-ARG DUP IF D-BY-ID ELSE 2DROP 0 THEN NODE>V ;   1 M: byId
+VARIABLE NAMES                         \ a class with one object, which has the elements that have an id under their names
+: BY-NAME  ( n key -- v -1 | 0 ) NIP DUP 0< 0= IF DROP 0 EXIT THEN  KEY-TEXT DUP IF OVER C@ 3 < ELSE -1 THEN 0= IF D-BY-ID ELSE 2DROP 0 THEN  DUP IF NODE>V -1 THEN ;
+: X-NAMES  1 NAMES @ HOST ;   0 M: names
 : X-VERSION EDITS# @ INT>V ;   0 M: version
 
 \ --- the layout, and what of it is on the glass ---
@@ -208,15 +211,18 @@ CREATE REQ-KEPT URL-ROOM ALLOT
   5 I-ARG REQ-HOW !  1 REQ ! UNDEF ;   6 M: send
 : X-ABORT  REQ @ 2 = IF NO-LOADER THEN 0 REQ ! UNDEF ;   0 M: abort                     \ what comes nevertheless is for nobody
 : ORIGIN-OF   ( url u -- a u ) \ http://host:port
-  2DUP + >R  2DUP BEGIN DUP IF OVER C@ 2F = 0= ELSE 0 THEN WHILE STEP REPEAT  2 MIN + ( a u end' )
-  BEGIN DUP R@ U< IF DUP C@ DUP 2F = OVER 3F = OR SWAP 23 = OR 0= ELSE 0 THEN WHILE 1+ REPEAT R> DROP NIP OVER - ;
+  2DUP + >R  OVER SWAP BEGIN DUP IF OVER C@ 2F = 0= ELSE 0 THEN WHILE STEP REPEAT  2 MIN + ( url a )
+  BEGIN DUP R@ U< IF DUP C@ DUP 2F = OVER 3F = OR SWAP 23 = OR 0= ELSE 0 THEN WHILE 1+ REPEAT R> DROP OVER - ;
 : SAME-TEXT? ( a u a u -- f ) ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;
 : OUR-ORIGIN? ( url u -- f ) ORIGIN-OF PAGE-ADDRESS ORIGIN-OF SAME-TEXT? ;
-: OWN-DISK? ( url u -- f ) ORIGIN-OF 2DUP S" http://disk" SAME-TEXT? ROT ROT S" http://here" SAME-TEXT? OR ;
+: OWN-DISK? ( url u -- f ) \ whatever scheme and port, as for WHAT-IS-AT
+  ORIGIN-OF 2DUP WEB? DUP 0= IF 2DROP DROP 0 EXIT THEN  >R R@ - SWAP R> + SWAP  OVER + OVER SWAP S" :" TO-ANY OVER -   ( host u )
+  2DUP S" disk" SAME-TEXT? ROT ROT S" here" SAME-TEXT? OR ;
 : SECURE-URL? ( url u -- f ) 6 MIN S" https:" SAME-TEXT? ;
 : KEPT-URL ( a u to -- u ) >R URL-ROOM MIN R> SWAP DUP >R MOVE R> ;
 : MAY-ASK? ( -- f ) \ no page of the network gets at our disk, and none that came over https asks over http
   REQ-URL REQ-URL# @ URL-PARSE DUP 0= IF NIP EXIT THEN  REQ-URL KEPT-URL REQ-URL# !                    \ as all here write it
+  REQ-URL REQ-URL# @ WEB? 0= IF 0 EXIT THEN
   REQ-URL REQ-URL# @ OWN-DISK? PAGE-ADDRESS OWN-DISK? 0= AND 0=  PAGE-ADDRESS SECURE-URL? REQ-URL REQ-URL# @ SECURE-URL? 0= AND 0= AND ;
 : MAY-SEE? ( -- f ) \ what is from elsewhere may run and be shown, but not be read. domnet.fth knows an exception
   REQ-HOW @ 1 = 0= IF -1 ELSE REQ-END REQ-END# @ OUR-ORIGIN? THEN ;
@@ -290,10 +296,13 @@ CREATE ONE-KEY 0 ,
 : SAY-KEY  ( c -- ) \ what a script leaves alone does what it always does
   DUP 7F > OVER 20 < OR OVER 7F = OR IF DUP KEY-NAME DUP 0= IF 2DROP EXIT THEN ELSE DUP ONE-KEY C! ONE-KEY 1 THEN
   6 PAGE[ TEXT>V >JS 2 ]PAGE IF DROP EXIT THEN  TYPING @ IF DROP ELSE KEY-DOES THEN ;
+VARIABLE NO-TAP    0 NO-TAP !      \ a script wanted no more of the finger that has just gone
 : SAY-ONE  ( -- )
   WAIT-1 DUP 6 = IF 2DROP SAY-KEY EXIT THEN
+  DUP 5 = NO-TAP @ AND IF 2DROP DROP 0 NO-TAP ! EXIT THEN
   DUP 5 = IF PAGE[ SWAP ARG, ARG, 3 ]PAGE DROP EXIT THEN
   4 PAGE[ DUP >R ARG, SWAP ARG, ARG, 0 ARG, 5 ]PAGE  R>                 ( kept? kind )
+  0 NO-TAP !  DUP 3 = IF OVER NO-TAP ! THEN
   KEEPS @ IF 2DROP EXIT THEN  SWAP IF DROP 2 KEEPS ! ELSE 2 = IF 1 KEEPS ! THEN THEN ;
 
 \ --- a page begins, and is over ---
@@ -321,7 +330,7 @@ VARIABLE 'DRAWN     ' NO-DRAWER 'DRAWN !                       \ ( -- ) after th
 : +CONTEXT ( f a u -- ) \ getContext of that name is this function of a script, KEEP has it; see domcanvas.fth
   E PAGE[ TEXT>V >JS KEPT >JS 3 ]PAGE DROP ;
 : SET-PAGE ( -- f ) \ domjs.fth runs; it gives us PAGE-FN
-  0 TAG-CLASSES# !  BASE-CLASSES NODE-GETTERS
+  0 TAG-CLASSES# !  BASE-CLASSES NODE-GETTERS  0 S" WindowProperties" HOST-CLASS NAMES !  ['] BY-NAME 0 NAMES @ HOST-INDEX
   'MORE IF 'MORE WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN THEN  DOM-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN
   JUNDEF NEW-OBJECT DOM-LIB OVER INSTALL O>V >JS 1 ['] JS-CALL WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN
   JS> KEEP PAGE-FN !  LIVES-OF-NODES  'DRAWERS @ EXECUTE -1 ;
