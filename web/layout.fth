@@ -2,7 +2,7 @@
 \   360 LAYOUT .BOXES .LINES       of the page that PARSE has made; the number is the width in pixels of CSS
 \   PAGE-W PAGE-H   y h PAINT-LIST   x y LINK-AT-XY   node NODE-Y
 \ All in pixels of the glass, ZOOM for one of CSS. What cannot be done as the page says is done so that it can be read:
-\ grids are stacks of blocks, too wide boxes get narrower.
+\ too wide boxes get narrower. Grids are in grid.fth, what has a position in places.fth.
 HEX
 NATIVE-ON
 \ --- what comes out: records of 14 bytes, in the order in which they are drawn ---
@@ -384,8 +384,8 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
   ?SORT  C FR@  DUP Y-OF NOWHERE = IF 0 ELSE Y @ 28 FR@ + OVER Y-OF - 2C FR@ MAX IN-CLOSE  2DUP SWAP Y-OF + Y ! THEN
   OVER C + !  LAID> @ OVER 10 + !  PUSHED  FRESH-LINE  R> R> FR- ;
 
-: CROSSED  ( -- n ) \ align-items, in a flex column
-  HOST-NODE @ STYLE-OF DUP .SHOW + C@ B D WITHIN OVER .FLEX + C@ 1 AND AND IF .CROSS + C@ ELSE DROP 0 THEN ;
+: CROSSED  ( -- n ) \ align-items or its own align-self, in a flex column
+  HOST-NODE @ STYLE-OF DUP .SHOW + C@ B D WITHIN OVER .FLEX + C@ 1 AND AND IF .SELF S@ ?DUP IF 1- NIP ELSE .CROSS + C@ THEN ELSE DROP 0 THEN ;
 : BLOCK-W  ( n -- w ) \ with the border
   DUP DISPLAY-OF DUP @TABLE = SWAP @INLINE-TABLE = OR OVER REPLACED? OR .WIDE SW@ FFFE = OR CROSSED OR IF FIT-W EXIT THEN  DROP
   .WIDE GIVEN? IF .WIDE LEN OUTSIDE ELSE CW @ MARGINS-X - PADS-X MAX THEN CLAMPED  FITTED @ IF CW @ DUP MARGINS-X - MAX MIN THEN ;
@@ -404,10 +404,8 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
   .SHOW S@ DUP 5 = OVER B = OR OVER D = OR SWAP C = OR .HOW S@ 2 AND OR HOST-NODE @ 0= OR  HOST-NODE @ DISPLAY-OF B D WITHIN OR ;
 : IN-CELL? ( -- f ) QUIRKS @ HOST-NODE @ TAG-OF IN{ td th } AND ;
 : FIRST?   ( n -- f ) HOST-NODE @ BEGIN 1+ 2DUP > WHILE DUP TAG-OF DUP 3 > SWAP T #text = IF DROP DUP BLANK-NODE? 0= THEN IF 2DROP 0 EXIT THEN REPEAT 2DROP -1 ;
-: ROW-GAP  ( n -- n ) HOST-NODE @ STYLE-AT .GAP LEN SWAP STYLE-AT ;                         \ of the grid it is in
 : BLOCK    ( n -- )
   END-LINE  >R  R@ STYLE-AT  .CLEAR S@ CLEAR-TO  IN-CELL? IF R@ FIRST? ELSE 0 THEN 0= IF 0 MARGIN MARGIN+ THEN
-  HOST-NODE @ STYLE-OF .SHOW + C@ @BLOCK = IF R@ ROW-GAP ?DUP IF R@ FIRST? IF DROP ELSE MARGIN+ THEN THEN THEN
   .SHOW S@ @ITEM = IF R@ S" value" ITEM# @ 1+ ATTR# ITEM# ! THEN
   R@ BLOCK-W  R@ STYLE-AT  DUP BLOCK-X SWAP                                                 ( x w )
   ITS-OWN? IF .WIDE GIVEN? .SHOW S@ @TABLE = OR R@ REPLACED? OR BESIDE-FLOATS -1 ELSE 0 THEN APART !
@@ -586,13 +584,28 @@ VARIABLE FOR-WHICH
 
 \ --- flex boxes: items of 20 bytes ---
 \ 0 node, 4 width with margins, 8 the least of it, C grows, 10 shrinks, 14 its record, 18 height with margins, 1C width without them at first
-VARIABLE ITEMS   VARIABLE #ITEMS   VARIABLE FGAP
-VARIABLE I1   VARIABLE I2   VARIABLE FREE-W   VARIABLE SHARES    \ the line has items I1 to I2 - 1
+CREATE F-NOW 20 ALLOT              \ one box may be in another
+F-NOW CONSTANT ITEMS   F-NOW 4 + CONSTANT #ITEMS   F-NOW 8 + CONSTANT FGAP   F-NOW C + CONSTANT FGAP-Y
+F-NOW 10 + CONSTANT KIDS   F-NOW 14 + CONSTANT #KIDS   F-NOW 18 + CONSTANT I1   F-NOW 1C + CONSTANT I2
+: F+       ( -- old ) 20 BORROW F-NOW OVER 20 CELLS> ;
+: F-       ( old -- ) DUP F-NOW 20 CELLS> 20 + ROOF ! ;
+VARIABLE FREE-W   VARIABLE SHARES    \ the line has items I1 to I2 - 1
 VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CROSS
 : ITEM     ( i -- a ) 1+ 20 * ITEMS @ SWAP - ;
 : ITEM?    ( n -- f ) DUP TAG-OF DUP T #text = IF DROP BLANK-NODE? 0= ELSE 4 < IF DROP 0 ELSE FLOWS? THEN THEN ;
 : ?HOLDER  ( n -- ) \ of a flex box
   DUP TAG-OF 3 > IF DUP STYLE-AT .SHOW S@ OUT? AND IF HOLDER, EXIT THEN THEN DROP ;
+: KID      ( i -- n ) 1+ 4 * KIDS @ SWAP - @ ;
+: BY-ORDER ( -- ) \ those with the same order stay as they were
+  ROOF @ >R  #KIDS @ 4 * BORROW  DUP  100 0 BEGIN 2DUP > WHILE >R SWAP                      ( list 100 to ; order )
+      0 BEGIN DUP #KIDS @ < WHILE DUP KID DUP STYLE-OF .ORDER + C@ R@ = IF ROT TUCK ! 4 + SWAP ELSE DROP THEN 1+ REPEAT DROP
+    SWAP R> 1+ REPEAT 2DROP DROP                                                       ( list )
+  #KIDS @ FOR #KIDS @ R@ - 2DUP 4 * + @ SWAP 1+ 4 * KIDS @ SWAP - ! NEXT DROP  R> ROOF ! ;
+: KIDS,    ( n -- ) \ what is straight in it, as order says
+  ROOF @ KIDS !  0 #KIDS !  0 SWAP  DUP NEXT-OF SWAP CHILD BEGIN 2DUP > WHILE                  ( order? end n )
+    DUP TAG-OF DUP 3 > SWAP T #text = IF DROP DUP BLANK-NODE? 0= THEN IF
+      DUP 4 BORROW !  1 #KIDS +!  DUP STYLE-OF .ORDER + C@ 80 = 0= IF >R >R 1+ R> R> THEN THEN NEXT-OF REPEAT 2DROP
+  IF BY-ORDER THEN ;
 : ITEM-LEAST ( n least -- n least ) \ it may get smaller than its width, but not than what is in it
   OVER STYLE-AT .WIDE FIXED? IF OVER REPLACED? 0= IF DROP DUP MEASURE-IN DROP CLAMPED THEN THEN ;
 : ITEM,    ( n -- )
@@ -600,7 +613,7 @@ VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CRO
   STYLE-AT  .BASIS GIVEN? IF DROP .BASIS LEN OUTSIDE ELSE .WIDE GIVEN? IF DROP .WIDE LEN OUTSIDE THEN THEN CLAMPED
   FITTED @ IF CW @ MARGINS-X - MIN THEN  R@ 8 + @ .HOW S@ 2 AND IF DROP 0 THEN OVER MIN MARGINS-X + R@ 8 + !  DUP R@ 1C + !  MARGINS-X + R@ 4 + !
   .GROW S@ R@ C + !  .SHRINK S@ R@ 10 + !  0 R@ 14 + !  0 R> 18 + !  1 #ITEMS +! ;
-: ITEMS,   ( n -- ) DUP NEXT-OF SWAP CHILD BEGIN 2DUP > WHILE DUP ITEM? IF DUP ITEM, ELSE DUP ?HOLDER THEN NEXT-OF REPEAT 2DROP ;
+: ITEMS,   ( -- ) ROOF @ ITEMS !  0 #ITEMS !  0 BEGIN DUP #KIDS @ < WHILE DUP KID DUP ITEM? IF ITEM, ELSE ?HOLDER THEN 1+ REPEAT DROP ;
 : EACH-ITEM ( xt -- ) \ xt ( item -- )
   >R I1 @ BEGIN DUP I2 @ < WHILE DUP ITEM R@ EXECUTE 1+ REPEAT DROP R> DROP ;
 : TAKEN    ( item -- ) 4 + @ NEGATE FREE-W +! ;
@@ -614,41 +627,63 @@ VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CRO
 : LAY-ITEM ( item -- )
   >R  R@ @ STYLE-AT  R@ @  R@ 4 + @ MARGINS-X - 0 MAX LAY-APART  A-FROM @ R@ 14 + !
   R@ @ STYLE-AT  A-H @ 0 MARGIN + 2 MARGIN + R> 18 + ! ;
+: BACKWARD ( xt -- ) \ as EACH-ITEM, the last first
+  >R I2 @ BEGIN DUP I1 @ > WHILE 1- DUP ITEM R@ EXECUTE REPEAT DROP R> DROP ;
 : LAY-ITEMS ( -- ) I2 @ I1 @ 2DUP BEGIN 2DUP > WHILE DUP ITEM LAY-ITEM 1+ REPEAT 2DROP I1 ! I2 ! ;
 : TALLEST  ( item -- ) 18 + @ LH @ MAX LH ! ;
 : AUTOS    ( item -- ) @ STYLE-AT 3 AUTO? 1 AUTO? + NEGATE #AUTO +! ;
 : SPREAD   ( -- ) \ where the first goes and how much is between them
   FREE-W @ 0 MAX  0 AIR !  #AUTO @ IF #AUTO @ / #AUTO ! 0 ELSE
-  .SPREAD S@  DUP 1 = IF DROP 2 / ELSE  DUP 2 = IF DROP ELSE  DUP 0= IF NIP ELSE
+  .SPREAD S@  .FLEX S@ 4 AND IF DUP 3 < IF 2 SWAP - THEN THEN  DUP 1 = IF DROP 2 / ELSE  DUP 2 = IF DROP ELSE  DUP 0= IF NIP ELSE
     I2 @ I1 @ -  OVER 3 = IF NIP 1- 1 MAX / AIR ! 0 ELSE  SWAP 4 = IF / DUP AIR ! 2 / ELSE 1+ / DUP AIR ! THEN THEN THEN THEN THEN THEN
   CX @ + FLEX-X ! ;
 : PLACE-ITEM ( item -- )
   >R  R@ @ STYLE-AT  3 AUTO? IF #AUTO @ FLEX-X +! THEN
-  LH @ R@ 18 + @ -  BOX-CROSS @ DUP 0= IF .HIGH SW@ AUTO = R@ @ PICTURE? 0= AND IF OVER R@ 14 + @ C + +! THEN THEN        ( slack cross )
+  LH @ R@ 18 + @ -  .SELF S@ ?DUP IF 1- ELSE BOX-CROSS @ THEN  DUP 0= IF .HIGH SW@ AUTO = R@ @ PICTURE? 0= AND IF OVER R@ 14 + @ C + +! THEN THEN        ( slack cross )
   DUP 1 = IF DROP 2 / ELSE 3 = 0= IF DROP 0 THEN THEN  Y @ + 0 MARGIN + >R
   R> R@ 14 + @ DUP END-OF ROT FLEX-X @ 3 MARGIN + SWAP MOVED
   1 AUTO? IF #AUTO @ FLEX-X +! THEN  R> 4 + @ FGAP @ + AIR @ + FLEX-X +! ;
 : FLEX-LINE ( i j -- )
   I2 ! I1 !  FLEXED LAY-ITEMS FREE-NOW  0 #AUTO !  ['] AUTOS EACH-ITEM  0 LH !  ['] TALLEST EACH-ITEM
   HOST-NODE @ STYLE-AT  .CROSS S@ BOX-CROSS !  I1 @ 0= I2 @ #ITEMS @ = AND IF 2C FR@ PADS-Y - LH @ MAX LH ! THEN
-  SPREAD  ['] PLACE-ITEM EACH-ITEM  LH @ Y +!  HOST-NODE @ STYLE-AT ;
+  SPREAD  ['] PLACE-ITEM .FLEX S@ 4 AND IF BACKWARD ELSE EACH-ITEM THEN  LH @ Y +!  HOST-NODE @ STYLE-AT ;
 : LINE-TO  ( wrap? i -- j ) \ so many fit
   SWAP 0= IF DROP #ITEMS @ EXIT THEN
   CW @ SWAP BEGIN DUP ITEM 4 + @ ROT SWAP - FGAP @ - SWAP 1+  DUP #ITEMS @ < IF 2DUP ITEM 4 + @ < 0= ELSE 0 THEN WHILE REPEAT NIP ;
 : FLEX-ROWS ( -- )
   0 #ITEMS @ FOR R@ 1- ITEM 8 + @ + FGAP @ + NEXT FGAP @ - CW @ >  .FLEX S@ 2 AND OR     \ better two lines than too wide
   0 BEGIN DUP #ITEMS @ < WHILE
-    DUP IF FGAP @ Y +! THEN  2DUP LINE-TO  SWAP OVER FLEX-LINE REPEAT 2DROP ;
-: FLEX-COLUMN ( n -- )
-  -1 SWAP DUP NEXT-OF SWAP CHILD BEGIN 2DUP > WHILE                                      ( first? end n )
-    DUP ITEM? IF  ROT 0= IF SETTLE FGAP @ Y +! THEN 0 ROT ROT  DUP BLOCK SETTLE ELSE DUP ?HOLDER THEN NEXT-OF REPEAT 2DROP DROP ;
+    DUP IF FGAP-Y @ Y +! THEN  2DUP LINE-TO  SWAP OVER FLEX-LINE REPEAT 2DROP ;
+\ a column is laid out as any blocks are; then what is left of a given height goes to those that grow, or between them
+: COL-ITEM ( n -- ) #ITEMS @ IF SETTLE FGAP-Y @ Y +! THEN  20 BORROW DUP 20 ERASE >R  LAID> @ R@ 14 + !  DUP R> !  1 #ITEMS +!  BLOCK SETTLE ;
+: COL-WANTS ( item -- ) @ STYLE-AT  0 AUTO? 2 AUTO? + NEGATE #AUTO +!  .GROW S@ SHARES +! ;
+: PLACE-C  ( item -- ) \ FLEX-X is how far it goes down
+  >R  R@ @ STYLE-AT  0 AUTO? #AUTO @ AND IF AIR @ FLEX-X +! THEN
+  R@ 14 + @ DUP LAID> @ < IF DUP DUP END-OF 0 FLEX-X @ MOVED ELSE DROP 0 THEN              ( rec )
+  #AUTO @ IF DROP 2 AUTO? ELSE  SHARES @ IF .GROW S@ FREE-W @ OVER SHARES @ SCALE  SWAP NEGATE SHARES +!  DUP NEGATE FREE-W +!  DUP FLEX-X +!
+    SWAP ?DUP IF C + +! ELSE DROP THEN 0 ELSE DROP -1 THEN THEN IF AIR @ FLEX-X +! THEN  R> DROP ;
+: FILL-COLUMN ( y -- ) \ the first item stood at y
+  2C FR@ PADS-Y -  Y @ ROT - -  DUP 1 < #ITEMS @ 0= OR IF DROP EXIT THEN  DUP Y +!  FREE-W !
+  HOST-NODE @ STYLE-AT  .SPREAD S@ >R  0 I1 !  #ITEMS @ I2 !  0 #AUTO ! 0 SHARES ! 0 AIR ! 0 FLEX-X !  ['] COL-WANTS EACH-ITEM
+  #AUTO @ IF FREE-W @ #AUTO @ / AIR ! ELSE SHARES @ 0= IF
+    R@ 1 = IF FREE-W @ 2 / FLEX-X ! THEN  R@ 2 = IF FREE-W @ FLEX-X ! THEN  R@ 3 = IF FREE-W @ #ITEMS @ 1- 1 MAX / AIR ! THEN
+    R@ 4 = IF FREE-W @ #ITEMS @ / DUP AIR ! 2 / FLEX-X ! THEN  R@ 5 = IF FREE-W @ #ITEMS @ 1+ / DUP AIR ! FLEX-X ! THEN THEN THEN
+  R> DROP  ['] PLACE-C EACH-ITEM  HOST-NODE @ STYLE-AT ;
+: FLEX-COLUMN ( -- )
+  Y @  ROOF @ ITEMS !  0 #ITEMS !  .FLEX S@ 4 AND >R
+  0 BEGIN DUP #KIDS @ < WHILE DUP R@ IF #KIDS @ 1- SWAP - THEN KID DUP ITEM? IF COL-ITEM ELSE ?HOLDER THEN 1+ REPEAT DROP
+  R> DROP  FILL-COLUMN ;
+VARIABLE 'GRID   VARIABLE 'M-GRID            \ ( -- ) see grid.fth
+: ITS-BASE ( -- ) \ in a line it stands on the first line of its first item
+  #ITEMS @ 0= IF EXIT THEN  0 ITEM 14 + @ BEGIN DUP LAID> @ < WHILE
+    DUP KIND-OF 1 = OVER 10 + @ AND IF DUP Y-OF SWAP NODE-AT STYLE-AT LETTERS-OF UP# @ + BASE1 !  HOST-LETTERS EXIT THEN 14 + REPEAT DROP ;
 : FLEX     ( n -- )
-  SETTLE FRESH-LINE  ITEMS @ >R #ITEMS @ >R FGAP @ >R ROOF @ DUP >R ITEMS !  0 #ITEMS !
-  DUP STYLE-AT .GAP SW@ 4000 - FGAP !
-  .FLEX S@ 1 AND IF FLEX-COLUMN ELSE DUP ITEMS, STYLE-AT FLEX-ROWS THEN
-  R> ROOF ! R> FGAP ! R> #ITEMS ! R> ITEMS !  FRESH-LINE ;
+  SETTLE FRESH-LINE  F+ >R  DUP KIDS,  STYLE-AT  .GAP SW@ 4000 - FGAP !  .GAP-Y SW@ 4000 - FGAP-Y !
+  .FLEX S@ DUP 8 AND IF DROP 'GRID @ EXECUTE ELSE  1 AND IF FLEX-COLUMN ELSE  STY @ ITEMS, STY !  FLEX-ROWS THEN THEN
+  ITS-BASE  R> F-  FRESH-LINE ;
 ' FLEX 'FLEX !
 : M-FLEX   ( n -- )
+  .FLEX S@ 8 AND IF F+ >R  DUP KIDS, STYLE-AT 'M-GRID @ EXECUTE R> F- EXIT THEN
   DUP STYLE-AT .GAP SW@ 4000 - SWAP  .FLEX S@ 2 AND SWAP  DUP NEXT-OF SWAP CHILD BEGIN 2DUP > WHILE                          ( gap wrap? end n )
     >R >R  R> R@ SWAP >R  DUP ITEM? IF
       MEASURE MARGINS-X + M-PEN +!  MARGINS-X + M-WORD +!  OVER M-PEN +!  DUP IF M-BREAK ELSE OVER M-WORD +! THEN ELSE DROP THEN

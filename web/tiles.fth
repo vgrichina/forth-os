@@ -131,9 +131,9 @@ VARIABLE O-Y   VARIABLE O-H   VARIABLE O-ROW   VARIABLE MUCH-INK
   OVER# @ 1- 8 * OVER-ROWS +  O-ROW @ OVER !  2DUP 4 + ! DROP
   BEGIN DUP WHILE  DUP HALF MIN O-H !  OVER-PART  O-H @ DUP O-ROW +!  DUP O-Y +! - REPEAT DROP  0 OVER# ! ;
 VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermost without all its rows; the lowest that has some
-: PAINT-ALL-OVER ( -- ) \ the uppermost first: of a pile of headings, each over the one before, only that one is seen
+: PAINT-ALL-OVER ( -- ) \ the uppermost first
   0 SEEN# !  0 LACK !  0 LEAST !  #STUCK @ FOR
-    R@ STUCK-AT OVER + VIEW-Y @ > SWAP VIEW-Y @ SEEN-H + < AND IF  R@ 1- 8 * OVER-ROWS + 4 +          ( its rows )
+    R@ STUCK-AT OVER + VIEW-Y @ > SWAP VIEW-Y @ SEEN-H + < AND  R@ BURIED? 0= AND IF  R@ 1- 8 * OVER-ROWS + 4 +          ( its rows )
       DUP @ 0= O-ROW @ OVER-H < AND IF R@ PAINT-ONE THEN
       @ DUP SEEN# +!  DUP IF R@ LEAST ! THEN  R@ STUCK-AT NIP < LACK @ 0= AND IF R@ LACK ! THEN THEN NEXT ;
 : PAINT-OVER ( -- )
@@ -145,7 +145,7 @@ VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermo
 : SHOW-OVER ( -- )
   #STUCK @ 0= IF EXIT THEN  PAINT-OVER  1 GL-BLEND
   0 BEGIN DUP #STUCK @ < WHILE  DUP 8 * OVER-ROWS + >R  1+
-    R@ 4 + @ IF
+    R@ 4 + @ OVER BURIED? 0= AND IF
       DUP STUCK-AT DROP VIEW-Y @ - DUP Y0 ! R@ 4 + @ + Y1 !  OVER-X @ VIEW-X @ - DUP X0 ! GLASS-W + X1 !
       X0 TO-SCALE X1 TO-SCALE Y0 TO-SCALE Y1 TO-SCALE
       R@ @ DUP ROW-DEEP DEEP0 !  R@ 4 + @ + ROW-DEEP BAR-DEEP !  OVER-IMAGE @ RECTANGLE THEN  R> DROP REPEAT DROP

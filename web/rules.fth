@@ -158,7 +158,7 @@ input[type=checkbox],input[type=radio]{margin:3px 3px 3px 4px;width:13px;height:
 input,textarea,button{overflow:hidden}textarea{white-space:pre-wrap;font-family:monospace}select option{display:none}select option:first-child{display:inline}
 fieldset{margin:0 2px;border:2px solid #c0c0c0;padding:.35em .75em .625em}legend{padding:0 2px}img,svg,video,canvas,object,embed{display:inline-block}video>*{display:none}" ;
 
-\ --- a node as rules see it, and all it lies in: records of 90 bytes ---
+\ --- a node as rules see it, and all it lies in: records of B0 bytes ---
 \ 0 node, 4 the first node after it, 8 tag, C id, 10 classes, 14 how many, 18 which child it is,
 \ 1C how many children yet, 20 the last of them, 24 attributes for cells of this table, 28 the child before; 30 its style
 VARIABLE RECORDS   VARIABLE DEPTH#  \ a record for each depth; 1 is <html>
@@ -167,7 +167,7 @@ VARIABLE ITS-STYLE   VARIABLE ITS-STYLE#   VARIABLE #ATTRS
 CREATE TAG-HASHES 400 ALLOT
 : HASH-TAGS ( -- ) #TAGS @ FOR R@ 1- DUP TAG-NAME LOW-HASH SWAP 4 * TAG-HASHES + ! NEXT ;  HASH-TAGS
 : TAG-HASH ( n -- h ) DUP TAG-OF DUP FF = IF DROP NAME-OF LOW-HASH ELSE NIP 4 * TAG-HASHES + @ THEN ;
-: REC      ( depth -- rec ) 90 * RECORDS @ + ;
+: REC      ( depth -- rec ) B0 * RECORDS @ + ;
 : CLASS,   ( hash rec -- )
   14 + DUP @ 4 * OVER 4 - @ +  DUP CLASSES-END @ U< IF ROT SWAP ! 1 SWAP +! ELSE DROP 2DROP THEN ;
 VARIABLE REC-NOW
@@ -262,7 +262,7 @@ CREATE INITIAL /STYLE ALLOT
 : OF-KIND  ( kind from to -- ) BEGIN 2DUP < WHILE >R 2DUP KINDS-OF + C! 1+ R> REPEAT 2DROP DROP ;
 KINDS-OF /STYLE ERASE  1 .INK .SIZE OF-KIND  2 .SIZE .LEAD OF-KIND  3 .LEAD .FACE OF-KIND  5 .GRID .SHOW OF-KIND  1 .BACK .MARGIN OF-KIND
 6 .MARGIN .BORDER OF-KIND  4 .BORDER .TINT OF-KIND  1 .TINT .WIDE OF-KIND  6 .WIDE .GROW OF-KIND  6 .BASIS .GAP OF-KIND
-5 .GAP .INSET OF-KIND  6 .INSET .ZED OF-KIND  7 .ZED .MOVE OF-KIND  6 .MOVE /STYLE OF-KIND
+5 .GAP .INSET OF-KIND  6 .INSET .ZED OF-KIND  7 .ZED .MOVE OF-KIND  6 .MOVE .COLUMNS OF-KIND  7 .COLUMNS .AT OF-KIND  5 .GAP-Y .ROUND OF-KIND  6 .ROUND .IMAGE OF-KIND  7 .IMAGE .SELF OF-KIND
 VARIABLE STY                       \ the style being made
 VARIABLE ABOVE                     \ that of the element around it
 VARIABLE ROOT-SIZE                 \ letters of <html>, in 1/16 of a pixel
@@ -372,14 +372,16 @@ VARIABLE #STYLES   VARIABLE STYLES-TOP   VARIABLE ALIKES   \ they grow downward;
   INITIAL /STYLE ERASE  ZOOM @ 100 * INITIAL .SIZE + W!  FF000000 INITIAL .BACK + !  @INLINE INITIAL .SHOW + C!  8 INITIAL .SHRINK + C!
   .MARGIN BEGIN DUP .BORDER < WHILE 4000 OVER INITIAL + W! 2 + REPEAT DROP  4 FOR ZOOM @ 3 * 7F MIN INITIAL .BORDER + R@ 1- + C! NEXT
   4 FOR FF000000 INITIAL .TINT + R@ 1- 4 * + ! NEXT  .WIDE BEGIN DUP .GROW < WHILE AUTO OVER INITIAL + W! 2 + REPEAT DROP
-  AUTO INITIAL .BASIS + W!  4000 INITIAL .GAP + W!  4 FOR AUTO INITIAL .INSET + R@ 1- 2* + W! NEXT  40004000 INITIAL .MOVE + !  FF INITIAL .OPAQUE + C!  4000 INITIAL .GRID + W!  4000 INITIAL .INDENT + W! ;
+  AUTO INITIAL .BASIS + W!  4000 INITIAL .GAP + W!  4 FOR AUTO INITIAL .INSET + R@ 1- 2* + W! NEXT  40004000 INITIAL .MOVE + !  FF INITIAL .OPAQUE + C!  4000 INITIAL .GRID + W!  4000 INITIAL .INDENT + W!
+  4000 INITIAL .GAP-Y + W!  4000 INITIAL .ROUND + W!  80 INITIAL .ORDER + C! ;
 : AS-BLOCK ( -- ) .SHOW S@ DUP C = IF DROP B ELSE DUP D = IF DROP 5 ELSE DUP 2 4 WITHIN OVER 6 9 WITHIN OR IF DROP 1 THEN THEN THEN STY @ .SHOW + C! ;
 : OUT?     ( -- f ) .PLACE S@ 2 4 WITHIN ;           \ absolute or fixed: not in the flow
 : FINISH   ( -- )
+  .SHOW S@ E - DUP 2 U< IF @FLEX + STY @ .SHOW + C!  .FLEX S@ 10 AND 8 OR STY @ .FLEX + C! ELSE DROP THEN           \ a grid
   OUT? IF .SHOW S@ DUP @INLINE = OVER @INLINE-BLOCK = OR SWAP B > OR 4 AND STY @ .CLEAR + C!  0 STY @ .FLOAT + C! THEN
   .HOW S@ DUP 80 AND IF 2 OR THEN  DEPTH# @ REC @ TAG-OF IN{ html body } IF 39 AND THEN STY @ .HOW + C!       \ that of the page is for the window
   .FLOAT S@ OUT? OR ABOVE @ .SHOW + C@ B D WITHIN OR DEPTH# @ 1 = OR IF AS-BLOCK THEN
-  .SHOW S@ DUP E = IF @BLOCK STY @ .SHOW + C! THEN  @BLOCK = IF 4000 STY @ .GAP + W! THEN     \ a block with a gap is a grid: one column
+
   OUT? IF \ what is only for screen readers, or put away to be shown by a program
     .WIDE SW@ 4000 ZOOM @ + 1+ < .HIGH SW@ 4000 ZOOM @ + 1+ < AND  .OPAQUE S@ 0= OR  .HIDDEN S@ OR IF 0 STY @ .SHOW + C! THEN THEN ;
 : ELEMENT  ( n -- ) \ its record and its style
@@ -414,7 +416,7 @@ CREATE SHEET-LIST 200 ALLOT   VARIABLE #SHEETS
   IF DROP  DEPTH# @ 1+ REC 30 + STY !  INITIAL STY @ /STYLE CELLS>  ABOVE @ STY @ .SHOW CELLS>  @BLOCK STY @ .SHOW + C!  DROP STY @ NUMBER-OF
   ELSE @ NODE 2 + W@ NIP THEN ;
 : TREE-STYLES ( -- )
-  0 DEPTH# !  RECORDS @ 90 ERASE  #NODES @ 0 REC 4 + !  RECORDS @ 90 DEEPEST 4 + * + 0 REC 10 + !
+  0 DEPTH# !  RECORDS @ B0 ERASE  #NODES @ 0 REC 4 + !  RECORDS @ B0 DEEPEST 4 + * + 0 REC 10 + !
   INITIAL 0 REC 30 + /STYLE CELLS>  INITIAL NUMBER-OF DROP  INITIAL .SIZE + W@ ROOT-SIZE !
   1 BEGIN DUP #NODES @ < WHILE
     BEGIN DUP DEPTH# @ REC 4 + @ < 0= WHILE -1 DEPTH# +! REPEAT
@@ -425,9 +427,11 @@ CREATE SHEET-LIST 200 ALLOT   VARIABLE #SHEETS
   TREE-END LAID> !  WEB-END -4 AND ROOF !  FIND-SHEETS
   0 VARS !  0 #STYLES !  0 #BESIDE !  0 IMPORTANT !
   400 BORROW DUP BUCKETS ! 400 ERASE  2000 BORROW DUP ALIKES ! 2000 ERASE
-  0 NEST !  FIRST-STYLE  4000 BORROW 4000 + CLASSES-END !  90 DEEPEST 4 + * BORROW RECORDS !  ROOF @ STYLES-TOP !
+  LONGS# BORROW DUP LONGS ! 1000 ERASE  1000 LONGS> !
+  0 NEST !  FIRST-STYLE  4000 BORROW 4000 + CLASSES-END !  B0 DEEPEST 4 + * BORROW RECORDS !  ROOF @ STYLES-TOP !
   -1 ONLY-VARS ! ALL-SHEETS  0 ONLY-VARS !  0 HEAVIER ! OWN-SHEET SHEET  8000 HEAVIER !  BY-CLASSES @ 'CLASSES @ AND IF 'CLASSES @ EXECUTE THEN  ALL-SHEETS
   TREE-STYLES
-  #STYLES @ /STYLE * STYLES-TOP @ OVER - TREE-END ROT 2DUP + DUP STYLES-TOP ! LAID> ! CELLS>  WEB-END -4 AND ROOF ! ;
+  #STYLES @ /STYLE * STYLES-TOP @ OVER - TREE-END ROT 2DUP + DUP STYLES-TOP ! LAID> ! CELLS>
+  LONGS @ 1000 +  LAID> @  LONGS> @ 1000 -  OVER 1000 - LONGS !  DUP LAID> +!  CELLS>  WEB-END -4 AND ROOF ! ;
 NATIVE-OFF
 DECIMAL

@@ -9,7 +9,8 @@ const { spawn } = require('child_process'), fs = require('fs'), os = require('os
 const { run, CPU } = require('./paint.js');
 process.chdir(__dirname + '/..');
 const DIR = 'build/layout'; fs.mkdirSync(DIR + '/pages', { recursive: true });
-const FILES = ['html', 'letters', 'css', 'rules', 'classes', 'layout', 'places'].map(f => `web/${f}.fth`);
+const FILES = ['html', 'letters', 'css', 'rules', 'classes', 'layout', 'grid', 'places'].map(f => `web/${f}.fth`);
+const files = cpu => { if (cpu !== 'x86') return FILES; fs.writeFileSync(DIR + '/high.fth', 'HEX 2D00000 DP !\n'); return [DIR + '/high.fth', ...FILES]; };  // below the stacks there is no room
 const own = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')).sort();
 let bad = 0;
 
@@ -91,11 +92,11 @@ async function boxes(cpus) {
       if (!r.result.value) throw Error(JSON.stringify(r)); want.push(r.result.value);
     } });
   const text = WORDS + `: ALL FONTS ${pages.length} FOR PAGE PARSE 168 LAID 1F4 LAID NEXT ." DONE" CR ;\nALL BYE`.replace(`${pages.length} FOR`, pages.length.toString(16).toUpperCase() + ' FOR');
-  const outs = await Promise.all(cpus.map(c => run(c, 'boxes', FILES, text, packed(pages)))); await asked;
+  const outs = await Promise.all(cpus.map(c => run(c, 'boxes', files(c), text, packed(pages)))); await asked;
   let first;
   cpus.forEach((cpu, k) => {
     const s = outs[k].slice(outs[k].indexOf('PAGE '));
-    if (!/DONE/.test(s)) { bad++; console.log(`${cpu}: stopped: ${s.slice(-300)}`); return; }
+    if (!/DONE/.test(s)) { bad++; console.log(`${cpu}: stopped: ${outs[k].slice(-300)}`); return; }
     first ??= s.split('DONE')[0]; if (s.split('DONE')[0] !== first) { bad++; console.log(`${cpu}: not the same as ${cpus[0]}`); }
     if (k) return;
     s.split('DONE')[0].split('PAGE ').slice(1).forEach((t, n) => {
@@ -135,7 +136,7 @@ async function words(cpus) {
     const mem = `${DIR}/md-${cpu}.fth`;
     fs.writeFileSync(mem, `HEX ${CPU[cpu].data.toString(16)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DISK
 : SECTOR SWAP 9 LSHIFT DISK + SWAP 200 MOVE ; : 2SWAP ROT >R ROT R> ; : BYTES> MOVE ;\n: NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n${cpu === 'arm' ? ': NOTE-READ 2DROP DROP ;\n' : cpu === 'arm' ? '' : '2D00000 DP !\n'}`);
-    const s = await run(cpu, 'words', [...cpu === 'arm' ? [] : cpu === 'x86' ? ['forth/source.fth'] : [], mem, DIR + '/fat.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', 'web/rules.fth', 'web/classes.fth', 'web/layout.fth', 'web/places.fth', 'web/get.fth'],
+    const s = await run(cpu, 'words', [...cpu === 'arm' ? [] : cpu === 'x86' ? ['forth/source.fth'] : [], mem, DIR + '/fat.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', 'web/rules.fth', 'web/classes.fth', 'web/layout.fth', 'web/grid.fth', 'web/places.fth', 'web/get.fth'],
 `SP@ VARIABLE WAS WAS !
 : ID. ( n -- ) DUP . NAME-OF TYPE SPACE ;
 : KINDS ( a n -- ) FOR DUP C@ . DUP 1+ C@ . DUP 2 + W@ . DUP 4 + 5 FOR DUP @ . 4 + NEXT DROP DUP 1C + @ . CR 20 + NEXT DROP CR ;
@@ -274,6 +275,11 @@ function broken(many) {
     'deep absolute': '<style>i{position:absolute;left:1px;top:100%;z-index:1;overflow:hidden}</style>' + x('<i>a', 1000), 'many absolute': '<style>i{position:absolute;left:1px}i i{z-index:2}</style>' + x('<i>a<i>b</i></i>', 3000),
     'many fixed': '<style>i{position:fixed;bottom:0}b{position:sticky;top:0;display:block;overflow:hidden}</style>' + x('<i>a</i><b>c</b>', 2000), 'deep fixed': x('<div style="position:fixed;z-index:3">a', 400), 'deep sticky': x('<div style="position:sticky;top:3px;transform:translatex(1px)">a', 400),
     'transform': css('.a{transform:translate(;translate:1px 2px 3px 4px 5px}b{transform:translate(1px,2px,3px) rotate(1deg) translate3d(}p{transform:' + x('translate(1px) ', 3000) + ';inset:' + x('1px ', 3000) + ';--x:1px;top:var(--x);--x:' + x('a', 9000) + '}'),
+    'grids': css('*{display:grid;grid-template-columns:repeat(99999999,1px) 1e9fr -5px minmax(99999999px,1px) minmax(0,0fr);gap:99999999px -9999px;grid-column:-99999/99999;grid-row:99999999/span 99999999;order:-99999999}') + css('*{display:grid;grid-template-columns:repeat(auto-fill,0) 100%;grid-column:span 0/-0;grid-row:-1/-128}'),
+    'broken tracks': css(['repeat(', 'repeat(auto-fill', 'repeat(auto-fit,minmax(', 'repeat(2,repeat(3,1px))', '[', '[a', 'minmax(1fr', 'repeat(-1,1px)', 'repeat(auto-fill,1px) repeat(auto-fill,1px)', 'repeat(3,' + x('1fr ', 3000) + ')', x('1fr ', 3000), 'fit-content(', '1fr/'].map(t => `.a,b{display:grid;grid-template-columns:${t};grid:${t}/${t};grid-area:${t}}`).join('')),
+    'many tracks': '<style>div{display:grid;grid-template-columns:repeat(64,1fr);gap:1px}i{grid-column:span 64;grid-row:span 60}</style><div>' + x('<i>a</i><b>b</b>', 2000), 'many rows': '<style>div{display:grid;grid-template-columns:1fr 1fr}i{grid-row:127/span 63}</style><div>' + x('<i>a</i>', 3000),
+    'many lists': css(Array.from({ length: 3000 }, (_, i) => `.a{grid-template-columns:${i}px 1fr ${i * 7}px}`).join('')) , 'deep grid': x('<div style="display:grid;grid-template-columns:auto 1fr">a', 300), 'deep column': x('<div style="display:flex;flex-direction:column-reverse;height:99px;justify-content:space-around">a', 300),
+    'all orders': '<div style="display:flex;flex-flow:row-reverse wrap">' + Array.from({ length: 2000 }, (_, i) => `<i style="order:${i * 7919 % 999 - 500}">a</i>`).join(''),
     'nothing': '', 'a nought': 'a\0b<style>a{\0}b\0{color:\0}</style><p>c', 'style only': '<style>p{', 'bytes': Array.from({ length: 3000 }, () => String.fromCharCode(rnd(256))).join(''),
     'pictures': '<img width=99999999 height=99999999><img width=-5 height=-5><img width=0 height=0><img width=100% height=50%><img style="width:1e9px;height:auto">', 'many classes': css(Array.from({ length: 4000 }, (_, i) => `.c${i}{color:#${(i + 4096).toString(16)}}`).join('')) + `<p class="${Array.from({ length: 4000 }, (_, i) => 'c' + i).join(' ')}">x` };
   const bits = ['{', '}', '/*', '*/', '"', "'", '(', ')', 'url(', 'calc(', 'var(--', '@media (max-width:', '<style>', '</style>', '<table>', '<td>', '</div>', '<div style="', 'float:left;', 'display:flex;', 'width:-1px;', '\\', '!', ';', ':', ',', '>', '<', '\0', '\xff', '&', '#', '<!--', '9999999999', '<tr>', '<li>', '%', 'em'];
@@ -306,7 +312,7 @@ VARIABLE SP   VARIABLE #BAD
 : ALL    FONTS 0 BEGIN DUP ${N} < WHILE DUP >R BYTES@ R@ TRY R> 1+ REPEAT DROP ." DONE" CR ;
 ALL BYE`;
   const latin = Object.values(list).map(s => Buffer.from(s, 'latin1'));
-  const outs = await Promise.all(cpus.map(c => { const t = Date.now(); return run(c, 'damage', FILES, text, packed(latin), 240000).then(s => ({ s, t: Date.now() - t })); }));
+  const outs = await Promise.all(cpus.map(c => { const t = Date.now(); return run(c, 'damage', files(c), text, packed(latin), 240000).then(s => ({ s, t: Date.now() - t })); }));
   cpus.forEach((cpu, k) => { const { s, t } = outs[k], rows = [...s.matchAll(/^(\d+) (\S+) (\S+) (\S+) (\S+) $/gm)], wrong = rows.filter(r => r.slice(2).join(' ') !== '0 -1 -1 0');
     if (!/DONE/.test(s)) { bad++; console.log(`${cpu}: stopped at ${names[rows.length]}: ${s.slice(-200)}`); }
     bad += wrong.length; console.log(`${cpu}: ${rows.length} broken pages in ${(t / 1000).toFixed(1)} s, ${wrong.length} wrong${wrong.slice(0, 20).map(r => `\n  ${names[r[1]]}: records ${r[2]} end ${r[3]} stack ${r[4]} height ${r[5]}`).join('')}`); });
@@ -327,7 +333,7 @@ async function pages(cpus) {
 : ALL    FONTS ${names.length.toString(16).toUpperCase()} FOR PAGE ONE NEXT ." DONE" CR ;
 ALL BYE`;
   const us = { js: ': US TICKS ;', arm: ': US TICKS HZ F4240 / / ;', x86: ': US 0 ;' };
-  const outs = await Promise.all(cpus.map(c => run(c, 'pages', FILES, text.replace('\n: .LET', '\n' + us[c] + '\n: .LET'), packed(list)))); await asked;
+  const outs = await Promise.all(cpus.map(c => run(c, 'pages', files(c), text.replace('\n: .LET', '\n' + us[c] + '\n: .LET'), packed(list)))); await asked;
   cpus.forEach((cpu, k) => { const s = outs[k]; if (!/DONE/.test(s)) { bad++; console.log(`${cpu}: stopped: ${s.slice(-300)}`); }
     s.split('DONE')[0].split('TIME ').slice(1).forEach((t, n) => { const [, a, b, c, w, h, list, nodes, room] = t.match(/(\S+) (\S+) (\S+) PAGE (\S+) (\S+) (\S+) (\S+) (\S+)/);
       const L = [...t.matchAll(/^L (\S+) (\S+) (\S+) (\S+) (\S+)/gm)].map(m => m.slice(1).map(Number)).sort((p, q) => p[0] - q[0]); const over = [];

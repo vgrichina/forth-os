@@ -103,7 +103,7 @@ CREATE COVERED 40 8 * ALLOT   VARIABLE #COVERED   0 #COVERED !                  
 : COVER     ( -- )
   VIEW-Y @ EYE-Y !  SEEN-H EYE-H !
   0 BEGIN DUP #STUCK @ < WHILE  DUP 8 * COVERED + >R 1+                                 ( i ; its place )
-    DUP STUCK-AT R@ 4 + ! R@ !  DUP OVER# !  DUP STUCK-BY DOWN-BY !  R@ @ R> 4 + @ RING-ANEW  DUP #COVERED ! REPEAT DROP
+    DUP STUCK-AT R@ 4 + ! R@ !  DUP BURIED? IF 0 R@ 4 + ! THEN  DUP OVER# !  DUP STUCK-BY DOWN-BY !  R@ @ R> 4 + @ RING-ANEW  DUP #COVERED ! REPEAT DROP
   0 OVER# !  0 DOWN-BY ! ;
 : SHOW-CANVAS ( -- ) \ while two fingers zoom the picture stays as it is
   0 MORE !  SCALE @ 10000 = 0= IF EXIT THEN

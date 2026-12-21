@@ -71,7 +71,8 @@ VARIABLE LAYERS   VARIABLE #LAYERS \ 20 bytes: 0 node, 4 z, 8 the next one in th
 VARIABLE CLIPS    VARIABLE #CLIPS  \ 10 bytes: x y x y, what is outside is not to be seen; 0: all is
 : CLIP     ( i -- a ) 10 * CLIPS @ + ;
 VARIABLE STUCKS   VARIABLE #STUCK  \ 18 bytes: what stays on the glass: 0: 0 at the top, 1 at the bottom, 2 sticky; 4 its first line and
-: STUCK    ( i -- a ) 1- 18 * STUCKS @ + ;               \ 8 its end as if the page was not scrolled; for 2: C + EYE-Y so far it is moved, 10 at most
+: STUCK    ( i -- a ) 1- 18 * STUCKS @ + ;               \ 8 its end as if the page was not scrolled; for 2: C + EYE-Y so far it is moved, 10 at most;
+                                                         \ 14 x and width, if one sees nothing through it
 VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
 : STUCK-BY ( i -- dy ) \ so far down
   STUCK DUP @ 0= IF DROP EYE-Y @ EXIT THEN  DUP @ 1 = IF DROP EYE-Y @ EYE-H @ ?DUP IF + WINDOW-H - THEN EXIT THEN
@@ -82,7 +83,10 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   BEGIN DUP @ DUP IF LAYER DUP 4 + @ R@ 4 + @ > IF DROP 0 ELSE 8 + THEN THEN DUP WHILE NIP REPEAT DROP
   DUP @ R> 8 + !  #LAYERS @ DUP ROT !  1 #LAYERS +! ;
 : NEW-STUCK ( far most kind -- ) \ for the layer 8 LEVEL
-  1 #STUCK +!  #STUCK @ DUP 8 LEVEL @ LAYER 10 + !  STUCK >R  R@ ! R@ 10 + ! R@ C + !  7FFFFFFF R@ 4 + !  NOWHERE R> 8 + ! ;
+  1 #STUCK +!  #STUCK @ DUP 8 LEVEL @ LAYER 10 + !  STUCK >R  R@ ! R@ 10 + ! R@ C + !  0 R@ 14 + !  7FFFFFFF R@ 4 + !  NOWHERE R> 8 + ! ;
+: ?SOLID   ( rec stuck -- rec stuck )
+  OVER KIND-OF OVER 14 + @ OR 0= IF  OVER NODE-AT DUP STYLE-OF .BACK + @ FF000000 AND 0=  SWAP DUP NOTE-OF 4 + W@ LAYER @ = AND IF
+    OVER 8 + @ OVER 14 + ! THEN THEN ;
 : ?STUCK   ( rec -- )
   #STUCK @ STUCK# < 0= IF DROP EXIT THEN
   .PLACE S@ 3 = IF  .ZED SW@ 1- 7FFF U< OVER DUP W-OF SWAP H-OF COVERS? OR IF DROP EXIT THEN
@@ -114,9 +118,9 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   SWAP OVER @ OVER = IF DROP -1 ELSE TAG-OF IN{ html body } OVER @ 0= AND THEN
   R> KIND-OF 1 AND 0= AND IF 14 ELSE 18 THEN + ;
 : COUNT-IT ( rec -- ) \ and how far the page goes
-  1 OVER IN-PART +!  DUP NODE-AT NOTE-OF 6 + W@ CLIP >R                                ( rec ; clip )
+  1 OVER IN-PART +!  DUP KIND-OF 1 = OVER 10 + @ 0= AND IF DROP EXIT THEN  DUP NODE-AT NOTE-OF 6 + W@ CLIP >R                ( rec ; clip )
   DUP NODE-AT NOTE-OF 4 + W@ LAYER 10 + @ ?DUP IF  STUCK  R> DROP                       ( rec stuck )
-    OVER Y-OF OVER 4 + @ MIN OVER 4 + !  SWAP REC-END OVER 8 + @ MAX SWAP 8 + ! EXIT THEN
+    ?SOLID  OVER Y-OF OVER 4 + @ MIN OVER 4 + !  SWAP REC-END OVER 8 + @ MAX SWAP 8 + ! EXIT THEN
   DUP FLOW-END @ < IF -1 ELSE DUP REC-END R@ C + @ MIN PAGE-END @ MAX PAGE-END !  DUP X-OF WINDOW-W < THEN
   IF DUP X-OF SWAP W-OF + R@ 8 + @ MIN WIDEST @ MAX WIDEST ! ELSE DROP THEN  R> DROP ;
 : PLACE-FOR ( to part -- to' ) DUP @ 14 * >R  2DUP ! DROP R> + ;
@@ -285,5 +289,9 @@ VARIABLE NOW-CUT
   ['] PAINT-ALL CATCH DUP FULL = 0= AND THROW  LISTS @ #PAINT @ ;
 : STUCK-AT ( i -- y h ) \ where it is on the page now. To paint it take STUCK-BY from y, and put its number into OVER#
   DUP STUCK >R  R@ 4 + @  R@ 8 + @  R> @ 2 < IF WINDOW-H MIN SWAP 0 MAX SWAP THEN  OVER - 0 MAX  ROT STUCK-BY ROT + SWAP ;
+VARIABLE B-X   VARIABLE B-Y   VARIABLE B-H
+: BURIED?  ( i -- f ) \ headings that stick lie on each other: does one see this one at all?
+  DUP STUCK 14 + @ DUP B-X ! 0= IF DROP 0 EXIT THEN  DUP STUCK-AT B-H ! B-Y !
+  #STUCK @ SWAP - FOR #STUCK @ R@ - 1+ DUP STUCK 14 + @ B-X @ = IF STUCK-AT B-H @ < 0= SWAP B-Y @ = AND IF R> DROP -1 EXIT THEN ELSE DROP THEN NEXT 0 ;
 NATIVE-OFF
 DECIMAL

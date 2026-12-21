@@ -14,6 +14,7 @@ INCLUDE /web/css.fth
 INCLUDE /web/rules.fth
 INCLUDE /web/classes.fth
 INCLUDE /web/layout.fth
+INCLUDE /web/grid.fth
 INCLUDE /web/places.fth
 INCLUDE /web/get.fth
 INCLUDE /web/png.fth
