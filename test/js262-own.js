@@ -74,7 +74,16 @@ module.exports = [
   'String(Symbol("d"))+Symbol.iterator.toString()+Symbol.species.description',
   'let bad={toString(){for(let i=0;i<300;i++)({a:[i]});return "ab"+[1,2].join("cd")}};let e=new TypeError(bad);e.message+String.prototype.charCodeAt.call(bad,{valueOf(){for(let i=0;i<300;i++)({a:"x"+i});return 1}})',
   "let a=[1,2,3,4],r=[];Object.defineProperty(a,\"2\",{value:99,configurable:false});try{Object.defineProperty(a,\"length\",{value:0});r.push(\"no\")}catch(e){r.push(e.name)}r.push(a.join());let b=Object.seal([1,2]);(function(){\"use strict\";try{b.length=0}catch(e){r.push(e.name)}})();r.push(b.length);a=[1,2,3];a.length=1;a.length=3;r.join(\"|\")+a",
+  // jumps out of one branch of an if
+  'let r=[];for(let i=0;i<4;i++){if(i==1)continue;else r.push("a"+i);if(i==2){break}else{r.push("b"+i)}r.push("c")}r.join()',
+  'function f(n){while(1){if(n>5){break}else{n++;if(n==3)continue;else if(n==9)return "x"}n++}return n}[f(0),f(1),f(2),f(6)].join()',
+  'let r="";for(const x of [1,2,3,4]){if(x&1){continue;r+="no"}else{r+=x}{if(x==4){break;r+="no"}}r+="."}r',
+  'o:for(let i=0;;i++){for(let j=0;;j++){if(j>i)continue o;else if(i*j>5)break o;else;q=i*10+j}}var q;q',
+  'function f(x){switch(x){case 1:if(x)break;else return 5;case 2:{return 2;x=7}default:if(x>5)return 9;else break;case 7:return 8}return x}[1,2,3,6,7].map(f).join()',
+  'let r=[];for(let i=0;i<3;i++){try{if(i==1)continue;else r.push(i)}finally{if(i==2)break;else r.push("f")}}r.join()',
+  'var check=0;while(function f(){}){if(typeof f==="function"){check=-1;break}else{check=1;break}}check',
   // hostile
+  "(".repeat(16000), "((a,[".repeat(3000) + "`",
   'let a=[1,2,3];for(const x of a){if(a.length<20)a.push(x)}a.length', 'let o={get x(){delete o.x;return 1}};o.x+typeof o.x', 'let a=[1,2,3];Object.defineProperty(a,1,{get(){a.length=0;return 7}});a.map(x=>x).length+"|"+a.join()', 'let a=[1,2,3,4];a.splice({valueOf(){a.length=0;return 1}},2).length', 'let a=[];a.length=5;a[2]={toString(){a.length=0;return "z"}};a.join()', '('.repeat(5000), '['.repeat(3000), '('.repeat(20000) + '1' + ')'.repeat(20000), '{'.repeat(9000), 'a=>'.repeat(3000) + '1', '`${'.repeat(3000), '1' + '+1'.repeat(20000), 'x' + '.x'.repeat(5000), '-'.repeat(1001) + '1', '!'.repeat(9999) + '1', 'if(1)'.repeat(4000) + '1', 'let a="x";for(let i=0;i<40;i++)a+=a;a.length',
   'let o={};o.toString=o;try{o+1}catch(e){print(e.name)}', 'let p={};let q=Object.create(p);try{p.__proto__=q}catch(e){print(e.name)}', 'let a=[];a.length=2147483647;a.length', 'let a=[];a.length=2**32', 'let g={valueOf(){throw 7}};try{g*1}catch(e){e}', 'Object.prototype.zz=1;let r="";for(let k in{a:1})r+=k;r', 'Array.prototype[1]=5;[1,,3][1]', 'let f=()=>{f=null;return 1};f()+typeof f', 'Function.prototype.call.call(1)', '[].concat.apply([],new Array(1000)).length', 'print.call.call.call(print,1,2)', 'Object.keys(null)', 'let x={};x.__proto__=null;typeof x.toString', 'String(Object.create(null))',
 ];

@@ -12,6 +12,7 @@ VARIABLE RELOCS                    \ list: offsets of the cells that are offsets
 : AT-OFF  ( -- off ) HERE W0 @ - ;
 : OFF,    ( off -- ) AT-OFF RELOCS @ LIST+ E, ;
 : JUMP    ( off -- ) ['] BRANCH E, OFF, ;                  \ back
+\ stitch.fth takes what is behind a BRANCH for a string, not code, if no jump before led there. So an earlier one has to
 : AHEAD-> ( -- off ) ['] BRANCH E, AT-OFF 0 OFF, ;         \ forward; for LANDS
 : UNLESS  ( -- off ) ['] 0BRANCH E, AT-OFF 0 OFF, ;        \ if the flag is 0
 : LANDS   ( off -- ) AT-OFF SWAP W0 @ + ! ;
@@ -280,7 +281,7 @@ VARIABLE WO-T   VARIABLE WO-W
   CTX @ BEGIN                                             ( target what ctx )
     DUP 0= IF 2DROP DROP RESULT @ ~N ~ LOCAL@ FINISH EXIT THEN
     DUP 3PICK = IF
-      OVER 2 = IF DUP 1C + @ ?DUP IF 1- ~N ~ JCLOSE THEN 8 ELSE 10 THEN + AHEAD-> SWAP LIST+ 2DROP EXIT THEN
+      OVER 2 = IF DUP 1C + @ ?DUP IF 1- ~N ~ JCLOSE THEN 8 ELSE 10 THEN + 0 ~N UNLESS SWAP LIST+ 2DROP EXIT THEN
     DUP 4 + @ 4 = IF WAY-OUT ~N ['] EXIT E, EXIT THEN
     DUP 1C + @ ?DUP IF 1- ~N ~ JCLOSE THEN  @ AGAIN ;
 : PASSING? ( -- f ) \ does return have to do something on its way?

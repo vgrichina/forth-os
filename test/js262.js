@@ -160,6 +160,9 @@ if (require.main === module) (async () => {
     const hurt = () => { let s = pick(OWN); for (let k = 1 + rnd(4); k--;) { const a = rnd(s.length + 1), b = Math.min(s.length, a + rnd(12)), t = pick(OWN), c = rnd(t.length + 1);
       s = [() => s.slice(0, a) + s.slice(b), () => s.slice(0, a) + t.slice(c, c + rnd(60)) + s.slice(b), () => s.slice(0, a), () => s.slice(0, a) + pick(['(', '{', '[', '`', '"', '/', ')', '}', ']', '=>', '...', '\\', '\0', '\uffff', '1e999', '-1', 'null', 'this', 'super', 'return ', ';']) + s.slice(b), () => s.slice(0, a) + s.slice(a, b).repeat(2 + rnd(30)) + s.slice(b)][rnd(5)](); } return s; };
     const list = Array.from({ length: damage }, hurt);
-    for (const cpu of cpus) { const r = await run(cpu, list), bad = r.flatMap((g, i) => g.dead || g.bad ? [`${g.bad || JSON.stringify(g.dead.slice(-160))} from ${JSON.stringify(list[i]).slice(0, 2000)}`] : []); say(cpu, 'damaged scripts that do no damage', damage - bad.length, damage, bad); } }
+    let first; for (const cpu of cpus) { const r = await run(cpu, list), bad = r.flatMap((g, i) => g.dead || g.bad ? [`${g.bad || JSON.stringify(g.dead.slice(-160))} from ${JSON.stringify(list[i]).slice(0, 2000)}`] : []); say(cpu, 'damaged scripts that do no damage', damage - bad.length, damage, bad);
+      if (!first) { first = r; continue; }                 // and all machines have to say the same
+      const text = g => g.out + '\n' + g.end, other = r.flatMap((g, i) => g.dead || first[i].dead || /stopped|call stack|nested too deep|too long/.test(text(g) + text(first[i])) || /random|Date|now/.test(list[i]) || text(g) === text(first[i]) ? [] : [`${JSON.stringify(text(g)).slice(0, 200)}, not ${JSON.stringify(text(first[i])).slice(0, 200)} from ${JSON.stringify(list[i]).slice(0, 900)}`]);
+      say(cpu, 'damaged scripts as on ' + cpus[0], damage - other.length, damage, other); } }
   process.exit(failed);
 })();
