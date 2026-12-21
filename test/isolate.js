@@ -4,22 +4,25 @@
 const { spawn } = require('child_process'), sleep = ms => new Promise(r => setTimeout(r, ms));
 process.chdir(__dirname + '/..');
 let failed = 0;
+// No emulator stays behind: not after an error while it starts, nor when a time limit ends this program (but for kill -9)
+let ends = []; const endAll = () => { for (const f of ends.splice(0)) try { f(); } catch {} };
+process.on('exit', endAll); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
 async function virt() {
   const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-cpu', 'cortex-a53', '-kernel', 'build/virt.img', '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { timeout: 900000 });
-  let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
+  ends.push(() => q.kill()); let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
   for (let i = 0; i < 9000 && !got.includes('\n'); i++) await sleep(5); await sleep(300);
-  return { stop: () => q.kill(), raw: s => q.stdin.write(s), line: async (s, ms) => { const n = got.length; q.stdin.write(s + '\r');
+  return { line: async (s, ms) => { const n = got.length; q.stdin.write(s + '\r');
     for (const end = Date.now() + ms; Date.now() < end && !/ (ok|\.\.)\r\n$|\?( line \S+ )?\r\n$|fault.*\r\n$/.test(got.slice(n + s.length)); ) await sleep(2);
     return got.slice(n).replace(s, ''); } };
 }
 async function phone() {
-  const p = require('./phone.js').phone('isolate', 'build/nc-fake.bin', 'build/nc-fake.rd', [], 900000), c = require('./phone.js').computer(p);
+  const p = require('./phone.js').phone('isolate', 'build/nc-fake.bin', 'build/nc-fake.rd', [], 900000), c = require('./phone.js').computer(p); ends.push(() => { c.stop(); p.stop(); });
   await c.running(); await sleep(1000); await c.event(0x101); await c.event(0x201);
   await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0); await sleep(6000);
   const line = async (s, ms) => { await c.type(s + '\r'); for (const end = Date.now() + ms; Date.now() < end && !/( ok|\.\.|\?( line \S+)?|fault.*)\s*\r?\n$/.test(c.heard()); ) await sleep(2); return c.heard().replace(s, ''); };
   // the board's timer in place of the phone's, as test/loading.js does
   await line("HEX 401 1FE000 ! 600000 1FE004 ! DSB 8000000 PHYS ' GICD 4 + ! 8010000 PHYS ' GICC 4 + ! 1B ' VTIMER 4 + ! HERE ' TIMER 100 + DP ! INTERRUPTS DP !", 9000);
-  return { stop: () => { c.stop(); p.stop(); }, raw: s => c.type(s), line };
+  return { line };
 }
 // QEMU answers this one itself where the program runs on this computer's CPU, and does not look who asks
 const host = n => n === 'phone' && process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
@@ -110,5 +113,5 @@ async function test(name, m) {
   await time('a message', ': MSG 100 FOR S"  " X @ TELL-INSIDE DROP 100 X @ RUN-INSIDE DROP NEXT ; MSG', 256);
 }
 (async () => { const l = process.argv.slice(2), M = { virt, phone };
-  for (const n of l.length ? l : ['virt', 'phone']) { let m; try { m = await M[n](); await test(n, m); } catch (e) { console.log('FAIL', n, e.stack); failed = 1; } finally { if (m) m.stop(); } }
+  for (const n of l.length ? l : ['virt', 'phone']) { let m; try { m = await M[n](); await test(n, m); } catch (e) { console.log('FAIL', n, e.stack); failed = 1; } finally { endAll(); } }
   process.exit(failed); })();
