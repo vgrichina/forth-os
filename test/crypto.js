@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Test web/crypto.fth against Node's crypto, the examples of the RFCs and Project Wycheproof, whose files it
 // fetches into build/web/wycheproof. Runs QEMU's PC and ARM board, plain Forth and machine code at the same time.
-//   crypto.js [arm|x86] [plain|fast] [hash|x25519|gcm|ec|rsa|chip|phone|speed] [seed=n]     all that is not named is run
+//   crypto.js [arm|x86] [plain|fast] [hash|x25519|gcm|essiv|ec|rsa|chip|phone|speed] [seed=n]     all that is not named is run
 // Each run gets a file of cases in memory, and prints a line of hex for each.
 const { spawn, execFileSync } = require('child_process');
 const C = require('crypto'), fs = require('fs');
@@ -18,7 +18,7 @@ const below = n => random(4).readUInt32LE() % n;
 const hex = s => Buffer.from(s.replace(/\s/g, ''), 'hex');
 const dir = '../build/web', cases = {}, skipped = {};
 const FORTH = ['HASH256', 'HASH384', 'HASH512', 'HMAC', 'EXTRACT', 'EXPAND', 'LABEL', 'CURVE', 'BASE', 'SEAL', 'OPEN', 'EC256',
-  'EC384', 'DER256', 'DER384', 'PKCS1', 'PSS', 'STREAM', 'KEEPS', 'NOISE', 'CHIP', 'PHONE'];
+  'EC384', 'DER256', 'DER384', 'PKCS1', 'PSS', 'STREAM', 'KEEPS', 'NOISE', 'CHIP', 'PHONE', 'SECTOR'];
 // A case: the word, its texts, and what must come out; want can be a list or a function
 function add(group, op, texts, want, name) {
   (cases[group] ??= []).push({ op: FORTH.indexOf(op), texts: texts.map(t => Buffer.isBuffer(t) ? t : Buffer.from(t)), want: [want].flat(), name: name || op });
@@ -133,6 +133,20 @@ for (const [s, p, r] of [['a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2
 wycheproof('x25519', (g, t, name) =>
   add('x25519', 'CURVE', [hex(t.private), hex(t.public)], t.shared + (/^0*$/.test(t.shared) ? NO : YES), name));
 
+// Linux aes-cbc-essiv:sha256, one 512-byte sector per IV.
+for (const sector of [0n, 1n, 0xffffffffn, 0x100000000n, 0xfedcba9876543210n]) {
+  const key = sector < 2n ? Buffer.alloc(16) : random(16);
+  const plain = sector < 2n ? Buffer.alloc(512) : random(512);
+  const block = Buffer.alloc(16);
+  block.writeBigUInt64LE(sector);
+  const salt = C.createHash('sha256').update(key).digest();
+  const ecb = C.createCipheriv('aes-256-ecb', salt, null).setAutoPadding(false);
+  const iv = Buffer.concat([ecb.update(block), ecb.final()]);
+  const cbc = C.createCipheriv('aes-128-cbc', key, iv).setAutoPadding(false);
+  const cipher = Buffer.concat([cbc.update(plain), cbc.final()]);
+  add('essiv', 'SECTOR', [key, block, plain, cipher], Buffer.concat([cipher, plain]).toString('hex'), 'sector ' + sector);
+}
+
 // --- AES-128-GCM ---
 function gcm(key, nonce, aad, text, name) {
   const c = C.createCipheriv('aes-128-gcm', key, nonce).setAAD(aad), body = Buffer.concat([c.update(text), c.final()]), tag = c.getAuthTag();
@@ -233,6 +247,12 @@ CREATE R 140 ALLOT
 : LABEL  0 T DROP 1 T 2 T 3 T HKDF-LABEL 3 T OUT ;
 : CURVE  R 0 T DROP 1 T DROP X25519 R 20 OUT OUT? ;
 : BASE   R 0 T DROP X25519-BASE R 20 OUT ;
+CREATE SECTOR-KEY ESSIV-SIZE ALLOT
+: SECTOR-ARGS SECTOR-KEY 1 T DROP DUP @ SWAP 4 + @ ;
+: SECTOR 0 T DROP SECTOR-KEY ESSIV-KEY
+  SECTOR-ARGS 2 T DROP ESSIV-ENCRYPT 2 T OUT
+  SECTOR-ARGS 3 T DROP ESSIV-DECRYPT 3 T OUT
+  SECTOR-KEY ESSIV-SIZE WIPE ;
 CREATE KEYS GCM-SIZE ALLOT
 : KEYED  0 T DROP KEYS GCM-KEY KEYS 1 T DROP 2 T 3 T 10 - ;
 : SEAL   KEYED GCM-SEAL 3 T OUT ;
@@ -355,7 +375,7 @@ for (const i of [0, 1, 2, 3]) cases['ec' + (i + 1)] = cases.ec.filter((_, n) => 
   const jobs = [];
   for (const cpu of of('x86', 'arm')) {
     build(cpu);
-    for (const how of cpu === 'x86' ? ['plain'] : of('plain', 'fast')) for (const g of of('hash', 'x25519', 'gcm', 'ec', 'rsa', 'chip', 'phone', 'speed')) {
+    for (const how of cpu === 'x86' ? ['plain'] : of('plain', 'fast')) for (const g of of('hash', 'x25519', 'gcm', 'essiv', 'ec', 'rsa', 'chip', 'phone', 'speed')) {
       if (g === 'phone' && cpu === 'x86') continue;
       if (g === 'ec') { jobs.push(...['ec1', 'ec2', 'ec3', 'ec4'].map(part => [cpu, how, part])); continue; }
       jobs.push([cpu, how, g]);

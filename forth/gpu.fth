@@ -46,9 +46,9 @@ CODE SECURE-CALL 2A1603E0 28C10AE1 B84046E3 B84046E4 2A1F03E5 2A1F03E6 D4000003 
   DUP IF 1000 GIVEN +! THEN ;
 
 \ --- the GPU's view of memory ---
-\ The same addresses as ours, but only the 8 MB from 3400000, the screen and its own
-\ memory, and the 64 MB from 10000000, see "big pictures". Anything else is a fault.
-\ One table of 1 MB entries, plain uncached memory.
+\ The same addresses as ours: only the 6 MB framebuffer (3400000..39FFFFF),
+\ the 1 MB GPU scratch/tables (3B00000..3BFFFFF), and the 64 MB at 10000000.
+\ 3A00000..3AFFFFF (eMMC DMA, USB DMA, Wi-Fi RAM, ADSP MDT) is UNMAPPED from GPU SMMU.
 FDB10000 PHYS CONSTANT SMMU
 3BFC000 PHYS CONSTANT GPU-PAGES
 : SMMU!     ( n offset -- ) SMMU + ! ;
@@ -65,7 +65,7 @@ CREATE SMMU-SETUP   \ the buffers' sizes, from the device tree
 HERE SMMU-SETUP - 8 / CONSTANT #SMMU-SETUP
 : SMMU-CLEAN? ( -- f ) SMMU 87F4 + @ 1 AND 0= ;
 : GPU-VIEW  ( -- ok? )
-  GPU-PAGES 4000 ERASE  34 8 VIEW  100 40 VIEW DSB
+  GPU-PAGES 4000 ERASE  34 6 VIEW  3B 1 VIEW  100 40 VIEW DSB
   SMMU-SETUP #SMMU-SETUP FOR DUP 4 + @ OVER @ SMMU! 8 + NEXT DROP
   GPU-PAGES ORIGIN + 8020 SMMU!  DSB
   0 8610 SMMU!  0 87F0 SMMU!  ['] SMMU-CLEAN? RPM-WAIT  1043 8000 SMMU! DSB ;

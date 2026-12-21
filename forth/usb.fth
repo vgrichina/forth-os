@@ -8,10 +8,11 @@ F9200000 PHYS CONSTANT USB
 : U!      USB + ! ;
 CODE DSB D5033F9F ;                \ all writes reach memory before the next
 
-\ Memory for the controller is behind the picture, where nothing is cached:
+\ Memory for the controller is in megabyte 3A (FB+620000 = 3A20000 on Nexus 5X),
+\ uncached and outside GPU-VIEW (34..39, 3B), between eMMC DMA-AT (3A00000+20000) and ANNOUNCE (3A3E000).
 \ a request of 10 bytes per endpoint, a ring of events at 100, then the buffers
 \ Endpoints: 0 control out, 1 control in, 2 data out, 3 data in, 5 notices
-FB @ 5F0000 + CONSTANT DMA
+FB @ 620000 + CONSTANT DMA
 : BUF     ( endpoint -- a ) 1+ 200 * DMA + ;
 10 BUFFER ACTIVE                   \ per endpoint: its transfer + 80, or 0
 : ACTIVE? ( endpoint -- a ) 4 * ACTIVE + ;
