@@ -1,0 +1,38 @@
+<!doctype html><title>Position</title>
+<style>
+body{margin:10px} p{margin:8px 0}
+.box{position:relative;height:120px;margin:12px 0;padding:6px;border:3px solid #888;background:#eee}
+.box>*{background:#cde}
+.a{position:absolute} .r{position:relative}
+.menu{position:absolute;top:100%;left:0;min-width:150px;padding:4px;z-index:5}
+.clip{overflow:hidden;height:40px;width:150px;position:relative;margin:10px 0}
+.auto{display:flex;position:relative;height:60px;margin:10px 0;border:1px solid}
+</style>
+<p>First words <span class=r style="top:4px">moved words</span> and more</p>
+<div class=r style="top:10px;left:20px;width:200px">moved box</div>
+<div class=r style="bottom:5px;right:8px;margin-left:20px">moved up</div>
+<div class=box>
+ <div class=a style="top:0;left:0;width:50px;height:20px"></div>
+ <div class=a style="top:10px;right:10px">right one</div>
+ <div class=a style="bottom:0;left:0;right:0;height:20px">along</div>
+ <div class=a style="top:30px;bottom:30px;left:50%;width:25%"></div>
+ <div class=a style="inset:40px 60% 40px 5%"></div>
+ <div class=a style="left:200px">static y</div>
+ <b>flow</b>
+</div>
+<div class=box>
+ <div class=a style="top:50%;left:50%;transform:translate(-50%,-50%);width:80px;height:40px">middle</div>
+ <div class=a style="inset:0;margin:auto;width:60px;height:30px"></div>
+ <div class=a style="left:0;right:0;margin:0 auto;width:90px;height:10px;top:4px"></div>
+</div>
+<ul><li class=r style="width:80px;height:20px">Menu<div class=menu>One long entry<div>Two</div></div></ul>
+<p style="margin-top:160px">after</p>
+<div class=clip>some words<br>go on for<br>some more<br>lines<div class=a style="top:20px;left:120px;width:90px;height:50px"></div></div>
+<p>after it</p>
+<div class=auto><div class=a style="top:5px;left:5px">out of it</div><i style="width:40px"></i><u class=r style="top:3px;width:60px;display:block">in it</u></div>
+<div style="height:50px;overflow:clip"><div style="height:200px;background:#fdd">tall</div></div>
+<div class=r style="height:40px"><div style="height:100%"><div style="height:50%;background:#ddf"></div></div></div>
+<div class=a style="width:90px;background:#fcc">its place</div>
+<p style="margin-top:30px">last <span class=r>word<span class=a style="left:0;top:100%;width:40px;height:9px"></span></span></p>
+<div class=r><div class=a style="top:20px;width:30px;height:80px;background:#afa"></div></div>
+<div class=r><table><tr><td>one<td><div class=r style="height:30px;width:50px"><i class=a style="right:0;bottom:0;width:10px;height:10px"></i></div></table></div>

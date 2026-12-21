@@ -105,24 +105,34 @@ VARIABLE PAINTED                   \ ticks it took to paint
 : SEEN-H    ( -- n ) GLASS-H BAR-H - ;
 : RING-AT   ( y -- a ) R-H @ MOD RING-LINE * RING + ;
 : ROW-AT    ( row of the glass -- a ) DUP R-H @ < IF VIEW-Y @ + RING-AT ELSE RING-LINE * RING + THEN ;
+VARIABLE DOWN-BY   0 DOWN-BY !     \ so far down is what is painted there
 : ROWS-ON   ( y h -- ) \ not across the end of the ring
-  OVER RING-AT ROT ROT >R >R  RING-LINE GLASS-W R> R> SWAP VIEW-X @ SWAP PAINT-TO ;
+  OVER RING-AT ROT ROT >R >R  RING-LINE GLASS-W R> R> SWAP VIEW-X @ SWAP DOWN-BY @ - PAINT-TO ;
 : STRIP-ON  ( y h -- )
   OVER R-H @ MOD R-H @ SWAP - 2DUP > IF                           ( y h first )
     >R OVER R@ ROWS-ON  R@ - SWAP R> + SWAP ELSE DROP THEN  ?DUP IF ROWS-ON ELSE DROP THEN ;
 : SAME!     ( n a -- f ) DUP @ >R OVER SWAP ! R> = ;
+CREATE COVERED 40 8 * ALLOT   VARIABLE #COVERED   0 #COVERED !                             \ y and h of what stays on the glass, where it is painted over the page
 : FILL-RING ( -- )
   PAGE# @ R-PAGE SAME!  ZOOM @ R-ZOOM SAME! AND  VIEW-X @ R-X0 SAME! AND  SEEN-H R-H SAME! AND
   VIEW-Y @ R-END @ < AND  VIEW-Y @ R-H @ + R-TOP @ > AND IF
     VIEW-Y @ R-TOP @ < IF VIEW-Y @ R-TOP @ OVER - STRIP-ON THEN
     VIEW-Y @ R-H @ + DUP R-END @ > IF R-END @ SWAP OVER - STRIP-ON ELSE DROP THEN
-  ELSE VIEW-Y @ R-H @ STRIP-ON THEN
+  ELSE VIEW-Y @ R-H @ STRIP-ON  0 #COVERED ! THEN
   VIEW-Y @ DUP R-TOP ! R-H @ + R-END ! ;
 : RING-ANEW ( y h -- ) \ a picture has come there
   OVER + R-END @ MIN SWAP R-TOP @ MAX  2DUP > IF SWAP OVER - STRIP-ON ELSE 2DROP THEN ;
+: UNCOVER   ( -- ) \ the page is there again
+  #COVERED @ FOR R@ 1- 8 * COVERED + DUP @ SWAP 4 + @ RING-ANEW NEXT  0 #COVERED ! ;
+: ?STAYS    ( -- ) PAINT-END @ 0= IF 0 #STUCK ! THEN ;              \ the page is over: what stayed on the glass is, too
+: COVER     ( -- )
+  ?STAYS  VIEW-Y @ EYE-Y !  SEEN-H EYE-H !
+  0 BEGIN DUP #STUCK @ < WHILE  DUP 8 * COVERED + >R 1+                                 ( i ; its place )
+    DUP STUCK-AT R@ 4 + ! R@ !  DUP BURIED? IF 0 R@ 4 + ! THEN  DUP OVER# !  DUP STUCK-BY DOWN-BY !  R@ @ R> 4 + @ RING-ANEW  DUP #COVERED ! REPEAT DROP
+  0 OVER# !  0 DOWN-BY ! ;
 : SHOW-CANVAS ( -- ) \ while two fingers zoom the picture stays as it is
   0 MORE !  SCALE @ 10000 = 0= IF EXIT THEN
-  TICKS  FILL-RING  BAR# @ R-BAR SAME! 0= IF R-H @ RING-LINE * RING + RING-LINE PAINT-BAR THEN
+  TICKS  FILL-RING UNCOVER COVER  BAR# @ R-BAR SAME! 0= IF R-H @ RING-LINE * RING + RING-LINE PAINT-BAR THEN
   TICKS SWAP - PAINTED !  'TO-GLASS @ EXECUTE ;
 NATIVE-OFF
 
@@ -135,7 +145,7 @@ VARIABLE 'SHEETS                   \ ( -- ) gets the style sheets that the page 
 : SHEETS?   ( -- ) S" AT-HAND" FIND IF S" SHEETS" FIND 4 + @ ELSE ['] NOTHING THEN 'SHEETS ! ;   SHEETS?   \ css.fth has a SHEETS too
 : LAY-NEW   ( -- ) 'SHEETS @ EXECUTE LAY ;
 : ARRIVED   ( y -- ) 1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
-VARIABLE AT-NODE
+VARIABLE AT-NODE   AT-NODE KEEP
 : TOP-NODE  ( rec -- ) DUP Y-OF VIEW-Y @ < 0= AT-NODE @ 0= AND IF NODE-AT AT-NODE ! ELSE DROP THEN ;
 : LAY-AGAIN ( -- ) \ the sizes of some pictures are known now; what is at the top stays there
   0 AT-NODE !  VIEW-Y @ IF ['] TOP-NODE FOR-BOXES THEN

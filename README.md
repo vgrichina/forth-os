@@ -116,7 +116,7 @@ move files over USB.
 
 A web browser, and HTTPS for it and for programs: `web/` has gzip, URLs, HTTP and the encryption, an HTML
 parser, style sheets and layout. A page can be read as text, as numbers at the prompt, as pixels drawn by the CPU,
-or as tiles on the GPU. Pictures only as PNG; no scripts or forms yet. Tested on the emulators and in web-os, little on a phone.
+or as tiles on the GPU. Pictures: PNG, JPEG, GIF, WebP and simple SVG; no scripts or forms yet. Tested on the emulators and in web-os, little on a phone.
 
 ## More
 

@@ -23,7 +23,7 @@ CODE DI D50342DF ;          \ msr daifset,#2
   LATEST @ BEGIN 2DUP U< WHILE @ REPEAT
   DUP S" NATIVE-ON" FIND @ = IF 2DROP ." what was typed, or the compiler " EXIT THEN  \ stitch.fth hides its words
   DUP .ID ." +" - U. ;
-: CODE-AT? ( a -- f ) DUP 1000 E0000 WITHIN OVER 2A00000 337F000 WITHIN OR  SWAP 3 AND 0= AND ;
+: CODE-AT? ( a -- f ) DUP 1000 E0000 WITHIN OVER 2A00000 337F000 WITHIN OR  OVER 4000000 4800000 WITHIN OR  SWAP 3 AND 0= AND ;
 : CALL-AT  ( x -- a | 0 ) \ is x where a BL returns to, or a list of cells? As PHYS or as it is
   DUP PHYS 4 - DUP CODE-AT? IF DUP @ 1A RSHIFT 25 = IF NIP EXIT THEN THEN DROP
   4 - DUP CODE-AT? IF DUP @ DUP 4 = SWAP CODE-AT? OR IF EXIT THEN THEN DROP 0 ;

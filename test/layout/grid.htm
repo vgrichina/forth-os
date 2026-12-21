@@ -1,0 +1,36 @@
+<!doctype html><title>Grids</title>
+<style>
+:root { --cols: repeat(2, minmax(0, 1fr)) }
+body { font-size: 20px; line-height: 24px; margin: 10px }
+.g { display: grid; background: #eee; margin: 5px 0 } .g > * { background: #cde }
+.px { grid-template-columns: 50px 100px 30px } .fr { grid-template-columns: 1fr 2fr; gap: 10px } .pc { grid-template-columns: 25% auto; column-gap: 4px; row-gap: 12px }
+.three { grid-template-columns: repeat(3, 1fr); gap: 6px } .mm { grid-template-columns: minmax(120px, 1fr) minmax(20px, 60px) } .v { grid-template-columns: var(--cols); gap: 8px 4px }
+.fill { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 5px } .fit { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 5px }
+.fix { grid-template-columns: repeat(auto-fill, 70px); justify-content: center; gap: 5px } .auto { grid-template-columns: auto auto auto }
+.named { grid-template-columns: [a] 60px [b c] 1fr [d]; grid-template-rows: auto auto }
+.wide { grid-column: span 2 } .all { grid-column: 1 / -1 } .last { grid-column: 3 } .tall { grid-row: span 2 } .at { grid-row: 1; grid-column: 2 / 4 } .area { grid-area: 2 / 1 / 3 / 3 }
+.in { align-items: center; justify-items: center } .self { align-self: end; justify-self: end } .place { place-items: end center }
+.flow { grid-auto-flow: column; gap: 7px } .h { height: 90px } .m { margin: 3px 5px 7px 9px; padding: 2px; border: 1px solid }
+</style>
+<div class=g><div>one</div><div>two</div></div>
+<div class="g px"><div>a</div><div>bb</div><div>c</div><div>d<br>e</div><div>f</div></div>
+<div class="g fr"><div>a</div><div>bbb</div><div>a line that wraps in a third</div><p>paragraph</p></div>
+<div class="g pc"><div>a</div><div>bbb</div><div>c</div></div>
+<div class="g three"><div class=wide>wide</div><div>b</div><div>c</div><div class=wide>d</div><div class=all>all of it</div><div class=last>last</div><div>next</div></div>
+<div class="g three"><div class=tall>tall<br>lines<br>here</div><div>b</div><div>c</div><div>d</div><div class=at>at</div><div class=area>area</div><div>x</div></div>
+<div class="g mm"><div>a</div><div>b</div></div>
+<div class="g v"><div>a</div><div>b</div><div>c</div></div>
+<div class="g fill"><div>a</div><div>b</div></div>
+<div class="g fit"><div>a</div><div>b</div></div>
+<div class="g fit"><div>a</div><div>b</div><div>c</div><div>d</div><div>e</div><div>f</div><div>g</div></div>
+<div class="g fix"><div>a</div><div>b</div><div>c</div><div>d</div><div>e</div><div>f</div><div>g</div></div>
+<div class="g auto"><div>a</div><div>some words</div><div>bb</div></div>
+<div class="g named"><div>a</div><div>b</div><div>c</div></div>
+<div class="g three in"><div>a<br>b</div><div>b</div><div class=self>c</div></div>
+<div class="g three place h"><div>a<br>b</div><div>b</div></div>
+<div class="g flow"><div>a</div><div>b</div><div>c</div></div>
+<div class="g fr"><div class=m>a</div>bare text<div class=m style="width:40px">c</div></div>
+<div class="g three"><div class="g three"><b>a</b><b>b</b><b>c</b></div><div style="display:flex;align-items:start"><i>a</i><i>b</i></div><img width=20 height=10 style="display:block"></div>
+<p>in a line <span class=g style="display:inline-grid;grid-template-columns:30px 40px"><b>a</b><b>b</b></span> goes on</p>
+<div style="float:left" class="g"><b>as wide</b><b>as the widest</b></div><div style="clear:both"></div>
+<div class="g" style="grid-template-columns:1fr auto;align-items:start"><h3 style="margin:0">Title of it</h3><small>small</small></div>

@@ -29,7 +29,7 @@ CREATE OPEN-ENDS 20 4 * ALLOT   VARIABLE OPEN-ENDS#
 : USB-TAKE  ( a n sum -- ) \ n bytes to a; # says that the next 64 may come
   >R 1 ASKING !  23 EMIT  0 SWAP FOR                             ( a sum )
     HZ 2* USB-BYTE DUP 0< IF USB-IGNORE THEN
-    SWAP DUP 5 LSHIFT + OVER +  >R OVER C! 1+ R>  R@ 1- 3F AND 0= IF 23 EMIT THEN
+    SWAP DUP 5 LSHIFT + OVER +  >R OVER C! 1+ R>  R@ 1- 3F AND 0= IF PET 23 EMIT THEN   \ PET: a large file takes longer than 8 s
   NEXT NIP  0 ASKING !  R> = 0= IF USB-IGNORE THEN ;
 \ From tools/port.js: character 1, the text, a blank, \ and a blank, and 4 letters A..P for the sum of the text
 : WHOLE-LINE ( a u -- )

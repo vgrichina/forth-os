@@ -29,7 +29,7 @@ w('random.fth', text('web/random.fth') + '\nVARIABLE DICE2   VARIABLE CHIP 0 CHI
 const init = text('phone/sys/init.fth'), sys = ['phone/sys', 'disk/sys'].flatMap(p => fs.readdirSync(p).filter(n => p + n !== 'disk/sysinit.fth' && n !== 'write.fth' && (/^(init|reside|browse)\./.test(n) || init.includes(n))).map(n => `sys/=${p}/${n}`));
 const browse = text('phone/sys/browse.fth'), names = s => browse.match(new RegExp(`"\\s+${s} ([^"]*)"`))[1].trim().split(' '), find = (n, ...dirs) => [D, ...dirs].map(p => `${p}/${n}.fth`).find(f => fs.existsSync(f));
 w('own.fth', 'HEX : WORDS-OF-FILE 41 PARSE ;   WORDS-OF-FILE  of a file A TYPE DECIMAL\n');
-w('eaten.fth', 'HEX 2C00000 100000 ERASE DECIMAL\n');                     // as hardware.fth does before it loads a driver
+w('eaten.fth', 'HEX 4000000 800000 ERASE DECIMAL\n');                     // as another program does that takes the house
 execFileSync('node', ['tools/ramfat.js', D + '/rd', 'build/nc/forth.bin', 'sys/=build/nc/write.fth', ...sys, ...names('wifi').map(n => 'wifi/=' + find(n, 'phone/wifi', 'forth', 'web')),
   ...names('web').map(n => 'web/=' + find(n, 'web', 'phone/web')), `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/web.fth', 'phone/pixels.fth', `${D}/own.fth`, `${D}/eaten.fth`], { stdio: 'ignore' });
 
@@ -80,7 +80,7 @@ else (async () => {
     // names that Forth has, too: a line gets the browser's, a file Forth's
     await has('INCLUDE /own.fth', 'of a file', 'a file gets the PARSE of Forth');
     await has('INCLUDE /web.fth', /are here/, 'twice'); say(await line('OLD') === old, 'the same words then', old); await has(example, '', 'works then'); await has('INCLUDE /own.fth', 'of a file', 'and a file'); await off('that');
-    await has('INCLUDE /eaten.fth', '', 'its house goes, as by hardware.fth'); await has('.BOXES', /house is gone: INCLUDE \/web.fth/, 'and the words say so'); await has(`S" ${good}/" LINKS-OF`, /house is gone/, 'those in a definition, too'); await has('INCLUDE /own.fth', 'of a file', 'a file does not mind');
+    await has('INCLUDE /eaten.fth', '', 'its house goes'); await has('.BOXES', /house is gone: INCLUDE \/web.fth/, 'and the words say so'); await has(`S" ${good}/" LINKS-OF`, /house is gone/, 'those in a definition, too'); await has('INCLUDE /own.fth', 'of a file', 'a file does not mind');
     await has('INCLUDE /web.fth', /are here/, 'the house comes back', 60000); await line('1 S" CHIP" 2 0!'); await has(example, '', 'and works'); await has('S" a" SELECT EACH .HREF', '/x\nhttps://b.test/', 'as before'); await off('all'); await has('BASE @ .', '10', 'BASE is as it was');
   } catch (e) { say(false, e.stack); } finally { c.stop(); await sleep(50); p.stop(); for (const s of servers) { s.close(); s.closeAllConnections(); } }
   process.exit(failed);

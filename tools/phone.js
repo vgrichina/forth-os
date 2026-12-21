@@ -54,12 +54,13 @@ async function talk(lines, limit) {
     // for a minute after. Who is named in build/phone.next goes before all.
     const dir = LOCK + '.queue', mine = path.join(dir, name), next = path.join(dir, '../phone.next');
     fs.mkdirSync(dir, { recursive: true });
-    if (!fs.existsSync(mine)) fs.writeFileSync(mine, String(Date.now()));
     const first = () => { const now = Date.now();
       const all = fs.readdirSync(dir).flatMap(n => { const f = path.join(dir, n);
         try { if (now - fs.statSync(f).mtimeMs < 60e3) return [[+fs.readFileSync(f, 'utf8'), n]]; fs.unlinkSync(f); } catch {} return []; });
       let vip = ''; try { vip = fs.readFileSync(next, 'utf8').trim(); } catch {}
       return all.some(a => a[1] === vip) ? vip : all.sort((a, b) => a[0] - b[0])[0]?.[1]; };
+    first();                                             // throws away old tickets, also an old one of ours
+    if (!fs.existsSync(mine)) fs.writeFileSync(mine, String(Date.now()));
     for (let i = 0; holder() !== name && (holder() || first() !== name); i++) {
       if (i > 110) die(1, `still used by ${holder()}; next is ${first()}; ask again within a minute to keep your place`);
       fs.utimesSync(mine, new Date(), new Date()); await sleep(1000);
