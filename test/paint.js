@@ -190,6 +190,7 @@ DECIMAL
 : SETTLE 400 FOR SPEED @ IF ONCE THEN NEXT ;  1 QUICK !
 500 800 FINGER 500 770 FINGER 500 740 FINGER 500 710 FINGER 500 680 FINGER UP VIEW-Y @ DUP 489 > SWAP 600 < . . SETTLE VIEW-Y @ 700 > SPEED @ . . ." GLIDE" CR
 500 800 FINGER 500 770 FINGER 500 740 FINGER 500 710 FINGER UP SPEED @ 0 > . 100 800 TAP-AT SPEED @ . VIEW-Y @ 900 > . ." STOPPED " WHERE
+500 800 FINGER 500 770 FINGER 500 740 FINGER 500 710 FINGER UP VIEW-Y @ SPEED @ 0 > . 500 1000 FINGER SPEED @ . 500 900 FINGER 500 700 FINGER 150 MS 500 700 FINGER VIEW-Y @ SWAP - 150 > . UP SPEED @ . ." ALONG" CR
 0 QUICK !
 HEX C7 DO-KEY ONCE ." 3 " WHERE  CF DO-KEY ONCE ." 4 " WHERE  D0 DO-KEY ONCE ." 5 " WHERE  C9 DO-KEY ONCE ." 6 " WHERE  C8 DO-KEY ONCE ." 7 " WHERE DECIMAL
 648 1850 TAP-AT ." 8 " WHERE  432 1850 TAP-AT ." 9 " WHERE
@@ -208,7 +209,7 @@ S" t.testx/z" TEXTP  700 1860 TAP-AT 324 1860 TAP-AT S" Q" TEXTP  TYPED-ADDRESS 
   const p = (n, x, y, z, page) => n + ' ' + x + ' ' + y + ' ' + z + ' ' + page, a = 'http://t.test/a', b = 'http://t.test/b';
   const lines = out.replace(/ bad 0 *$/gm, '').split('\n').map(x => x.trimEnd()), has = (what, ...want) => { const w = want.filter(x => !lines.includes(x)); say(cpu + ' view: ' + what, !w.length, w.join(' | ') + '\n' + out.slice(-2500)); };
   has('a finger takes the page along', p(2, 0, 400, 3, a)); has('it glides on and stops', '-1 -1 0 -1 GLIDE');
-  say(cpu + ' view: a finger stops it and opens nothing', /^-1 0 -1 STOPPED .*t.test\/a bad/m.test(out), out.slice(-2500));
+  say(cpu + ' view: a finger stops it and opens nothing', /^-1 0 -1 STOPPED .*t.test\/a bad/m.test(out), out.slice(-2500)); has('and may take it along', '-1 0 -1 0 ALONG');
   has('Home, End and not beyond, page up, up', p(3, 0, 0, 3, a), p(4, 0, 13584, 3, a), p(5, 0, 13584, 3, a), p(6, 0, 11888, 3, a), p(7, 0, 11768, 3, a)); has('buttons Down and Up', p(8, 0, 13464, 3, a), p(9, 0, 11768, 3, a));
   has('a link to a #part', p(10, 0, 6000, 3, a)); has('two fingers zoom, around the place between them', '87381 PINCHED', p(11, 100, 300, 4, a), p(12, 110, 300, 4, a), p(13, 0, 0, 2, a), p(14, 0, 0, 2, a), p('14b', 0, 400, 3, a));
   has('a link, Back, and the place there', p(15, 0, 0, 3, b + 10), p(16, 0, 399, 3, a)); has('what went wrong, and on', '2 216 ' + p(17, 0, 0, 3, a), '0 ' + p(18, 0, 0, 3, a), '2 ' + p(19, 0, 0, 3, a));

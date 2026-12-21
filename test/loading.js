@@ -62,6 +62,9 @@ async function onPhone() {
     hold = '1.png'; await to('/pics'); say(await waits('1.png'), 'the first picture is asked for'); say(await paper(PICS), 'the page is there meanwhile'); await sleep(200);
     say(glass(150, 150) !== '200,0,1', 'and its picture is not', glass(150, 150)); await gap('opening the page, with a new TLS connection');
     const y0 = await num('VIEW-Y @ U.'); await drag(1200, 500); const y1 = await num('VIEW-Y @ U.'); say(y1 > y0 + 400 && await num('LOADING? .') === -1, 'a finger moves it while the picture loads', y0, y1); await gap('while it loads');
+    { let lost = 0; const step = 25; await line('0 VIEW-Y !');     // strokes on a page that still glides, one after the other
+      for (let i = 0; i < 12; i++) { const a = await num('VIEW-Y @ U.'), up = i % 4 < 2; down(500, up ? 1100 : 700); await sleep(100); for (let k = 1; k <= 12; k++) { down(500, (up ? 1100 : 700) + (up ? -step : step) * k); await sleep(16); } const b = await num('VIEW-Y @ U.'); down(); await sleep(40); if (up ? b - a < 25 : a - b < 25 && b > 0) { lost++; console.log('     stroke', i, a, b); } }
+      say(!lost && !held[0].gone, 'every stroke on a gliding page takes it along while the picture loads', lost); await sleep(1500); }
     await line('0 VIEW-Y ! -1 ZOOM-BY'); await sleep(200); say(await num('ZOOM @ U.') === 2, 'it zooms', await num('ZOOM @ U.')); await line('1 ZOOM-BY 0 VIEW-Y !'); await sleep(300);
     say(await waits('1.png'), 'and the picture is asked for again'); hold = ''; letGo(); await sleep(1500); say(glass(150, 150) === '200,0,1' && glass(150, 450) === '200,0,3', 'the pictures come', glass(150, 150), glass(150, 450)); await gap('pictures coming');
     say(await word('TASK-LIST'.replace('TASK-LIST', DEEP)) === deep, 'the stacks are as deep as before');
