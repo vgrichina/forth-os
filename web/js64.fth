@@ -4,7 +4,7 @@
 \ its slow word, SLOW n: ldr w17,[x29,#64+4*n]; add x17,x20,x17; br x17. The slow word returns to our caller.
 \ NUM x,d: the number in x as a double, or on to 9: lsr x9,x,#32; cmn w9,#1; b.eq 7f; cmn w9,#16; b.hs 9f; fmov d,x; b 8f;
 \ 7: scvtf d,w; 8:   POPV22: ldr w22,[x23],#4   PUSH22: str w22,[x23,#-4]!
-HEX
+HEX  NATIVE-ON
 100 BUFFER JCTX                    \ 0 countdown, 4 end of the JS stack, 8 EPOCH, C end of Forth's return stack, 40 slow words
 : SLOW!   ( xt n -- ) 4 * JCTX + 40 + SWAP 4 + SWAP ! ;
 
@@ -306,8 +306,10 @@ CODE JSAFE B94003A0 71000400 B90003A0 5400004D D65F03C0 B940B3B1 8B110291 D61F02
 \   w22,w22,#1; b.ne 3b; 4: ldr w22,[x23],#4
 CODE BYTES 28C102E1 8B000280 8B010281 710022D6 54000083 F8408402 F8008422 17FFFFFC 310022D6 540000A0 38401402 38001422
   710006D6 54FFFFA1 B84046F6 ;
-: IN-ROOM  ( from to -- ) \ code goes there. bl reaches 128 MB
-  DROP ['] F+ - ABS 7000000 > IF S" JS: too far from the dictionary" ERROR THEN ;
-: OUT-ROOM ( -- ) ;
+VARIABLE OLD-LO   VARIABLE OLD-SPAN
+: IN-ROOM  ( from to -- ) \ code goes there: room.fth has to know. bl reaches 128 MB
+  OVER ['] F+ - ABS 7000000 > IF S" JS: too far from the dictionary" ERROR THEN
+  DP-LO @ OLD-LO !  DP-SPAN @ OLD-SPAN !  OVER - DP-SPAN !  DP-LO ! ;
+: OUT-ROOM ( -- ) OLD-LO @ DP-LO !  OLD-SPAN @ DP-SPAN ! ;
 7D0 CONSTANT NEST#                 \ how deep source may be nested
 

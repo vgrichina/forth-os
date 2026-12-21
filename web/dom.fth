@@ -208,7 +208,7 @@ CREATE REQ-KEPT URL-ROOM ALLOT
   5 I-ARG REQ-HOW !  1 REQ ! UNDEF ;   6 M: send
 : X-ABORT  REQ @ 2 = IF NO-LOADER THEN 0 REQ ! UNDEF ;   0 M: abort                     \ what comes nevertheless is for nobody
 : ORIGIN-OF   ( url u -- a u ) \ http://host:port
-  2DUP OVER + >R  BEGIN DUP IF OVER C@ 2F = 0= ELSE 0 THEN WHILE STEP REPEAT  2 MIN + ( a u end' )
+  2DUP + >R  2DUP BEGIN DUP IF OVER C@ 2F = 0= ELSE 0 THEN WHILE STEP REPEAT  2 MIN + ( a u end' )
   BEGIN DUP R@ U< IF DUP C@ DUP 2F = OVER 3F = OR SWAP 23 = OR 0= ELSE 0 THEN WHILE 1+ REPEAT R> DROP NIP OVER - ;
 : SAME-TEXT? ( a u a u -- f ) ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;
 : OUR-ORIGIN? ( url u -- f ) ORIGIN-OF PAGE-ADDRESS ORIGIN-OF SAME-TEXT? ;

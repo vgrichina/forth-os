@@ -8,7 +8,7 @@ const DEMOS = ['web/todo.htm', 'web/pairs.htm'];
 // a page of the network: its script must not run. pic.htm is what q.test has in canvas.js
 const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#fffbe8"><p id=a>words</p><script>document.body.style.background = "#ff0000"; document.title = "ran"</script>';
 (async () => { fs.writeFileSync(D + '/net.htm', NET);
-  await phone([...DEMOS.map(f => 'web/=' + f), `web/=${D}/net.htm`], async ({ line, word, still, tap, shot, px, to }) => {
+  await phone([...DEMOS.map(f => 'web/=' + f), `web/=${D}/net.htm`], async ({ line, word, still, tap, down, glass, shot, px, to }) => {
     await line('HEX DISK 48 + @ LATEST ! -1 SEEN !');
     const ask = async s => { const t = (await line(`S" ${s}" JS-ASK`)).split(/JS-ASK\s*/).pop().replace(/\s*ok\s*$/, '').trim(); return t; };
     // the middle of an element, in pixels of the glass
@@ -35,7 +35,7 @@ const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#
     say(await link('pairs.htm'), 'pairs: a link'); await until(async () => { await sleep(100); return await word('AWAKE @ U.') !== '0'; }, 8000); await sleep(300); shot('pairs', await still());
     const faces = (await ask(`[...document.querySelectorAll('.card')].map(c => c.dataset.face).join('')`)); say(/^[A-H]{16}$/.test(faces), 'pairs: 16 cards', faces);
     const card = i => press(`document.querySelectorAll('.card')[${i}]`);
-    { const j = [...faces].findIndex((c, i) => i && c !== faces[0]); await card(0); await card(j); const up = () => ask(`document.querySelectorAll('.up').length`); const n = await up(); shot('pairs-two', await still()); await sleep(1100); say(n === '2' && await up() === '0', 'pairs: two that are not alike are turned back after a while', n); }
+    { const j = [...faces].findIndex((c, i) => i && c !== faces[0]); const up = () => ask(`document.querySelectorAll('.up').length`); await card(0); down(...await where(`document.querySelectorAll('.card')[${j}]`)); await sleep(80); down(); await sleep(150); shot('pairs-two', glass()); const n = await up(); await sleep(1100); say(n === '2' && await up() === '0', 'pairs: two that are not alike are turned back after a while', n); }
     for (const f of new Set(faces)) for (const [i, c] of [...faces].entries()) if (c === f) await card(i);
     t = await ask(`document.getElementById('say').textContent + ' ' + document.getElementById('tries').textContent + ' ' + document.getElementById('clock').textContent`); say(/^All found! 9 tries \d:\d\d$/.test(t) && !/ 0:00$/.test(t), 'pairs: the whole game', t); shot('pairs-end', await still());
     console.log('     ' + (await line('.CONSOLE')).replace(/\s+/g, ' '));

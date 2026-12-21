@@ -1,6 +1,6 @@
 \ jsjs.fth: what the JavaScript engine needs from the VM in JavaScript, see JS.md. js64.fth and js86.fth have the same words.
 \ J.f and J.i are one double and its two cells; J.F is all memory as doubles, for values, which lie on multiples of 8.
-HEX
+HEX  NATIVE-ON
 100 BUFFER JCTX                    \ 0 countdown, 4 end of the JS stack, 8 EPOCH, C end of Forth's return stack, 40 slow words
 : SLOW!   ( xt n -- ) 4 * JCTX + 40 + ! ;
 CODE SETUP J.f = new Float64Array(1); J.i = new Int32Array(J.f.buffer); J.sp = 0; J.fp = 0;
