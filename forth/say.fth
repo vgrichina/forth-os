@@ -221,9 +221,9 @@ VARIABLE WORDS-AT                  \ where it is, or 0
     DUP LINK OVER 1+ = 0= IF R> R> 2DROP 2DROP 0 EXIT THEN 1+ NEXT DROP
   R> 2 - CLUS# @ * DATA @ + 9 LSHIFT DISK + SWAP ;
 : WORDS?   ( a -- ) DUP S" WRDS" DROP 4 SAME? IF WORDS-AT ! ELSE DROP THEN ;
-: WORDS-FILE ( -- ) S" /say/words.bin" PARENT FOUND ?DUP IF IN-PLACE IF WORDS? THEN THEN ;
-: OPEN-WORDS ( -- )                \ no folder /say is an error of PARENT
-  0 WORDS-AT !  ['] WORDS-FILE CATCH DROP  WORDS-AT @ IF EXIT THEN
+: WORDS-FILE ( -- ) 0 WD !  S" say" FOUND IF S" /say/words.bin" PARENT FOUND ?DUP IF IN-PLACE IF WORDS? THEN THEN THEN ;
+: OPEN-WORDS ( -- )
+  0 WORDS-AT !  WORDS-FILE  WORDS-AT @ IF EXIT THEN
   S" MODEL" FIND ?DUP IF 4 + @ S" words" ROT EXECUTE IF WORDS? ELSE DROP THEN THEN ;
 : BLOCK-OF ( i -- a ) 4 * C + WORDS-AT @ + @ WORDS-AT @ + ;
 : ORDER-OF ( a u b v -- n ) \ <0: a comes before b
