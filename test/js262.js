@@ -24,10 +24,10 @@ const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'j
 function boot(cpu, words, data, line, quiet = +opt("quiet", 20) * 1000) {
   const c = CPU[cpu], dir = `build/js262-${cpu}`; fs.mkdirSync(dir, { recursive: true });
   const w = (n, t) => (fs.writeFileSync(dir + '/' + n, t), dir + '/' + n); w('data', data);
-  const vars = w('vars.fth', '0 VP ! HEX 2D00000 DP ! ' + (cpu !== 'js' ? 'FIND-ROOM ' : '') + 'NATIVE-ON\n'), silent = w('quiet.fth', ': SCREEN DROP ;\n');
+  const vars = w('vars.fth', '0 VP ! HEX 2D00000 DP ! ' + 'FIND-ROOM NATIVE-ON\n'), silent = w('quiet.fth', ': SCREEN DROP ;\n');
   const load = cpu === 'js' ? `CODE LOAD-DATA tell("{const d=process.getBuiltinModule('fs').readFileSync('${dir}/data');new Uint8Array(mem).set(d,0x4000000);const I=new Int32Array(mem);I[0x3FFFFF0>>2]=1;Atomics.notify(I,0x3FFFFF0>>2);}"); Atomics.wait(M,0x3FFFFF0>>2,0) ; LOAD-DATA 4000000 CONSTANT DATA\n`
     : `${c.data.toString(16)} PHYS CONSTANT DATA\n`;
-  const sys = cpu === 'js' ? ['forth/js.fth', 'forth/lang.fth', 'web-os/host.fth', 'forth/text.fth', 'forth/font.fth', 'web-os/screen.fth', 'forth/console.fth', 'web-os/ticks.fth']
+  const sys = cpu === 'js' ? ['forth/js.fth', 'forth/lang.fth', 'web-os/host.fth', 'forth/text.fth', 'forth/font.fth', 'web-os/screen.fth', 'forth/console.fth', 'web-os/ticks.fth', 'forth/room.fth']
     : c.files.split(' ').flatMap(f => f === 'console' ? [silent, 'forth/console.fth'] : `forth/${f}.fth`);
   execFileSync('node', ['tools/cross.js', dir + '/forth.img', 'forth/core.fth', 'forth/boot.fth', ...sys, vars, ...FILES(cpu), w('test.fth', 'HEX ' + load + words + '\nBYE\n'), 'forth/start.fth']);
   if (cpu === 'arm') { const b = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(b); fs.writeFileSync(dir + '/forth.img', Buffer.concat([b, fs.readFileSync(dir + '/forth.img')])); }

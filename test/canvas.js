@@ -55,6 +55,7 @@ async function web() {
     const bar = await js('(d => [d[0], d[1], d[2]].join())(glass(5, 1915, 1, 1))'); say(bar === '242,242,242', 'web: with the bar', bar);
     await tap(970, 1860); await see('Close', 'ok'); say(await js('face === canvas'), 'web: text screen is back');
     await type(': where hex view-x @ u. view-y @ u. zoom @ u. page-h u. note# @ u. page-address type decimal ;');
+    await type('s" /web/todo.htm" browse-on'); if (await up('todo')) { await still(); const x = () => js(`(() => { const d = glass(85, 480, 40, 50); let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) n++; return n; })()`), t0 = Date.now(); while (await x() > 200 && Date.now() - t0 < 20000) await sleep(100); const was = await x(), ms = Date.now() - t0; await tap(104, 504); const now = await x(); await shot('canvas-todo'); say(was < 200 && now > was + 50, 'web: a page with a script: a tap on a box', was, now, 'after', ms, 'ms'); await tap(970, 1860); }
     await type('s" /web/pix.htm" browse-on'); if (!await up('a page')) return; await still(); const top = await look(); await shot('canvas-page'); say(top[0] > 5000 && top[1] === '255,251,232', 'web: a page with its colors', top.join(' '));
     await drag(1200, 500); const down = await look(); say(down[2] !== top[2], 'web: a finger moves it'); await shot('canvas-moved');
     await keys('home'); await still(); say((await look())[2] === top[2], 'web: Home: the same pixels again');
@@ -133,7 +134,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     let wrong = 0; for (let y = 0; y < 1776; y += 592) { await line(`3000000 10E0 438 250 0 VIEW-Y @ ${hex(y).toUpperCase()} + PAINT-TO`); const ref = p.read(R + 0x3000000, 4320 * 592);
       for (let i = 0; i < 1080 * 592; i++) for (let k = 0; k < 3; k++) if (b[(i + y * 1080) * 3 + k] !== ref[i * 4 + 2 - k]) wrong++; }
     say(!wrong, 'phone: every pixel is as PAINT-TO has it', wrong);
-    await line(': DRAWN ( n -- us ) 1 R-PAGE +! SHOW-CANVAS DROP PAINTED @ ; : STEPS TICKS 64 FOR 0 14 BY SHOW-CANVAS NEXT TICKS SWAP - ; : LAYS TICKS LAY TICKS SWAP - ;');
+    await line(`: DRAWN ( n -- us ) 1 R-PAGE +! SHOW-CANVAS DROP PAINTED @ ; : STEPS TICKS 64 FOR 0 14 BY SHOW-CANVAS NEXT TICKS SWAP - ; : LAYS TICKS 'RELAY @ EXECUTE TICKS SWAP - ;`);
     const speed = [await word('DECIMAL HZ .'), await word('0 DRAWN .'), await word('SENT-IN @ .'), await word('STEPS .'), await word('LAYS .')].map(Number); await line('HEX'); console.log('     here: the whole glass in', (speed[1] / speed[0] * 1e3).toFixed(1), 'ms, to the panel', (speed[2] / speed[0] * 1e3).toFixed(1), 'ms,', (100 * speed[0] / speed[3]).toFixed(0), 'pictures a second while it scrolls; laid out in', (speed[4] / speed[0] * 1e3).toFixed(1), 'ms');
     await line('0 VIEW-Y !'); say(same(await still(), top), 'phone: back at the top the same picture');
     b = await to('http://two.test/'); say(px(b, 5, 1700) === '232,255,232', 'phone: a style sheet the page links to', px(b, 5, 1700)); say(same(await tap(108, 1860), top), 'phone: Back from there');

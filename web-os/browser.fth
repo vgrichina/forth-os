@@ -1,6 +1,9 @@
 \ A web browser in a web page: pages as pixels, for mouse, fingers and keys. The pages are files on this disk, or from
 \ the server that this page came from. Close, then BROWSE-TEXT shows the last one as text, BROWSE-GPU by
 \ the GPU. gl.fth has to be the first: later files use some of its names again.
+HEX
+: MORE-ROOM ( -- ) HERE 2D00000 U< IF 2D00000 DP ! THEN ;   MORE-ROOM     \ where the phone has its large dictionary: 6 MB, no game uses them
+DECIMAL
 INCLUDE /sys/gpu.fth
 HEX NATIVE-ON
 : 2SWAP ROT >R ROT R> ;   : BYTES> MOVE ;   : BLANK ERASE ;     \ wpa.fth has them, for gzip.fth
