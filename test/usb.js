@@ -68,6 +68,9 @@ async function part(n) {                    // phone.js gives an emulator 90 sec
       const start = async (n, s) => { await c.send(Buffer.from(take(n, s), 'latin1')); await sleep(200); };
       await start(128, sum(b)); check(/ ok/.test(await say(b.toString('latin1'))) && await harm() === 2, 'a whole file');
       await start(128, sum(b)); check(/BAD/.test(await say(b.subarray(0, 64).toString('latin1'))) && await harm() === 2, 'a sender that stops');
+      const DOG = 0xF9017004, slow = Buffer.alloc(1024, 65); let pets = 0; await start(1024, sum(slow));
+      for (let i = 0; i < 1024; i += 64) { await sleep(60); p.put(DOG, 0); await c.send(slow.subarray(i, i + 64)); await sleep(60); pets += p.get(DOG) === 1; }
+      check(pets === 16, `a slow file keeps the watchdog quiet: ${pets} of 16 pieces`); await sleep(300);
       await start(128, sum(b)); check(/BAD/.test(await say('x' + b.toString('latin1') + '1 HARM +!\r')) && await harm() === 2, 'bytes of somebody else in it');
     }
     if (n === 2) {

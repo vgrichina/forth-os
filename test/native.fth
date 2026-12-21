@@ -65,3 +65,7 @@ NATIVE-ON
 : N65 ABS SWAP ABS T;                        : N66 2DUP > ROT ROT = OR T;
 : N67 DUP >R 0< IF R> NEGATE ELSE R> THEN T; : N68 4 + 8 + C - T;
 : N69 S" 3 + " EVALUATE T;                    : N70 1 AND IF S" xy" ELSE S" z" THEN OVER C@ ROT DROP T;
+\ jumps out of an IF, and code behind them that no jump reached before: not data
+: OUT>    COMPILE BRANCH HERE 0 , SWAP ; IMMEDIATE
+: N71 1 AND IF OUT> ELSE 5 + THEN 7 + THEN T;
+: N72 1 AND IF 3 + OUT> 9 + THEN DUP 2 AND IF OUT> ELSE 5 XOR THEN 7 + THEN 1+ THEN T;
