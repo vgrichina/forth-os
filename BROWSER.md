@@ -155,6 +155,8 @@ build/, have no line over another and about Chrome's height. `layout.js looks` c
 | berrry.io (Tailwind) | 480 | 0.3, 12 | 8, 39 | 20 KB |
 | Wikipedia, "Forth" | 5975 | 5.6, 55 | 37, 126 | 157 KB |
 
+Positions, grids and looks came later than this table. Best of 20 layouts on arm64 in QEMU, against the browser before them: pages that use none of it
+-35 to +4%, Lobsters +12%, Wikipedia +16% (it has all of it, and 150 nodes more for `::before` and `::after`).
 In web-os the first page takes three to four times as long, as it is compiled on the way. On large sheets most time goes to finding the rules of
 each node, else to the lines. "Behind the page" are nodes, styles, boxes and lines.
 

@@ -67,13 +67,15 @@ VARIABLE HEAVIER                   \ 8000 for the sheets of the page
 VARIABLE #RULES
 : BUCKET   ( key -- a ) FF AND 4 * BUCKETS @ + ;
 : MADE-KEY ( key which -- key ) 5A5A5A01 * + ;             \ rules for ::before and ::after have lists of their own
+VARIABLE MADE-KEYS                 \ 400 bytes: is there one for a key that ends so?
 VARIABLE ANY-MADE                  \ are there such rules, but for *?
 : ADD-RULE ( -- ) \ with the selector just read
   K-MADE @ IF K-ID @ K-CLASS @ OR K-TAG @ OR IF -1 ANY-MADE ! THEN THEN
   SB> @ SBUF - 40 + ROOM?
   LAID> @  #SPARTS @ FOR
     R@ 4 * SPARTS + DUP @ SWAP 4 - @ TUCK - FOR COUNT B, NEXT DROP  R@ 1- JOINTS + C@ B, NEXT   ( selector )
-  K-ID @ ?DUP 0= IF K-CLASS @ ?DUP 0= IF K-TAG @ THEN THEN  K-MADE @ MADE-KEY      ( selector key )
+  K-ID @ ?DUP 0= IF K-CLASS @ ?DUP 0= IF K-TAG @ THEN THEN                          ( selector key )
+  K-MADE @ IF -1 OVER 3FF AND MADE-KEYS @ + C! THEN  K-MADE @ MADE-KEY
   DUP >R BUCKET LAID> @ OVER @ L, SWAP !  L,  RULE> @ LAID> @ 8 - RULE> ! L,
   WEIGHT# @ 7FFF MIN HEAVIER @ OR L,  R> L,  1 #RULES +! ;
 : FOR-ROOT? ( -- f ) \ :root, html, body or *
@@ -373,7 +375,7 @@ VARIABLE ITS-TAG
 VARIABLE #STYLES   VARIABLE STYLES-TOP   VARIABLE ALIKES   \ they grow downward; 800 cells to find one again
 : STYLE#   ( i -- a ) 1+ /STYLE * STYLES-TOP @ SWAP - ;
 : STYLE-OF ( n -- a ) NODE 2 + W@ STYLE# ;
-: SUM-OF   ( a -- n ) 0 SWAP /STYLE 2 RSHIFT FOR DUP @ ROT SWAP +HASH SWAP 4 + NEXT DROP ;
+: SUM-OF   ( a -- n ) 0 /STYLE 2 RSHIFT FOR DUP 5 LSHIFT + OVER @ + SWAP 4 + SWAP NEXT NIP  DUP 11 RSHIFT XOR DUP B RSHIFT XOR ;
 : CELLS=   ( a a bytes -- f ) 2 RSHIFT FOR OVER @ OVER @ = 0= IF R> DROP 2DROP 0 EXIT THEN 4 + SWAP 4 + NEXT 2DROP -1 ;
 : NUMBER-OF ( style -- i ) \ a new one, or one that is the same
   DUP SUM-OF BEGIN 7FF AND DUP 4 * ALIKES @ + @ DUP WHILE                          ( a slot i+1 )
@@ -387,13 +389,13 @@ VARIABLE #STYLES   VARIABLE STYLES-TOP   VARIABLE ALIKES   \ they grow downward;
   AUTO INITIAL .BASIS + W!  4000 INITIAL .GAP + W!  4 FOR AUTO INITIAL .INSET + R@ 1- 2* + W! NEXT  40004000 INITIAL .MOVE + !  FF INITIAL .OPAQUE + C!  4000 INITIAL .GRID + W!  4000 INITIAL .INDENT + W!
   4000 INITIAL .GAP-Y + W!  4000 INITIAL .ROUND + W!  80 INITIAL .ORDER + C!
   4000 INITIAL .BACK-X + W!  4000 INITIAL .BACK-Y + W!  FFFFFF INITIAL .GROUND + ! ;
-: INHERITED ( -- ) INITIAL STY @ /STYLE CELLS>  ABOVE @ STY @ .SHOW CELLS>  ABOVE @ .GROUND + @ STY @ .GROUND + ! ;
+: INHERITED ( -- ) INITIAL .SHOW + STY @ .SHOW + /STYLE .SHOW - CELLS>  ABOVE @ STY @ .SHOW CELLS>  ABOVE @ .GROUND + @ STY @ .GROUND + ! ;
 : AS-BLOCK ( -- ) .SHOW S@ DUP C = IF DROP B ELSE DUP D = IF DROP 5 ELSE DUP 2 4 WITHIN OVER 6 9 WITHIN OR IF DROP 1 THEN THEN THEN STY @ .SHOW + C! ;
 : OUT?     ( -- f ) .PLACE S@ 2 4 WITHIN ;           \ absolute or fixed: not in the flow
 : THROUGH  ( color -- alpha ) 18 RSHIFT DUP FE < IF FF SWAP - .OPAQUE S@ FF U*/ ELSE DROP 0 THEN ;       \ how much of it one sees
 : A-GRADIENT ( -- a | 0 ) .IMAGE SW@ DUP IF LONG DUP @ 1 = AND THEN ;
 : MID-STOP ( a -- color ) DUP 8 + @ 2 / 8 * + 10 + @ ;
-: UNDER,   ( color -- ) DUP FFFFFF AND STY @ .GROUND + @ ROT THROUGH BLENDED STY @ .GROUND + ! ;        \ the ground gets this color
+: UNDER,   ( color -- ) DUP FE000000 U< 0= IF DROP EXIT THEN  DUP FFFFFF AND STY @ .GROUND + @ ROT THROUGH BLENDED STY @ .GROUND + ! ;        \ the ground gets this color
 VARIABLE REACH                     \ how far shadows go out of their boxes at most
 : SHADE-AT ( i -- pixels ) 4 * .SHADOW SW@ LONG + @ AS-PX ;       \ x, y, how soft, how much larger
 : ITS-REACH ( -- n ) 0 SHADE-AT ABS 1 SHADE-AT ABS MAX 2 SHADE-AT 0 MAX + 3 SHADE-AT 0 MAX + 200 MIN ;
@@ -444,7 +446,7 @@ CREATE SHEET-LIST 200 ALLOT   VARIABLE #SHEETS
 \ --- ::before and ::after: two nodes of the tree with flag 40, an element and its text. They go in when all have a style ---
 400 CONSTANT MADE#   VARIABLE MADE   VARIABLE #MADE     \ 10 bytes: 0 node, 4 1 first in it, 2 last in it; 8 style, C number of the text
 VARIABLE M-SIDE
-: MADE-RULES ( key -- ) M-SIDE @ MADE-KEY FROM-RULES ;
+: MADE-RULES ( key -- ) DUP 3FF AND MADE-KEYS @ + C@ 0= IF DROP EXIT THEN  M-SIDE @ MADE-KEY FROM-RULES ;
 : MADE,    ( -- ) \ the style is that of a new one
   .CONTENT SW@ 0= .SHOW S@ 0= OR IF EXIT THEN  #MADE @ 10 * MADE @ + >R  DEPTH# @ REC @ R@ !  M-SIDE @ R@ 4 + !  STY @ NUMBER-OF R@ 8 + !
   .CONTENT SW@ R> C + !  1 #MADE +! ;
@@ -491,8 +493,8 @@ VARIABLE OLD-NODES   VARIABLE M>   VARIABLE OPENED   VARIABLE #OPENED   \ of C b
 : STYLES   ( -- )
   TREE-END LAID> !  WEB-END -4 AND ROOF !  OLD-TREE  TREE-END LAID> !  WEB-END -4 AND ROOF !  FIND-SHEETS
   0 VARS !  0 ANY-MADE !  0 #MADE !  0 REACH !  0 #STYLES !  0 #BESIDE !  0 IMPORTANT !
-  400 BORROW DUP BUCKETS ! 400 ERASE  2000 BORROW DUP ALIKES ! 2000 ERASE
-  MADE# 10 * BORROW MADE !  LONGS# BORROW DUP LONGS ! 1000 ERASE  1000 LONGS> !
+  400 BORROW DUP BUCKETS ! 400 NAUGHTS  400 BORROW DUP MADE-KEYS ! 400 NAUGHTS  2000 BORROW DUP ALIKES ! 2000 NAUGHTS
+  MADE# 10 * BORROW MADE !  LONGS# BORROW DUP LONGS ! 1000 NAUGHTS  1000 LONGS> !
   0 NEST !  FIRST-STYLE  4000 BORROW 4000 + CLASSES-END !  /REC DEEPEST 4 + * BORROW RECORDS !  ROOF @ STYLES-TOP !
   -1 ONLY-VARS ! ALL-SHEETS  0 ONLY-VARS !  0 HEAVIER ! OWN-SHEET SHEET  8000 HEAVIER !  BY-CLASSES @ 'CLASSES @ AND IF 'CLASSES @ EXECUTE THEN  ALL-SHEETS
   TREE-STYLES  NEW-TREE

@@ -13,7 +13,7 @@ VARIABLE LEVELS   VARIABLE LV      \ a walk through the tree keeps 20 bytes for 
     2DUP SWAP EXECUTE  DUP TAG-OF 3 > IF DUP DISPLAY-OF 0= ELSE 0 THEN IF NEXT-OF ELSE 1+ THEN REPEAT 2DROP ;
 VARIABLE NOTES                     \ 0, or 8 bytes for each node: the record of its box; the node that holds it, later its layer (2) and clip (2)
 : NOTE-OF  ( n -- a ) 8 * NOTES @ + ;
-: TAKE-NOTES ( -- ) #NODES @ 8 * DUP BORROW DUP NOTES ! SWAP ERASE ;
+: TAKE-NOTES ( -- ) #NODES @ 8 * DUP BORROW DUP NOTES ! SWAP NAUGHTS ;
 : BOXES-IN ( from to -- ) \ notes these records
   SWAP BEGIN 2DUP > WHILE
     DUP KIND-OF 5 AND 0= IF DUP NODE-AT NOTE-OF DUP @ IF DROP ELSE OVER SWAP ! THEN THEN 14 + REPEAT 2DROP ;

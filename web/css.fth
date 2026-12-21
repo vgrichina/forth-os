@@ -19,6 +19,7 @@ VARIABLE LAID>   VARIABLE ROOF
 : B,       ( c -- ) LAID> @ C!  1 LAID> +! ;
 : L,       ( n -- ) LAID> @ !  4 LAID> +! ;
 : BORROW   ( n -- a ) DUP ROOM?  NEGATE ROOF +!  ROOF @ ;
+: NAUGHTS  ( a n -- ) 2 RSHIFT FOR 0 OVER ! 4 + NEXT DROP ;   \ as ERASE, faster, whole cells
 
 \ --- reading ---
 VARIABLE P>   VARIABLE P-END
@@ -421,6 +422,7 @@ CREATE SAID 104 ALLOT              \ how long, and the text
   SAID 104 ERASE  0 >R  BEGIN VALUE DUP 0= OVER E000002F = OR 0= WHILE V-UNIT A = IF WORD-A @ 1- C@ DUP 22 = SWAP 27 = OR IF
     WORD-A @ WORD-U @ BEGIN DUP WHILE OVER C@ >R STEP R> DUP 5C = IF DROP ESCAPED ELSE SAID+ THEN REPEAT 2DROP  R> DROP 1 >R THEN THEN REPEAT DROP
   R> IF SAID SAID @ 7 + -4 AND >LONG ELSE 0 THEN 7 >V SWAP SET, ;
+NATIVE-ON
 : CONTAINS? ( a u str u -- f ) NM# ! NM ! BEGIN DUP NM# @ < 0= WHILE OVER NM @ NM# @ SAME? IF 2DROP -1 EXIT THEN STEP REPEAT 2DROP 0 ;
 : FAMILY?   ( str u -- f ) WORD-A @ WORD-U @ 2SWAP CONTAINS? ;
 : FAMILY   ( prop -- ) VALUE V-UNIT A = IF
@@ -466,6 +468,7 @@ CREATE FONT-SIZES 9 C, A C, D C, 10 C, 12 C, 18 C, 20 C, 30 C, ALIGN
 : FITS     ( prop -- ) VALUE DUP IF S" cover1 contain2 scale-down2" IN-LIST 0= IF 0 THEN 4 LSHIFT 30 ROT BITS, ELSE 2DROP THEN ;
 : OPACITY  ( prop -- ) VALUE DUP V-UNIT DUP 3 = SWAP 7 = OR IF DUP V-NUM SWAP V-UNIT 3 = IF 64 / THEN FF 3E8 SCALE BYTE FF ROT BITS, ELSE 2DROP THEN ;
 
+NATIVE-OFF
 \ --- grids. The columns are a long value: how many, which of them are repeated as often as they fit: from, how many, 1 if no empty ones
 \ are kept; then for each the least and the most ---
 40 CONSTANT TRACKS#   CREATE TRACK-BUF TRACKS# 8 * 10 + ALLOT   VARIABLE #TRACKS   VARIABLE 'TRACK-LIST
@@ -514,10 +517,11 @@ VARIABLE IN-REPEAT
     DUP S" row0 column1 row-reverse4 column-reverse5" IN-LIST IF 5 .FLEX BITS, DROP ELSE S" nowrap0 wrap2 wrap-reverse2" IN-LIST IF 2 .FLEX BITS, THEN THEN REPEAT DROP ;
 
 \ --- properties: the next, what reads the value, its number, its name, and the words it knows, in a row ---
-VARIABLE PROPERTIES   0 PROPERTIES !
+CREATE PROPERTIES 100 ALLOT   PROPERTIES 100 ERASE     \ 40 lists
+: LIKE-IT  ( a u -- list ) 2DUP 2 / + C@ 2* SWAP 3 * + SWAP C@ + 3F AND 4 * PROPERTIES + ;   \ small or capital letters: the same
 : TEXT,    ( a u -- ) DUP C, S, ;
 : P:       ( "name" "reader" "number" "words ;" -- )
-  ALIGN HERE PROPERTIES @ , PROPERTIES !  PARSE-NAME ' , PARSE-NAME NUMBER DROP ,  TEXT,
+  ALIGN PARSE-NAME 2DUP LIKE-IT HERE OVER @ , SWAP !  ' , PARSE-NAME NUMBER DROP ,  TEXT,
   HERE 0 C, BEGIN PARSE-NAME OVER C@ 3B = 0= WHILE S, 20 C, REPEAT 2DROP  HERE OVER - 1- SWAP C! ;
 P: grid-template-columns TRACKS 68 ;      P: grid-template BEHIND-SLASH 68 ;    P: grid BEHIND-SLASH 68 ;        P: order ORDER 79 ;
 P: grid-column LINES 6A ;                 P: grid-row LINES 6C ;                P: grid-area AREA 6A ;            P: grid-auto-flow KEYED 1019 row0 columnG ;
@@ -577,10 +581,10 @@ P: padding SIDES 28 ;                  P: margin SIDES 20 ;
 P: display KEYED 14 none0 block1 inline2 inline-block3 list-item4 table5 table-row-group6 table-header-group6 table-footer-group6 table-row7
   table-cell8 table-caption9 table-column0 table-column-group0 flexB inline-flexC gridE flow-root1 contents2 inline-tableD inline-gridF ;
 ALIGN
-: PROPERTY ( a u -- entry | 0 )
-  NM# ! NM !  PROPERTIES BEGIN @ DUP WHILE DUP C + COUNT NM# @ = IF NM @ NM# @ SAME? IF EXIT THEN ELSE DROP THEN REPEAT ;
-
 NATIVE-ON
+: PROPERTY ( a u -- entry | 0 )
+  2DUP LIKE-IT >R NM# ! NM !  R> BEGIN @ DUP WHILE DUP C + COUNT NM# @ = IF NM @ NM# @ SAME? IF EXIT THEN ELSE DROP THEN REPEAT ;
+
 \ --- declarations ---
 VARIABLE FOR-ALL                   \ the rule is for the root: so its variables count
 : READING-IT  ( a u xt -- ) \ xt reads this text
