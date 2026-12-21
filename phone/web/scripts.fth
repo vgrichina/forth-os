@@ -9,4 +9,5 @@ HEX  NATIVE-OFF
   4A00000 DUP 3 SHOW-AT  2E000000 5000000 10 SHOW-AT  FORGET-MAP
   4800000 JS-AT !  7000000 ORIGIN 1FFFFF AND - 4800000 - JS-ROOM ! ;
 ROOM-FOR-SCRIPTS
+: EACH     ( "word" -- ) ' FOR-EACH ;       \ the one of html.fth again, for /web.fth: jslex.fth has another
 DECIMAL
