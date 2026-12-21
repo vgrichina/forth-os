@@ -5,6 +5,7 @@
 \     a u box TELL-INSIDE ( -- f )               a message, if it waits for one. A fresh one evaluates it as Forth text
 \     box S" name" START-INSIDE ( -- task | 0 )  a task that lets it run and answers what it asks
 \     ms box RUN-INSIDE ( -- state )             or do that yourself: 0 it goes on, 1 waits for a message, 2 ended, 3 died
+\     box AWAIT-INSIDE ( -- state )              the same until it is not 0, and the other tasks go on
 \     ' WORD port box PORT                       WORD ( x y box -- r ) answers  x y port ASK  inside; port 4 to 1F
 \     a to n box BOX> ( -- f )                   n bytes from its address a; from to n box >BOX  the other way: only to data
 \     a n box BOX-AT ( -- a' | 0 )               where we see its data. It may be different after each RUN: copy, check, use
@@ -307,6 +308,8 @@ VARIABLE OLD                       \ the old one
 VARIABLE NEW-ONE
 : OTHERS   ( -- ) \ have a millisecond after each turn of an inside. A line typed over USB needs 2000 PAUSEs: else they last 4 ms each
   BEGIN PAUSE TICKS QUIET @ - HZ 3E8 / U< 0= UNTIL ;
+: AWAIT-INSIDE ( box -- state ) \ runs it until it waits for a message or is dead, and lets the others have their turn
+  BEGIN 4 OVER RUN-INSIDE DUP 0= WHILE DROP OTHERS REPEAT NIP ;
 : KEEPS    ( box -- ) \ port 0 of PORT hears how it ended: ( state code box -- r )
   BEGIN 4 OVER RUN-INSIDE DUP 2 U< WHILE DROP OTHERS REPEAT                              ( box state )
   DUP 4 = IF 2DROP EXIT THEN
@@ -340,4 +343,4 @@ VARIABLE NEW-ONE
   BEGIN PARSE-NAME 2DUP 1 = SWAP C@ 3B = AND 0= WHILE FIND ?DUP 0= IF ERROR THEN SWAP OVER ! REPEAT 2DROP LATEST !
   S" SEEN" FIND ?DUP IF 4 + @ EXECUTE -1 SWAP ! THEN ;        \ the table of the phone's faster FIND has them all
 SHOWN I-STATE BOX? BOX-AT BOX> >BOX RUN-INSIDE LIMIT-INSIDE BUDGET-INSIDE PORT TELL-INSIDE KILL-INSIDE INSIDE# MOULD LARGER-INSIDE
-  COPY-INSIDE START-INSIDE .INSIDE ;
+  COPY-INSIDE AWAIT-INSIDE START-INSIDE .INSIDE ;
