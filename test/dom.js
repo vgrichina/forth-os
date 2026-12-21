@@ -42,16 +42,17 @@ VARIABLE T0  VARIABLE ENDS  VARIABLE ACTS  VARIABLE DOWN 0 DOWN !  VARIABLE GOES
   1 = IF DOWN @ IF 0 DOWN ! C ACTS +! ELSE ACTS @ 4 + @ ZOOM @ * TOUCHES ! ACTS @ 8 + @ ZOOM @ * TOUCHES 4 + ! 1 DOWN ! THEN ELSE ACTS @ 4 + @ DO-KEY C ACTS +! THEN ;
 VARIABLE UP                           \\ do scripts run already? The time of a page counts from then
 VARIABLE MAY-TAKE   VARIABLE DRAWERS0 'DRAWERS @ DRAWERS0 !   : IS-UP ( -- ) ." up after " T0 @ MS-SINCE . CR  TICKS T0 !  -1 UP !  MAY-TAKE @ SPENT !  DRAWERS0 @ EXECUTE ;   ' IS-UP 'DRAWERS !
+VARIABLE GAP   ${hex(50 * slow)} GAP !         \\ ms between two acts: a slow machine takes longer for each
 : OURS? ( -- ) \\ as the phone's prompt does now and then: while a script is made, we must see our own dictionary
   S" DUP" FIND 0= IF ." the dictionary is not ours" CR THEN  NATIVE-OFF  10 ALLOT -10 ALLOT ;
-: MY-IDLE ( -- ) OURS?  UP @ 0= IF T0 @ MS-SINCE ENDS @ 4 * < IF EXIT THEN THEN  T0 @ MS-SINCE 1F4 > IF LAST-ACT @ MS-SINCE 32 > IF TICKS LAST-ACT ! ONE-ACT THEN THEN  ACTS @ @ 0= T0 @ MS-SINCE ENDS @ > AND IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
+: MY-IDLE ( -- ) OURS?  UP @ 0= IF T0 @ MS-SINCE ENDS @ 4 * < IF EXIT THEN THEN  T0 @ MS-SINCE 1F4 > IF LAST-ACT @ MS-SINCE GAP @ > IF TICKS LAST-ACT ! ONE-ACT THEN THEN  ACTS @ @ 0= T0 @ MS-SINCE ENDS @ > AND IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
 : AT-END ( -- ) AWAKE @ IF 3 EMIT D-ROOT -1 ['] TYPE D-AS-HTML 2 EMIT CR ELSE ." asleep" CR THEN SLEEPS ;   ' AT-END 'DOM-END !
 : NO-SHOW ( -- ) 0 MORE ! ;
 : PAGE ( url u acts ends -- ) ENDS ! ACTS ! CR ." PAGE " 2DUP TYPE CR 0 UP !  9C40 SPENT !  OPEN-TYPED DROP TICKS T0 ! TICKS LAST-ACT ! ['] NO-SHOW ['] VIEWER CATCH ?DUP IF ." threw " . THEN DROP ;
 ${process.env.BEFORE || ''}
 ${process.env.HAND ? process.env.HAND : pages.map((p, i) => { const act = p.act || [];
   return act.filter(a => a[0] === 'go').map(a => `HERE S" http://127.0.0.1:1234/${a[1]}" DUP C, S, ALIGN CONSTANT GO${i}\n`).join('') +
-    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * (p.spent ? slow : 1))} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! PAGE`; }).join('\n')}
+    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * slow)} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! PAGE`; }).join('\n')}
 CR ." END " .S CR 4 EMIT BYE
 `;
 function run(cpu, id, pages) { // -> what it printed
