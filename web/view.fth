@@ -191,14 +191,15 @@ CREATE AROUND                      \ a finger is wider than a letter: x y
   DUP SEEN-H < 0= IF SEEN-H - TAP-BAR EXIT THEN
   TYPING @ IF 2DROP ASKED EXIT THEN
   VIEW-Y @ + SWAP VIEW-X @ + SWAP LINK-NEAR ?DUP IF FOLLOW THEN ;
-VARIABLE HELD                      \ 0 nobody, 1 may be a tap, 2 takes the page along, 3 two fingers, 4 is done
+VARIABLE HELD                      \ 0 nobody, 1 may be a tap, 2 takes the page along, 3 two fingers, 4 is done,
+                                   \ 5 stopped a page that went on by itself: no tap, but it may take it along
 VARIABLE SPEED                     \ up the page, pixels a second, when it goes up
 VARIABLE WHEN                      \ it moved last
 VARIABLE REST                      \ 1/1000 of pixels still to go
 : MSEC      ( ticks -- n ) TICKS SWAP - HZ 3E8 / / 1 MAX 64 MIN ;
 : XY        ( i -- n ) 4 * TOUCHES + @ ;
 : START     ( -- ) 0 XY FX ! 1 XY FY !  TICKS WHEN !
-  SPEED @ 0= IF 1 ELSE 4 THEN  1 XY SEEN-H < 0= IF DROP 1 THEN  HELD !  0 SPEED ! ; \ one that stops the page is no tap
+  SPEED @ 0= IF 1 ELSE 5 THEN  1 XY SEEN-H < 0= IF DROP 1 THEN  HELD !  0 SPEED ! ;
 : FAR?      ( -- f ) 0 XY FX @ - ABS  1 XY FY @ - ABS MAX 18 > ;
 : DRAG      ( -- )
   FX @ 0 XY - FY @ 1 XY -  2DUP OR 0= IF 2DROP WHEN @ MSEC 50 > IF 0 SPEED ! THEN EXIT THEN
@@ -224,7 +225,7 @@ VARIABLE P-APART                   \ how far two fingers were from each other wh
 : FINGERS?  ( -- )
   'TOUCH @ EXECUTE  DUP 0= IF DROP HELD @ IF LIFTED THEN EXIT THEN
   1 > IF HELD @ 3 = IF PINCH ELSE 1 XY 3 XY MAX SEEN-H < IF PINCH-ON ELSE 4 HELD ! THEN THEN EXIT THEN
-  HELD @  DUP 0= IF START THEN  DUP 1 = IF ?MOVED THEN  DUP 2 = IF DRAG THEN  3 = IF PINCH-OFF 4 HELD ! THEN ;
+  HELD @  DUP 0= IF START THEN  DUP 1 = OVER 5 = OR IF ?MOVED THEN  DUP 2 = IF DRAG THEN  3 = IF PINCH-OFF 4 HELD ! THEN ;
 
 \ --- the loop. The prompt over USB or the serial line lives in INKEY ---
 CREATE WATCHED VIEW-X , VIEW-Y , SCALE , ZOOM , PAGE# , BAR# ,   CREATE WAS 18 ALLOT       \ shown again if one changes
