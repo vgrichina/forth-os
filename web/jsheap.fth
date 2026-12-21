@@ -136,7 +136,14 @@ CREATE SCANS 10 4 * ALLOT          \ for each kind below 10 who marks what it ha
 1C CONSTANT %HOST                  \ an object with something of others in it, see jshost.fth
 VARIABLE 'SCAN-HOST                \ ( a -- )
 : SCAN    ( a -- ) DUP @ FF AND DUP F > IF %HOST = IF DUP 'SCAN-HOST @ EXECUTE THEN SCAN-OBJECT ELSE 4 * SCANS + @ EXECUTE THEN ;
-: DRAIN   ( -- ) BEGIN MS> @ MS0 @ U> WHILE -4 MS> +!  MS> @ @ SCAN REPEAT ;
+: DRAIN-FORTH ( -- ) BEGIN MS> @ MS0 @ U> WHILE -4 MS> +!  MS> @ @ SCAN REPEAT ;
+S" DRAIN-FAST" FIND CONSTANT DRAIN-FAST?   \ js64.fth has it in machine code, for all kinds but the rare ones; its xt is read late
+CREATE GCB 20 ALLOT   0 GCB 18 + !  \ for it: HEAP0 PT0 MS0 MS> MS-END ALIVE LOST SIZES
+VARIABLE NO-FAST  0 NO-FAST !   \ for tests: the one in Forth
+: DRAIN   ( -- ) DRAIN-FAST? 0= NO-FAST @ OR IF DRAIN-FORTH EXIT THEN
+  BEGIN HEAP0 @ GCB !  PT0 @ GCB 4 + !  MS0 @ GCB 8 + !  MS> @ GCB C + !  MS-END @ GCB 10 + !  ALIVE @ GCB 14 + !  SIZES GCB 1C + !
+    GCB DRAIN-FAST? 4 + @ EXECUTE  GCB C + @ MS> !  GCB 14 + @ ALIVE !  GCB 18 + @ IF 1 LOST !  0 GCB 18 + ! THEN
+  ?DUP WHILE SCAN REPEAT ;
 : RESCUE  ( a -- ) DUP @ 200 AND IF DUP @ 200 - OVER ! SCAN DRAIN ELSE DROP THEN ;
 VARIABLE EACH-XT
 : EACH-CELL ( a size -- ) \ in a page
