@@ -44,8 +44,18 @@ ROOTS ROOTS# ROOTS!
 : TODAY     ( -- ) \ for the certificates
   NOW ?DUP IF 15180 U/MOD SWAP >R YMD  R@ E10 / R> E10 MOD 3C / DATE! THEN ;
 'GET @ CONSTANT PAGE-GET
+: OFF-TLS   ( -- ) \ http.fth stays when this house is gone, so nothing there may know of it then
+  #TCP FOR R@ 1- USE-LINK  LINK 4 + @ IF HANG-UP 0 LINK 4 + ! THEN NEXT  ITS-WIRE  TLS-CLOSE  0 TLS ! ;
+: WITH-TLS  ( xt -- ) \ inside another one it only runs xt: that one closes
+  TLS @ IF EXECUTE EXIT THEN  SECURE TLS !  CATCH  OFF-TLS  THROW ;
+: PROOFS    ( -- ) \ what certificates need and the browser gets when it opens. Without them tls.fth says why not
+  'RANDOM @ 0= IF RNG-ON DROP THEN  TIME-FROM 0= OUR-IP @ AND IF NET-TIME DROP THEN ;
+: BY-ITSELF ( xt -- ) \ for a word that may be used at the prompt, without the browser
+  TLS @ 0= IF PROOFS THEN  WITH-TLS ;
+: DATED-GET ( url u -- a u ) TODAY PAGE-GET EXECUTE ;
 : PHONE-GET ( url u -- a u )
-  TODAY ONLINE? IF PAGE-GET EXECUTE ELSE S" the network is gone" CANNOT THEN ;
+  OUR-IP @ 0= IF S" no network: wifi.fth joins one" CANNOT THEN
+  ONLINE? IF ['] DATED-GET BY-ITSELF ELSE S" the network is gone" CANNOT THEN ;
 ' PHONE-GET 'GET !
 : SESSION   ( -- )
   RNG-ON 0= IF ." No random numbers: pages over https will not open." CR THEN
@@ -54,7 +64,6 @@ ROOTS ROOTS# ROOTS!
   7D0 EDGE !  WEB-AT WEB> !  NO-PAGE THE-PAGE !                   \ games were there
   S" /web/start.htm" ADDRESS OPEN-URL DROP
   LOOKING @ >R  ['] LOOK-PAGE LOOKING !  ['] PAGES CATCH  R> LOOKING !  PAGE THROW ;
-: WITH-TLS  ( -- ) \ http.fth stays when this house is gone, so it must not know of it then
-  SECURE TLS !  ['] SESSION CATCH  TLS-CLOSE 0 TLS !  THROW ;
+: TEXT-PAGES ( -- ) ['] SESSION WITH-TLS ;
 0 TLS !
-: BROWSER-PAGE ( -- ) ['] WITH-TLS ON-GLASS ;
+: BROWSER-PAGE ( -- ) ['] TEXT-PAGES ON-GLASS ;

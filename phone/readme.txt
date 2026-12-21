@@ -31,6 +31,7 @@ forth-os on a Nexus 5X
                 Back, Address and Close are in the bottom line
   pixels.fth    web pages with their colors and fonts; two fingers zoom
   tiles.fth     the same, shown by the GPU; not yet tried with fingers on a phone
+  web.fth       pages at the prompt: type INCLUDE /web.fth, then S" https://example.com" GET PARSE
   time.fth      gets the date and time from three servers on the net. Then the clock at
                 the top and new files have it. 60 TIME-ZONE: one hour east of UTC
 

@@ -18,7 +18,7 @@ pictures if they are PNG, without JavaScript. [What is built](#what-is-built) co
      |-- the CPU draws pixels ---------------> 4 FRAMEBUFFER  works everywhere
      \-- in tiles on layers -----------------> 5 GPU          scrolling and zoom only move tiles
 
-At the prompt:
+At the prompt; on the phone type `INCLUDE /web.fth` first, once, and join a network with `wifi.fth`:
 
     S" https://example.com" GET PARSE        1
     S" a" SELECT EACH .HREF                     all links
@@ -46,7 +46,9 @@ made so that it can come later.
 They are loaded in the order gzip url html text letters css classes layout get png paint pictures view, then what a machine needs. `web-os/browser.fth`
 and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
 
-At the prompt, with a file or a page of the network:
+At the prompt, with a file or a page of the network. On the phone `INCLUDE /web.fth` brings these words, and those of the list above.
+If Forth has a word of that name, as `PARSE`, a typed line gets the browser's and a file still Forth's. If the certificate is
+refused, or random numbers or the time are missing, `GET` says so and gets nothing:
 
     S" /web/start.htm" GET PARSE       GET ( a u -- a u ) the page's text, kept in memory; or it says why not, and the text is empty
     SHEETS                             fetches the sheets the page links to, and what they @import; 16 at most
@@ -113,7 +115,7 @@ Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures 
 made by the test. All are within 2 pixels, plus 1 for each 400 down the page (4 for `old.htm`, without a doctype). 433 broken pages
 (cut, shuffled, with rubbish in them, thousands of levels deep) give no fault, no endless loop, an empty stack. Saved real pages, kept in
 build/, have no line over another and about Chrome's height. `test/png.js` compares 375 pictures with node's pixels and tries 600 damaged ones;
-`test/pictures.js` says which ones a page asks for; `canvas.js` and `tiles.js` look at them on the glass.
+`test/get.js` types the lines above at the phone's prompt, with https servers of its own; `test/pictures.js` says which ones a page asks for; `canvas.js` and `tiles.js` look at them on the glass.
 
 **How fast**, milliseconds, one page after another, QEMU and Node on a Mac that had other work; the phone is not measured:
 
