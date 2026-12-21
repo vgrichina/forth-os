@@ -40,7 +40,7 @@ VARIABLE FROM-A   VARIABLE FROM-U                      \ and the address of what
 : BESIDE?  ( bytes -- f ) \ does the page on the glass stay, with so much room for a new one? Then WEB> is there, and the variables are the new one's
   LISTS @ PAINT-ROOM + 3 + -4 AND DUP TWIN-AT !  WEB-END SWAP - > 0=
   PAINT-END @ 0= 0= AND  OPENING? @ 0= 0= AND  TWIN @ 0= AND  DUP 0= IF EXIT THEN
-  TWIN-AT @ PAINT-END !  TWIN-A TWIN-B TWIN# MOVE  2 TWIN !  0 PAINT-END !  WEB> @ TWIN-TO !  TWIN-AT @ WEB> ! ;
+  TWIN-AT @ PAINT-END !  TWIN-A TWIN-B TWIN# MOVE  2 TWIN !  0 PAINT-END !  HANDLES @ ?DUP 0= IF WEB> @ THEN TWIN-TO !  TWIN-AT @ WEB> ! ;
 : OTHER-BASE ( -- ) BASE-1 BASE-2 BASE-AT @ OVER = IF DROP ELSE NIP THEN BASE-AT ! ;
 : TEXT-BESIDE ( bytes -- ) \ sheets want 8 MB, see ROOM-OK?
   WEB-END WEB> @ - 800000 < 0= IF DUP 900000 + BESIDE? ELSE 0 THEN IF DROP OTHER-BASE ELSE NOT-BESIDE THEN ;
@@ -55,12 +55,13 @@ CREATE LOWERED WEB> , NODES , LAID> , BOXES , CHUNKS , CLIPS , STUCKS , STYLES-T
   LONGS @ DUP LONGS> @ + SWAP 1000 + BEGIN 2DUP > WHILE DUP 4 + @ 2 = IF DUP 8 + LOWER THEN  DUP @ + 4 + REPEAT 2DROP ;
 : LOWER-LETTERS ( -- )
   BOXES @ BEGIN DUP CHUNKS @ < WHILE DUP KIND-OF 1 = IF DUP C + LOWER THEN 14 + REPEAT DROP ;
+: UP-THERE ( from to bytes -- ) 2 RSHIFT FOR OVER R@ 1- 4 * + @ OVER R@ 1- 4 * + ! NEXT 2DROP ;       \ the last first
 : SETTLED  ( -- ) \ the new page is laid out, the old one is over
   TWIN @ 2 = IF
     NODES @ 4 + #NODES @ C LOWER-ALL  LOWER-LETTERS  LOWER-LONGS  LINKED 4 + #LINKED @ 14 LOWER-ALL  LINKED C + #LINKED @ 14 LOWER-ALL
     CHUNKS @ #CHUNKS @ 14 LOWER-ALL  CHUNKS @ 4 + #CHUNKS @ 14 LOWER-ALL  THE-PAGE @ TWIN-AT @ U< 0= IF 3 PAGE'S LOWER THEN
     B FOR R@ 1- 4 * LOWERED + @ LOWER NEXT
-    TWIN-AT @ TWIN-TO @ LISTS @ TWIN-AT @ - 3 + CELLS>  LISTS LOWER  -1 LAST-NODE ! THEN  0 TWIN ! ;
+    TWIN-AT @ TWIN-TO @ LISTS @ TWIN-AT @ - 3 + >R 2DUP < IF R> UP-THERE ELSE R> CELLS> THEN  LISTS LOWER  -1 LAST-NODE ! THEN  0 TWIN ! ;
 : NO-TWIN  ( -- ) \ the new page is not wanted, or has no room: the old one is as it was, if there is one
   TWIN @ 2 = IF TWIN-B TWIN-A TWIN# MOVE  WEB-END -4 AND PAINT-END ! THEN  TWIN @ 1 = IF -1 UNMADE ! THEN  0 TWIN ! ;
 : ALONE-NOW ( -- ) \ no room beside the old page for this new text: its record and text move over the old page

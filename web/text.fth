@@ -277,7 +277,7 @@ VARIABLE TEXT-TO   0 TEXT-TO !     \ 0, or a place in ASIDE: what we get goes th
   DUP 0= IF NOTE# @ 0= IF S" nothing there" ELSE NOTE @ NOTE# @ THEN CANNOT THEN  400000 MIN ;
 VARIABLE AS-LINES   -1 AS-LINES !  \ 0: whoever shows the page has no use for the lines
 VARIABLE 'BESIDE                   \ ( bytes -- ) a text so long is there: now the page at hand is over, or it stays and the new one goes behind it
-: MAKE-WAY ( -- ) WEB-END WEB> @ - 800000 < IF WEB-AT WEB> !  NO-PAGE THE-PAGE ! THEN ;     \ the older pages have to go
+: MAKE-WAY ( -- ) HANDLES @ ?DUP IF WEB> !  0 HANDLES ! THEN  WEB-END WEB> @ - 800000 < IF WEB-AT WEB> !  NO-PAGE THE-PAGE ! THEN ;     \ the older pages have to go
 : NOT-BESIDE ( bytes -- ) DROP 0 PAINT-END ! MAKE-WAY ;   ' NOT-BESIDE 'BESIDE !
 : LOAD-PAGE ( -- )
   GIVE-WAY  TEXT-TO @ 0= IF 0 PAINT-END ! THEN  NEW-ADDRESS NEW-ADDRESS# @ WHAT-IS-AT
@@ -315,7 +315,7 @@ CREATE AIMED 100 ALLOT   VARIABLE AIMED#       \ in PAUSE the painter needs HREF
   OPEN-URL ;
 : BACK-PAGE ( -- ) THE-PAGE @ NO-PAGE = 0= IF THE-PAGE @ @ ?DUP IF THE-PAGE ! SHOW-PAGE THEN THEN ;
 : HAVE-PAGE ( -- ) \ is the tree that of the page? Else PARSE was used at the prompt
-  3 PAGE'S @ 4 PAGE'S @ + TXT-END @ = 0= IF NO-PAGE THE-PAGE ! 0 TOP-LINE ! -1 THE-LINK ! 0 TARGET ! FIND-BASE THEN ;
+  3 PAGE'S @ 4 PAGE'S @ + TXT-END @ = HANDLES @ OR 0= IF NO-PAGE THE-PAGE ! 0 TOP-LINE ! -1 THE-LINK ! 0 TARGET ! FIND-BASE THEN ;
 
 \ --- at the prompt ---
 : .CELLS   ( line link -- link' ) \ link: the next one that starts

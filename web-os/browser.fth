@@ -17,6 +17,7 @@ INCLUDE /web/layout.fth
 INCLUDE /web/grid.fth
 INCLUDE /web/places.fth
 INCLUDE /web/get.fth
+INCLUDE /web/change.fth
 INCLUDE /web/png.fth
 INCLUDE /web/paint.fth
 INCLUDE /web/pictures.fth

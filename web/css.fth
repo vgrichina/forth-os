@@ -37,15 +37,23 @@ VARIABLE P>   VARIABLE P-END
   P@ DUP 22 = OVER 27 = OR IF DROP PAST-STRING EXIT THEN
   DUP 5C = IF DROP P+ P@ IF P+ THEN EXIT THEN
   2F = IF P2@ 2A = IF PAST-COMMENT EXIT THEN THEN P+ ;
+CREATE CHAR-MARKS 100 ALLOT        \ 1 it could mean something in front of a { ; } or ), 2 not in a name, or a \, 4 a name of the root can end so
+: MARKED   ( bit a u -- ) FOR COUNT CHAR-MARKS + >R OVER R@ C@ XOR R> C! NEXT 2DROP ;
+: MARK-ALL ( -- )
+  CHAR-MARKS 100 FOR 1 OVER C! 1+ NEXT DROP   1 S" abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_ .#:%+~>*=" MARKED  0 CHAR-MARKS A + C!
+  CHAR-MARKS 80 FOR 2 OVER C@ OR OVER C! 1+ NEXT DROP   2 S" abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" MARKED   4 S" tlyTLY*" MARKED ;   MARK-ALL
+: PAST-PLAIN ( -- ) \ those without 1: most of a sheet
+  P-END @ P> @ BEGIN 2DUP > IF DUP C@ CHAR-MARKS + C@ 1 AND ELSE 1 THEN 0= WHILE 1+ REPEAT P> ! DROP ;
 : PAST-BLOCK ( -- ) \ from a { to behind its }
-  0 BEGIN P@ ?DUP WHILE DUP 7B = IF SWAP 1+ SWAP THEN 7D = IF 1- THEN PAST-ONE DUP 0= UNTIL THEN DROP ;
+  0 BEGIN PAST-PLAIN P@ ?DUP WHILE DUP 7B = IF SWAP 1+ SWAP THEN 7D = IF 1- THEN PAST-ONE DUP 0= UNTIL THEN DROP ;
 : PAST-PARENS ( -- ) \ from a ( to behind its ), but not out of a block
   0 BEGIN P@ DUP 7B = OVER 7D = OR 0= AND ?DUP WHILE DUP 28 = IF SWAP 1+ SWAP THEN 29 = IF 1- THEN PAST-ONE DUP 0= UNTIL THEN DROP ;
 : ONE-OF?  ( c a u -- f ) FOR COUNT >R OVER R> = IF R> DROP 2DROP -1 EXIT THEN NEXT 2DROP 0 ;
-: TO-ONE   ( a u -- ) \ of these characters, or the end
-  BEGIN P@ ?DUP WHILE >R 2DUP R> ROT ROT ONE-OF? 0= WHILE P@ 28 = IF PAST-PARENS ELSE PAST-ONE THEN REPEAT THEN 2DROP ;
+: TO-ONE   ( a u -- ) \ of these characters, or the end; all of them have 1 in CHAR-MARKS
+  BEGIN PAST-PLAIN P@ ?DUP WHILE >R 2DUP R> ROT ROT ONE-OF? 0= WHILE P@ 28 = IF PAST-PARENS ELSE PAST-ONE THEN REPEAT THEN 2DROP ;
 : NAME-CHAR? ( c -- f ) DUP LETTER? OVER 30 3A WITHIN OR OVER 2D = OR OVER 5F = OR OVER 5C = OR SWAP 7F > OR ;
-: IDENT    ( -- a u ) P> @ BEGIN P@ NAME-CHAR? WHILE PAST-ONE REPEAT P> @ OVER - ;
+: IDENT    ( -- a u )
+  P> @  BEGIN  P-END @ P> @ BEGIN 2DUP > IF DUP C@ CHAR-MARKS + C@ 2 AND ELSE 1 THEN 0= WHILE 1+ REPEAT P> ! DROP  P@ 5C = WHILE PAST-ONE REPEAT  P> @ OVER - ;
 \ Names of classes and the like are kept as a number made of their letters
 : +HASH    ( h c -- h ) OVER 5 LSHIFT + + DUP B RSHIFT XOR ;
 : NAME-HASH     ( a u -- h ) 0 ROT ROT FOR COUNT DUP 5C = IF DROP ELSE >R SWAP R> +HASH SWAP THEN NEXT DROP ?DUP 0= IF 1 THEN ;

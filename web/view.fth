@@ -147,11 +147,16 @@ VARIABLE 'SHEETS                   \ ( -- ) gets the style sheets that the page 
 VARIABLE NEW-ZOOM                  \ for that
 : LAY-ZOOMED ( -- ) NEW-ZOOM @ ZOOM !  LAY ;
 : LAY-BESIDE ( -- ) \ the tree we have once more; the old page stays on the glass until SETTLED, if there is room
+  HANDLES @ IF 3 D-DIRTY !  ['] LAY-ZOOMED 'RELAY !  ['] D-UPDATE CATCH  ['] LAY 'RELAY !  THROW EXIT THEN
   400000 BESIDE? 0= IF LAY-ZOOMED EXIT THEN
   TREE-BESIDE  ['] LAY-ZOOMED CATCH  DUP FULL = IF DROP NO-TWIN LAY-ZOOMED ELSE THROW THEN ;
 VARIABLE AT-NODE   AT-NODE KEEP    VARIABLE AT-BY
 : TOP-NODE  ( rec -- ) DUP Y-OF VIEW-Y @ < 0= AT-NODE @ 0= AND IF NODE-AT AT-NODE ! ELSE DROP THEN ;
 : AT-TOP    ( -- ) 0 AT-NODE !  VIEW-Y @ IF ['] TOP-NODE FOR-BOXES THEN  AT-NODE @ ?DUP IF NODE-Y VIEW-Y @ SWAP - AT-BY ! THEN ;
+: ANCHOR    ( -- ) \ what is at the top comes to VIEW-Y
+  VIEW-Y @ IF AT-NODE @ ?DUP IF NODE-Y AT-BY @ + VIEW-Y ! THEN THEN ;
+' LAY 'RELAY !   ' AT-TOP 'ANCHOR !
+VARIABLE HOLD-OFF                  \ ticks that a change waits for a picture that is coming
 VARIABLE AGAIN?   0 AGAIN? !       \ the sizes of some pictures are known now: LAY-AGAIN
 : LAY-AGAIN ( -- ) \ what is at the top stays there, also if a finger moved the page meanwhile
   AT-TOP  ZOOM @ NEW-ZOOM !  LAY-BESIDE  TWIN @ 2 = IF TRADE AT-TOP TRADE THEN
@@ -311,7 +316,7 @@ VARIABLE ALL-IN                    \ no picture is wanted where we are
 CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
 : PICTURE-TASK ( -- ) TASK# @ LOADER# !  GET-MINE ;
 : ?PICTURE  ( -- ) \ one at a time, begun while nobody does anything
-  LOADING? IF EXIT THEN  LOADER# @ IF 0 LOADER# ! PICTURE-DONE -1 MORE ! THEN
+  LOADING? IF EXIT THEN  LOADER# @ IF 0 LOADER# ! 0 HOLD-OFF ! PICTURE-DONE -1 MORE ! THEN
   HELD @ SPEED @ OR TYPING @ OR MORE @ OR SCALE @ 10000 = 0= OR IF EXIT THEN
   AGAIN? @ IF 1 ['] LAY-AGAIN WITH-TURNS EXIT THEN
   -1 3 FOR R@ 1- 4 * DUP PLACE + @ @ SWAP PLACE-WAS + SAME! AND NEXT  ALL-IN @ AND IF EXIT THEN
@@ -323,10 +328,17 @@ CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
 ' VIEW-TURN 'TURN !
 : AMID      ( -- ) \ where a task runs on top of us, see web-os/tasks.fth: our turn in its PAUSE
   DUE? IF 1 IN-TURN !  ['] VIEW-TURN CATCH  0 IN-TURN !  THROW THEN  DISTURBED? IF LOADER# @ ASK-STOP THEN ;
-: MADE-AGAIN ( -- ) MADE LAY-NEW TARGET-Y ARRIVED ;            \ what was stopped, and nothing else came of it
+: MADE-AGAIN ( -- ) HANDLES @ IF D-AGAIN KEEP-IN 1 PAGE# +! EXIT THEN  MADE LAY-NEW TARGET-Y ARRIVED ;            \ what was stopped, and nothing else came of it
 : ?WISH     ( -- ) WISH @ ?DUP IF 0 WISH !  WISH-N @ SWAP WHEN-ALONE THEN  UNMADE @ LEAVING @ 0= AND IF -1 ['] MADE-AGAIN WITH-TURNS THEN ;
+VARIABLE SINCE                     \ since when a change waits for a picture, see HOLD-OFF
+: UPDATED   ( -- ) TREE# @ LAYOUTS @ D-UPDATE LAYOUTS @ = SWAP TREE# @ = AND 0= IF ANCHOR KEEP-IN 1 PAGE# +! THEN ;
+: ?CHANGED  ( -- ) \ a program has changed the page
+  D-CHANGED? 0= IF 0 SINCE ! EXIT THEN  OPENING? @ UNMADE @ OR LEAVING @ OR IF EXIT THEN
+  LOADING? IF SINCE @ 0= IF TICKS 1 OR SINCE ! THEN  HOLD-OFF @ HZ 2 / MAX TICKS SINCE @ - OVER < IF DROP EXIT THEN
+    2* HZ 8 * MIN HOLD-OFF ! THEN  0 SINCE !
+  1 ['] UPDATED WITH-TURNS ;
 : VIEW-LOOP ( -- ) \ while a picture comes our turn is every 8 ms, all else is for it
-  BEGIN VIEW-TURN ?PICTURE ?WISH  BEGIN PAUSE LOADING? 0= DUE? OR UNTIL  LEAVING @ UNTIL ;
+  BEGIN VIEW-TURN ?PICTURE ?WISH ?CHANGED  BEGIN PAUSE LOADING? 0= DUE? OR UNTIL  LEAVING @ UNTIL ;
 : FIRST-SIGHT ( -- ) OVER-NOW MADE LAY-NEW TARGET-Y ARRIVED ;
 : LOOKED-AT ( -- ) -1 ['] FIRST-SIGHT WITH-TURNS  VIEW-LOOP ;
 : LOOK-ON   ( -- ) 0 AS-LINES !  ['] LOOKED-AT CATCH  -1 AS-LINES !  0 'MEANWHILE !  NO-LOADER THROW ;

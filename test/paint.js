@@ -165,6 +165,7 @@ CREATE RECS 80 40 * ALLOT   CREATE NUMS #ROWS 6 * ALLOT   VARIABLE REC>
 : LINK-AT-XY ( x y -- node | 0 ) ROW / SWAP 64 ZOOM @ * < IF NTH-LINK ELSE DROP 0 THEN ;
 : NO-PICTURES ;  : PICTURE-NEXT 2DROP 0 ;  : GET-MINE ;  : PICTURE-DONE ;  : MAX! DUP @ ROT MAX SWAP ! ;  : SIZES 0 ;  : FOR-BOXES DROP ;  : Y-OF ;  : NODE-AT ;  VARIABLE 'REDRAW      \\ for pictures.fth
 : BESIDE? DROP 0 ;  : TREE-BESIDE ;  : OTHER-BASE ;  : ALONE-NOW ;  : NO-TWIN 0 TWIN ! ;  : SETTLED 0 TWIN ! ;                  \\ for get.fth
+VARIABLE LAYOUTS  VARIABLE D-DIRTY  VARIABLE 'RELAY  VARIABLE 'ANCHOR  : D-CHANGED? 0 ;  : D-UPDATE ;  : D-AGAIN ;                        \\ for change.fth
 : NODE-Y ( node -- y ) 0 SWAP FOR R@ TAG-OF T a = IF 1+ THEN NEXT 1- 0 MAX ROW * ;
 NATIVE-OFF
 `);

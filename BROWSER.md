@@ -39,11 +39,12 @@ made so that it can come later.
 | `web/letters.fth` | TrueType letters, their widths |
 | `web/css.fth` `rules.fth` `classes.fth` | sheets and their values; a style for each node; the common classes of Tailwind |
 | `web/layout.fth` `grid.fth` `places.fth` | boxes and lines; `display: grid`; `position`, `z-index`, clipping, the paint list |
-| `web/get.fth` | `GET`, `SHEETS` |
+| `web/get.fth` | `GET`, `SHEETS`, a new page beside the old one |
+| `web/change.fth` | what a script can do to a page: elements, texts, attributes, HTML, and the layout after that |
 | `web/png.fth` `pictures.fth` | PNG to pixels; which pictures are fetched, and where they are kept |
 | `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
 
-They are loaded in the order gzip url html text letters css rules classes layout grid places get png paint pictures view, then what a machine needs. `web-os/browser.fth`
+They are loaded in the order gzip url html text letters css rules classes layout grid places get change png paint pictures view, then what a machine needs. `web-os/browser.fth`
 and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
 
 At the prompt, with a file or a page of the network. On the phone `INCLUDE /web.fth` brings these words, and those of the list above.
@@ -74,7 +75,7 @@ A record of the paint list, the order is the order to paint in:
     0 kind  1 face  2 size, W  4 x  8 y  C w, W  10 h  14 color  18 a  1C count
     kind 1  a filled box
          2  letters: a and count are the text, face has 1 bold, 2 italic, 4 monospace
-         3  a picture: 18 is its node, 14: 0 stretched, 1 object-fit: cover, 2 contain
+         3  a picture: 18 is its node, 14: 0 stretched, 1 object-fit: cover, 2 contain; + 8 a <canvas>: without pixels nothing is painted
          4  a line around a box, 1C thick
          5  from here on nothing is seen outside of this box, up to the next 5: what `overflow: hidden` cuts off
             and with 18 its corners are round: how much, in the upper half which ones; 1C then has room for the pixels behind them
@@ -101,6 +102,14 @@ At most 1024 clips and layers and 64 boxes that stay; what is more is painted as
 
 **How a box looks.** Round corners, also of pictures and of what a box cuts off; one soft shadow; linear gradients; one picture behind a box:
 `cover`, `contain`, `no-repeat`, a place; `opacity`; `::before` and `::after` with a text, also an empty one. All in Forth on the CPU, once for each strip.
+
+**A page that a program changes.** The words are at the top of `change.fth`. The tree of `html.fth` has no gaps, so `D-ON` makes a second one of
+records that point at each other, with numbers that stay. `D-UPDATE` writes the first one anew and lays it out. What only changes places in the text (an attribute that
+no selector knows) costs nothing more, another text of the same element no styles; everything else makes styles and layout of the whole page again.
+
+**Styles, faster.** A node that has the same tag, classes, id and attributes as one before, as far as selectors know them, and lies in one that is just as much like its own,
+gets its style without a look at the rules, unless a rule asked where it stands among its neighbours. A rule whose names around the element are not there is left out
+before its selector is read (`ANCS`).
 
 **Letters that no font has**, as little pictures and Chinese, are an empty box as wide as high. The phone uses Roboto from its own disk, web-os and the PC the letters of
 the PC; ticks, hearts, stars and triangles come from there. No font of ours is added. What sites draw with fonts of their own (E000 to F8FF) gets only the room.
