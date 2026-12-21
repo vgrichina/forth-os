@@ -3,7 +3,8 @@ HEX
 -1 OF-PAGE !
 NATIVE-ON
 \ --- selectors, each part as bytes: 1 tag, 2 id, 3 class: a hash; 4 attribute: how, length, name, length, value;
-\ 5 first-child and the like; 6 nth-child: a, b; 7 not: one more; 8 is: choices, each 1, its parts, 0; 0 the end. Then, for the part before it:
+\ 5 first-child and the like; 6 nth-child: a, b; 7 not: one more; 8 is: choices, each 1, its parts, 0; 9 as 6, but first how:
+\ 1 counted from the end, 2 only those of its kind; 0 the end. Then, for the part before it:
 \ 0 no more, 1 somewhere above, 2 just above, 3 just before, 4 somewhere before. The last part comes first ---
 CREATE SBUF 800 ALLOT   VARIABLE SB>     \ the parts as they are read
 CREATE SPARTS 44 ALLOT   CREATE JOINTS 10 ALLOT   VARIABLE #SPARTS
@@ -39,6 +40,7 @@ VARIABLE NAMED-FOR   0 NAMED-FOR ! \ in the sheets of this tree, by TREE#
     P@ 2D = DUP IF P+ THEN  P@ 2B = IF P+ THEN  P@ 30 - A U< IF 0 DIGITS-IN ELSE 1 THEN  SWAP IF NEGATE THEN
     P@ LOW 6E = IF P+ PAST-BLANKS P@ 2D = P@ 2B = IF P+ THEN DUP IF P+ THEN PAST-BLANKS 0 DIGITS-IN SWAP IF NEGATE THEN
       ELSE 0 SWAP THEN THEN THEN  SWAP S32, S32, ;
+: OF-TYPE  ( how a b -- ) ROT 9 S8, S8, SWAP S32, S32, ;
 VARIABLE 'SIMPLE
 : ANY-OF   ( weigh? -- f ) \ :is( and :where(, what is in them: for each choice 1, all of it, 0
   WEIGHT# @ K-ID @ K-CLASS @ K-TAG @  8 S8,
@@ -53,8 +55,11 @@ VARIABLE 'SIMPLE
         K-ID @ K-CLASS @ K-TAG @
         BEGIN SB> @ 7 S8, 'SIMPLE @ NESTED IF DROP ELSE SB> ! THEN  PAST-BLANKS P@ 2C = WHILE P+ PAST-BLANKS REPEAT   \ not(:hover) is true
         K-TAG ! K-CLASS ! K-ID ! PAST-CLOSE -1 EXIT THEN
+      2DUP S" nth-last-child1 nth-of-type2 nth-last-of-type3" MAPPED IF 9 S8, S8, NTH 40 WEIGHT# +! 2DROP PAST-CLOSE -1 EXIT THEN
       S" nth-child6 is1 where0 -webkit-any1" MAPPED 0= IF 0 EXIT THEN
       DUP 6 = IF DROP 6 S8, NTH 40 WEIGHT# +! ELSE ANY-OF 0= IF 0 EXIT THEN THEN PAST-CLOSE -1 EXIT THEN
+  2DUP S" first-of-type2 last-of-type3 only-of-type4" MAPPED IF ROT ROT 2DROP  40 WEIGHT# +!
+    DUP 4 = IF DROP 2 0 1 OF-TYPE 3 THEN 0 1 OF-TYPE -1 EXIT THEN
   S" link1 any-link1 root2 first-child3 last-child4 only-child5 empty6 checked7 disabled8 enabled9 focusA focus-visibleA" MAPPED DUP IF SWAP 5 S8, S8, 40 WEIGHT# +! THEN ;
 : SIMPLE   ( -- f ) \ false if we do not know it
   SB> @ SBUF - 500 > IF 0 EXIT THEN  P@
@@ -270,13 +275,17 @@ VARIABLE BY-PLACE                  \ the deepest node for which it counted where
   DUP 6 = IF DROP DUP NEXT-OF 1- = EXIT THEN  DUP 7 = IF DROP CHECKED? EXIT THEN  DUP A = IF DROP S" =f" HAS-ATTR? EXIT THEN
   >R S" disabled" HAS-ATTR? R> 9 = XOR ;
 : ATTR-FITS? ( sel n -- f ) OVER 1+ COUNT ATTR-OF IF ROT VALUE-FITS? ELSE DROP 0 THEN ;
-VARIABLE M-REC   VARIABLE M-DEPTH
+VARIABLE M-REC   VARIABLE M-DEPTH   VARIABLE ITS-KIND?
+: PLACE-BY ( how -- i ) \ see 9 at the top
+  DUP 2 AND ITS-KIND? !  M-REC @ @ M-DEPTH @ 1- REC  ROT 1 AND IF 4 + @ ELSE @ 1+ SWAP 1+ THEN  0 >R                ( from to ; i )
+  BEGIN 2DUP < WHILE OVER TAG-OF 3 > IF ITS-KIND? @ IF OVER TAG-HASH M-REC @ 8 + @ = ELSE -1 THEN R> SWAP - >R THEN SWAP NEXT-OF SWAP REPEAT 2DROP R> ;
 : ONE-FITS? ( sel op -- sel' f )
   DUP 1 = IF DROP DUP @ M-REC @ 8 + @ = SWAP 4 + SWAP EXIT THEN  DUP 2 = IF DROP DUP @ M-REC @ C + @ = SWAP 4 + SWAP EXIT THEN
   DUP 3 = IF DROP DUP @ M-REC @ HAS-CLASS? SWAP 4 + SWAP EXIT THEN
   DUP 4 = IF DROP DUP M-REC @ @ ATTR-FITS? SWAP 1+ COUNT + COUNT + SWAP EXIT THEN
   DUP 5 = IF DROP COUNT M-REC @ M-DEPTH @ ROT PSEUDO? EXIT THEN
   DUP 6 = IF DROP >R M-DEPTH @ PLACED M-REC @ 18 + @ R@ @ R@ 4 + @ NTH? R> 8 + SWAP EXIT THEN
+  DUP 9 = IF DROP M-DEPTH @ PLACED COUNT PLACE-BY SWAP >R R@ @ R@ 4 + @ NTH? R> 8 + SWAP EXIT THEN
   DUP 8 = IF DROP 0 SWAP BEGIN COUNT WHILE                                         ( any? sel )
       -1 SWAP BEGIN COUNT DUP WHILE RECURSE ROT AND SWAP REPEAT DROP  ROT ROT OR SWAP REPEAT SWAP EXIT THEN
   DROP COUNT RECURSE 0= ;

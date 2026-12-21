@@ -12,7 +12,7 @@ const hex = n => '0' + n.toString(16).toUpperCase(), src = f => fs.readFileSync(
 const CPU = {
   js: { files: 'core boot js lang web-os/host text font web-os/screen console web-os/ticks web-os/tasks room source web-os/disk', data: 0x4000000, asm: 'jsjs', ops: 1, paint: ['canvasjs', 'canvaspl'] },
   x86: { files: 'core boot x86 lang text font pc console guard tasks room stitch86 stitch', data: 0x7000000, asm: 'js86', ops: 1, paint: ['canvas86', 'canvaspl'], qemu: ['qemu-system-i386', '-m', '256'] },
-  arm: { files: 'core boot arm64 lang virt text font console trap tasks room stitch64 stitch', data: 0x4C000000, asm: 'js64', paint: ['paint64', 'canvas64'], qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] } };
+  arm: { files: 'core boot arm64 lang virt text font console trap room tasks stitch64 stitch', data: 0x4C000000, asm: 'js64', paint: ['paint64', 'canvas64'], qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] } };
 const PRE = `HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;
 : INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;
 NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;

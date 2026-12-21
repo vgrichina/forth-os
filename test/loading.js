@@ -57,6 +57,8 @@ async function onPhone() {
     await line(`: IT ( a u n -- x ) OF EXECUTE ;   S" NET-ON" 0 IT .   1 S" CLOCKS" 0 IT !`);
     const tls = async () => (await line('S" TLS" 0 IT @ .')).match(/(\S+)\s+ok/)?.[1];
     for (const [w, what] of [[': DEEP RECURSE 1 DROP ;', 'return'], [': DEEP BEGIN 1 AGAIN ;', 'data']]) { await line(w); const h = await line(`' DEEP S" deep" RUN-TASK DROP`); say(/Stack overflow[^]*Task deep ended: -1/.test(h), 'a missing page ends a task with a full', what, 'stack'); }
+    // a fast computer has a page laid out before we have moved a finger: each PAUSE can take 0.1 ms longer
+    const quick = await word("'PAUSE @ U."); await line(`: SLOWER ${quick} ?DUP IF EXECUTE THEN  TICKS BEGIN TICKS OVER - HZ 2710 / > UNTIL DROP ;`); const slower = await word("' SLOWER U."), slow = on => line((on ? slower : quick) + " 'PAUSE !");
     await open(); say(await close(), 'opened and closed'); await open(); const deep = await word(DEEP); say(true, 'the browser is open', deep);
 
     // a picture that does not end
@@ -82,15 +84,15 @@ async function onPhone() {
     forget(); hold = ''; await to('/pics?again'); say(await paper(PICS), 'and the next page comes'); await gap('that page');
     // a page that takes long to lay out: the old one stays meanwhile, whole
     const laying = ms => until(async () => await num('TWIN @ .') === 2, ms || 30000), state = () => word('PAGE-H U. #NODES @ U. LISTS @ U. WEB> @ U. VIEW-Y @ U. PAINT-END @ U.');
-    hold = ''; await to('/two'); await paper(TWO); await sleep(300); await drag(1200, 500); await gap('before'); const s1 = await state();
+    hold = ''; await to('/two'); await paper(TWO); await sleep(300); await drag(1200, 500); await gap('before'); let s1 = await state(); await slow(true);
     await to('/long'); say(await laying(), 'a long page is being laid out'); const y5 = await num('VIEW-Y @ U.'); await drag(500, 700); const y6 = await num('VIEW-Y @ U.');
-    say(y6 < y5 && glass(1070, 1500) === TWO && await num('TWIN @ .') === 2, 'and the old page moves meanwhile', y5, y6); say(await paper(LONG, 60000), 'the long one is there', await word('#NODES @ U.')); { const ms = await gap('while a long page is laid out'); say(ms < 60, 'a finger never waits long for it', ms.toFixed(1), 'ms'); }
+    say(y6 < y5 && glass(1070, 1500) === TWO && await num('TWIN @ .') === 2, 'and the old page moves meanwhile', y5, y6); say(await paper(LONG, 60000), 'the long one is there', await word('#NODES @ U.')); await slow(false); await to('/two'); await paper(TWO); await gap('back'); s1 = await state(); await to('/long'); await paper(LONG, 60000); { const ms = await gap('while a long page is laid out'); say(ms < 60, 'a finger never waits long for it', ms.toFixed(1), 'ms'); }
     await tap(...BACK); await paper(TWO); await sleep(300); await line(`${s1.split(' ')[4]} VIEW-Y !`); say(await state() === s1, 'Back from it: the page before is as it was', s1, await state());
-    await to('/long'); await laying(); await sleep(150); t = Date.now(); await tap(...BACK); await until(async () => await num('OPENING? @ .') === 0, 9000); say(glass(1070, 1500) === TWO && await state() === s1, 'Back while it is laid out: the old page stays, after', Date.now() - t - 100, 'ms', await state());
-    await to('/long'); await laying(); await sleep(250); await drag(1200, 500); await line('0 VIEW-Y !'); await sleep(100); await tap(300, 25); say(await paper(PICS), 'a tap on a link of the old page meanwhile'); await tap(...BACK); await paper(TWO);
+    await slow(true); await to('/long'); await laying(); await sleep(150); t = Date.now(); await tap(...BACK); await until(async () => await num('OPENING? @ .') === 0, 9000); say(glass(1070, 1500) === TWO && await state() === s1, 'Back while it is laid out: the old page stays, after', Date.now() - t - 100, 'ms', await state());
+    await to('/long'); await laying(); await sleep(250); await drag(1200, 500); await line('0 VIEW-Y !'); await sleep(100); await tap(300, 25); say(await paper(PICS), 'a tap on a link of the old page meanwhile'); await tap(...BACK); await paper(TWO); await slow(false);
     await to('/long'); await paper(LONG, 60000); await gap('once more'); const n1 = await word('#NODES @ U.'); await line('1000 VIEW-Y ! 1 ZOOM-BY'); await drag(1200, 1000); say(await until(async () => await num('ZOOM @ U.') === 4, 30000), 'a long page is zoomed', await num('SCALE @ U.')); await gap('while it was laid out for that'); say(await word('#NODES @ U.') === n1, 'it is the same tree'); say(await word(DEEP) === deep, 'the stacks are as deep as before');
-    await line('-1 ZOOM-BY'); await sleep(50); await tap(...BACK); say(await paper(TWO), 'Back while it is zoomed'); say(await word(DEEP) === deep, 'the stacks are as deep as before');
-    await to('/long'); await laying(); await sleep(100); say(await close(), 'Close while a long page is laid out, after', times.at(-1)[1], 'ms'); await open(); await to('/two'); await paper(TWO);
+    await slow(true); await line('-1 ZOOM-BY'); await sleep(50); await tap(...BACK); say(await paper(TWO), 'Back while it is zoomed'); say(await word(DEEP) === deep, 'the stacks are as deep as before');
+    await to('/long'); await laying(); await sleep(100); say(await close(), 'Close while a long page is laid out, after', times.at(-1)[1], 'ms'); await slow(false); await open(); await to('/two'); await paper(TWO);
     hold = '/two'; await to('/two'); await waits('/two'); t = Date.now(); say(await close(), 'Close while a page loads, after', times.at(-1)[1], 'ms'); say(await tls() === '0', 'TLS is off');
     await until(async () => { await sleep(20); return closed === links; }, 5000); say(closed === links, 'and every connection closed', links, closed);
 

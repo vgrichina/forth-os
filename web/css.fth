@@ -1,6 +1,6 @@
 \ css.fth: style sheets, and the style of each node, see ../BROWSER.md. Needs html.fth; layout.fth comes next.
 \   STYLES makes them for the tree of PARSE: n STYLE-OF is a number, shared by all nodes that look the same
-\ Known: names, *, .class, #id, [attribute], :not() :nth-child() :first-child and a few more, blank > + ~ between them,
+\ Known: names, *, .class, #id, [attribute], :not() :nth-child() :first-child :nth-last-of-type() and more, blank > + ~ between them,
 \ lists, specificity, !important, @media with widths, var(), simple calc(). What is unknown is skipped, as the standard says.
 HEX
 -1 OF-PAGE !
