@@ -77,8 +77,9 @@ VARIABLE FROM   VARIABLE TO   VARIABLE IP   VARIABLE FRAME
 : LABEL   ( a -- label ) FROM @ - LAB @ + ;
 : OPERAND ( -- n ) IP @ @ 4 IP +! ;
 : JUMP,   ( to condition -- ) JUMP  JUMPS> @ !  HERE JUMPS> @ 4 + !  8 JUMPS> +! ;
-: STRING? ( to -- f ) \ a branch just before IP jumps over data, not code
-  IP @ U< 0=  IP @ LABEL @ 0= AND ;
+: STRING? ( to -- f ) \ a branch just before IP jumps over data, not code: there comes LIT with the address of that data
+  DUP IP @ U< OVER TO @ U< 0= OR IF DROP 0 EXIT THEN
+  DUP @ 1 =  SWAP 4 + @ IP @ = AND  IP @ LABEL @ 0= AND ;
 : SCAN    \ find the labels
   BEGIN IP @ TO @ U< WHILE
     OPERAND  DUP 1 = IF 4 IP +! THEN
