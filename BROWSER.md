@@ -218,6 +218,11 @@ A page from the network gets nothing from `http://disk` or this machine, one tha
 Not there: modules, workers, WebSocket, shadow DOM, animations, selections, `document.write` after the page has come, cookies, storage that outlives the page,
 more than one finger.
 
+Tests: `node test/dom.js [js|arm|x86] [page ..]` runs small pages of `test/dom/pages.js` in an emulator, with a network of its own
+(`test/dom/server.js`, `test/dom/net.fth`), and compares what they log and the tree at the end with what headless Chrome gave
+(`test/dom/chrome.json`, made by `test/dom/chrome.js`); `test/dom/hostile.js` has pages that loop, flood, nest, and leave while
+they work. What differs for a known reason is in `test/dom/known.json`. `HAND='words'` runs words of your own in place of the pages.
+
 ## Data
 
 As first planned; built are: styles of 84 bytes, hex, rules of 14 and their settings, gone after LAYOUT, and one list of records of 14 bytes for boxes,
