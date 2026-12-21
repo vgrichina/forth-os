@@ -69,7 +69,8 @@ const HELP = `400 CONSTANT ROOM#   ROOM# 4 * BUFFER H#   ROOM# 4 * BUFFER L#   4
 : K. ." K" SWAP DUP U. OVER U. F AND 4 = IF WG-ANSWER SWAP TYPE ." |" ELSE 0 BEGIN 2DUP > WHILE DUP 2 LSHIFT WG-ANSWER + @ U. 1+ REPEAT 2DROP THEN ;
 : HANDLE. ." H" U. ;   : ERR. ." E" WG-GETERROR U. CR ;
 VARIABLE MOST   VARIABLE FAR#
-: SAME-PIXELS ( a a' n -- ) 0 MOST ! 0 FAR# ! FOR 0 4 FOR 2 PICK R@ + 1- C@ 2 PICK R@ + 1- C@ - ABS MAX NEXT  DUP MOST @ MAX MOST !  3 > IF 1 FAR# +! THEN 4 + SWAP 4 + SWAP NEXT 2DROP ." D" FAR# @ U. MOST @ U. ;
+VARIABLE ONE'   VARIABLE TWO'   : APART ( i -- n ) DUP ONE' @ + C@ SWAP TWO' @ + C@ - ABS ;
+: SAME-PIXELS ( a a' n -- ) 0 MOST ! 0 FAR# ! ROT ONE' ! SWAP TWO' ! FOR 0 4 FOR R@ 1- APART MAX NEXT  DUP MOST @ MAX MOST !  3 > IF 1 FAR# +! THEN 4 ONE' +! 4 TWO' +! NEXT ." D" FAR# @ U. MOST @ U. ;
 VARIABLE C'
 : FRESH' ( flags -- ) C' @ ?DUP IF WG-GONE THEN 40 40 ROT WG-NEW DUP C' ! 0= IF ." NO CONTEXT " THEN ;
 `;
@@ -78,7 +79,7 @@ const WATCH = `: IN-USE ( physical bytes -- ) SWAP PHYS WIDE-ROOM -  DUP WIDE-RO
   DUP ROT + 1- C RSHIFT SWAP C RSHIFT  2DUP < IF 2DROP EXIT THEN  BEGIN DUP PAGE-MAP + C@ 0= IF ." FREED " U. DROP EXIT THEN 2DUP = 0= WHILE 1+ REPEAT 2DROP ;
 VARIABLE R>'   : CELL ( i -- n ) R>' @ + 2 LSHIFT RING + @ ;
 : SEEN-ONE ( header n -- )              \\ the cells behind it are CELL 0 ..
-  OVER 1E RSHIFT 3 = IF  OVER 8 RSHIFT FF AND DUP 38 = IF DROP ." DREW " 2 CELL U. DUP 6 = IF 4 CELL 5 CELL IN-USE THEN ELSE
+  OVER 1E RSHIFT 3 = IF  OVER 8 RSHIFT FF AND DUP 38 = IF DROP ." WENT " 2 CELL U. DUP 6 = IF 4 CELL 5 CELL IN-USE THEN ELSE
       30 = IF 0 CELL 100000 AND 0= 0= 1 CELL 3 AND 1 = AND 0 CELL 12 RSHIFT F AND 4 = AND IF 2 BEGIN 2DUP > WHILE DUP 4 + CELL OVER 2 + CELL 9 RSHIFT 1 MAX IN-USE 8 + REPEAT DROP THEN THEN THEN
   ELSE OVER 7FFF AND DUP 220A = IF DROP 0 BEGIN 2DUP > WHILE DUP 1+ CELL OVER 2 + CELL ?DUP IF IN-USE ELSE DROP THEN 4 + REPEAT DROP ELSE 20A6 = IF 0 CELL 1 IN-USE THEN THEN THEN 2DROP ;
 : WATCH ( -- ) 0 R>' !  BEGIN R>' @ RING> @ < WHILE 0 CELL DUP 10 RSHIFT 3FFF AND 1+  1 R>' +!  DUP >R SEEN-ONE R> R>' +! REPEAT 0 RING> ! ;
@@ -130,7 +131,7 @@ async function onWeb(text, bytes) {
   await chrome(async ask => {
     await ask(`window.vmText = ${JSON.stringify(fs.readFileSync('vm/js.js', 'utf8'))}; window.un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)); window.image = un64('${image}'); window.parts = []; 1`);
     for (let i = 0; i < bytes.length; i += 3 << 18) await ask(`parts.push(un64('${bytes.subarray(i, i + (3 << 18)).toString('base64')}')); 1`);
-    await ask(`(() => { const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } window.out = ''; window.over = 0;
+    await ask(`(() => { const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } document.body.append(document.createElement('canvas'), document.createElement('pre')); window.out = ''; window.over = 0;
       window.process = { argv: [0, 0, 0, 1], stdin: { on() { return this; } }, stdout: { write: s => { out += s; } }, exit: () => { over = 1; }, getBuiltinModule: () => ({ readFileSync: () => all }) };
       window.mem = new SharedArrayBuffer(256 << 20); new Uint8Array(mem).set(image); const w = new Worker(URL.createObjectURL(new Blob([vmText]))); w.onerror = e => { out += 'ERROR ' + e.message; over = 1; };
       w.onmessage = e => { try { (0, eval)(e.data); } catch (x) { out += 'main: ' + x.message; } }; w.postMessage([mem]); })()`);
@@ -150,16 +151,17 @@ async function main() {
   const tests = list.filter(t => !only || t.name.includes(only)), data = new Data; let names, bad = 0; const fail = (...a) => { bad++; console.log('WRONG', ...a); };
   await chrome(async ask => { await ask(PAGE); names = await ask('names()'); if (!phone && !web && (!only || only === 'hostile')) for (let i = 0; i < 12; i++) tests.push({ name: `hostile ${i}`, more: {}, play: hostile(names, 77 + i, 400) }); for (const t of tests) if (!t.play) t.want = await ask(`play(${JSON.stringify(t.source)}, ${JSON.stringify(t.more)}, ${JSON.stringify(t.attrs ?? {})})`); });
   const text = tests.filter(t => phone ? t.picture : true).map(t => { t.lines = record(names, t, data, t.want, phone || web); return `${hex(t.flags ?? 0x33)} FRESH' ." TEST ${t.name} " CR\n` + t.lines.join('\n'); }).join('\n');
-  if (mode === 'phone') { fs.writeFileSync(D + '/calls.fth', text + '\n." ENDED "\n'); fs.writeFileSync(D + '/help.fth', 'HEX\n' + HELP); fs.writeFileSync(D + '/data.bin', data.all); return console.log(`${text.length} bytes of calls, ${data.at} of data`); }
+  if (mode === 'phone') { fs.writeFileSync(D + '/calls.fth', text + '\n." ENDED "\n'); fs.writeFileSync(D + '/help.fth', 'HEX\n' + HELP + ': ERR. PET ERR. ;\n'); for (let i = 0; i * 0x20000 < data.at; i++) fs.writeFileSync(`${D}/data${i}.bin`, data.all.subarray(i * 0x20000, i * 0x20000 + 0x20000));     // small pieces: the watchdog bites after 8 s
+     return console.log(`${text.length} bytes of calls, ${data.at} of data`); }
   const said = phone ? '' : data.add(Buffer.from(text, 'latin1')) + hex(text.length) + ' EVALUATE';
-  const out = phone ? fs.readFileSync(mode.slice(6), 'latin1') : web ? await onWeb(HELP + '6000000 CONSTANT PIX  0 0 WG-OPEN 0= IF ." NOT OPEN " BYE THEN\n' + said + '\n." ENDED " .S BYE', data.all) : await run('arm', 'webgl', ['test/gpulist.fth', 'web/glsl64.fth', 'web/glslpre.fth', 'web/glsl.fth', 'web/glsla4.fth', 'web/glslgpu.fth', 'web/webgl.fth'], HELP + WATCH + '1800000 CONSTANT PIX  2000000 1800000 WG-OPEN 0= IF ." NOT OPEN " THEN\n' + said + '\nWAY-BACK ." ENDED " .S BYE', data.all, 60000);
+  const out = phone ? fs.readFileSync(mode.slice(6), 'latin1') : web ? await onWeb(HELP + '6000000 CONSTANT PIX  0 0 WG-OPEN 0= IF ." NOT OPEN " CR BYE THEN\n' + said + '\n." ENDED " .S CR BYE', data.all) : await run('arm', 'webgl', ['test/gpulist.fth', 'web/glsl64.fth', 'web/glslpre.fth', 'web/glsl.fth', 'web/glsla4.fth', 'web/glslgpu.fth', 'web/webgl.fth'], HELP + WATCH + '1800000 CONSTANT PIX  2000000 1800000 WG-OPEN 0= IF ." NOT OPEN " THEN\n' + said + '\nWAY-BACK ." ENDED " .S BYE', data.all, 60000);
   fs.writeFileSync(D + '/seen.json', JSON.stringify(tests.map(t => [t.name, t.lines, t.want])));
   const parts = out.split('TEST ').slice(1); let calls = 0, refused = 0;
   for (const t of tests.filter(t => t.lines)) { const p = parts.find(p => p.startsWith(t.name + ' ')); if (!p) { fail(t.name, 'did not run'); continue; }
     const lines = p.split('@').slice(1).map(s => (s.match(/^[^]*?E[0-9A-F]+ *(?=\n)/)?.[0] ?? s.split('\n')[0]).replace(/\n/g, ' ')), handles = new Map; let wrong = 0, seen = '';
     t.lines.forEach((l, i) => { const w = t.want?.[i]; if (/OUTSIDE|FREED/.test(lines[i]) && wrong++ < 6) fail(t.name, l.slice(5, 150), 'shows the GPU', lines[i]); if (lines[i] == null) { if (!wrong++) fail(t.name, 'ended at', l, p.slice(-300)); return; } calls++; if (!w) return;
       const o = parse(lines[i], handles); let r = o.r; if (/LOG S\./.test(l)) r = +!!r; if (/GETPARAMETER/.test(l) && typeof r === 'string' || /READPIXELS|LOCATION DUP/.test(l)) r = w[0]; if (/EXTENSION/.test(l)) r = r ? 'there' : null; if (/KEEP OUT/.test(l)) return;
-      const n = l.match(/ (\w+) (?:140\d \w+ )?(\w+) WG-DRAW/); if (!phone && !web && t.picture && n && !/^0+$/.test(n[1]) && n[2] !== '0' && !w[1] && !o.e && !/viewport/.test(t.name) && !lines[i].includes(`DREW ${n[1]} `) && wrong++ < 6) fail(t.name, `call ${i}:`, l.slice(5, 150), 'drew nothing');
+      const n = l.match(/ (\w+) (?:140\d \w+ )?(\w+) WG-DRAW/); if (!phone && !web && t.picture && n && !/^0+$/.test(n[1]) && n[2] !== '0' && !w[1] && !o.e && !/viewport/.test(t.name) && !lines[i].includes(`WENT ${n[1]} `) && wrong++ < 6) fail(t.name, `call ${i}:`, l.slice(5, 150), 'drew nothing');
       if (o.d) { seen = `${o.d[0]} pixels more than 3 away, at most ${o.d[1]}`; if (o.d[0] * 1000 > (t.more.loose ?? t.loose ?? 5) * 4096) { wrong++; fail(t.name, seen); } }
       if ((!alike(r, w[0]) || o.e !== w[1]) && (KNOWN.some(k => k.test(l)) || /WG-DRAW/.test(l) && o.e === 0x502 && w[1] === 0 && /drawing wrongly|instances/.test(t.name) && ++refused ? 0 : wrong++ < 6)) fail(t.name, `call ${i}:`, l.slice(5, 150), 'gives', JSON.stringify(r)?.slice(0, 90), hex(o.e), 'and Chrome', JSON.stringify(w[0])?.slice(0, 90), hex(w[1])); });
     if (!wrong && seen) console.log(t.name + ':', seen); }
