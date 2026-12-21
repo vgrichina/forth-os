@@ -47,10 +47,12 @@ CODE SECURE-CALL 2A1603E0 28C10AE1 B84046E3 B84046E4 2A1F03E5 2A1F03E6 D4000003 
 
 \ --- the GPU's view of memory ---
 \ The same addresses as ours: only the 6 MB framebuffer (3400000..39FFFFF),
-\ the 1 MB GPU scratch/tables (3B00000..3BFFFFF), and the 64 MB at 10000000.
+\ the 1 MB GPU scratch (3B00000..3BFFFFF) but for its last 20 KB, the 64 MB at 10000000, and WIDE-ROOM.
+\ Those 20 KB are these tables themselves: the GPU cannot reach them, so nothing it runs can give it more.
 \ 3A00000..3AFFFFF (eMMC DMA, USB DMA, Wi-Fi RAM, ADSP MDT) is UNMAPPED from GPU SMMU.
 FDB10000 PHYS CONSTANT SMMU
-3BFC000 PHYS CONSTANT GPU-PAGES
+3BFC000 PHYS CONSTANT GPU-PAGES     \ a cell for each megabyte; 1000 before it for megabyte 3B, a cell for each 1000
+2A000000 PHYS CONSTANT WIDE-ROOM   4000000 CONSTANT WIDE-ROOM#      \ for the textures and buffers of webgl.fth
 : SMMU!     ( n offset -- ) SMMU + ! ;
 : VIEW      ( first n -- ) \ megabytes
   FOR DUP R@ 1- + DUP 14 LSHIFT 30C02 OR SWAP 4 * GPU-PAGES + ! NEXT DROP ;
@@ -64,8 +66,10 @@ CREATE SMMU-SETUP   \ the buffers' sizes, from the device tree
   0 8028 , ,  0 8034 , ,  70000000 8004 , ,
 HERE SMMU-SETUP - 8 / CONSTANT #SMMU-SETUP
 : SMMU-CLEAN? ( -- f ) SMMU 87F4 + @ 1 AND 0= ;
+: VIEW-3B   ( -- ) \ C32: a small page, as 30C02 is a section
+  FB FOR R@ 1- DUP C LSHIFT 3B00C32 OR SWAP 4 * GPU-PAGES 1000 - + ! NEXT  GPU-PAGES 1000 - ORIGIN + 1 OR  3B 4 * GPU-PAGES + ! ;
 : GPU-VIEW  ( -- ok? )
-  GPU-PAGES 4000 ERASE  34 6 VIEW  3B 1 VIEW  100 40 VIEW DSB
+  GPU-PAGES 1000 - 5000 ERASE  34 6 VIEW  VIEW-3B  100 40 VIEW  WIDE-ROOM ORIGIN + 14 RSHIFT 40 VIEW DSB
   SMMU-SETUP #SMMU-SETUP FOR DUP 4 + @ OVER @ SMMU! 8 + NEXT DROP
   GPU-PAGES ORIGIN + 8020 SMMU!  DSB
   0 8610 SMMU!  0 87F0 SMMU!  ['] SMMU-CLEAN? RPM-WAIT  1043 8000 SMMU! DSB ;
@@ -124,7 +128,7 @@ VARIABLE MICRO                     \ the register that takes it
 CREATE GPU-HELLO                   \ what the microcode wants to know first
   3F7 , 0 , 0 , 0 , 80 , 100 , 180 , 6600 , 150 , 14E , 154 , 1 , 0 , 0 , 20000000 , 0 , 0 ,
 : GPU-START ( -- ok? )
-  709 11800000 14 BLOCKS DSB  1 MS       \ we see all but the pictures and the depth buffer, not cached
+  709 11800000 14 BLOCKS  709 WIDE-ROOM ORIGIN + 20 BLOCKS DSB  1 MS       \ we see all but the pictures and the depth buffer, not cached
   MICROCODE GPU-VIEW AND 0= IF 0 EXIT THEN
   1 22 GPU! 22 GPU@ DROP 0 22 GPU!  1 MS
   778000 98 GPU!  ['] SHADERS-ON? RPM-WAIT 0= IF 0 EXIT THEN
@@ -373,12 +377,12 @@ VARIABLE VIEW-X  VARIABLE VIEW-Y  VARIABLE VIEW-W  VARIABLE VIEW-H  VARIABLE NEA
   6 38 GPU-CMD 804 >GPU 1 >GPU DUP >GPU 0 >GPU SWAP GPU-AT 4 * >GPU ;
 VARIABLE DEEP   VARIABLE HOLED
 CREATE DEPTH-MODES 0 , 80000036 , 80000032 ,       \ what is not farther; write too
-CREATE BLEND-MODES 0 , 7060706 , 4000400 , 1010101 , \ by alpha, multiply, add
+CREATE BLEND-MODES 0 , 7060706 , 4000400 , 1010101 , 7010701 , \ by alpha, multiply, add, by alpha if the colors are times it
 : TELL-DEPTH ( -- ) DEEP @ 4 * DEPTH-MODES + @ HOLED @ IF 10000 OR THEN 2101 GPU-SAY ;
 : DEPTH     ( mode -- ) DEEP ! TELL-DEPTH ;        \ 0: off, 1: test and write, 2: test
 : HOLES     ( f -- )                 \ leave out what has an alpha below 80
   DUP HOLED ! IF D80 4 ELSE E00 0 THEN 2073 GPU-SAY 20F8 GPU-SAY TELL-DEPTH ;
-: BLEND     ( mode -- )              \ 0: no, 1: by alpha, 2: multiply, 3: add
+: BLEND     ( mode -- )              \ 0: no, 1: by alpha, 2: multiply, 3: add, 4: by alpha, premultiplied
   DUP 4 * BLEND-MODES + @ 20A8 GPU-SAY
   IF F000C38 FFFF0001 ELSE F000C00 FFFF0000 THEN 20F9 GPU-SAY 20A4 GPU-SAY ;
 
@@ -404,7 +408,9 @@ VARIABLE FRONT                       \ which is free
 CREATE WHOLE                         \ two triangles that fill the panel, see CLEAR
   7F008181 , 7F007F81 , 7F00817F ,  7F00817F , 7F007F81 , 7F007F7F ,
 GPU-RAM 9F00 + CONSTANT FILLING
+VARIABLE STRANGER   0 STRANGER !     \ somebody else has drawn in between, with settings and a canvas of his own: webgl.fth
 : CLEAR     ( rrggbb -- )            \ fill all; afterwards it is COLORED and UNTURNED
+  STRANGER @ IF 0 STRANGER !  BROAD @ HIGH @ CANVAS THEN
   >R R@ FF AND 10 LSHIFT  R@ FF00 AND OR  R> 10 RSHIFT FF AND OR FF000000 OR
   6 FOR R@ 1- 4 * WHOLE + @  R@ 1- C * FILLING + 2DUP ! NIP OVER SWAP 4 + ! NEXT DROP
   0 E8A GPU-SAY 12 E8B GPU-SAY         \ images and corners may have changed
@@ -413,7 +419,9 @@ GPU-RAM 9F00 + CONSTANT FILLING
   0 DEPTH  0 3F800000 DEPTHS  -1 TINT  0 0 BROAD @ HIGH @ WINDOW ;
 \ So a picture is: CLEAR; MATRIX, COLORED or TEXTURE, TRIANGLES, as often as needed; then
 \ NEXT-SHOWN. All inside a word that OWN runs, after GPU-OPEN.
+VARIABLE OPENED#   0 OPENED# !       \ how often: what was in its memory then is no more
 : GPU-OPEN  ( -- ok? )               \ also after a hang
+  1 OPENED# +!  0 STRANGER !
   GPU-POWER IF GPU-START ELSE 0 THEN 0= IF 0 EXIT THEN
   ARENA ARENA> !  FRESH-AT FRESH> !  SHADERS!  0 FRONT !  PICTURES ONTO !  CC0 PITCH !  19 PIXELS !
   438 780 CANVAS  -1 ;

@@ -3,27 +3,34 @@
 \   GLSL-READY   ( p -- ok? )       puts the code of both shaders where the GPU sees it, once. 0: GLSL-LOG says why
 \   GLSL-SOURCE  ( a bytes stride n type k -- )  attribute k: n numbers at a, stride bytes to those of the next vertex;
 \                                   type as in WebGL, 1400 to 1403 and 1406, +10000: normalized
-\   GLSL-IMAGE   ( image unit -- )  a picture made by IMAGE for a texture unit; 0: black
+\   GLSL-EVERY   ( n k -- )         after it: attribute k goes on only every n instances
+\   GLSL-IMAGE   ( image unit -- )  a picture made by IMAGE for a texture unit; 0: black. unit + 10: for samplerCube
 \   GLSL-DRAW    ( mode first n p -- ok? )  mode as in WebGL; into the canvas of gpu.fth, row 0 is the lowest. 0: an attribute
 \                                   has too few bytes for so many vertices, and nothing is drawn
+\   For webgl.fth: GLSL-CHOOSE GLSL-ENOUGH? GLSL-CODE GLSL-INPUTS GLSL-GO, the parts of GLSL-DRAW
 \   GLSL-ALONE   ( -- )             when all is loaded: hides the words that are for these files only
 \ What a shader can reach: the SMMU shows the GPU only what GPU-VIEW of gpu.fth maps; code of ours has no loads or stores,
 \ constants and registers are on the chip, and vertices are read from the bytes that GLSL-SOURCE got.
 \ Registers are those of Mesa's fd4_program.c and fd4_emit.c (MIT license), a4xx.xml has their fields.
 HEX  NATIVE-ON
-100 BUFFER SOURCES'  : SOURCE' ( k -- a ) 4 LSHIFT SOURCES' + ;          \ address, bytes, bytes to the next, bytes that it reads and format
-40 BUFFER BOUND      : SEEN.   ( unit -- a ) 2 LSHIFT BOUND + ;
-VARIABLE NO-SOURCE   VARIABLE NO-IMAGE
+100 BUFFER SOURCES'  : SOURCE' ( k -- a ) 4 LSHIFT SOURCES' + ;          \ address, bytes, bytes to the next, bytes that it reads, format, instances << 10
+80 BUFFER BOUND      : SEEN.   ( unit -- a ) 2 LSHIFT BOUND + ;
+VARIABLE NO-SOURCE   28 BUFFER NO-IMAGE   28 BUFFER NO-CUBE
+VARIABLE 'GPU-ROOM   ' ROOM-FOR 'GPU-ROOM !      \ who gives memory that the GPU sees ( bytes -- a | 0 )
+: GPU-MEMORY ( bytes -- a ) 'GPU-ROOM @ EXECUTE DUP 0= IF S" the GPU has no room" OOPS THEN ;
+VARIABLE Y-DOWN   -1 Y-DOWN !        \ is row 0 of the target shown on top? For programs made from then on: gl_PointCoord
 CREATE FORMATS 3001 , 2801 , 1002 , 1402 , 0 , 0 , 104 ,             \ VFMT4_8_SINT .. of one number, bytes; normalized: 4 more a byte
 : FORMAT      ( n type -- x )
   DUP F AND 6 MIN 2 LSHIFT FORMATS + @  DUP 104 = 0= IF OVER 10000 AND IF DUP FF AND A LSHIFT + THEN THEN NIP
   2DUP FF AND * SWAP FF00 AND OR  SWAP 1- 8 LSHIFT + ;
 : GLSL-SOURCE ( a bytes stride n type k -- ) SOURCE' >R  FORMAT  R@ C + !  R@ 8 + !  R@ 4 + !  R> ! ;
+: GLSL-EVERY  ( n k -- ) SOURCE' C + >R  1FF MIN 10 LSHIFT R@ @ FFFF AND OR R> ! ;
 : GLSL-IMAGE  ( image unit -- ) SEEN. ! ;
 : GLSL-GPU    ( -- )                 \ after GPU-OPEN: nothing is bound
-  SOURCES' 100 ERASE  BOUND 40 ERASE
-  10 ROOM-FOR DUP 0= IF S" the GPU has no room" OOPS THEN  DUP NO-SOURCE ! 10 ERASE  3F800000 NO-SOURCE @ C + !
-  1 1 1 0 IMAGE DUP 0= IF S" the GPU has no room" OOPS THEN  DUP NO-IMAGE !  FF000000 SWAP .PIXELS @ ! ;
+  SOURCES' 100 ERASE  BOUND 80 ERASE
+  80 GPU-MEMORY DUP 80 ERASE DUP NO-SOURCE !  3F800000 OVER C + !  40 + FF000000 OVER !
+  NO-IMAGE 28 ERASE  27006880 NO-IMAGE !  8001 NO-IMAGE 4 + !  4000 NO-IMAGE 8 + !  ORIGIN + NO-IMAGE 10 + !  A NO-IMAGE 20 + !  2010 NO-IMAGE 24 + !
+  NO-IMAGE NO-CUBE 28 MOVE  47006880 NO-CUBE !  40000 NO-CUBE C + ! ;                          \ all six sides at one place
 
 \ --- once for a program: its cells 30 and 34 say where the list of registers is, 38 and 3C where the code is ---
 VARIABLE PG   VARIABLE V'   VARIABLE F'   VARIABLE TOTAL   VARIABLE RUNS   VARIABLE RUN>   VARIABLE FAR
@@ -31,7 +38,7 @@ VARIABLE PG   VARIABLE V'   VARIABLE F'   VARIABLE TOTAL   VARIABLE RUNS   VARIA
 : RUN.     ( i -- a ) 3 LSHIFT RUN-LIST + ;
 : REG,     ( n register -- ) KEEP, KEEP, ;                             \ for SAY-ALL
 : UPLOAD   ( m -- a )
-  DUP 4 + @ 80 * DUP ROOM-FOR DUP 0= IF S" the GPU has no room" OOPS THEN
+  DUP 4 + @ 80 * DUP GPU-MEMORY
   SWAP >R SWAP @ OVER R> MOVE ;
 : FROM-VS  ( i -- r )                \ the register that a varying comes from; gl_PointCoord has none
   DUP PG @ 4 + @ 18 + @ < IF 2 LSHIFT PG @ 20 + @ + @ 2 LSHIFT 6C + V' @ + @ ELSE DROP FC THEN DUP FC = IF DROP V' @ 64 + @ THEN ;
@@ -44,7 +51,7 @@ VARIABLE PG   VARIABLE V'   VARIABLE F'   VARIABLE TOTAL   VARIABLE RUNS   VARIA
 : IF-F?    ( flag -- f ) F' @ 1C + @ AND ;                            \ does the pixels' shader want this? see CHIP. in glsla4.fth
 : FED#     ( m -- n ) 0 10 FOR OVER 16C + R@ 1- 2 LSHIFT + @ FC = 0= IF 1+ THEN NEXT NIP ;     \ how many attributes it reads
 : PLACED?  ( i -- n )                \ of 10 varyings, two bits each: the last two of all are x and y in a point
-  0 2 FOR TOTAL @ R@ -  DUP 4 RSHIFT 3 PICK = IF F AND 2*  3 R@ - SWAP LSHIFT OR ELSE DROP THEN NEXT NIP ;
+  0 2 FOR TOTAL @ R@ -  DUP 4 RSHIFT 3 PICK = IF F AND 2*  3 R@ - DUP 2 = Y-DOWN @ 0= AND - SWAP LSHIFT OR ELSE DROP THEN NEXT NIP ;
 : F-UNITS  ( -- n ) F' @ 4 + @ ;     : V-UNITS ( -- n ) V' @ 4 + @ ;   \ of 10 instructions
 : F-ON     ( -- n ) F-UNITS DUP 40 > IF DROP 0 THEN ;                 \ the chip holds 40 of both; 0: it reads them from memory
 : V-ON     ( -- n ) V-UNITS DUP F-ON + 40 > IF DROP 0 THEN ;
@@ -94,11 +101,12 @@ VARIABLE FEEDS   40 BUFFER FEED      \ the attributes that it reads
 : FEED!    ( -- )                    \ the chip wants one at least
   0 FEED !  0 FEEDS !  0 BEGIN DUP FED-REG FC = 0= IF DUP FEEDS @ 2 LSHIFT FEED + !  1 FEEDS +! THEN 1+ DUP 10 = UNTIL DROP  FEEDS @ 1 MAX FEEDS ! ;
 : MORE     ( i bit -- bit | 0 ) SWAP 1+ FEEDS @ < AND ;
+: EVERY    ( source -- n ) C + @ 10 RSHIFT ;     \ instances, or 0
 : FETCH'   ( first i -- )            \ which bytes. A disabled attribute is 0 0 0 1
   DUP 80000 MORE SWAP FEED. SOURCE' >R
-  R@ @ 0= IF F OR >GPU  NO-SOURCE @ GPU-AT  10 >GPU  DROP ELSE
-    R@ C + @ FF AND 1- OR  R@ 8 + @ 7 LSHIFT OR >GPU  R@ 8 + @ *          ( offset )
-    R@ @ OVER + GPU-AT  R@ 4 + @ SWAP - 0 MAX >GPU THEN  R> DROP  1 >GPU ;
+  R@ @ 0= IF F OR >GPU  NO-SOURCE @ GPU-AT  10 >GPU  DROP  1 >GPU ELSE
+    R@ C + @ FF AND 1- OR  R@ 8 + @ 7 LSHIFT OR  R@ EVERY IF 100000 OR THEN >GPU  R@ EVERY IF DROP 0 ELSE R@ 8 + @ * THEN    ( offset )
+    R@ @ OVER + GPU-AT  R@ 4 + @ SWAP - 0 MAX >GPU  R@ EVERY 1 MAX >GPU THEN  R> DROP ;
 : DECODE'  ( i -- )                  \ into which registers
   DUP 40000000 MORE  SWAP FEED. DUP FED-REG DUP FC = IF DROP 0 THEN C LSHIFT  SWAP SOURCE' DUP @ IF C + @ ELSE DROP 410 THEN
   DUP FF00 AND 2 RSHIFT  SWAP FF AND 18 LSHIFT OR OR OR 2000001F OR >GPU ;
@@ -106,8 +114,12 @@ VARIABLE FIRST'
 : FETCH''  ( i -- ) FIRST' @ SWAP FETCH' ;
 : EACH-FEED ( cells register xt -- ) \ xt ( i -- )
   >R SWAP FEEDS @ * SWAP GPU-REGS  0 BEGIN DUP FEEDS @ < WHILE DUP R@ SWAP >R EXECUTE R> 1+ REPEAT DROP R> DROP ;
-: IMAGE'   ( j -- image )            \ of the fragment shader's sampler j
-  2 LSHIFT 24 + F' @ + @ 2 LSHIFT PG @ 1C + @ + @ PG @ UNIFORM-AT @ F>N  DUP 10 U< IF SEEN. @ ELSE DROP 0 THEN ?DUP 0= IF NO-IMAGE @ THEN ;
+: GLSL-UNIT ( j -- unit )            \ of the fragment shader's sampler j; + 10: for a cube; -1: none
+  2 LSHIFT 24 + F' @ + @ DUP 0< SWAP 2 LSHIFT PG @ 1C + @ + @ PG @ UNIFORM-AT @ F>N        ( cube? unit )
+  DUP 10 U< IF SWAP 10 AND + ELSE 2DROP -1 THEN ;
+: CUBE'?   ( j -- f ) 2 LSHIFT 24 + F' @ + @ 0< ;
+: IMAGE'   ( j -- image )
+  DUP GLSL-UNIT DUP 0< IF DROP 0 ELSE SEEN. @ THEN  ?DUP IF NIP ELSE CUBE'? IF NO-CUBE ELSE NO-IMAGE THEN THEN ;
 : TEXTURES' ( -- )
   F' @ 20 + @ DUP 0= IF DROP EXIT THEN
   DUP 1+ -2 AND DUP 2* 2 + 30 GPU-CMD  DUP 16 LSHIFT 100000 OR >GPU 0 >GPU                   ( n pairs )
@@ -118,22 +130,28 @@ CREATE PRIMITIVES                    \ points lines loop strip; triangles strip 
 : HOLDS?   ( n source -- f )         \ has it n vertices?
   >R  R@ @ 0= IF R> 2DROP -1 EXIT THEN  R@ 4 + @ R@ C + @ FF AND - DUP 0< IF R> 2DROP DROP 0 EXIT THEN
   R> 8 + @ DUP IF U/MOD NIP > 0= ELSE 2DROP DROP -1 THEN ;
-: ENOUGH?  ( first n -- f )
-  OVER OVER OR 1000000 U< 0= IF 2DROP 0 EXIT THEN  + 1-
-  -1 FEEDS @ FOR OVER R@ 1- FEED. SOURCE' HOLDS? AND NEXT NIP ;
+: GLSL-ENOUGH? ( first n instances -- f ) \ for indices: 0, the biggest + 1
+  DUP 1000000 U< 0= IF 2DROP DROP 0 EXIT THEN  >R
+  OVER OVER OR 1000000 U< 0= IF R> 2DROP DROP 0 EXIT THEN  + 1-  R> 1-
+  -1 FEEDS @ FOR R@ 1- FEED. SOURCE'  DUP EVERY ?DUP IF 3 PICK SWAP / ELSE 3 PICK THEN SWAP HOLDS? AND NEXT NIP NIP ;
+: GLSL-CHOOSE ( p -- )               \ with it, for all that follows
+  PG !  PG @ @ 24 + @ V' !  PG @ 4 + @ 24 + @ F' !  FEED! ;
+: GLSL-CODE ( -- )                   \ registers and code; the GPU has to be idle, see STILL
+  PG @ 30 + @ PG @ 34 + @ SAY-ALL  PG @ 38 + @ V-ON 220000 22E1 CODE'  PG @ 3C + @ F-ON 320000 22EB CODE' ;
+: GLSL-INPUTS ( first -- )
+  FIRST' !  PG @ 18 + @ V' @ PG @ @ 14 + @ 200000 CONSTANTS'  PG @ 1C + @ F' @ PG @ 4 + @ 14 + @ 300000 CONSTANTS'  TEXTURES'
+  5 2200 GPU-REGS  FEEDS @ DUP 1A LSHIFT OVER 14 LSHIFT OR SWAP 4 * OR A0000 OR >GPU  FCFC0081 >GPU 0 >GPU FC00 >GPU 0 >GPU
+  1 228A ['] DECODE' EACH-FEED  4 220A ['] FETCH'' EACH-FEED ;
+: PRIMITIVE ( mode -- n ) DUP 0= V' @ 68 + @ FC = 0= AND IF DROP 1 ELSE 7 U/MOD DROP 2 LSHIFT PRIMITIVES + @ THEN ;
+: GLSL-GO  ( mode n instances -- ) 3 38 GPU-CMD  ROT PRIMITIVE 80 OR >GPU >GPU >GPU ;
 : GLSL-DRAW ( mode first n p -- ok? )
-  PG !  PG @ @ 24 + @ V' !  PG @ 4 + @ 24 + @ F' !  FEED!  OVER FIRST' !
-  DUP 0= IF 2DROP DROP -1 EXIT THEN  DUP >R ENOUGH? 0= IF R> 2DROP 0 EXIT THEN  R>     ( mode n )
-  GPU-ROOM  STILL  0 E8A GPU-SAY 12 E8B GPU-SAY  PG @ 30 + @ PG @ 34 + @ SAY-ALL
+  GLSL-CHOOSE  DUP 0= IF 2DROP DROP -1 EXIT THEN
+  2DUP 1 GLSL-ENOUGH? 0= IF 2DROP DROP 0 EXIT THEN  SWAP               ( mode n first )
+  GPU-ROOM  STILL  0 E8A GPU-SAY 12 E8B GPU-SAY
   F' @ 64 + @ PIXELS @ 3F AND C LSHIFT OR 22F1 GPU-SAY
   8 IF-F? IF 4 10000 ELSE 0 0 THEN DEEP @ 4 * DEPTH-MODES + @ OR 2101 GPU-SAY 2073 GPU-SAY   \ discard comes before the depth test
-  PG @ 38 + @ V-ON 220000 22E1 CODE'
-  PG @ 3C + @ F-ON 320000 22EB CODE'
-  PG @ 18 + @ V' @ PG @ @ 14 + @ 200000 CONSTANTS'  PG @ 1C + @ F' @ PG @ 4 + @ 14 + @ 300000 CONSTANTS'  TEXTURES'
-  5 2200 GPU-REGS  FEEDS @ DUP 1A LSHIFT OVER 14 LSHIFT OR SWAP 4 * OR A0000 OR >GPU  FCFC0081 >GPU 0 >GPU FC00 >GPU 0 >GPU
-  1 228A ['] DECODE' EACH-FEED  4 220A ['] FETCH'' EACH-FEED
-  3 38 GPU-CMD  SWAP DUP 0= V' @ 68 + @ FC = 0= AND IF DROP 1 ELSE 7 U/MOD DROP 2 LSHIFT PRIMITIVES + @ THEN 80 OR >GPU  1 >GPU  >GPU  -1 ;
-: FOR-ALL? ( entry -- f ) DUP 8 + C@ 7F AND 5 < IF DROP 0 EXIT THEN  9 + DUP S" GLSL-" SAME? SWAP S" UNIFORM-AT" SAME? OR ;
+  GLSL-CODE  GLSL-INPUTS  1 GLSL-GO  -1 ;
+: FOR-ALL? ( entry -- f ) DUP 8 + C@ 7F AND 3 < IF DROP 0 EXIT THEN  9 + DUP S" GLSL-" SAME? OVER S" UNIFORM-AT" SAME? OR SWAP S" WG-" SAME? OR ;
 : GLSL-ALONE ( -- )
   LATEST @ DUP @ BEGIN DUP BEFORE-GLSL = 0= WHILE DUP FOR-ALL? IF DUP ROT ! DUP THEN @ REPEAT SWAP !
   S" SEEN" FIND ?DUP IF 4 + @ EXECUTE -1 SWAP ! THEN ;              \ load.fth's FIND remembers names

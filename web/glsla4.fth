@@ -63,7 +63,7 @@ VARIABLE SHADER'   VARIABLE CHIP   VARIABLE I>   VARIABLE UNIT>   VARIABLE FENCE
 \ --- from operations to instructions ---
 \ What we make, 200 bytes: 0 code 4 its length in 16 instructions 8 registers C constants, of 4 numbers 10 literals
 \ 14 how many 18 instructions 1C flags: 1 textures or derivatives, 2 gl_FragCoord, 4 gl_FrontFacing, 8 discard, 10 gl_PointCoord
-\ 20 how many samplers 24.. their uniforms  64 where the place or color is 68 point size  6C.. varyings, 16C.. attributes; or FC
+\ 20 how many samplers 24.. their uniforms, a cube +80000000  64 where the place or color is 68 point size  6C.. varyings, 16C.. attributes; or FC
 : CHIP.    ( offset -- a ) CHIP @ + ;
 : FLAG     ( n -- ) 1C CHIP. @ OR 1C CHIP. ! ;
 VARIABLE ND   VARIABLE NV   VARIABLE A0-HAS   VARIABLE WAITING   VARIABLE STAGE'
@@ -96,12 +96,14 @@ VARIABLE ND   VARIABLE NV   VARIABLE A0-HAS   VARIABLE WAITING   VARIABLE STAGE'
   4 NEW-REGS DUP HOME!  SWAP  NONE  3                                  ( n to reg lod op )
   R@ 130000 AND DUP 10000 = IF >R 2DROP 3 ARG BARE 4 R> THEN  20000 = IF 2DROP 3 ARG BARE 5 THEN
   16 LSHIFT  NV @ USER. @ 8 LSHIFT OR  R@ 100000 AND 4 RSHIFT OR  A0001000 OR  NONE SWAP EMIT,
-  I> @ 1- INSTR. >R  8 LSHIFT R@ 1C + +!  4 R@ 18 + !  R> R> FFFF AND SAMPLER# 2200000 * 1+ SWAP 14 + ! ;
+  I> @ 1- INSTR. >R  8 LSHIFT R@ 1C + +!  4 R@ 18 + !  R> R> DUP FFFF AND SWAP 100000 AND B LSHIFT OR SAMPLER# 2200000 * 1+ SWAP 14 + ! ;
 : LOOK-UP  ( -- )                    \ a uniform whose number is computed; it was kept in its array
   1 FENCED !  ND @ 4 + @ A0-HAS @ = 0= IF  ND @ 4 + @ A0-HAS !
     HALF0 1 ARG PLAIN NONE NONE 20050000 EMIT,  A0 HALF0 NONE NONE 20110000 EMIT, THEN
   ND @ 10 + @ DUP FFF AND SWAP C RSHIFT 1F AND + INDEXED OR COPY HOME!  0 FENCED ! ;
 : LABEL,   ( loop -- ) 1 FENCED !  NONE NONE NONE NONE 0 EMIT,  I> @ 1- INSTR.  SWAP OVER 14 + !  1001 SWAP 1C + !  0 FENCED !  -1 A0-HAS ! ;
+\ Its form is the one that Mesa ends with, too (ir3.c, resolve_jumps: "br !p0.x, #2; jump" becomes one br p0.x back): the block of LABEL, and
+\ the one after the branch are jump targets, (jp), and p0.x is there 6 instructions before.
 : BACK,    ( -- )                    \ the end of a loop: new values for all PHIs at once, then back
   1 FENCED !  P0 1 ARG IN-REG 20000 NONE 42B50000 EMIT,  ND @ 10 + @ DUP >R
   BEGIN 2 + DUP NODE. @ #PHI = WHILE  DUP NODE. 8 + @ DUP NODE. DUP @ #PHI = SWAP 10 + @ R@ = AND   ( phi b f )
