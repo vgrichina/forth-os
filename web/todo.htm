@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<title>To do</title>
+<meta name=viewport content="width=device-width">
+<style>
+body { font-family: sans-serif; margin: 0; background: #f2f0ea; color: #222 }
+main { max-width: 480px; margin: 0 auto; padding: 12px }
+form { display: flex; gap: 8px }
+input[type=text] { flex: 1; font-size: 18px; padding: 8px; border: 1px solid #999; border-radius: 6px; background: #fff }
+button { font-size: 16px; padding: 8px 12px; border: 0; border-radius: 6px; background: #2060a0; color: #fff }
+ul { list-style: none; margin: 12px 0; padding: 0 }
+li { display: flex; align-items: center; gap: 10px; background: #fff; margin-bottom: 6px; padding: 10px; border-radius: 6px }
+li span { flex: 1; font-size: 17px }
+.done span { color: #888; text-decoration: line-through }
+.box { width: 22px; height: 22px; border: 2px solid #2060a0; border-radius: 4px; text-align: center; line-height: 22px }
+.x { background: #ddd; color: #333 }
+.quiet { background: none; color: #2060a0 }
+.on { text-decoration: underline }
+</style>
+<main>
+<h1>To do</h1>
+<form id=new><input type=text id=what placeholder="What next?"><button>Add</button></form>
+<ul id=list></ul>
+<p><b id=left></b> <button class="quiet on" data-show=all>all</button><button class=quiet data-show=open>open</button><button class=quiet data-show=done>done</button>
+<button class=quiet id=clean>clean up</button>
+<p><a href=start.htm>Start</a>
+</main>
+<script>
+const $ = id => document.getElementById(id), KEY = "todo";
+let things = JSON.parse(localStorage.getItem(KEY) || '[{"text":"Tap a box","done":false},{"text":"Write a line and tap Add","done":false}]'), show = "all";
+const el = (tag, how, ...kids) => { const n = Object.assign(document.createElement(tag), how); n.append(...kids); return n; };
+function draw() {
+  $("list").replaceChildren(...things.filter(t => show === "all" || t.done === (show === "done")).map(t => {
+    const li = el("li", { className: t.done ? "done" : "" }, el("div", { className: "box", textContent: t.done ? "x" : "" }), el("span", { textContent: t.text }), el("button", { className: "x", textContent: "away" }));
+    li.dataset.i = things.indexOf(t); return li; }));
+  const n = things.filter(t => !t.done).length; $("left").textContent = n + (n === 1 ? " thing" : " things") + " to do";
+  document.title = `To do (${n})`; localStorage.setItem(KEY, JSON.stringify(things)); }
+$("list").addEventListener("click", e => { // one listener for all lines
+  const li = e.target.closest("li"); if (!li) return; const i = +li.dataset.i;
+  if (e.target.matches(".x")) things.splice(i, 1); else things[i].done = !things[i].done; draw(); });
+$("new").addEventListener("submit", e => { e.preventDefault(); const s = $("what").value.trim(); if (s) things.push({ text: s, done: false }); $("what").value = ""; draw(); });
+for (const b of document.querySelectorAll("[data-show]")) b.onclick = () => { show = b.dataset.show; for (const o of document.querySelectorAll("[data-show]")) o.classList.toggle("on", o === b); draw(); };
+$("clean").onclick = () => { things = things.filter(t => !t.done); draw(); };
+draw();
+</script>

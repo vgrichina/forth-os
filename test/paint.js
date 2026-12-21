@@ -2,6 +2,7 @@
 // Canvas mode of the browser on three machines: web/letters.fth, web/paint.fth. Run ./build.sh first.
 //   paint.js [js|arm|x86 ..]     without: all, beside each other
 //   SEE=file.ttf paint.js js     also draws with that font; the pictures of all are in build/paint-test
+require('./ends');
 const { spawn, execFileSync } = require('child_process'), fs = require('fs');
 process.chdir(__dirname + '/..');
 const DIR = 'build/paint-test'; fs.mkdirSync(DIR, { recursive: true });
@@ -166,6 +167,8 @@ CREATE RECS 80 40 * ALLOT   CREATE NUMS #ROWS 6 * ALLOT   VARIABLE REC>
 : NTH-LINK ( i -- node | 0 ) 1+ #NODES @ 1- FOR #NODES @ R@ - DUP TAG-OF T a = IF SWAP 1- SWAP OVER 0= IF NIP R> DROP EXIT THEN THEN DROP NEXT DROP 0 ;
 : LINK-AT-XY ( x y -- node | 0 ) ROW / SWAP 64 ZOOM @ * < IF NTH-LINK ELSE DROP 0 THEN ;
 : NO-PICTURES ;  : PICTURE-NEXT 2DROP 0 ;  : GET-MINE ;  : PICTURE-DONE ;  : MAX! DUP @ ROT MAX SWAP ! ;  : SIZES 0 ;  : FOR-BOXES DROP ;  : Y-OF ;  : NODE-AT ;  VARIABLE 'REDRAW      \\ for pictures.fth
+: BESIDE? DROP 0 ;  : TREE-BESIDE ;  : OTHER-BASE ;  : ALONE-NOW ;  : NO-TWIN 0 TWIN ! ;  : SETTLED 0 TWIN ! ;                  \\ for get.fth
+VARIABLE LAYOUTS  VARIABLE D-DIRTY  VARIABLE 'RELAY  VARIABLE 'ANCHOR  : D-CHANGED? 0 ;  : D-UPDATE ;  : D-AGAIN ;                        \\ for change.fth
 : NODE-Y ( node -- y ) 0 SWAP FOR R@ TAG-OF T a = IF 1+ THEN NEXT 1- 0 MAX ROW * ;
 NATIVE-OFF
 `);

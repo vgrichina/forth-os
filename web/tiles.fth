@@ -17,7 +17,7 @@ VARIABLE COL   VARIABLE ROW
 : THERE?   ( t -- f ) DUP .ROW @ ROW @ =  OVER .COL @ COL @ = AND  SWAP FRESH? AND ;
 : FIND-TILE ( -- t | 0 ) #TILES FOR R@ 1- TILE THERE? IF R> 1- TILE EXIT THEN NEXT 0 ;
 : OLDER    ( t1 t2 -- t ) OVER 0= IF NIP EXIT THEN 2DUP .USED @ SWAP .USED @ < IF SWAP THEN DROP ;
-: SPARE    ( -- t | 0 )                      \ the one not wanted for longest
+: FREE-TILE    ( -- t | 0 )                      \ the one not wanted for longest
   0 #TILES FOR R@ 1- TILE DUP .USED @ NOW @ 1- < IF OLDER ELSE DROP THEN NEXT ;
 
 \ --- which are wanted: those on the glass, then as many rows as there is room for, all but one of them ahead ---
@@ -27,7 +27,7 @@ VARIABLE DOWNWARD  -1 DOWNWARD !   VARIABLE FURTHEST
 : FLOOR    ( n size -- n ) OVER 0< IF SWAP 1+ SWAP / 1- ELSE / THEN ;
 : ROWS-IN  ( from length size -- first n ) >R OVER + 1- R@ FLOOR  SWAP R> FLOOR  SWAP OVER - 1+ ;
 : UNSCALED ( n -- n ) 10 LSHIFT SCALE @ 1- + SCALE @ / ;    \ so many of the page's pixels are on the glass
-: SEEN-H   ( -- n ) GLASS-H BAR-H - UNSCALED ;
+: TILED-H   ( -- n ) GLASS-H BAR-H - UNSCALED ;
 : ROWS     ( -- n ) PAGE-H GLASS-H MAX 1- TILE-H / 1+ ;
 : COLS     ( -- n ) PAGE-W GLASS-W MAX 1- TILE-W / 1+ ;
 : WITHIN-IT ( first n all -- first n ) >R OVER + R> MIN SWAP 0 MAX SWAP OVER - 0 MAX ;
@@ -35,7 +35,7 @@ VARIABLE DOWNWARD  -1 DOWNWARD !   VARIABLE FURTHEST
   VIEW-Y @ FURTHEST @ -  DOWNWARD @ 0= IF NEGATE THEN
   DUP 0< IF NEGATE TILE-H > IF DOWNWARD @ 0= DOWNWARD ! ELSE EXIT THEN ELSE DROP THEN  VIEW-Y @ FURTHEST ! ;
 : LOOK-WHERE ( -- )
-  ?TURNED  VIEW-Y @ SEEN-H TILE-H ROWS-IN ROWS WITHIN-IT ON-ROWS ! TOP-ROW !
+  ?TURNED  VIEW-Y @ TILED-H TILE-H ROWS-IN ROWS WITHIN-IT ON-ROWS ! TOP-ROW !
   VIEW-X @ GLASS-W UNSCALED TILE-W ROWS-IN COLS WITHIN-IT ON-COLS ! LEFT-COL !
   #TILES ON-COLS @ 1 MAX / ON-ROWS @ - 0 MAX SPARE-ROWS ! ;
 : BESIDE   ( n ahead? -- row ) DOWNWARD @ = IF TOP-ROW @ ON-ROWS @ + + ELSE TOP-ROW @ 1- SWAP - THEN ;
@@ -63,7 +63,7 @@ VARIABLE HOLES#                              \ places on the glass without one
   1 MADE +!  1 ALL-MADE +!  TICKS R> - TILE-TIME ! ;
 : TIME?    ( -- f ) MADE @ DUP 0= SWAP FEW @ <  TICKS BEGUN @ - PATIENCE @ U< AND OR ;
 : MAKE-IT  ( -- )
-  FIND-TILE  DUP IF DUP .STALE @ 0= IF DROP EXIT THEN ELSE DROP SPARE THEN
+  FIND-TILE  DUP IF DUP .STALE @ 0= IF DROP EXIT THEN ELSE DROP FREE-TILE THEN
   DUP IF TIME? IF PAINT-TILE EXIT THEN -1 MORE ! THEN  DROP ;
 : ?HOLE    ( -- ) ON-GLASS? IF FIND-TILE 0= IF 1 HOLES# +! THEN THEN ;
 VARIABLE OVER-ZOOM   VARIABLE OVER-PAGE   VARIABLE OVER-X       \ of what is the picture of all that stays on the glass; 0: none
@@ -95,7 +95,7 @@ CREATE TWO-TRIANGLES 0 , 1 , 2 , 2 , 1 , 3 ,
 : TO-SCALE ( a -- ) DUP @ SCALE @ * SWAP ! ;
 : SHOW-TILE ( t -- )
   DUP ACROSS! DUP DOWN!
-  X1 @ 1 <  X0 @ GLASS-W UNSCALED < 0= OR  Y1 @ 1 < OR  Y0 @ SEEN-H < 0= OR IF DROP EXIT THEN
+  X1 @ 1 <  X0 @ GLASS-W UNSCALED < 0= OR  Y1 @ 1 < OR  Y0 @ TILED-H < 0= OR IF DROP EXIT THEN
   X0 TO-SCALE X1 TO-SCALE Y0 TO-SCALE Y1 TO-SCALE  .IMAGE @ RECTANGLE ;
 : SHOW-ALL ( fresh? -- )
   #TILES FOR R@ 1- TILE DUP ALIVE? IF 2DUP FRESH? = IF SHOW-TILE ELSE DROP THEN ELSE DROP THEN NEXT DROP ;
@@ -133,7 +133,7 @@ VARIABLE O-Y   VARIABLE O-H   VARIABLE O-ROW   VARIABLE MUCH-INK
 VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermost without all its rows; the lowest that has some
 : PAINT-ALL-OVER ( -- ) \ the uppermost first
   0 SEEN# !  0 LACK !  0 LEAST !  #STUCK @ FOR
-    R@ STUCK-AT OVER + VIEW-Y @ > SWAP VIEW-Y @ SEEN-H + < AND  R@ BURIED? 0= AND IF  R@ 1- 8 * OVER-ROWS + 4 +          ( its rows )
+    R@ STUCK-AT OVER + VIEW-Y @ > SWAP VIEW-Y @ TILED-H + < AND  R@ BURIED? 0= AND IF  R@ 1- 8 * OVER-ROWS + 4 +          ( its rows )
       DUP @ 0= O-ROW @ OVER-H < AND IF R@ PAINT-ONE THEN
       @ DUP SEEN# +!  DUP IF R@ LEAST ! THEN  R@ STUCK-AT NIP < LACK @ 0= AND IF R@ LACK ! THEN THEN NEXT ;
 : PAINT-OVER ( -- )
@@ -153,7 +153,7 @@ VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermo
 : BACKWARDS ( rgb -- bgr ) DUP FF AND 10 LSHIFT OVER FF00 AND OR SWAP 10 RSHIFT FF AND OR ;
 : SHOW-TILES ( -- )                          \ for VIEWER: the page at VIEW-X VIEW-Y and SCALE
   ?STAYS  2 NOW +!  0 MORE !  0 MADE !  0 HOLES# !  TICKS BEGUN !
-  VIEW-Y @ EYE-Y !  SEEN-H EYE-H !  LOOK-WHERE  ['] KEEP-IT ALL-WANTED  ['] MAKE-IT ALL-WANTED  ['] ?HOLE ALL-WANTED
+  VIEW-Y @ EYE-Y !  TILED-H EYE-H !  LOOK-WHERE  ['] KEEP-IT ALL-WANTED  ['] MAKE-IT ALL-WANTED  ['] ?HOLE ALL-WANTED
   3F800000 BAR-DEEP !  PAPER @ BACKWARDS GL-CLEAR  GL-SHADED GLASS GL-PLACE
   #TILES 1+ #STUCK @ + DUP 80 * GL-FRESH DUP CORNER> ! GL-MESH  18 * GL-FRESH INDEX> !  0 CORNER# !
   HOLES# @ IF 0 SHOW-ALL THEN                \ those of the zoom before are better than nothing

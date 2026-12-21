@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // forth/tasks.fth on the emulated ARM and PC, and web-os/tasks.fth in the VM of JavaScript. Run ./build.sh first.
 //   tasks.js [arm|x86|js ..]     without: all
+require('./ends');
 const { spawn } = require('child_process'), sleep = ms => new Promise(r => setTimeout(r, ms));
 process.chdir(__dirname + '/..');
 const CPU = { arm: ['qemu-system-aarch64', '-M', 'virt', '-cpu', 'cortex-a53', '-kernel', 'build/virt.img'], x86: ['qemu-system-i386', '-kernel', 'build/bootvm', '-initrd', 'build/forth.img'], js: ['node', 'vm/js.js', 'build/js.img'] };

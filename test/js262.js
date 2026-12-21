@@ -8,6 +8,7 @@
 //     damage=N   N damaged scripts: none may fault, or write outside of the engine's memory
 //     stress=N   collect garbage at each safe point, or at every N-th, and spoil what is free
 //     only=TEXT  only cases with this in their name     v    show each that fails
+require('./ends');
 const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
 const args = process.argv.slice(2), opt = (n, d) => { const a = args.find(a => a.startsWith(n + '=')); return a ? a.slice(n.length + 1) : d; };

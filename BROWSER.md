@@ -28,8 +28,7 @@ At the prompt; on the phone type `INCLUDE /web.fth` first, once, and join a netw
 Parsing and layout are plain Forth and run on the PC too, with saved pages. What we have: Wi-Fi, DNS, one TCP
 connection, plain HTTP, an 8 x 16 font, screen, touch, keyboard, textured triangles on the GPU.
 
-No JavaScript at first. News, wikis, documentation and blogs mostly work without, applications do not. Nodes are
-made so that it can come later.
+News, wikis, documentation and blogs mostly work without JavaScript, applications do not. See [Scripts](#scripts).
 
 ## What is built
 
@@ -39,12 +38,16 @@ made so that it can come later.
 | `web/letters.fth` | TrueType letters, their widths |
 | `web/css.fth` `rules.fth` `classes.fth` | sheets and their values; a style for each node; the common classes of Tailwind |
 | `web/layout.fth` `grid.fth` `places.fth` | boxes and lines; `display: grid`; `position`, `z-index`, clipping, the paint list |
-| `web/get.fth` | `GET`, `SHEETS` |
+| `web/get.fth` | `GET`, `SHEETS`, a new page beside the old one |
+| `web/change.fth` | what a script can do to a page: elements, texts, attributes, HTML, and the layout after that |
 | `web/png.fth` `jpeg.fth` `gif.fth` `vp8.fth` `webp.fth` `svg.fth` | pictures to pixels; vp8 is what a lossy WebP has inside |
 | `web/kinds.fth` `pictures.fth` | which kind a picture is; which pictures are fetched, and where they are kept |
+| `web/domjs.fth` `dom.fth` `domnet.fth` | the document, events, timers and requests for scripts; the engine is [JS.md](JS.md) |
+| `web/jsmore.fth` | stand-ins for what the engine's library does not have yet; it goes when that is whole |
+| `phone/web/scripts.fth` | where the memory for scripts is on the phone |
 | `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
 
-They are loaded in the order gzip url html text letters css rules classes layout grid places get png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
+They are loaded in the order gzip url html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs, then the engine (JS.md), jsmore domjs dom and, with a network, domnet. `web-os/browser.fth`
 and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
 
 At the prompt, with a file or a page of the network. On the phone `INCLUDE /web.fth` brings these words, and those of the list above.
@@ -75,7 +78,7 @@ A record of the paint list, the order is the order to paint in:
     0 kind  1 face  2 size, W  4 x  8 y  C w, W  10 h  14 color  18 a  1C count
     kind 1  a filled box
          2  letters: a and count are the text, face has 1 bold, 2 italic, 4 monospace
-         3  a picture: 18 is its node, 14: 0 stretched, 1 object-fit: cover, 2 contain
+         3  a picture: 18 is its node, 14: 0 stretched, 1 object-fit: cover, 2 contain; + 8 a <canvas>: without pixels nothing is painted
          4  a line around a box, 1C thick
          5  from here on nothing is seen outside of this box, up to the next 5: what `overflow: hidden` cuts off
             and with 18 its corners are round: how much, in the upper half which ones; 1C then has room for the pixels behind them
@@ -86,7 +89,7 @@ A record of the paint list, the order is the order to paint in:
     The first record is the paper: the whole strip in the color of the page.
 
 **What of CSS.** Selectors by name, class, id and attribute, all four ways to stand beside and in each other, `:not`, `:is`, `:where`,
-`:nth-child` and its like, `:link`, `:root`; lists, specificity, `!important`, inheritance. `@media` by width, light not dark, no mouse;
+`:nth-child` and its like, also `-of-type` and `-last-`, `:link`, `:root`; lists, specificity, `!important`, inheritance. `@media` by width, light not dark, no mouse;
 `@import`, `@supports`, `@layer` (all layers are one). `var()` with fallbacks, of variables that stand at :root, html, body or *; `calc()`
 from left to right. All units but `lh` and those of containers. Colors by name, hex, `rgb`, `hsl`, `oklch`, `oklab`, `color-mix`, `light-dark`: a color it cannot read is left
 out, it never gets black.
@@ -103,6 +106,14 @@ At most 1024 clips and layers and 64 boxes that stay; what is more is painted as
 **How a box looks.** Round corners, also of pictures and of what a box cuts off; one soft shadow; linear gradients; one picture behind a box:
 `cover`, `contain`, `no-repeat`, a place; `opacity`; `::before` and `::after` with a text, also an empty one. All in Forth on the CPU, once for each strip.
 
+**A page that a program changes.** The words are at the top of `change.fth`. The tree of `html.fth` has no gaps, so `D-ON` makes a second one of
+records that point at each other, with numbers that stay. `D-UPDATE` writes the first one anew and lays it out. What only changes places in the text (an attribute that
+no selector knows) costs nothing more, another text of the same element no styles; everything else makes styles and layout of the whole page again.
+
+**Styles, faster.** A node that has the same tag, classes, id and attributes as one before, as far as selectors can tell (`TESTS` has what they ask of values, so a thousand ids are alike for `[id^=x]`), and lies in one that is just as much like its own,
+gets its style without a look at the rules, unless a rule asked where it stands among its neighbours. A rule whose names around the element are not there is left out
+before its selector is read (`ANCS`).
+
 **Letters that no font has**, as little pictures and Chinese, are an empty box as wide as high. The phone uses Roboto from its own disk, web-os and the PC the letters of
 the PC; ticks, hearts, stars and triangles come from there. No font of ours is added. What sites draw with fonts of their own (E000 to F8FF) gets only the room.
 
@@ -114,10 +125,11 @@ gradients, negative margins, a config of the page. About 4000 rules, kept only w
 
 **Loading.** The page scrolls, zooms and takes taps while the network works, see "Tasks" in DESIGN.md. Pictures come in a task.
 While a page is opened the one before stays, and the bar says `Loading 12 KB, 3 s: address`; Back, Close or another link stop it at
-once. Only while the style sheets of the new page come is there nothing to scroll, as there is no layout yet. Whatever stops a load
+once, also while the new page is parsed and laid out: that says PAUSE all the time (`BREATH`), and the new page is made behind the old one
+and takes its place when it is whole (`web/get.fth`). If both do not fit into the 16 MB, the old one goes, and only the bar stays. Whatever stops a load
 closes its connection and wipes its keys. `LONGEST` has the longest time, in ticks, that a finger waited for its turn. On the emulated
-phone, on a Mac with other work, 10 to 45 ms in the best runs, of which TLS and pictures take less than what cannot pause: to parse
-and lay out a page, 55 ms for a long one there, and more on the phone, which is not measured. A restart of the Wi-Fi chip, if the
+phone, on a Mac with other work, 10 to 20 ms for long pages, with a strip of the page to paint in it; between two PAUSEs of the parser, the
+styles and the layout lie 3 ms at most there (Wikipedia, 240 KB of sheets), on the phone about ten times that, which is not measured. A restart of the Wi-Fi chip, if the
 network is lost, takes seconds without an answer.
 
 **Pictures.** The text stands first. Then, while nobody touches anything, `view.fth` begins one picture after the other: those in
@@ -175,6 +187,41 @@ Positions, grids and looks came later than this table. Best of 20 layouts on arm
 -35 to +4%, Lobsters +12%, Wikipedia +16% (it has all of it, and 150 nodes more for `::before` and `::after`).
 In web-os the first page takes three to four times as long, as it is compiled on the way. On large sheets most time goes to finding the rules of
 each node, else to the lines. "Behind the page" are nodes, styles, boxes and lines.
+
+### Scripts
+
+`SCRIPTS` is the switch: 0 no script runs, 1 those of pages on our own disk, and so it begins, 2 all. **Leave it at 1 for the network until scripts run
+inside, see ISOLATION.md**: until then a fault in the engine is a fault in the system. A page without scripts costs nothing. Without memory
+for the engine (`JS-AT JS-ROOM`, set by whoever loads the files) none runs either.
+
+    2 SCRIPTS !                        from the next page on
+    .CONSOLE                           what the scripts have said, and their errors
+    S" document.title" JS-ASK          runs that in the page at hand, and says what comes out
+
+`web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.
+`web/dom.fth` has what it calls: small words for the tree (which is that of `change.fth`), the layout, the clock, the keyboard. A node is a
+host object with a handle; each word looks at what it is given, and a script never sees an address.
+
+What happens when: all that a script has to hear about waits in the viewer's loop, and is told while no other script runs: fingers and keys
+first, then an answer of the network, scripts of the page in their order, timers, scrolling, a frame. The engine runs in the main program, and in its PAUSEs, every
+4 ms, the viewer has its turn as while a page loads: the page can be scrolled and left while a script runs. A script ends
+after `SPENT` ms (10 seconds), or when somebody wants to go elsewhere. What it threw goes to the console, and the page goes on.
+A finger that a page listens to (touchmove, pointermove) waits up to 200 ms for its answer before the page moves; other pages do not wait.
+
+When a page is left, its scripts, timers and requests end, and the engine's memory is given back at once: there is nothing to look through.
+A page that comes back by the back button begins again. A node lives as long as it is in the document or a script can reach any node of its tree.
+
+Requests: one at a time, before the pictures. All that a page may ask of the world is in `ASK-NET`, whether it may see the answer in `MAY-SEE?`: what
+is from elsewhere needs the header `access-control-allow-origin`. A request to elsewhere that a browser would have to ask for first (another method, own headers, JSON) is refused.
+A page from the network gets nothing from `http://disk` or this machine, one that came over https asks nothing over http. No cookies are kept or sent.
+
+Not there: modules, workers, WebSocket, shadow DOM, animations, selections, `document.write` after the page has come, cookies, storage that outlives the page,
+more than one finger.
+
+Tests: `node test/dom.js [js|arm|x86] [page ..]` runs small pages of `test/dom/pages.js` in an emulator, with a network of its own
+(`test/dom/server.js`, `test/dom/net.fth`), and compares what they log and the tree at the end with what headless Chrome gave
+(`test/dom/chrome.json`, made by `test/dom/chrome.js`); `test/dom/hostile.js` has pages that loop, flood, nest, and leave while
+they work. What differs for a known reason is in `test/dom/known.json`. `HAND='words'` runs words of your own in place of the pages.
 
 ## Data
 

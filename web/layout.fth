@@ -4,6 +4,7 @@
 \ All in pixels of the glass, ZOOM for one of CSS. What cannot be done as the page says is done so that it can be read:
 \ too wide boxes get narrower. Grids are in grid.fth, what has a position in places.fth.
 HEX
+-1 OF-PAGE !
 NATIVE-ON
 \ --- what comes out: records of 14 bytes, in the order in which they are drawn ---
 \ 0 node (3 bytes) and kind (1), 4 y, 8 x, A w (2 each), then kind 0, a box: C height, 10 the first record after all in it.
@@ -29,7 +30,7 @@ VARIABLE WIDEST   VARIABLE PAGE-END
     R> R@ SWAP >R OVER 4 + +!  14 + SWAP REPEAT 2DROP R> R> 2DROP ;
 
 \ --- where we are: this all is kept aside while something is laid out apart ---
-CREATE STATE-AT 80 ALLOT
+80 PAGE-ROOM STATE-AT
 : KEPT-CELLS:      ( "names ;" -- ) \ a cell for each
   STATE-AT BEGIN >IN @ PARSE-NAME DROP C@ 3B = 0= WHILE >IN ! DUP CONSTANT 4 + REPEAT 2DROP ;
 KEPT-CELLS: Y M+ M- CX CW HOST-NODE FLOATS0 UNSET0 RUNS0 RUNS> PEN LINE? LINE-X LINE-W AFTER-BLANK? TRAIL SHIFTED-BY B-RUN B-TO B-W B-PEN B-BLANK B-FROM BASE1 DECOS0 ITEM# WAIT0
@@ -175,7 +176,7 @@ VARIABLE KEPT   VARIABLE MOVED-BY
   R> TRAIL !  R> AFTER-BLANK? !  R> MOVED-BY @ - PEN !  START-LINE ;
 
 \ --- letters into the line ---
-CREATE WHAT-TEXT 1C ALLOT           \ kept aside too while waiting floats are laid out
+1C PAGE-ROOM WHAT-TEXT           \ kept aside too while waiting floats are laid out
 WHAT-TEXT CONSTANT TEXT-NODE   WHAT-TEXT 4 + CONSTANT SPACES-OF   WHAT-TEXT 8 + CONSTANT T>   WHAT-TEXT C + CONSTANT WW   WHAT-TEXT 10 + CONSTANT CAPITALS
 : WRAPS?   ( -- f ) SPACES-OF @ DUP 0= SWAP 3 < 0= OR ;
 : PUT-TEXT      ( from to w -- )
@@ -213,7 +214,7 @@ WHAT-TEXT CONSTANT TEXT-NODE   WHAT-TEXT 4 + CONSTANT SPACES-OF   WHAT-TEXT 8 + 
 : LINE-END ( from to -- ) 2DROP NEW-LINE ;
 : STRING   ( a u how -- ) \ into the lines, as letters of TEXT-NODE and the style in STY
   HOW !  OVER + STOP !  T> !  LETTERS-OF  .SPACES S@ SPACES-OF !  .CAPITALS S@ CAPITALS !
-  BEGIN T> @ STOP @ < WHILE
+  BEGIN T> @ STOP @ < WHILE  BREATH
     T> @ DUP CHAR+ DUP BLANK-W OVER AND IF                                               ( from to c )
       OVER T> !
       SPACES-OF @ DUP 1 = SWAP 3 = OR IF
@@ -249,7 +250,7 @@ VARIABLE PW   VARIABLE PH   VARIABLE RW   VARIABLE RH           \ size here; tha
 : BY-RATIO ( -- ) RW @ IF PW @ RH @ RW @ SCALE PH ! THEN ;
 : NO-WIDER ( w auto? -- ) OVER PW @ < IF SWAP PW ! IF BY-RATIO THEN ELSE 2DROP THEN ;
 : PICTURE-SIZE ( n -- w h )
-  DUP S" width" 0 ATTR# RW !  DUP S" height" 0 ATTR# RH !
+  DUP TAG-OF T canvas = 1 AND >R  DUP S" width" 12C R@ * ATTR# RW !  DUP S" height" 96 R> * ATTR# RH !
   RW @ 0= RH @ 0= OR  .HIGH HIGH? .WIDE GIVEN? AND 0= AND IF DUP 'PICTURE @ EXECUTE RH ! RW ! THEN
   .HIGH HIGH? IF .HIGH ROW-HIGH PADS-Y - ELSE -1 THEN PH !  .WIDE GIVEN? IF .WIDE LEN OUTSIDE PADS-X - ELSE -1 THEN PW !
   PW @ 0< IF PH @ 0< IF RW @ ZOOM @ * PW !  RH @ ZOOM @ * PH !  RW @ 0= IF TAG-OF T svg = IF SIZE# @ DUP PW ! PH ! THEN ELSE DROP THEN
@@ -258,8 +259,9 @@ VARIABLE PW   VARIABLE PH   VARIABLE RW   VARIABLE RH           \ size here; tha
   .MAX-WIDE GIVEN? IF .MAX-WIDE LEN OUTSIDE PADS-X - .HIGH HIGH? 0= NO-WIDER THEN
   .MAX-HIGH FIXED? IF .MAX-HIGH ROW-HIGH PADS-Y - DUP PH @ < IF PH !  .WIDE GIVEN? 0= RH @ AND IF PH @ RW @ RH @ SCALE PW ! THEN ELSE DROP THEN THEN
   FITTED @ IF CW @ PADS-X - 0 MAX -1 NO-WIDER THEN  PW @ PH @ ;
-: VALUE-OF ( n -- a u ) \ what stands in the input
-  DUP S" checkbox" TYPE? OVER S" radio" TYPE? OR IF DROP S" " EXIT THEN
+: VALUE-OF ( n -- a u ) \ what stands in the input. =v is from a program, see D-VALUE!
+  DUP S" checkbox" TYPE? OVER S" radio" TYPE? OR IF CHECKED? IF S" x" ELSE S" " THEN EXIT THEN
+  DUP S" =v" ATTR-OF IF ROT DROP EXIT THEN
   DUP S" value" ATTR-OF IF ROT DROP EXIT THEN  DUP S" placeholder" ATTR-OF IF ROT DROP EXIT THEN
   DUP S" submit" TYPE? IF DROP S" Submit" EXIT THEN  S" reset" TYPE? IF S" Reset" ELSE S" " THEN ;
 : BUTTON?  ( n -- f ) DUP S" submit" TYPE? OVER S" button" TYPE? OR SWAP S" reset" TYPE? OR ;
@@ -278,9 +280,9 @@ VARIABLE WHICH                     \ the node ALONE-M is for
   DUP BUTTON? IF DROP ['] M-VALUE ALONE-M NIP ELSE S" size" 14 ATTR# SIZE# @ * 8D 100 SCALE THEN LINE-H THEN THEN
   .HIGH HIGH? IF DROP .HIGH ROW-HIGH PADS-Y - THEN  .WIDE GIVEN? IF NIP .WIDE LEN OUTSIDE PADS-X - SWAP THEN
   SWAP .MAX-WIDE GIVEN? IF .MAX-WIDE LEN OUTSIDE PADS-X - MIN THEN  FITTED @ IF CW @ PADS-X - 0 MAX MIN THEN SWAP ;
-: PICTURE? ( n -- f ) TAG-OF IN{ img svg embed } ;
+: PICTURE? ( n -- f ) TAG-OF IN{ img svg embed canvas } ;
 : FORM?    ( n -- f ) TAG-OF IN{ input select textarea } ;
-: REPLACED? ( n -- f ) TAG-OF IN{ img svg embed input select textarea } ;
+: REPLACED? ( n -- f ) TAG-OF IN{ img svg embed canvas input select textarea } ;
 : OWN-SIZE ( n -- w h ) DUP PICTURE? IF PICTURE-SIZE ELSE FORM-SIZE THEN ;
 : LIKE-LETTERS? ( n -- f ) \ a picture of which we know nothing: its alt text
   DUP TAG-OF T img = IF DUP STYLE-AT PICTURE-SIZE OR 0= ELSE DROP 0 THEN ;
@@ -303,7 +305,7 @@ VARIABLE M-DEPTH
 : MARGINS-X ( -- n ) 1 MARGIN 3 MARGIN + ;
 : M-TEXT   ( n -- ) DUP STYLE-AT DUP TEXT-OF ROT FLAGS-OF 1 AND M-STRING ;
 : M-ONE    ( n -- )
-  DUP TAG-OF  DUP T #text = IF DROP M-TEXT EXIT THEN
+  BREATH  DUP TAG-OF  DUP T #text = IF DROP M-TEXT EXIT THEN
   DUP 4 < IF 2DROP EXIT THEN  T br = IF DROP M-END EXIT THEN  DUP STYLE-AT
   .SHOW S@ 0= OUT? OR IF DROP EXIT THEN
   DUP LIKE-LETTERS? IF S" alt" ATTR-OF IF 2 M-STRING THEN EXIT THEN
@@ -339,7 +341,7 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
   DUP REPLACED? IF
       DUP PICTURE? IF DROP EXIT THEN
       DUP STYLE-AT  DUP OWN-SIZE NIP Y @ + >R
-      DUP TAG-OF T input = IF DUP TEXT-NODE ! VALUE-OF DUP IF 2 STRING ELSE 2DROP THEN ELSE DUP CHILD SWAP NEXT-OF 'WALK-NODES @ EXECUTE THEN
+      DUP TAG-OF T input = OVER S" =v" HAS-ATTR? OR IF DUP TEXT-NODE ! VALUE-OF DUP IF 2 STRING ELSE 2DROP THEN ELSE DUP CHILD SWAP NEXT-OF 'WALK-NODES @ EXECUTE THEN
       END-LINE  R> Y @ MAX Y ! EXIT THEN
   LEVEL# @ MAX-LEVELS > 0= IF  DUP DISPLAY-OF DUP @TABLE = OVER @INLINE-TABLE = OR IF DROP 'TABLE @ GO-DEEPER EXIT THEN
     B D WITHIN IF 'FLEX @ GO-DEEPER EXIT THEN THEN
@@ -469,7 +471,7 @@ VARIABLE #ABS                      \ boxes that wait to be placed
   1 #ABS +!  LINE? @ IF 4  .CLEAR S@ 4 = IF Y @ LINE-X @ PEN @ + ELSE Y @ LINE-H + CX @ THEN 0 RECORD, DROP
   ELSE 4 HERE-Y CX @ 0 RECORD,  FR @ IF C FR@ Y-OF NOWHERE = ELSE 0 THEN IF UNSET, ELSE DROP THEN THEN ;
 : NODE-IN  ( n -- )
-  DUP TAG-OF  DUP T #text = IF DROP TEXT-IN EXIT THEN  4 < IF DROP EXIT THEN
+  BREATH  DUP TAG-OF  DUP T #text = IF DROP TEXT-IN EXIT THEN  4 < IF DROP EXIT THEN
   DUP STYLE-AT  .SHOW S@ 0= IF DROP EXIT THEN  OUT? IF HOLDER, EXIT THEN
   DUP TAG-OF T br = IF DROP .CLEAR S@ NEW-LINE CLEAR-TO EXIT THEN  DUP TAG-OF T wbr = IF DROP 0 MARKED EXIT THEN
   DUP LIKE-LETTERS? IF DUP TEXT-NODE !  S" alt" ATTR-OF IF 2 STRING THEN EXIT THEN
@@ -692,4 +694,5 @@ VARIABLE 'GRID   VARIABLE 'M-GRID            \ ( -- ) see grid.fth
     R> R> NEXT-OF REPEAT 2DROP DROP NEGATE DUP M-PEN +! M-WORD +! ;
 ' M-FLEX 'M-FLEX !
 NATIVE-OFF
+0 OF-PAGE !
 DECIMAL

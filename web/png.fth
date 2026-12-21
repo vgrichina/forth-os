@@ -32,7 +32,7 @@ NATIVE-OFF   \ what is not done for each pixel need not be fast, but small
   2DUP + 8 + PNG> !  DUP 4 + SWAP NUM4 ROT SWAP ;
 : LANES    ( -- n ) KIND @ 2 AND 1+ KIND @ 1 AND IF DROP 1 THEN  KIND @ 4 AND IF 1+ THEN ; \ numbers for a pixel
 : ROW-SIZE ( -- n ) PNG-W @ LANES * DEPTH @ * 7 + 3 RSHIFT ;
-: HEAD     ( a u name -- )
+: PNG-HEAD     ( a u name -- )
   49484452 = SWAP D = AND SURE
   DUP NUM4 PNG-W !  DUP 4 + NUM4 PNG-H !  8 + COUNT DEPTH !  COUNT KIND !                ( a )
   PNG-W @ 1- 4000 U< PNG-H @ 1- 4000 U< AND IF PNG-W @ PNG-H @ * 400001 < ELSE 0 THEN
@@ -50,7 +50,7 @@ NATIVE-OFF   \ what is not done for each pixel need not be fast, but small
 : PARTS    ( -- )
   PNG> @ DUP 8 + PNG> !  PNG-END @ OVER - 8 > IF DUP NUM4 89504E47 = SWAP 4 + NUM4 D0A1A0A = AND ELSE DROP 0 THEN
   0= IF S" not a PNG picture" COMPLAIN THEN
-  PART> HEAD  0 DATA> !  0 KEY? !  0 #PALETTE !
+  PART> PNG-HEAD  0 DATA> !  0 KEY? !  0 #PALETTE !
   BEGIN PNG> @ >R PART>                                                                 ( a u name ; here )
     DUP 49444154 = IF DROP 2DROP  DATA> @ 0= IF R@ DATA> ! THEN ELSE
     DUP 49454E44 = IF DROP 2DROP R> DROP  DATA> @ SURE  KIND @ 3 = IF #PALETTE @ SURE THEN EXIT THEN

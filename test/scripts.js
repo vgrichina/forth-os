@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+// Pages with scripts on the emulated phone, by touch: from the start page to the list of things to do and to the game of
+// pairs, as they lie on the disk. And who may run scripts: our own disk, not the network. Pictures: build/canvas-test/phone-*.ppm
+//   test/scripts.js [N=1]
+const fs = require('fs'); process.chdir(__dirname + '/..');
+const { phone, say, sleep, until, failed } = require('./canvas.js'), D = 'build/canvas-test';
+const DEMOS = ['web/todo.htm', 'web/pairs.htm'];
+// a page of the network: its script must not run. pic.htm is what q.test has in canvas.js
+const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#fffbe8"><p id=a>words</p><script>document.body.style.background = "#ff0000"; document.title = "ran"</script>';
+(async () => { fs.writeFileSync(D + '/net.htm', NET);
+  await phone([...DEMOS.map(f => 'web/=' + f), `web/=${D}/net.htm`], async ({ line, word, still, tap, down, glass, shot, px, to }) => {
+    await line('HEX DISK 48 + @ LATEST ! -1 SEEN !');
+    const ask = async s => { const t = (await line(`S" ${s}" JS-ASK`)).split(/JS-ASK\s*/).pop().replace(/\s*ok\s*$/, '').trim(); return t; };
+    // the middle of an element, in pixels of the glass
+    const where = async s => { const m = (await ask(`(e => { const r = e.getBoundingClientRect(); return Math.round((r.left + r.width / 2) * 3) + ' ' + Math.round((r.top + r.height / 2) * 3) })(${s})`)).match(/(-?\d+) (-?\d+)/); return m ? [+m[1], +m[2]] : [0, 0]; };
+    const press = async s => tap(...await where(s));
+    const asleep = await word('AWAKE @ U.'), start = await word('JS-ROOM @ U.'); say(asleep === '0' && parseInt(start, 16) > 0x2000000, 'scripts: none run in the start page; room for them:', start);
+    // the link in the start page, found as a finger finds it
+    const link = async name => { await line(`: SEEK2 0 BEGIN DUP PAGE-H < WHILE 0 BEGIN DUP 400 < WHILE 2DUP SWAP LINK-AT-XY ?DUP IF NODE-URL S" ${name}" HOLDS? IF . . 7777 . -1 EXIT THEN THEN 20 + REPEAT DROP 10 + REPEAT DROP 0 ;`);
+      const m = (await line('SEEK2 DROP')).match(/([0-9A-F]+) ([0-9A-F]+) 7777/); if (!m) return false; const x = parseInt(m[1], 16), y = parseInt(m[2], 16); await line(`${Math.max(0, y - 600).toString(16)} VIEW-Y ! KEEP-IN`); await still(); await tap(x + 4, y + 4 - parseInt(await word('VIEW-Y @ U.'), 16)); return true; };
+    say(await link('todo.htm'), 'scripts: the start page has a link to the list'); await until(async () => { await sleep(100); return await word('AWAKE @ U.') !== '0'; }, 8000); await sleep(300);
+    let b = await still(); shot('todo', b); const title = await ask('document.title'); say(title === 'To do (2)', 'todo: its script has run', title); if (title !== 'To do (2)') { console.log(await line('.CONSOLE')); console.log(await line('WHERE'), await line('PAGE-ADDRESS TYPE')); return; }
+    console.log('     ' + (await line('.CONSOLE')).replace(/\s+/g, ' '));
+    const text = async () => ask(`[...document.querySelectorAll('li')].map(l => l.className + ':' + l.children[1].textContent).join('|')`);
+    await press(`document.querySelector('.box')`); let t = await text(); say(/^done:Tap a box\|:/.test(t), 'todo: a tap on a box', t); shot('todo-done', await still());
+    say(await ask(`document.getElementById('left').textContent`) === '1 thing to do', 'todo: and the line below');
+    await press(`document.getElementById('what')`); say(await word('TYPING @ U.') === '2', 'todo: a tap on the field brings the keyboard');
+    for (const i of [6, 8]) await tap((i % 10) * 108 + 50, 120 + 1160 + 128 * (1 + Math.floor(i / 10)) + 64); shot('todo-keys', await still());
+    t = await ask(`document.getElementById('what').value`); say(t === 'uo', 'todo: keys on the glass are typed into it', t);
+    await tap(4 * 216 + 100, 1160 + 120 + 128 * 4 + 64); t = await text(); say(/\|:uo$/.test(t), 'todo: Enter adds a line', t); b = await still(); shot('todo-more', b);
+    await press(`document.querySelector('[data-show=done]')`); t = await text(); say(t === 'done:Tap a box', 'todo: only what is done', t); await press(`document.querySelector('[data-show=all]')`);
+    await press(`document.querySelectorAll('.x')[1]`); t = await text(); say(t === 'done:Tap a box|:uo', 'todo: a line away', t);
+    // Back, and the game
+    await tap(108, 1860); await sleep(300); say(await word('AWAKE @ U.') === '0', 'scripts: Back: the start page, and its scripts are over');
+    say(await link('pairs.htm'), 'pairs: a link'); await until(async () => { await sleep(100); return await word('AWAKE @ U.') !== '0'; }, 8000); await sleep(300); shot('pairs', await still());
+    const faces = (await ask(`[...document.querySelectorAll('.card')].map(c => c.dataset.face).join('')`)); say(/^[A-H]{16}$/.test(faces), 'pairs: 16 cards', faces);
+    const card = i => press(`document.querySelectorAll('.card')[${i}]`);
+    { const j = [...faces].findIndex((c, i) => i && c !== faces[0]); const up = () => ask(`document.querySelectorAll('.up').length`); await card(0); down(...await where(`document.querySelectorAll('.card')[${j}]`)); await sleep(80); down(); await sleep(150); shot('pairs-two', glass()); const n = await up(); await sleep(1100); say(n === '2' && await up() === '0', 'pairs: two that are not alike are turned back after a while', n); }
+    for (const f of new Set(faces)) for (const [i, c] of [...faces].entries()) if (c === f) await card(i);
+    t = await ask(`document.getElementById('say').textContent + ' ' + document.getElementById('tries').textContent + ' ' + document.getElementById('clock').textContent`); say(/^All found! 9 tries \d:\d\d$/.test(t) && !/ 0:00$/.test(t), 'pairs: the whole game', t); shot('pairs-end', await still());
+    console.log('     ' + (await line('.CONSOLE')).replace(/\s+/g, ' '));
+    // the network
+    await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,251,232' && await word('AWAKE @ U.') === '0', 'scripts: a page of the network runs none', px(b, 1000, 1000));
+    await line('2 SCRIPTS !'); await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,0,0', 'scripts: with 2 SCRIPTS ! it would', px(b, 1000, 1000)); await line('1 SCRIPTS !');
+  }).catch(e => say(false, 'phone', e.stack)); process.exit(failed()); })();

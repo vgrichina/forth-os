@@ -16,7 +16,7 @@ S" wifi pcie wifi wpa wlan net time gzip url http page fetch " 0 HOUSE-IN
 \ if there are words for the GPU
 : BROWSER-FILES ( -- a u )
   S" GPU-OPEN" FIND IF
-    S" web gl crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get png jpeg gif vp8 webp svg kinds paint paint64 pictures view canvas tiles session "
-  ELSE S" web crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get png jpeg gif vp8 webp svg kinds paint paint64 pictures view canvas session " THEN ;
+    S" web gl crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 pictures view canvas tiles js64 jsheap jsnum jsval jslex jsparse jsrun jsgen jslib jspre jshost js jsmore domjs dom domnet scripts session "
+  ELSE S" web crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 pictures view canvas js64 jsheap jsnum jsval jslex jsparse jsrun jsgen jslib jspre jshost js jsmore domjs dom domnet scripts session " THEN ;
 VARIABLE DISK-AT                  \ the newest word when ON-WIFI runs
 BROWSER-FILES ON-WIFI
