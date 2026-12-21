@@ -97,7 +97,7 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 401 CONSTANT MOST-LIST   CREATE FLOATS MOST-LIST 4 * ALLOT
 : >BOX      ( .. n -- ) BEGIN ?DUP WHILE 1- TUCK 4 * FLOATS + ! REPEAT ;                   \ no script may run between the two
 : BOX>      ( n -- .. ) 0 BEGIN 2DUP > WHILE DUP >R 4 * FLOATS + @ SWAP R> 1+ REPEAT 2DROP ;
-: I-ARGS    ( from n -- .. ) OVER + SWAP BEGIN 2DUP > WHILE DUP >R I-ARG ROT ROT R> 1+ REPEAT 2DROP ;
+: I-ARGS    ( from n -- .. ) OVER + SWAP BEGIN 2DUP > WHILE DUP I-ARG ROT ROT 1+ REPEAT 2DROP ;
 : LISTED    ( v -- o n ) \ 0 0: no array
   %OBJ = IF DUP ARRAY? IF DUP LENGTH EXIT THEN THEN DROP 0 0 ;
 : ITEM~     ( o i -- ~ ) 8 * SWAP ELEMS + V@ DUP NUMBER? IF V>F F>32 ELSE 2DROP 0 THEN ;
