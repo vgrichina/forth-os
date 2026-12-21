@@ -243,8 +243,8 @@ VARIABLE LAST-R
   GE = IF 2A2003E0 , THEN 7100001F , ;                     \ mvn w0,w0 if it is >=; cmp w0,#0
 : CALL-W  ( what -- ) DUP 10000 U< IF 10 SWAP MOVW, ['] RSLOW THEN BL, ;
 : >D,     ( d x -- ) 9E670000 I2, ;   : W>D, ( d w -- ) 1E620000 I2, ;
-: D>I,    ( x d -- ) \ cut off, else to the operation's cold code: fcvtzs x,d; cmp x,#1; ccmn x,#1,#0,vc
-  OVER SWAP 9E780000 I2,  5 LSHIFT DUP F100041F OR , BA417800 OR , ;
+: D>I,    ( x d -- ) \ cut off, else to the operation's cold code: fcvtzs x,d; cmp x,#1; ccmn x,#1,#1,vc (V if not)
+  OVER SWAP 9E780000 I2,  5 LSHIFT DUP F100041F OR , BA417801 OR , ;
 : BACK,   ( a -- ) 8 + @ ?DUP IF B% TO, THEN ;
 \ --- numbers that turn out to be of the other kind: X as a double, or as 32 bits. 1C: result * 100 + X, 10: the operation or 0 ---
 : PARTS   ( a -- r x ) 1C + @ DUP 8 RSHIFT SWAP FF AND ;

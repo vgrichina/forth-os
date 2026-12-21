@@ -7,11 +7,12 @@
 //     host       objects, functions and values that Forth words give to scripts (web/jshost.fth)
 //     damage=N   N damaged scripts: none may fault, or write outside of the engine's memory
 //     stress=N   collect garbage at each safe point, or at every N-th, and spoil what is free
+//     fuzz=N     N programs by chance (test/js262-fuzz.js), seed=N
 //     only=TEXT  only cases with this in their name     v    show each that fails
 const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
 const args = process.argv.slice(2), opt = (n, d) => { const a = args.find(a => a.startsWith(n + '=')); return a ? a.slice(n.length + 1) : d; };
-const cpus = args.filter(a => /^(js|arm|x86)$/.test(a)), verbose = args.includes('v'), stress = +opt('stress', 0), damage = +opt('damage', 0), only = opt('only', '');
+const cpus = args.filter(a => /^(js|arm|x86)$/.test(a)), verbose = args.includes('v'), stress = +opt('stress', 0), damage = +opt('damage', 0), fuzz = +opt('fuzz', 0), only = opt('only', '');
 if (!cpus.length) cpus.push('js', 'arm', 'x86');
 const dirs = args.filter(a => a.includes('/'));
 
@@ -124,9 +125,11 @@ module.exports = { boot, run, node, OWN };
 if (require.main === module) (async () => {
   let failed = 0; const say = (cpu, what, good, of, bad) => { console.log(good === of ? 'ok  ' : 'FAIL', cpu, what + ':', good, 'of', of); failed |= good !== of;
     for (const b of bad.slice(0, verbose ? 1e9 : 5)) console.log('   ', b); };
+  let seed = +opt('seed', 7); const rnd = n => (seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (seed >>> 5) % n);
   const sets = [];
-  if (!dirs.length && !damage && !args.includes('host') || args.includes('own')) sets.push({ name: 'own', cases: OWN.map((src, i) => ({ name: `own ${i}`, src, want: node(src) })) });
-  if (args.includes('host') || !dirs.length && !damage && !args.includes('own')) sets.push({ name: 'host', cases: HOSTS });
+  if (!dirs.length && !damage && !fuzz && !args.includes('host') || args.includes('own')) sets.push({ name: 'own', cases: OWN.map((src, i) => ({ name: `own ${i}`, src, want: node(src) })) });
+  if (fuzz) { const list = Array.from({ length: fuzz }, () => require('./js262-fuzz.js')(rnd)); sets.push({ name: 'fuzz', cases: list.map((src, i) => ({ name: 'fuzz ' + i, src, want: node(src) })) }); }
+  if (args.includes('host') || !dirs.length && !damage && !fuzz && !args.includes('own')) sets.push({ name: 'host', cases: HOSTS });
   for (const d of dirs) {
     if (!fs.existsSync(d)) { console.log('no folder', d + ': its cases were not run'); failed = 1; continue; }
     const all = [], walk = p => { for (const n of fs.readdirSync(p).sort()) { const f = path.join(p, n); if (fs.statSync(f).isDirectory()) n[0] === '.' || n === 'harness' || walk(f); else if (/\.js$/.test(n) && !/_FIXTURE/.test(n)) all.push(f); } }; walk(d);
@@ -156,7 +159,7 @@ if (require.main === module) (async () => {
       if (why) bad.push(c.name + ' -> ' + why.slice(0, 300)); });
     say(cpu, s.name + (stress ? ' stress' : ''), s.cases.length - bad.length, s.cases.length, bad);
   } }
-  if (damage) { let seed = +opt('seed', 7); const rnd = n => (seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (seed >>> 5) % n), pick = a => a[rnd(a.length)];
+  if (damage) { const pick = a => a[rnd(a.length)];
     const hurt = () => { let s = pick(OWN); for (let k = 1 + rnd(4); k--;) { const a = rnd(s.length + 1), b = Math.min(s.length, a + rnd(12)), t = pick(OWN), c = rnd(t.length + 1);
       s = [() => s.slice(0, a) + s.slice(b), () => s.slice(0, a) + t.slice(c, c + rnd(60)) + s.slice(b), () => s.slice(0, a), () => s.slice(0, a) + pick(['(', '{', '[', '`', '"', '/', ')', '}', ']', '=>', '...', '\\', '\0', '\uffff', '1e999', '-1', 'null', 'this', 'super', 'return ', ';']) + s.slice(b), () => s.slice(0, a) + s.slice(a, b).repeat(2 + rnd(30)) + s.slice(b)][rnd(5)](); } return s; };
     const list = Array.from({ length: damage }, hurt);
