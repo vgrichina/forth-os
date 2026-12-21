@@ -157,6 +157,7 @@ CREATE GO-URL URL-ROOM ALLOT   VARIABLE GO-URL#
 : X-ADDRESS PAGE-ADDRESS TEXT>V ;   0 M: address
 : X-GO     0 T-ARG DUP URL-ROOM > IF 2DROP S" too long an address" JS-RANGEERROR THEN  DUP GO-URL# ! GO-URL SWAP MOVE  1 I-ARG GO-HOW ! UNDEF ;   2 M: go
 : X-EVAL   0 T-ARG JS-RUN 0= IF JTHROW THEN JS> ;   1 M: eval
+S" MORE-IN" MAYBE CONSTANT 'MORE                           \ jsmore.fth, as long as the engine's library is not whole
 S" JS-JOBS" MAYBE CONSTANT 'JOBS
 : JOBS     ( -- ) 'JOBS ?DUP IF EXECUTE THEN ;
 : X-JOBS   JOBS UNDEF ;   0 M: jobs
@@ -326,7 +327,8 @@ VARIABLE 'DRAWN     ' NO-DRAWER 'DRAWN !                       \ ( -- ) after th
 : +CONTEXT ( f a u -- ) \ getContext of that name is this function of a script, KEEP has it; see domcanvas.fth
   E PAGE[ TEXT>V >JS KEPT >JS 3 ]PAGE DROP ;
 : SET-PAGE ( -- f ) \ domjs.fth runs; it gives us PAGE-FN
-  0 TAG-CLASSES# !  BASE-CLASSES NODE-GETTERS  DOM-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN
+  0 TAG-CLASSES# !  BASE-CLASSES NODE-GETTERS
+  'MORE IF 'MORE WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN THEN  DOM-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN
   JUNDEF NEW-OBJECT DOM-LIB OVER INSTALL O>V >JS 1 ['] JS-CALL WITH-SCRIPT 0= IF COMPLAINED 0 EXIT THEN
   JS> KEEP PAGE-FN !  LIVES-OF-NODES  'DRAWERS @ EXECUTE -1 ;
 : RESET-ALL ( -- )

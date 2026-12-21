@@ -43,9 +43,11 @@ News, wikis, documentation and blogs mostly work without JavaScript, application
 | `web/png.fth` `jpeg.fth` `gif.fth` `vp8.fth` `webp.fth` `svg.fth` | pictures to pixels; vp8 is what a lossy WebP has inside |
 | `web/kinds.fth` `pictures.fth` | which kind a picture is; which pictures are fetched, and where they are kept |
 | `web/domjs.fth` `dom.fth` `domnet.fth` | the document, events, timers and requests for scripts; the engine is [JS.md](JS.md) |
+| `web/jsmore.fth` | stand-ins for what the engine's library does not have yet; it goes when that is whole |
+| `phone/web/scripts.fth` | where the memory for scripts is on the phone |
 | `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
 
-They are loaded in the order gzip url html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
+They are loaded in the order gzip url html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs, then the engine (JS.md), jsmore domjs dom and, with a network, domnet. `web-os/browser.fth`
 and `phone/sys/browse.fth` do it. Without `classes.fth` all the rest works.
 
 At the prompt, with a file or a page of the network. On the phone `INCLUDE /web.fth` brings these words, and those of the list above.
@@ -108,7 +110,7 @@ At most 1024 clips and layers and 64 boxes that stay; what is more is painted as
 records that point at each other, with numbers that stay. `D-UPDATE` writes the first one anew and lays it out. What only changes places in the text (an attribute that
 no selector knows) costs nothing more, another text of the same element no styles; everything else makes styles and layout of the whole page again.
 
-**Styles, faster.** A node that has the same tag, classes, id and attributes as one before, as far as selectors know them, and lies in one that is just as much like its own,
+**Styles, faster.** A node that has the same tag, classes, id and attributes as one before, as far as selectors can tell (`TESTS` has what they ask of values, so a thousand ids are alike for `[id^=x]`), and lies in one that is just as much like its own,
 gets its style without a look at the rules, unless a rule asked where it stands among its neighbours. A rule whose names around the element are not there is left out
 before its selector is read (`ANCS`).
 
@@ -123,10 +125,11 @@ gradients, negative margins, a config of the page. About 4000 rules, kept only w
 
 **Loading.** The page scrolls, zooms and takes taps while the network works, see "Tasks" in DESIGN.md. Pictures come in a task.
 While a page is opened the one before stays, and the bar says `Loading 12 KB, 3 s: address`; Back, Close or another link stop it at
-once. Only while the style sheets of the new page come is there nothing to scroll, as there is no layout yet. Whatever stops a load
+once, also while the new page is parsed and laid out: that says PAUSE all the time (`BREATH`), and the new page is made behind the old one
+and takes its place when it is whole (`web/get.fth`). If both do not fit into the 16 MB, the old one goes, and only the bar stays. Whatever stops a load
 closes its connection and wipes its keys. `LONGEST` has the longest time, in ticks, that a finger waited for its turn. On the emulated
-phone, on a Mac with other work, 10 to 45 ms in the best runs, of which TLS and pictures take less than what cannot pause: to parse
-and lay out a page, 55 ms for a long one there, and more on the phone, which is not measured. A restart of the Wi-Fi chip, if the
+phone, on a Mac with other work, 10 to 20 ms for long pages, with a strip of the page to paint in it; between two PAUSEs of the parser, the
+styles and the layout lie 3 ms at most there (Wikipedia, 240 KB of sheets), on the phone about ten times that, which is not measured. A restart of the Wi-Fi chip, if the
 network is lost, takes seconds without an answer.
 
 **Pictures.** The text stands first. Then, while nobody touches anything, `view.fth` begins one picture after the other: those in
