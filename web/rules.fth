@@ -92,6 +92,7 @@ VARIABLE ANY-MADE                  \ are there such rules, but for *?
   ONLY-VARS @ IF DROP EXIT THEN
   DUP WHAT-IN 10 LSHIFT  RULE> @ BEGIN ?DUP WHILE DUP 8 + @ >R  2DUP C + +!  >R OVER R> 8 + !  R> REPEAT 2DROP ;
 
+NATIVE-OFF                         \ small counts here, it runs seldom
 \ --- @media ---
 VARIABLE 'MEDIA
 : A-SIZE?  ( -- n ) \ width, or a length, in thousandths of a pixel
@@ -121,10 +122,12 @@ VARIABLE 'MEDIA
   DUP 1 = IF DROP #READERS @ LOOSE @ 0 #READERS ! 0 LOOSE ! MEDIA-LIST ROT ROT LOOSE ! #READERS ! ELSE
     P> @ S" {;" TO-ONE P> @ OVER -  ROT DUP 2 = IF DROP 2DUP S" grid" CONTAINS? >R S" not" CONTAINS? R> = ELSE NIP NIP 3 = THEN THEN
   S" {;" TO-ONE  P@ 3B = IF DROP P+ EXIT THEN  IF P@ IF P+ THEN ELSE PAST-BLOCK THEN ;
+NATIVE-ON
 : RULES    ( -- )
   BEGIN PAST-BLANKS P@ ?DUP WHILE
     DUP 40 = IF DROP AT-RULE ELSE DUP 7D = IF DROP P+ ELSE DUP 3C = IF DROP 4 P> +! ELSE
       2D = IF P2@ 2D = ELSE 0 THEN IF 3 P> +! ELSE STYLE-RULE THEN THEN THEN THEN REPEAT ;
+NATIVE-OFF                         \ small counts here, it runs seldom
 VARIABLE 'SHEET                    \ ( url u -- a u ) a style sheet that is at hand, or u = 0
 : NO-SHEET 2DROP 0 0 ;   ' NO-SHEET 'SHEET !
 CREATE BEEN 80 ALLOT   VARIABLE #BEEN  \ the texts imported already: each counts once, they may go round in a circle
@@ -143,6 +146,7 @@ VARIABLE 'RULES
 : RULES-IN IMPORTS RULES ;   ' RULES-IN 'RULES !
 : SHEET    ( a u -- ) 'RULES @ READING-IT ;
 
+NATIVE-ON
 \ --- what we give each element, unless the page says otherwise ---
 : OWN-SHEET ( -- a u ) S" html,body,div,p,h1,h2,h3,h4,h5,h6,address,article,aside,blockquote,center,dialog,dir,dd,dl,dt,details,summary,fieldset,
 figcaption,figure,footer,form,header,hgroup,hr,legend,listing,main,menu,nav,ol,optgroup,option,plaintext,pre,search,section,ul,xmp,frameset{display:block}

@@ -20,6 +20,7 @@ VARIABLE NOTES                     \ 0, or 8 bytes for each node: the record of 
 : HOLDS?   ( -- f ) .PLACE S@ SHIFTS? OR ;               \ absolute boxes in it are placed in its box
 : AROUND-IT ( n -- ) \ for FOR-NODES
   4 LEVEL @ OVER NOTE-OF 4 + !  DUP TAG-OF 3 > IF DUP STYLE-AT HOLDS? IF DUP 4 LEVEL ! THEN THEN DROP ;
+NATIVE-OFF                         \ small counts here, it runs seldom
 : WINDOW-W ( -- n ) VW @ ZOOM @ * ;   : WINDOW-H ( -- n ) VH ZOOM @ * ;
 : COVERS?  ( w h -- f ) WINDOW-H 7 * 8 / > SWAP WINDOW-W 7 * 8 / > AND ;                     \ nearly all of the window
 VARIABLE HX   VARIABLE HY   VARIABLE HW   VARIABLE HH   \ the box inside the border of what holds it
@@ -59,6 +60,7 @@ VARIABLE SX   VARIABLE SY   VARIABLE FLOW-END   VARIABLE FLOW-H                 
   TAKE-NOTES  ['] AROUND-IT FOR-NODES  BOXES @ LAID> @ BOXES-IN
   BOXES @ BEGIN DUP LAID> @ < WHILE DUP KIND-OF 4 = IF DUP PLACE-ONE THEN 14 + REPEAT DROP ;
 
+NATIVE-ON
 VARIABLE LAST-NODE                 \ STY and LETTERS-OF are for this one
 : OF-REC   ( rec -- ) NODE-AT DUP LAST-NODE @ = IF DROP ELSE DUP LAST-NODE ! STYLE-AT LETTERS-OF THEN ;
 : REC-H    ( rec -- h ) DUP KIND-OF 1 AND IF OF-REC TALL# @ ELSE H-OF THEN ;
