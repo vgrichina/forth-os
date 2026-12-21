@@ -57,8 +57,8 @@ CREATE OPEN-ENDS 20 4 * ALLOT   VARIABLE OPEN-ENDS#
   DUP 20 7F WITHIN TYPED# @ FF < AND IF
     DUP SERIAL  TYPED-AT TYPED# @ + C!  1 TYPED# +!  0 EXIT THEN
   DROP 0 ;
-: TYPE-IN     ( -- ) \ the rest of the line
-  SRC @ >IN @ +  SRC# @ >IN @ - 0 MAX  SRC# @ >IN !
+: TYPE-IN     ( -- ) \ the rest of the line, after the blank behind TYPE-IN
+  ADV SRC @ >IN @ +  SRC# @ >IN @ - 0 MAX  SRC# @ >IN !
   FOR COUNT 300 OR IN> @ FF AND 4 * EVENTS + !  1 IN> +! NEXT DROP
   30D IN> @ FF AND 4 * EVENTS + !  1 IN> +! ;
 \ as in console.fth
