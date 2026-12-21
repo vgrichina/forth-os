@@ -179,7 +179,8 @@ async function main(cpus, names, seeds) {
   if (names.length > 9) seeds = Array.from({ length: +process.env.HOSTILE || 40 }, (_, i) => `${i + 1}`); let first;
   if (seeds.length) { first = await ours('js', seeds, false); const off = seeds.filter(n => first[n]?.said !== 'sound' || first[n].depth !== '0'); say(`js ${seeds.length} times 150 calls with any numbers`, !off.length, off.map(n => n + ' ' + first[n]?.said + ' ' + first[n]?.depth).slice(0, 5).join('; ')); }
   for (const cpu of cpus) if (cpu !== 'js') {
-    if (seeds.length) { const got = await ours(cpu, seeds, false), off = seeds.filter(n => got[n]?.said !== 'sound' || got[n].hash !== first[n]?.hash); say(`${cpu} the same with any numbers`, !off.length, off.join(' ')); } if (!names.length) continue; const got = await ours(cpu, names, false), off = names.filter(n => got[n]?.hash !== js[n]?.hash); say(`${cpu} the same as js in ${names.length - off.length} of ${names.length}`, !off.length, off.join(' ')); }
+    if (seeds.length) { const got = await ours(cpu, seeds, false), off = seeds.filter(n => got[n]?.said !== 'sound' || got[n].hash !== first[n]?.hash); say(`${cpu} the same with any numbers`, !off.length, off.join(' ')); } if (!names.length) continue; const got = await ours(cpu, names, false), off = names.filter(n => got[n]?.hash !== js[n]?.hash); say(`${cpu} the same as js in ${names.length - off.length} of ${names.length}`, !off.length, off.join(' '));
+    if (off.length) { const [a, b] = [await ours(cpu, off, true), await ours('js', off, true)]; for (const n of off) { const p = a[n]?.pixels, q = b[n]?.pixels, d = []; if (p && q) p.forEach((v, i) => { if (v !== q[i]) d.push([Math.abs(v - q[i]), i, v, q[i]]); }); d.sort((x, y) => y[0] - x[0]); console.log(`     ${n}: ${d.length} bytes, ` + d.slice(0, 3).map(([, i, v, w]) => `${v} for ${w} at ${(i >> 2) % W},${(i >> 2) / W | 0} part ${i & 3}`).join('; ')); } } }
 }
 // --- how long typical pictures take on the emulated ARM, 1080 x 1200; the phone is about 10 times slower than an M-chip ---
 async function times() {
@@ -190,9 +191,13 @@ async function times() {
     '40 letters': 'LETTERS 28 41200000 42C80000 7F800000 K-TEXT', 'gradient over all': 'LIN @ 0 K-PAINT! 0 0 WH K-FILL-RECT', 'round gradient over all': 'RAD @ 0 K-PAINT! 0 0 WH K-FILL-RECT', 'a picture over all, larger': 'PIC @ K-PIXELS 0 0 42000000 DUP 0 0 WH K-DRAW', '20 shadows': 'FF000000 41200000 40800000 40800000 K-SHADOW 14 EACH RECTS 4@ 2DROP 42C80000 DUP K-FILL-RECT NEXT' };
   const text = `QUICK-PAINT
 DATA 2000000 + 3000000 K-ROOM  DATA ${hex(FONT.length)} 0 FONT+ DROP
+//CUT
 ${table('RECTS', () => [rnd(0, 1060), rnd(0, 1180), 20, 20])}
+//CUT
 ${table('RECTF', () => [rnd(0, 1060) + .3, rnd(0, 1180) + .7, 19.5, 20.2])}
+//CUT
 ${table('CIRCLES', () => [rnd(0, 1060) + .3, rnd(0, 1180) + .7, 10, 0])}
+//CUT
 CREATE LETTERS ${[...'The quick brown fox jumps over a lazy dog'].map(c => hex(c.charCodeAt(0)) + ' C, 0 C,').join(' ')}
 VARIABLE PIC  VARIABLE LIN  VARIABLE RAD  VARIABLE BEST
 20 20 K-NEW DUP PIC ! K-ON  S" #c00" 0 K-STYLE 0 0 41800000 41800000 K-FILL-RECT S" rgba(0,99,0,.5)" 0 K-STYLE 41800000 41800000 DUP DUP K-FILL-RECT
@@ -206,7 +211,8 @@ ${Object.values(JOBS).map((t, i) => `: J${i} ${t.replace(/(\w+) EACH/g, '0 I# ! 
 : BEST-OF ( xt -- ) 7FFFFFFF BEST ! 8 FOR K-RESET S" 16px F" K-FONT S" #246" 0 K-STYLE S" #246" 1 K-STYLE TICKS OVER EXECUTE TICKS SWAP - BEST @ MIN BEST ! NEXT DROP BEST @ F4240 HZ SCALE ." TIME " . CR ;
 ${Object.keys(JOBS).map((_, i) => `' J${i} BEST-OF`).join('\n')}
 BYE`;
-  fs.writeFileSync(`${DIR}/top.fth`, 'HEX 2D00000 DP !\n'); const out = await run('arm', 'canvas2d-times', [`${DIR}/top.fth`, ...files('arm')], text, FONT, 120000), t = [...out.matchAll(/TIME (\w+)/g)].map(m => parseInt(m[1], 16));
+  fs.writeFileSync(`${DIR}/top.fth`, 'HEX 2D00000 DP !\n'); const parts = text.split('//CUT\n').map((t, i) => { const n = `${DIR}/times-${i}.fth`; fs.writeFileSync(n, 'HEX\n' + t); return n; });  // a file is at most 64 KB
+  const out = await run('arm', 'canvas2d-times', [`${DIR}/top.fth`, ...files('arm'), ...parts], '', FONT, 120000), t = [...out.matchAll(/TIME (\w+)/g)].map(m => parseInt(m[1], 16));
   Object.keys(JOBS).forEach((n, i) => console.log(String(t[i] ?? '?').padStart(8) + ' us  ' + n)); if (t.length < Object.keys(JOBS).length) console.log(out.slice(-500));
 }
 if (require.main === module) { const a = process.argv.slice(2), cpus = a.filter(x => CPU[x]), names = a.filter(x => DRAW[x]), seeds = a.filter(x => +x);
