@@ -2,7 +2,6 @@
 \ paint.fth has to paint. Needs layout.fth.
 HEX
 NATIVE-ON
-NATIVE-OFF                         \ small counts here, it runs seldom
 \ --- absolute and fixed boxes: laid out when all else has its place, their records come behind the others ---
 VARIABLE LEVELS   VARIABLE LV      \ a walk through the tree keeps 20 bytes for each level: 0 the first node after it, 4 the node around
 : LEVEL    ( offset -- a ) LV @ 20 * + LEVELS @ + ;    \ that holds absolute boxes; the others see LAYER-IT
@@ -142,7 +141,6 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   LAID> @ BOXES @ - DUP ROOM?  LAID> @ 0 IN-TURN DROP
   LAID> @ BOXES @ BEGIN 2DUP > WHILE DUP IN-PART 2DUP @ 14 CELLS> 14 SWAP +! 14 + REPEAT 2DROP
   LAID> @ BOXES @ ROT CELLS> ;
-NATIVE-ON
 \ --- the page ---
 40 CONSTANT CHUNK                  \ records at most; of each chunk of them we keep 14 bytes: where it begins and ends in memory and
 VARIABLE CHUNKS   VARIABLE #CHUNKS \ on the page, its clip (2) and the number of what is stuck (2)

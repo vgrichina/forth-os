@@ -386,7 +386,7 @@ async function pages(cpus) {
     want.push((await send('Runtime.evaluate', { expression: '(async () => { await document.fonts.ready; return document.documentElement.scrollHeight; })()', returnByValue: true, awaitPromise: true })).result.value); } });
   const text = WORDS + `
 : .LET   ( rec -- ) DUP KIND-OF 1 = IF ." L " DUP Y-OF . DUP X-OF . DUP W-OF . DUP REC-H . DUP NODE-AT . CR THEN DROP ;
-: ONE    ( a u -- ) DECIMAL  US >R PARSE US R> - ." TIME " .  US >R 168 LAYOUT US R> - .  US >R PAGE-H 2 / 300 PAINT-LIST US R> - . NIP ." PAGE " PAGE-W . PAGE-H .
+: ONE    ( a u -- ) DECIMAL  US >R PARSE US R> - ." TIME " .  7FFFFFFF ${process.env.TIMES || 1} FOR US >R 168 LAYOUT US R> - MIN NEXT .  US >R PAGE-H 2 / 300 PAINT-LIST US R> - . NIP ." PAGE " PAGE-W . PAGE-H .
   . #NODES @ . LISTS @ WEB> @ - . CR  -1 LAST-NODE ! ['] .LET FOR-BOXES HEX ;
 : ALL    FONTS ${names.length.toString(16).toUpperCase()} FOR PAGE ONE NEXT ." DONE" CR ;
 ALL BYE`;

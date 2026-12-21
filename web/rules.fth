@@ -92,7 +92,6 @@ VARIABLE ANY-MADE                  \ are there such rules, but for *?
   ONLY-VARS @ IF DROP EXIT THEN
   DUP WHAT-IN 10 LSHIFT  RULE> @ BEGIN ?DUP WHILE DUP 8 + @ >R  2DUP C + +!  >R OVER R> 8 + !  R> REPEAT 2DROP ;
 
-NATIVE-OFF                         \ small counts here, it runs seldom
 \ --- @media ---
 VARIABLE 'MEDIA
 : A-SIZE?  ( -- n ) \ width, or a length, in thousandths of a pixel
@@ -165,7 +164,6 @@ input[type=checkbox],input[type=radio]{margin:3px 3px 3px 4px;width:13px;height:
 input,textarea,button{overflow:hidden}textarea{white-space:pre-wrap;font-family:monospace}select option{display:none}select option:first-child{display:inline}
 fieldset{margin:0 2px;border:2px solid #c0c0c0;padding:.35em .75em .625em}legend{padding:0 2px}img,svg,video,canvas,object,embed{display:inline-block}video>*{display:none}" ;
 
-NATIVE-ON
 \ --- a node as rules see it, and all it lies in: records of B8 bytes ---
 \ 0 node, 4 the first node after it, 8 tag, C id, 10 classes, 14 how many, 18 which child it is,
 \ 1C how many children yet, 20 the last of them, 24 attributes for cells of this table, 28 the child before; 30 its style
@@ -322,7 +320,6 @@ VARIABLE SIZES?   VARIABLE LOUDER?    \ what APPLY takes: only the size of lette
   ALL-WHAT @ 1 AND IF -1 0 APPLY-ALL  ALL-WHAT @ 2 AND IF -1 80 APPLY-ALL THEN THEN
   0 0 APPLY-ALL  ALL-WHAT @ 2 AND IF 0 80 APPLY-ALL THEN ;
 
-NATIVE-OFF                         \ small counts here, it runs seldom
 \ --- attributes of old pages ---
 : HTML-SIZE, ( prop -- ) P@ 30 3A WITHIN IF A-NUMBER P@ 25 = IF 3 ELSE 1 THEN >V SWAP SET, ELSE DROP THEN ;
 : HTML-COLOR, ( prop -- ) \ the # may be missing
@@ -368,7 +365,6 @@ VARIABLE ITS-TAG
   #ATTRS @ ITS-TAG @ DUP FF = SWAP IN{ table td th tr tbody thead tfoot img hr font body p div h1 h2 h3 h4 h5 h6 ol ul li br iframe svg object embed
     input pre caption col } OR AND IF PLACE-OF NAME-AT + BEGIN ATTR+ WHILE ATTR, REPEAT THEN DROP ;
 
-NATIVE-ON
 \ --- all styles ---
 VARIABLE #STYLES   VARIABLE STYLES-TOP   VARIABLE ALIKES   \ they grow downward; 800 cells to find one again
 : STYLE#   ( i -- a ) 1+ /STYLE * STYLES-TOP @ SWAP - ;
@@ -441,7 +437,6 @@ CREATE SHEET-LIST 200 ALLOT   VARIABLE #SHEETS
   DEPTH# @ REC DUP 30 + ABOVE !  ABOVE @ .SHOW + C@ B D WITHIN IF OVER TAG-OF T #text = ELSE 0 THEN IF OVER BLANK-NODE? 0= ELSE 0 THEN
   IF DROP  DEPTH# @ 1+ REC 30 + STY !  INHERITED  ABOVE @ .OPAQUE + C@ STY @ .OPAQUE + C!  @BLOCK STY @ .SHOW + C!  DROP STY @ NUMBER-OF
   ELSE @ NODE 2 + W@ NIP THEN ;
-NATIVE-OFF                         \ small counts here, it runs seldom
 \ --- ::before and ::after: two nodes of the tree with flag 40, an element and its text. They go in when all have a style ---
 400 CONSTANT MADE#   VARIABLE MADE   VARIABLE #MADE     \ 10 bytes: 0 node, 4 1 first in it, 2 last in it; 8 style, C number of the text
 VARIABLE M-SIDE
