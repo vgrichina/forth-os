@@ -150,6 +150,69 @@ it can be closed for EL0 (CNTKCTL_EL1), and the engine can give a coarse time.
 
 So: build the small core first, measure JavaScript there, and take a big one only if that is too slow, with a table of its own and one origin at a time on it.
 
+## A whole page inside (step I5, a plan, not built)
+
+Now only the engine is inside. A page script needs the tree, styles and layout, and all of these read hostile bytes too: so everything that belongs
+to a page goes into one inside, and one inside never has two pages. The cut runs between `tiles.fth` and `paint.fth`, where the browser already has a narrow place:
+
+| inside, one box a page | outside |
+|---|---|
+| text, `html` `css` `rules` `layout` `grid` `places` `change`, `dom`, the engine, `canvas2d`, picture decoders, `letters` and `PAINT-TO` | fingers, scrolling and zoom, the painted tiles, the bar with the address, keys, history, the network with TLS, cookies, the GPU and the shader compiler, the disk |
+
+**What is different from the first idea** (a paint list out, the shader compiler outside), and why:
+
+- **Pixels come out, not a paint list.** A list has letters, faces, clips, gradients and handles of pictures: each would be a number to check in front of
+  `paint.fth` and `letters.fth`, 36 KB of code that was never written for lies. A tile of 360 x 256 has a size that we know before, and any bytes in it are right.
+- **Scrolling, the bar and the address stay outside.** A page whose script hangs can still be moved, left and closed, and cannot paint an address of its own into the bar.
+- **The origin is ours.** The box never says who it is. CORS is judged outside, before a byte goes in. Addresses of the own network (10., 172.16., 192.168., 169.254., 127., fc00:, names
+  that lead there) are refused to pages from elsewhere: a phone is a door into a home.
+- **Pictures and scripts of other origins lie in the page's box**, where a broken engine can read them. That is harmless only as long as requests carry no cookies, as now. Before cookies
+  come, decoders for foreign pictures get a box of their own, and what is neither picture, script, style nor allowed by CORS does not go in. Frames of another origin: a box each, or none, as now.
+- **The GPU is a second way out.** Its SMMU shows it the framebuffer, its tables at 3B00000 and the 64 MB at 10000000 (gpu.fth). A shader of one page
+  that reads out of bounds sees the textures of every other page there, and if the GPU can write its own tables, all memory. So WebGL waits until
+  the compiler bounds every index and every page has its own GPU memory, and somebody (GLSL) has shown that the tables are out of the GPU's reach.
+  Moving the compiler inside does not help: what it makes runs on the GPU, not in the box.
+- **Shared pages are read while the box stands still.** Now it runs only inside RUN-INSIDE, on the core that reads them. On a second core it
+  could change a list after it was checked: then copy first, check the copy, use the copy.
+- **Memory is the hardest part**, not time: text, tree and pictures 24 MB, the engine 24, canvases 8 or more, code 4: a box of 64 MB. The old page stays while the new one comes: two, and
+  the moulds, do not fit in 128 MB. So first: copies share the pages of code that nobody has written to, and a mould takes only what it uses.
+
+**Ports.** Text goes in as messages, at most one is on its way. Each is reviewed by itself, see the rule above.
+
+| port | goes over | checked outside |
+|---|---|---|
+| GET | method, address, lines, body out; status, lines, bytes in | the way of `ASK-NET` and `MAY-SEE?`; own network; one at a time, so many bytes a page |
+| TILE | we ask: column, row, zoom; a bitmap in shared pages | nothing but the time it takes; not there in time: the old one stays |
+| SIZE, STUCK | width and height of the page; strips that stay on the glass | ranges, at most 64 |
+| INPUT | finger, key, scrolled, resized, a field has the focus | goes in only; what the page wants of it comes back in time or not at all |
+| GO, TITLE, LINK | an address, a title, where a link leads | only http and https; as text without control characters; the bar shows what we really load |
+| LOG, RANDOM, clock | | length; nothing; no request |
+| WEBGL, last | a list of commands with their data | each number by its kind, handles by a table of this page, sizes by what was allocated; shaders as text, compiled outside with a time limit |
+
+What it costs a frame (16.7 ms), measured on the phone, core 0, with the browser open (scratch cost.fth, checks in threaded Forth):
+
+| over the wall, each frame | copy | check | instead |
+|---|---|---|---|
+| a paint list of 1000 records of 32 bytes (a long page has 10000: 2.6 ms of checks for each full repaint) | 17 us | 259 us | tiles: nothing to check |
+| 300 WebGL calls of 40 bytes, without their buffers | 6 us | 163 us | one message a frame, not 300 requests (1.3 us each) |
+| a canvas of 1080 x 1200, 5.2 MB | 3.9 ms | none | not copied: the GPU takes it from the box's pages, as now from ours |
+| a tile of 360 x 256 | 195 us | none | 30 tiles fill a screen; only new ones cross |
+
+A message costs 9.4 us, a request 1.3 us. So the wall costs about 0.5 ms a frame, if nothing big is copied; that is what the cut is chosen by.
+
+Weighed and not taken: the engine inside, the tree outside, each DOM call a request. That is less to move, but every one of some hundred
+calls of dom.fth would become a port to review, and 10000 calls a frame would cost 13 ms. A page inside has ten ports.
+
+**The smallest step after which scripts of a real site may run**: I5a, in this order.
+
+1. Copies that share code, and the mould of a page: engine, `html` to `paint`, `dom`, loaded once.
+2. A page without a network: text in by message, TILE, SIZE, INPUT, LOG, RANDOM. `tiles.fth` asks the box where it called PAINT-TO. Pages of our own disk, ours against theirs, pixel by pixel.
+3. GET, GO, LINK with the origin outside, and the own network refused. No cookies, no WebGL, no storage, no frames.
+4. The review of these ports by somebody else, and a page with an engine full of holes (test/jsinside.js has it) that tries each port.
+
+After 4 the switch `SCRIPTS` may be 2 for pages in a box, and only for these. WebGL (I5b) comes after that, then cookies (I5c). Pages without scripts may stay as they are
+at first, but the reason to move them is the same: their HTML, CSS and pictures are read by code with all rights today.
+
 ## State
 
     MOULD COPY-INSIDE                       a new one. All words are at the start of forth/inside.fth
@@ -180,7 +243,22 @@ the prompt answering. Each time only the inside dies, and a note says of what.
 On the phone two insides that never wait let nobody else wait longer than 5.1 ms (1.0 ms without them), with the browser open.
 There were tried: 11 forbidden places and jumps, 19 privileged instructions, registers of floating point, limits, control characters, buffer words.
 
-Not done: the JS engine inside (step I4), with a hostile test that patches it; a second core. Physical 22000000 to 2A000000 is free on the phone: the bootloader's map
+The JavaScript engine runs inside unchanged (step I4, web/jsinside.fth): its stacks and code lie below C00000, where pages may run, the
+rest above. `n ENGINE-INSIDE` loads it into a box with a heap up to n, from the disk or from what `'ENGINE-TEXT` gives; `SCRIPT-BOX` copies that box for a page,
+`a u box RUN-SCRIPT` runs a script there. test/jsinside.js: the 350 scripts of js262-own.js, each in a copy of its own, say what node says; an engine with
+holes (no bounds on arrays) and host functions peek, poke, jump, exec, code tries 97 attacks: far reads, our tables, gate, devices, 29 pieces of machine code,
+code that changes itself, endless requests; each ends in its box, and a sum over our core, gate and tables stays the same. Both on the board and on the phone.
+
+| JavaScript inside | the phone | Mac's CPU |
+|---|---|---|
+| the engine loaded and opened in a box (its 256 KB of source compiled) | 1.7 to 2.1 s | 0.6 to 1.8 s |
+| a copy of it for a page | 3.7 ms | 2.6 ms |
+| fib(25), a loop of 1000000, nbody, 1000000 method calls: inside | 41, 116, 291, 315 ms | 3.7, 14, 25, 28 ms |
+| the same outside | 41, 119, 291, 330 ms (CANVAS) | 3.7, 13, 25, 28 ms |
+
+Inside is as fast as outside; its code takes 40 KB more, the room of its own pages for code.
+
+Not done: a page inside (I5, above); a second core. Physical 22000000 to 2A000000 is free on the phone: the bootloader's map
 has one piece of memory, 0 to 80000000, without reservations; all 128 MB held two patterns. Not tested there: all 262144 system instructions, random
 programs, Ctrl-C half way, camera, modem and sound at the same time, how smooth scrolling is beside an inside.
 On a Mac's CPU QEMU itself answers a read of the cycle counter, which the A53 refuses; the time is no secret anyway.

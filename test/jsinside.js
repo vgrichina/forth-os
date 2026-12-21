@@ -11,7 +11,7 @@ const args = process.argv.slice(2), files = args[0] === 'files' && args[1], phon
 const wants = n => files || !args.some(a => /own|hostile|speed/.test(a)) || args.includes(n);
 const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jsgen jslib jspre jshost js'.split(' ');
 // --- the texts, by number ---
-const texts = [], add = t => texts.push(Buffer.from(t)) - 1, hex = n => (n >>> 0).toString(16).toUpperCase();
+const texts = [], add = t => texts.push(Buffer.from(t)) - 1, hex = n => "0" + (n >>> 0).toString(16).toUpperCase();   // F1 and FB are words on the phone
 for (const f of ENGINE) add(fs.readFileSync(`web/${f}.fth`));
 const LOADER = add(fs.readFileSync('web/jsinside.fth'));
 // The holes. The check of an index is `cmp w1,w4; b.hs` and, for typed arrays, `cmp w1,w3; b.hs`: in JAT and in JAT!, so four
@@ -103,7 +103,7 @@ if (wants('hostile')) {
   say('THE-ENGINE @ KILL-INSIDE MOULD COPY-INSIDE DUP . KILL-INSIDE', undefined);
 }
 // --- how fast: the programs of jsspeed.js outside and inside. The same words, a heap of 32 MB; inside with nobody else having a turn ---
-if (wants('speed')) {
+if (wants('speed')) (() => {
   const W = add('HEX  : PET? ;\n' + WORDS), names = Object.keys(PROGRAMS), at = {}; let blob = '';
   for (const n of names) { at[n] = [blob.length, PROGRAMS[n][0].length]; blob += PROGRAMS[n][0]; }
   const B = add(blob), run = (n, D) => `S" ${n}" ${D} ${hex(at[n][0])} + ${hex(at[n][1])} S" ${PROGRAMS[n][1]}" SPEED`;
@@ -112,11 +112,11 @@ if (wants('speed')) {
   say(': FAST ( a u -- ) X @ TELL-INSIDE DROP BEGIN PETS 1F4 X @ RUN-INSIDE ?DUP UNTIL ." state " . ;', '');
   for (const n of names) say(`7E PARSE ${run(n, '2740000')}~ FAST`, undefined, 'inside');
   say('X @ KILL-INSIDE LATEST @ HERE VARIABLE OLD-HERE OLD-HERE ! VARIABLE OLD-LATEST OLD-LATEST !', '');
-  if (!phone) say('2D00000 DP ! : ALL C FOR PETS C R@ - T EVALUATE NEXT ; ALL', '');
-  else say(': ALL C FOR PETS C R@ - T EVALUATE NEXT ; ALL', '');
+  if (phone) return;                    // the phone has no free place for a second engine outside; see CANVAS's times
+  say('2D00000 DP ! : ALL C FOR PETS C R@ - T EVALUATE NEXT ; ALL', '');
   say(`HEX ${hex(W)} T EVALUATE 4800000 T-MEM ! ${hex(B)} T DROP CONSTANT DATA`, '');
   for (const n of names) say(`PETS ${run(n, 'DATA')}`, undefined, 'outside');
-}
+})();
 say('MARKER @ MARKER 4 + @ LATEST ! DP !', '');
 const head = Buffer.alloc(8 * texts.length); let at = head.length;
 const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt32LE(t.length, 8 * i + 4); const b = Buffer.concat([t, Buffer.alloc(4 + (-t.length & 3))]); at += b.length; return b; });

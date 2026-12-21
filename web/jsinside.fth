@@ -12,8 +12,11 @@ VARIABLE OPENED
 : READY     ( x y box -- r ) 2DROP OPENED ! 0 ;
 : GIVE      ( a u box -- ) \ a text of Forth
   DUP >R TELL-INSIDE  R> SWAP IF AWAIT-INSIDE 1 = ELSE DROP 0 THEN 0= IF S" the engine cannot be loaded inside" ERROR THEN ;
-VARIABLE FOR-BOX
-: FILE>     ( a u -- ) RESOLVE FETCH FOR-BOX @ GIVE ;
+VARIABLE FOR-BOX   VARIABLE NAME   VARIABLE NAME#
+: OLDEST    ( a u -- xt | 0 ) \ the first word of that name: RESOLVE of fat.fth, not that of the engine
+  NAME# ! NAME !  0 LATEST @ BEGIN ?DUP WHILE
+    DUP 8 + COUNT 3F AND NAME# @ = IF NAME @ NAME# @ SAME? IF NIP DUP 4 + @ SWAP THEN ELSE DROP THEN @ REPEAT ;
+: FILE>     ( a u -- ) S" RESOLVE" OLDEST EXECUTE FETCH FOR-BOX @ GIVE ;
 : FROM-DISK ( box -- ) \ the files of the engine, in their order, see js.fth
   FOR-BOX !  S" /web/js64.fth" FILE>  S" /web/jsheap.fth" FILE>  S" /web/jsnum.fth" FILE>  S" /web/jsval.fth" FILE>
   S" /web/jslex.fth" FILE>  S" /web/jsparse.fth" FILE>  S" /web/jsrun.fth" FILE>  S" /web/jsgen.fth" FILE>
