@@ -87,7 +87,7 @@ A record of the paint list, the order is the order to paint in:
     The first record is the paper: the whole strip in the color of the page.
 
 **What of CSS.** Selectors by name, class, id and attribute, all four ways to stand beside and in each other, `:not`, `:is`, `:where`,
-`:nth-child` and its like, `:link`, `:root`; lists, specificity, `!important`, inheritance. `@media` by width, light not dark, no mouse;
+`:nth-child` and its like, also `-of-type` and `-last-`, `:link`, `:root`; lists, specificity, `!important`, inheritance. `@media` by width, light not dark, no mouse;
 `@import`, `@supports`, `@layer` (all layers are one). `var()` with fallbacks, of variables that stand at :root, html, body or *; `calc()`
 from left to right. All units but `lh` and those of containers. Colors by name, hex, `rgb`, `hsl`, `oklch`, `oklab`, `color-mix`, `light-dark`: a color it cannot read is left
 out, it never gets black.
