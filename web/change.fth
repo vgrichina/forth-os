@@ -53,8 +53,8 @@
 \   D-UPDATE  ( -- )                 lays out what has changed, as little as is right; says PAUSE all the time. In view.fth the loop
 \                                    calls it by itself before a picture is shown; call it before D-BOX if that has to be exact now
 \   D-BOX     ( node -- x y w h f )  in CSS's pixels, 1/40 each, from the top of the page; f = 0: it has no box
-\   D-SEEN    ( node prop u -- a u -1 | 0 )     getComputedStyle: display color width height .. the ones that D-SEEN has in its list. 0: another,
-\                                    or it is in something that is not shown
+\   D-SEEN    ( node prop u -- a u -1 | 0 )     getComputedStyle: display color width padding-left border-top-width .. the ones that D-SEEN has in its
+\                                    list. 0: another, or it is in something that is not shown. margin-..: 0px if it is auto
 \   D-AT      ( x y -- node )        what is there, in pixels of the glass from the top of the page, or 0
 \
 \ While D-UPDATE is under way and lets others have their turn (D-BUSY?), there are no nodes: all words above do nothing then.
@@ -366,7 +366,7 @@ VARIABLE ST-Q   VARIABLE ST-IN     \ the quote we are in, how many brackets
   ROT ROT TRIMMED T-VAL# ! T-VAL !  T-VAL @ T-VAL# @ + ST-END !  T-VAL @ TO-SEMI ST-END @ = ST-Q @ 0= AND 0= IF R> 2DROP 0 EXIT THEN
   DECLS-OF  T-VAL# @ T-SET !  2 PAD-ON
   BEGIN DECL? WHILE DN @ DN# @ T-NM @ T-NM# @ IS? IF NEW-DECL, ELSE DN @ DN# @ DV @ DV# @ DECL, THEN REPEAT  NEW-DECL,
-  D-TO @ D-ENDS @ = IF R> DROP 0 EXIT THEN  2 PAD-OFF R> S" style" D-ATTR! ;
+  D-TO @ D-ENDS @ = IF R> DROP 0 EXIT THEN  2 PAD-OFF DUP 0= 0= + R> S" style" D-ATTR! ;         \ without the last blank
 
 \ --- as HTML ---
 : HELD?    ( a -- f ) \ does the caller know it, or something in it?
@@ -513,9 +513,19 @@ VARIABLE U-LEFT   VARIABLE U-TOP   VARIABLE U-RIGHT   VARIABLE U-DOWN      \ aro
   ROT FOR BEGIN DUP IF OVER C@ 20 = 0= ELSE 0 THEN WHILE STEP REPEAT DUP IF STEP THEN NEXT
   BEGIN DUP IF OVER C@ 20 = 0= ELSE 0 THEN WHILE OVER C@ >D STEP REPEAT 2DROP ;
 VARIABLE HIGH?
+: >AROUND  ( node -- ) \ CW as it was for this one: percent are of the inside of what it is in
+  HAND DUP IF >UP @ NUM THEN  DUP LAID-AT DUP 0 > 0= IF 2DROP EXIT THEN  STYLE-OF STY !            ( around )
+  D-BOX 2DROP NIP NIP  ZOOM @ * 40 /  1 RIM - 3 RIM - 0 MAX CW ! ;
 : >INNER   ( node -- ) \ how wide or high it is inside, but with box-sizing: border-box all of it
   D-BOX 0= IF 2DROP 2DROP S" auto" >DS EXIT THEN  HIGH? @ IF NIP ELSE DROP THEN NIP NIP  ZOOM @ * 40 /
   .HOW S@ 1 AND 0= IF HIGH? @ IF PADS-Y ELSE PADS-X THEN - 0 MAX THEN >D-PX ;
+: >LEAD    ( -- ) \ line-height
+  .LEAD SW@ DUP 0= IF DROP S" normal" >DS EXIT THEN
+  DUP 8000 < IF >D-PX ELSE 7FFF AND .SIZE SW@ * 3E8 ZOOM @ C LSHIFT U*/ >D. S" px" >DS THEN ;
+: >SEEN2   ( which -- ) \ 0 margin, 4 padding, 8 border: top, right, bottom, left
+  DUP 4 < IF MARGIN >D-PX EXIT THEN  DUP 8 < IF 4 - 2* .PADDING + LEN 0 MAX >D-PX EXIT THEN  DUP C < IF 8 - BORDER-W >D-PX EXIT THEN
+  DUP C = IF >LEAD THEN  DUP D = IF .ZED SW@ ?DUP IF 8000 - >D# ELSE S" auto" >DS THEN THEN
+  DUP E = IF .FLOAT S@ S" none left right " >D-WORD THEN  F = IF .CAPITALS S@ S" none uppercase lowercase capitalize " >D-WORD THEN ;
 : UNSHOWN? ( a -- f ) \ in something that is not shown: it has no style
   BEGIN >UP @ DUP WHILE DUP >LAID @ DUP 0 > IF STYLE-OF .SHOW + C@ 0= ELSE DROP 0 THEN IF DROP -1 EXIT THEN REPEAT ;
 : >SEEN    ( node which -- )
@@ -529,10 +539,11 @@ VARIABLE HIGH?
   DUP A = IF .FACE S@ 1 AND S" 400 700 " >D-WORD THEN  DUP B = IF .FACE S@ 2 / 1 AND S" normal italic " >D-WORD THEN
   C = IF .ALIGN S@ S" left right center center " >D-WORD THEN DROP ;
 : D-SEEN   ( node prop u -- a u -1 | 0 )
-  T-NM# ! T-NM !  D-UPDATE  DUP HAND DUP ELEMENT? IF UNSHOWN? 0= IF DUP LAID-AT ELSE -1 THEN ELSE DROP -1 THEN
+  T-NM# ! T-NM !  D-UPDATE  DUP >AROUND  DUP HAND DUP ELEMENT? IF UNSHOWN? 0= IF DUP LAID-AT ELSE -1 THEN ELSE DROP -1 THEN
   DUP 0 > 0= IF 2DROP 0 EXIT THEN  T-NM @ T-NM# @                                  ( node laid )
-  S" display1 color2 background-color3 opacity4 visibility5 position6 font-size7 width8 height9 font-weightA font-styleB text-alignC" MAPPED 0= IF 2DROP 0 EXIT THEN
-  SWAP STYLE-OF STY !  0 PAD-ON  >SEEN  0 PAD-OFF -1 ;
+  S" display1 color2 background-color3 opacity4 visibility5 position6 font-size7 width8 height9 font-weightA font-styleB text-alignC" MAPPED IF SWAP STYLE-OF STY !  0 PAD-ON  >SEEN  0 PAD-OFF -1 EXIT THEN
+  NIP T-NM @ T-NM# @ S" margin-top0 margin-right1 margin-bottom2 margin-left3 padding-top4 padding-right5 padding-bottom6 padding-left7 border-top-width8 border-right-width9 border-bottom-widthA border-left-widthB line-heightC z-indexD floatE text-transformF"
+  MAPPED 0= IF DROP 0 EXIT THEN  SWAP STYLE-OF STY !  0 PAD-ON  >SEEN2  0 PAD-OFF -1 ;
 NATIVE-OFF
 0 OF-PAGE !
 DECIMAL
