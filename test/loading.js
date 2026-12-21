@@ -55,6 +55,7 @@ async function onPhone() {
     await line(`HEX : OF ( a u n -- xt ) 4 * DISK + 40 + @ LATEST @ >R LATEST ! -1 SEEN ! FIND R> LATEST ! -1 SEEN ! 4 + @ ;`);
     await line(`: IT ( a u n -- x ) OF EXECUTE ;   S" NET-ON" 0 IT .   1 S" CLOCKS" 0 IT !`);
     const tls = async () => (await line('S" TLS" 0 IT @ .')).match(/(\S+)\s+ok/)?.[1];
+    for (const [w, what] of [[': DEEP RECURSE 1 DROP ;', 'return'], [': DEEP BEGIN 1 AGAIN ;', 'data']]) { await line(w); const h = await line(`' DEEP S" deep" RUN-TASK DROP`); say(/Stack overflow[^]*Task deep ended: -1/.test(h), 'a missing page ends a task with a full', what, 'stack'); }
     await open(); say(await close(), 'opened and closed'); await open(); const deep = await word(DEEP); say(true, 'the browser is open', deep);
 
     // a picture that does not end
