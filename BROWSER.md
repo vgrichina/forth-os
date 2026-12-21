@@ -28,8 +28,7 @@ At the prompt; on the phone type `INCLUDE /web.fth` first, once, and join a netw
 Parsing and layout are plain Forth and run on the PC too, with saved pages. What we have: Wi-Fi, DNS, one TCP
 connection, plain HTTP, an 8 x 16 font, screen, touch, keyboard, textured triangles on the GPU.
 
-No JavaScript at first. News, wikis, documentation and blogs mostly work without, applications do not. Nodes are
-made so that it can come later.
+News, wikis, documentation and blogs mostly work without JavaScript, applications do not. See [Scripts](#scripts).
 
 ## What is built
 
@@ -42,6 +41,7 @@ made so that it can come later.
 | `web/get.fth` | `GET`, `SHEETS` |
 | `web/png.fth` `jpeg.fth` `gif.fth` `vp8.fth` `webp.fth` `svg.fth` | pictures to pixels; vp8 is what a lossy WebP has inside |
 | `web/kinds.fth` `pictures.fth` | which kind a picture is; which pictures are fetched, and where they are kept |
+| `web/domjs.fth` `dom.fth` `domnet.fth` | the document, events, timers and requests for scripts; the engine is [JS.md](JS.md) |
 | `web/paint.fth` `paint64.fth` `view.fth` `tiles.fth` `gl.fth` | pixels by the CPU, scrolling and links, by the GPU |
 
 They are loaded in the order gzip url html text letters css rules classes layout grid places get png jpeg gif vp8 webp svg kinds paint pictures view, then what a machine needs. `web-os/browser.fth`
@@ -175,6 +175,36 @@ Positions, grids and looks came later than this table. Best of 20 layouts on arm
 -35 to +4%, Lobsters +12%, Wikipedia +16% (it has all of it, and 150 nodes more for `::before` and `::after`).
 In web-os the first page takes three to four times as long, as it is compiled on the way. On large sheets most time goes to finding the rules of
 each node, else to the lines. "Behind the page" are nodes, styles, boxes and lines.
+
+### Scripts
+
+`SCRIPTS` is the switch: 0 no script runs, 1 those of pages on our own disk, and so it begins, 2 all. **Leave it at 1 for the network until scripts run
+inside, see ISOLATION.md**: until then a fault in the engine is a fault in the system. A page without scripts costs nothing. Without memory
+for the engine (`JS-AT JS-ROOM`, set by whoever loads the files) none runs either.
+
+    2 SCRIPTS !                        from the next page on
+    .CONSOLE                           what the scripts have said, and their errors
+    S" document.title" JS-ASK          runs that in the page at hand, and says what comes out
+
+`web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.
+`web/dom.fth` has what it calls: small words for the tree (which is that of `change.fth`), the layout, the clock, the keyboard. A node is a
+host object with a handle; each word looks at what it is given, and a script never sees an address.
+
+What happens when: all that a script has to hear about waits in the viewer's loop, and is told while no other script runs: fingers and keys
+first, then an answer of the network, scripts of the page in their order, timers, scrolling, a frame. The engine runs in the main program, and in its PAUSEs, every
+4 ms, the viewer has its turn as while a page loads: the page can be scrolled and left while a script runs. A script ends
+after `SPENT` ms (10 seconds), or when somebody wants to go elsewhere. What it threw goes to the console, and the page goes on.
+A finger that a page listens to (touchmove, pointermove) waits up to 200 ms for its answer before the page moves; other pages do not wait.
+
+When a page is left, its scripts, timers and requests end, and the engine's memory is given back at once: there is nothing to look through.
+A page that comes back by the back button begins again. A node lives as long as it is in the document or a script can reach any node of its tree.
+
+Requests: one at a time, before the pictures. All that a page may ask of the world is in `ASK-NET`, whether it may see the answer in `MAY-SEE?`: what
+is from elsewhere needs the header `access-control-allow-origin`. A request to elsewhere that a browser would have to ask for first (another method, own headers, JSON) is refused.
+A page from the network gets nothing from `http://disk` or this machine, one that came over https asks nothing over http. No cookies are kept or sent.
+
+Not there: modules, workers, WebSocket, shadow DOM, animations, selections, `document.write` after the page has come, cookies, storage that outlives the page,
+more than one finger.
 
 ## Data
 

@@ -6,6 +6,7 @@
 \ address; + and -: zoom; Esc, q: leave. The machine gives 'TOUCH 'IDLE 'HANDS and 'TO-GLASS, see canvas.fth in phone/web
 \ and web-os/sys.
 HEX  NATIVE-OFF
+: NO-FINGERS 0 ;   : NOTHING ;
 438 CONSTANT GLASS-W   780 CONSTANT GLASS-H
 3 CONSTANT USUAL                   \ ZOOM to begin with: so the glass is 168 (360) of CSS's pixels wide
 VARIABLE VIEW-X   VARIABLE VIEW-Y  \ what of the page is in the upper left corner
@@ -18,8 +19,21 @@ VARIABLE 'TOUCH                    \ ( -- n ) that many fingers, at TOUCHES
 CREATE TOUCHES 0 , 0 , 0 , 0 ,     \ x y x y
 VARIABLE 'IDLE                     \ ( -- ) what has to go on meanwhile
 VARIABLE 'HANDS                    \ ( xt -- ) runs it while the fingers are ours
-: NO-FINGERS 0 ;   ' NO-FINGERS 'TOUCH !   : NOTHING ;   ' NOTHING 'IDLE !   ' EXECUTE 'HANDS !
+' NO-FINGERS 'TOUCH !   ' NOTHING 'IDLE !   ' EXECUTE 'HANDS !
 VARIABLE LEAVING
+
+\ --- what dom.fth takes over in a page with scripts. Without it, or without scripts, these do nothing ---
+: NOT-TAKEN ( x y -- 0 ) 2DROP 0 ;   : NOT-A-KEY ( c -- 0 ) DROP 0 ;
+VARIABLE 'DOM-TURN  ' NOTHING 'DOM-TURN !      \ ( -- ) in each round of the loop, while nothing else goes on
+VARIABLE 'DOM-END   ' NOTHING 'DOM-END !       \ ( -- ) the viewer ends
+VARIABLE 'LEAVES    ' NOTHING 'LEAVES !        \ ( -- ) another page is wanted
+VARIABLE 'BACK      ' NO-FINGERS 'BACK !       \ ( -- f ) did the page itself go back?
+VARIABLE 'FINGER    ' DROP 'FINGER !           \ ( kind -- ) 1 comes, 2 moves, 3 goes, 4 the page moves with it
+VARIABLE 'KEPT      ' NO-FINGERS 'KEPT !       \ ( -- n ) 1: the page wants this finger for itself, 0: no, -1: wait
+VARIABLE 'TAPPED    ' NOT-TAKEN 'TAPPED !      \ ( x y -- f ) and a key: did it take it?
+VARIABLE 'KEYED     ' NOT-A-KEY 'KEYED !       \ ( c -- f )
+VARIABLE 'LOADED                               \ ( -- ) when the task in LOADER# has ended
+VARIABLE DOC#       0 DOC# !                   \ one more with each page that is opened or comes back
 
 \ --- the page goes on while the network brings something: DESIGN.md, "Tasks". A picture comes in a task of its own, and
 \ whoever opens a page has a turn of the viewer in each of its PAUSEs. In such a turn nothing may change the page, use the
@@ -39,7 +53,7 @@ VARIABLE LONGEST                   \ most ticks from one turn to the next: so lo
 
 \ --- the bar at the bottom: buttons, above them what is loading or went wrong; or a keyboard for an address ---
 VARIABLE NOTICE                    \ 0, 1: HINT, 2: NOTE
-VARIABLE TYPING                    \ is it the keyboard?
+VARIABLE TYPING                    \ is it the keyboard? 1: for an address, 2: for a field of the page
 CREATE HINT 80 ALLOT   VARIABLE HINT#
 : +HINT     ( c -- ) HINT# @ 80 < IF HINT HINT# @ + C! 1 HINT# +! ELSE DROP THEN ;
 : +HINTS    ( a u -- ) FOR COUNT +HINT NEXT DROP ;
@@ -80,7 +94,7 @@ VARIABLE TYPED-N                   \ letters at TYPED-ADDRESS
 : FIELD     ( -- ) \ its end, if it is too long
   0 0 GLASS-W FIELD-H FFFFFF INKED
   TYPED-ADDRESS TYPED-N @ 2DUP 30 LENGTH  GLASS-W 30 - SWAP - 18 MIN 20 30 0 WRITE-ON  R-X @ 2 + 1C 4 40 2060A0 INKED
-  TYPED-N @ 0= IF S" Address" 28 20 30 AAAAAA WRITE-ON THEN ;
+  TYPED-N @ 0= TYPING @ 1 = AND IF S" Address" 28 20 30 AAAAAA WRITE-ON THEN ;
 : KEY-FACE  ( x y w -- ) >R 5 + SWAP 5 + SWAP R> A - KEY-H A - FFFFFF INKED ;
 : WIDE-KEY  ( a u i -- ) D8 * FIELD-H KEY-H 4 * +  2DUP D8 KEY-FACE  24 + D8 28 CENTERED ;
 : LETTER-KEY ( i -- )
@@ -143,7 +157,7 @@ NATIVE-OFF
 VARIABLE 'SHEETS                   \ ( -- ) gets the style sheets that the page links to: SHEETS of get.fth, if it is there
 : SHEETS?   ( -- ) S" AT-HAND" FIND IF S" SHEETS" FIND 4 + @ ELSE ['] NOTHING THEN 'SHEETS ! ;   SHEETS?   \ css.fth has a SHEETS too
 : LAY-NEW   ( -- ) 'SHEETS @ EXECUTE LAY ;
-: ARRIVED   ( y -- ) SETTLED  1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
+: ARRIVED   ( y -- ) SETTLED  1 DOC# +!  1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
 VARIABLE NEW-ZOOM                  \ for that
 : LAY-ZOOMED ( -- ) NEW-ZOOM @ ZOOM !  LAY ;
 : LAY-BESIDE ( -- ) \ the tree we have once more; the old page stays on the glass until SETTLED, if there is room
@@ -163,7 +177,7 @@ VARIABLE AGAIN?   0 AGAIN? !       \ the sizes of some pictures are known now: L
   PAINT-END @ IF DROP  HASTE @ IF 0 ELSE 2 THEN NOTICE! KEEP-IN EXIT THEN                \ as it was; stopped by a finger: we know
   MADE LAY-NEW  DUP IF 0 ELSE 2 THEN NOTICE!  IF TARGET-Y ELSE TOP-LINE @ ZOOM @ * THEN ARRIVED ;
 : KEEP-PLACE ( -- ) PAINT-END @ IF VIEW-Y @ ZOOM @ / TOP-LINE ! THEN ;      \ for the way back, in CSS's pixels
-: LEAVE-HERE ( url u -- url u ) KEEP-PLACE  2DUP GOAL! 0 0 HINT!  1 NOTICE! SHOW-NOW ;
+: LEAVE-HERE ( url u -- url u ) 'LEAVES @ EXECUTE  KEEP-PLACE  2DUP GOAL! 0 0 HINT!  1 NOTICE! SHOW-NOW ;
 
 \ --- to open a page: main does it, with a turn of the viewer in each PAUSE. The old page stays until the new one is laid out;
 \ if it has to go before, for lack of room, there is none for a while, and only the bar answers ---
@@ -206,6 +220,7 @@ VARIABLE OPENER   VARIABLE O-URL   VARIABLE O-URL#
 : GO-BACK   ( n -- ) \ alone
   DROP 0 NOTICE!  THE-PAGE @ DUP NO-PAGE = IF DROP EXIT THEN  @ IF S" the page before" LEAVE-HERE 2DROP -1 ['] THERE-AGAIN WITH-TURNS THEN ;
 : STEP-BACK ( -- )
+  'BACK @ EXECUTE IF EXIT THEN
   THE-PAGE @ @ PAINT-END @ OR 0= IF EXIT THEN                                              \ the first page is not there yet
   0 OPENING? @ 0< PAINT-END @ 0= 0= AND IF ['] DROP ELSE ['] GO-BACK THEN WHEN-ALONE ;       \ the page that is coming is not wanted: that is all
 : ASK       ( -- ) 0 TYPED-N ! 0 SHIFTED ! 0 NOTICE ! 1 TYPING ! CHANGED-BAR ;
@@ -235,17 +250,19 @@ VARIABLE FX   VARIABLE FY          \ where a finger was, or the place between tw
 
 \ --- keys ---
 : TYPED     ( c -- )
+  TYPING @ 2 = IF 'KEYED @ EXECUTE DROP EXIT THEN
   DUP D = OVER A = OR IF DROP GO-TYPED EXIT THEN  DUP 1B = IF DROP ASKED EXIT THEN
   DUP 8 = OVER 7F = OR IF DROP TYPED-N @ 1- 0 MAX TYPED-N ! ELSE
     DUP 20 7F WITHIN TYPED-N @ FF < AND IF TYPED-ADDRESS TYPED-N @ + C! 1 TYPED-N +! ELSE DROP THEN THEN CHANGED-BAR ;
-: DO-KEY    ( c -- )
-  TYPING @ IF TYPED EXIT THEN
+: KEY-DOES  ( c -- )
   DUP C8 = OVER 6B = OR IF 0 -78 BY THEN           DUP D0 = OVER 6A = OR IF 0 78 BY THEN
   DUP C9 = OVER 62 = OR IF -1 BY-PAGE THEN         DUP D1 = OVER 20 = OR IF 1 BY-PAGE THEN
   DUP C7 = IF 0 VIEW-Y ! THEN                      DUP CF = IF LAST-Y VIEW-Y ! THEN
   DUP 8 = OVER 7F = OR OVER CB = OR IF STEP-BACK THEN
   DUP 67 = IF ASK THEN                             DUP 2B = IF 1 ZOOM-BY THEN  DUP 2D = IF -1 ZOOM-BY THEN
   DUP 1B = OVER 71 = OR OVER C4 = OR SWAP F = OR IF -1 LEAVING ! THEN ;
+: DO-KEY    ( c -- ) \ Escape is always ours
+  TYPING @ IF TYPED EXIT THEN  DUP 1B = 0= IF DUP 'KEYED @ EXECUTE IF DROP EXIT THEN THEN  KEY-DOES ;
 
 \ --- fingers ---
 CREATE BUTTON-CODES 8 C, 67 C, C9 C, D1 C, 1B C, ALIGN
@@ -255,7 +272,7 @@ CREATE BUTTON-CODES 8 C, 67 C, C9 C, D1 C, 1B C, ALIGN
   DUP 2 = IF 2E TYPED 63 TYPED 6F TYPED 6D TYPED THEN  DUP 3 = IF 8 TYPED THEN  4 = IF D TYPED THEN ;
 : TAP-BAR   ( x y -- ) \ y from its top
   TYPING @ IF TAP-KEYS EXIT THEN
-  BAR-H BUTTONS-H - < IF DROP OPENING? @ 0< 0= IF 0 NOTICE! KEEP-IN THEN EXIT THEN  D8 / 4 MIN BUTTON-CODES + C@ DO-KEY ;
+  BAR-H BUTTONS-H - < IF DROP OPENING? @ 0< 0= IF 0 NOTICE! KEEP-IN THEN EXIT THEN  D8 / 4 MIN BUTTON-CODES + C@ KEY-DOES ;
 CREATE AROUND                      \ a finger is wider than a letter: x y
   0 , 0 , 0 , -C , 0 , C , -C , 0 , C , 0 , 0 , -18 , 0 , 18 , -18 , 0 , 18 , 0 , -18 , -18 , 18 , -18 , -18 , 18 , 18 , 18 ,
 : LINK-NEAR ( x y -- node | 0 )
@@ -264,17 +281,17 @@ CREATE AROUND                      \ a finger is wider than a letter: x y
     LINK-AT-XY ?DUP IF R> DROP NIP NIP EXIT THEN NEXT 2DROP 0 ;
 : TAP       ( x y -- )
   DUP SEEN-H < 0= IF SEEN-H - TAP-BAR EXIT THEN
-  TYPING @ IF 2DROP ASKED EXIT THEN
+  TYPING @ 1 = IF 2DROP ASKED EXIT THEN  2DUP 'TAPPED @ EXECUTE IF 2DROP EXIT THEN
   VIEW-Y @ + SWAP VIEW-X @ + SWAP LINK-NEAR ?DUP IF ['] FOLLOW WHEN-ALONE THEN ;
 VARIABLE HELD                      \ 0 nobody, 1 may be a tap, 2 takes the page along, 3 two fingers, 4 is done,
-                                   \ 5 stopped a page that went on by itself: no tap, but it may take it along
+                                   \ 5 stopped a page that went on by itself: no tap, but it may take it along, 6 a script has it
 VARIABLE SPEED                     \ up the page, pixels a second, when it goes up
 VARIABLE WHEN                      \ it moved last
 VARIABLE REST                      \ 1/1000 of pixels still to go
 : MSEC      ( ticks -- n ) TICKS SWAP - HZ 3E8 / / 1 MAX 64 MIN ;
 : XY        ( i -- n ) 4 * TOUCHES + @ ;
 : START     ( -- ) 0 XY FX ! 1 XY FY !  TICKS WHEN !
-  SPEED @ 0= IF 1 ELSE 5 THEN  1 XY SEEN-H < 0= IF DROP 1 THEN  HELD !  0 SPEED ! ;
+  SPEED @ 0= IF 1 ELSE 5 THEN  1 XY SEEN-H < 0= IF DROP 1 THEN  HELD !  0 SPEED !  HELD @ 1 = IF 1 'FINGER @ EXECUTE THEN ;
 : FAR?      ( -- f ) 0 XY FX @ - ABS  1 XY FY @ - ABS MAX 18 > ;
 : DRAG      ( -- )
   FX @ 0 XY - FY @ 1 XY -  2DUP OR 0= IF 2DROP WHEN @ MSEC 50 > IF 0 SPEED ! THEN EXIT THEN
@@ -290,18 +307,26 @@ VARIABLE P-APART                   \ how far two fingers were from each other wh
 : APART     ( -- n ) 0 XY 2 XY - ABS  1 XY 3 XY - ABS  2DUP MAX ROT ROT MIN 3 * 8 / +  1 MAX ;     \ nearly
 : MID-X     ( -- x ) 0 XY 2 XY + 2 / ;
 : MID-Y     ( -- y ) 1 XY 3 XY + 2 / ;
-: PINCH-ON  ( -- ) APART P-APART !  SCALE @ P-SCALE !  MID-X FX ! MID-Y FY !  PLACES  0 SPEED !  3 HELD ! ;
+: PINCH-ON  ( -- )
+  HELD @ DUP 1 = SWAP 6 = OR IF 4 'FINGER @ EXECUTE THEN                                   \ a script hears no more of it
+  APART P-APART !  SCALE @ P-SCALE !  MID-X FX ! MID-Y FY !  PLACES  0 SPEED !  3 HELD ! ;
 : PINCH     ( -- )
   MID-X FX ! MID-Y FY !  APART P-SCALE @ * P-APART @ /  20000 ZOOM @ / MAX 90000 ZOOM @ / MIN SCALE !
   P-THERE ;
 : LIFTED    ( -- )
-  HELD @ 0 HELD !  DUP 1 = IF FX @ FY @ TAP THEN
+  HELD @ 0 HELD !  DUP 1 = OVER 6 = OR IF 3 'FINGER @ EXECUTE THEN  DUP 1 = IF FX @ FY @ TAP THEN
   DUP 2 = IF WHEN @ MSEC 40 > IF 0 SPEED ! THEN  0 REST !  TICKS WHEN ! THEN  3 = IF PINCH-OFF THEN ;
-: ?MOVED    ( -- ) FAR? IF FY @ SEEN-H < IF 2 ELSE 4 THEN HELD !  0 XY FX ! 1 XY FY ! THEN ;
+VARIABLE TOLD-X   VARIABLE TOLD-Y
+: ?TELL     ( -- ) 0 XY TOLD-X SAME! 1 XY TOLD-Y SAME! AND 0= IF 2 'FINGER @ EXECUTE THEN ;      \ a page that listens knows where it is
+: ?MOVED    ( -- ) \ may the page go along? A script may want the finger
+  FAR? 0= IF EXIT THEN
+  HELD @ 1 = FY @ SEEN-H < AND IF 'KEPT @ EXECUTE DUP 0< IF DROP EXIT THEN  IF 6 HELD ! EXIT THEN  4 'FINGER @ EXECUTE THEN
+  FY @ SEEN-H < IF 2 ELSE 4 THEN HELD !  0 XY FX ! 1 XY FY ! ;
 : FINGERS?  ( -- )
   'TOUCH @ EXECUTE  DUP 0= IF DROP HELD @ IF LIFTED THEN EXIT THEN
   1 > IF HELD @ 3 = IF PINCH ELSE 1 XY 3 XY MAX SEEN-H < IF PINCH-ON ELSE 4 HELD ! THEN THEN EXIT THEN
-  HELD @  DUP 0= IF START THEN  DUP 1 = OVER 5 = OR IF ?MOVED THEN  DUP 2 = IF DRAG THEN  3 = IF PINCH-OFF 4 HELD ! THEN ;
+  HELD @  DUP 0= IF START THEN  DUP 1 = OVER 6 = OR IF ?TELL THEN
+  DUP 1 = OVER 5 = OR IF ?MOVED THEN  DUP 2 = IF DRAG THEN  3 = IF PINCH-OFF 4 HELD ! THEN ;
 
 \ --- the loop. The prompt over USB or the serial line lives in INKEY ---
 CREATE WATCHED VIEW-X , VIEW-Y , SCALE , ZOOM , PAGE# , BAR# ,   CREATE WAS 18 ALLOT       \ shown again if one changes
@@ -309,14 +334,16 @@ CREATE WATCHED VIEW-X , VIEW-Y , SCALE , ZOOM , PAGE# , BAR# ,   CREATE WAS 18 A
   MORE @  6 FOR R@ 1- 4 * DUP WATCHED + @ @ SWAP WAS + SAME! 0= OR NEXT  IF 'SHOW @ EXECUTE THEN ;
 VARIABLE ALL-IN                    \ no picture is wanted where we are
 CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
+: ?LOADED   ( -- ) LOADING? 0= LOADER# @ AND IF 0 LOADER# ! 'LOADED @ EXECUTE THEN ;
+: PICTURE-HERE ( -- ) PICTURE-DONE -1 MORE ! ;
 : PICTURE-TASK ( -- ) TASK# @ LOADER# !  GET-MINE ;
 : ?PICTURE  ( -- ) \ one at a time, begun while nobody does anything
-  LOADING? IF EXIT THEN  LOADER# @ IF 0 LOADER# ! PICTURE-DONE -1 MORE ! THEN
+  LOADER# @ IF EXIT THEN
   HELD @ SPEED @ OR TYPING @ OR MORE @ OR SCALE @ 10000 = 0= OR IF EXIT THEN
   AGAIN? @ IF 1 ['] LAY-AGAIN WITH-TURNS EXIT THEN
   -1 3 FOR R@ 1- 4 * DUP PLACE + @ @ SWAP PLACE-WAS + SAME! AND NEXT  ALL-IN @ AND IF EXIT THEN
   VIEW-Y @ SEEN-H PICTURE-NEXT DUP 0= ALL-IN !  0= IF SIZES AGAIN? ! EXIT THEN
-  ['] PICTURE-TASK S" picture" RUN-TASK 0= IF GET-MINE PICTURE-DONE -1 MORE ! THEN ;           \ 0: no room for another task
+  ['] PICTURE-HERE 'LOADED !  ['] PICTURE-TASK S" picture" RUN-TASK 0= IF GET-MINE PICTURE-HERE THEN ;           \ 0: no room for another task
 : VIEW-TURN ( -- )
   TICKS TURN-AT @ - LONGEST MAX!  'IDLE @ EXECUTE  FINGERS? GLIDE ?SHOW
   INKEY ?DUP IF DUP 1B = IF DROP ESCAPED-KEY THEN DO-KEY THEN  TICKS TURN-AT ! ;
@@ -326,10 +353,10 @@ CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
 : MADE-AGAIN ( -- ) MADE LAY-NEW TARGET-Y ARRIVED ;            \ what was stopped, and nothing else came of it
 : ?WISH     ( -- ) WISH @ ?DUP IF 0 WISH !  WISH-N @ SWAP WHEN-ALONE THEN  UNMADE @ LEAVING @ 0= AND IF -1 ['] MADE-AGAIN WITH-TURNS THEN ;
 : VIEW-LOOP ( -- ) \ while a picture comes our turn is every 8 ms, all else is for it
-  BEGIN VIEW-TURN ?PICTURE ?WISH  BEGIN PAUSE LOADING? 0= DUE? OR UNTIL  LEAVING @ UNTIL ;
+  BEGIN VIEW-TURN ?LOADED 'DOM-TURN @ EXECUTE ?PICTURE ?WISH  BEGIN PAUSE LOADING? 0= DUE? OR UNTIL  LEAVING @ UNTIL ;
 : FIRST-SIGHT ( -- ) OVER-NOW MADE LAY-NEW TARGET-Y ARRIVED ;
 : LOOKED-AT ( -- ) -1 ['] FIRST-SIGHT WITH-TURNS  VIEW-LOOP ;
-: LOOK-ON   ( -- ) 0 AS-LINES !  ['] LOOKED-AT CATCH  -1 AS-LINES !  0 'MEANWHILE !  NO-LOADER THROW ;
+: LOOK-ON   ( -- ) 0 AS-LINES !  ['] LOOKED-AT CATCH  -1 AS-LINES !  0 'MEANWHILE !  NO-LOADER  'DOM-END @ EXECUTE  THROW ;
 : VIEWER    ( xt -- )
   DUP ['] SHOW-CANVAS = IF ['] RING-ANEW 'REDRAW ! THEN  'SHOW !  NO-PICTURES 0 ALL-IN !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED !  0 WISH ! 0 AGAIN? ! 0 IN-TURN ! TICKS TURN-AT ! 0 LONGEST !  USUAL ZOOM !  HAVE-PAGE  NOTE# @ IF 2 ELSE 0 THEN NOTICE!
   0 PAINT-END !  0 ARRIVED  -1 MORE !  ['] AMID 'MEANWHILE !  ['] LOOK-ON 'HANDS @ EXECUTE  VIEW-Y @ ZOOM @ / TOP-LINE ! ;
