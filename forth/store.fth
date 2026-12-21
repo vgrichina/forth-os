@@ -162,4 +162,4 @@ CREATE TRY-ITEM 80 ALLOT
 TRIED BE ERASE  FIND-HEAD FILL-SHELF
 IN-ROOT 20 ERASE  IN-ROOT AT-ENTRY !  S" STORE      " DROP SHORT-IS  0 SHELF 80000000 OR 10 ENTRY-IS
 IN-ROOT ALSO !  ' TELL ALSO 4 + !
-S" MODELS" FIND !                  \ the words before it are hidden
+S" MODELS" FIND !  -1 SEEN !       \ the words before it are hidden, also from the faster FIND
