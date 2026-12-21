@@ -114,7 +114,7 @@ ROOT GOT                           \ text that comes in pieces
 : +GOT     ( a u -- ) UTF8>S GOT @ SWAP CONCAT GOT ! ;
 : GOT-ALL  ( -- v ) GOT @ S>V ;
 : X-ALL    $EMPTY @ GOT !  0 N-ARG ['] +GOT D-TEXTS GOT-ALL ;   1 M: all
-: X-HTML   $EMPTY @ GOT !  0 N-ARG 1 F-ARG ['] +GOT D-HTML GOT-ALL ;   2 M: html
+: X-HTML   $EMPTY @ GOT !  0 N-ARG 1 F-ARG ['] +GOT D-AS-HTML GOT-ALL ;   2 M: html
 : X-SETHTML 1 T-ARG 0 N-ARG D-HTML! TOUCHED 0= IF S" this page has too many nodes" JS-RANGEERROR THEN UNDEF ;   2 M: setHtml
 : X-FIND   \ (root, selector, many?): undefined if we do not know such a selector
   0 N-ARG 1 T-ARG D-SELECT 0= IF DROP UNDEF EXIT THEN
@@ -252,8 +252,10 @@ VARIABLE OLD-PAUSE                    \ PAUSE of the others
 : COMPLAINED ( -- ) \ what was thrown is on the JS stack
   JS> ERROR>S S" Uncaught " A>S SWAP CONCAT S>TEXT TO-LOG ;
 : PAGE[    ( what -- ) PAGE-FN @ KEPT >JS JUNDEF INT>V >JS ;               \ then its arguments, then
+: MENDS    ( -- ) \ nothing inside comes to its end when a script is stopped: timers and events are put in order
+  F PAGE[ 1 ['] JS-CALL WITH-SCRIPT IF JS> 2DROP ELSE COMPLAINED THEN ;
 : ]PAGE    ( n -- f ) \ n with the first one. f: what it says
-  ['] JS-CALL WITH-SCRIPT IF JS> TRUTH ELSE COMPLAINED 0 THEN  'JOBS IF ['] JOBS WITH-SCRIPT THEN ;
+  ['] JS-CALL WITH-SCRIPT IF JS> TRUTH ELSE COMPLAINED MENDS 0 THEN  'JOBS IF ['] JOBS WITH-SCRIPT THEN ;
 : TELL     ( what -- ) PAGE[ 1 ]PAGE DROP ;
 : ARG,     ( n -- ) INT>V >JS ;
 
