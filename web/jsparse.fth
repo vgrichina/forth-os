@@ -192,6 +192,7 @@ VARIABLE OPEN                      \ brackets, in the arena: before, sign, place
 : ARROW?  ( -- f ) \ at a (
   TOK-POS @ DUP KNOWN @ 2 - DUP 1 RSHIFT 2PICK = IF NIP 1 AND EXIT THEN DROP
   ARENA> @ >R  LEX 40 ROOM DUP >R 40 BYTES  ['] LOOK-ON CATCH DUP JS-THROWS = 0= IF THROW ELSE DROP THEN
+  OPEN @ BEGIN DUP WHILE DUP 8 + @ DUP 2* 2 + SWAP KNOWN ! @ REPEAT DROP                        \ never closed: do not look again
   R> LEX 40 BYTES  R> ARENA> !
   DUP KNOWN @ 2 - DUP 1 RSHIFT ROT = AND 1 AND ;
 : AHEAD   ( xt -- f ) \ what is behind the word that is there now? xt looks at it as if it were next
