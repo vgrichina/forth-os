@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Where web/css.fth and web/layout.fth put things, against headless Chrome, see BROWSER.md. Run ./build.sh first.
-//   layout.js [js|arm|x86 ..] [boxes|looks|damage|words|pages]    without: all; the machines beside each other
+//   layout.js [js|arm|x86 ..] [boxes|looks|damage|beside|words|pages]    without: all; the machines beside each other
 //   ONE=flow SHOW=1 layout.js js boxes     one of the pages in test/layout, with all boxes of both
 // Both use fonts made here, whose letters are 3 to 6 tenths of an em wide, so that the same words fit in a line. An element or
 // a line of letters may be 2 pixels off (Chrome keeps fractions, we round each letter), and 1 more for each 400 down the page.
@@ -377,6 +377,64 @@ ALL BYE`;
 }
 
 // --- real pages, saved with their sheets in them: no fault, no line over another, about as high as in Chrome, and how long it takes ---
+// --- a page made beside the old one is the same as when it is made alone; in each PAUSE the old one can be painted, and it is
+// whole again if we stop anywhere ---
+async function beside(cpus) {
+  const list = { ...Object.fromEntries(own.map(f => [f, fs.readFileSync('test/layout/' + f, 'latin1')])), ...broken(+(process.env.MANY ?? 60)) };
+  list['a long one'] = '<!doctype html><title>x</title><div>' + '<p class=n>Some <b>words</b> of a <a href=/x>long</a> page</p>'.repeat(cpus.includes('js') ? 1500 : 9000);
+  list['too long for two'] = list['a long one'].repeat(3);
+  if (process.env.CASE) for (const n in list) if (!n.includes(process.env.CASE)) delete list[n];
+  const names = Object.keys(list), more = '<link rel=stylesheet href=/s><link rel=stylesheet href=d/t><base href="http://t/e/"><a id=here href=x style="background:url(p.png) no-repeat">a</a>';
+  const latin = [Buffer.from('@import "t";b,p{background:url(q.png)}i{color:#123}'), ...names.map((n, i) => Buffer.from(list[n] + (i % 3 ? '' : more), 'latin1'))];
+  const text = WORDS + `FONTS  AT @ CONSTANT PAGES  VARIABLE #BAD 0 #BAD !
+: BYTES@ ( -- a u ) AT @ 4 + AT @ @  DUP 7 + -4 AND AT +! ;
+: NUMBER ( a -- n ) 0 3 FOR OVER C@ 30 - DUP 9 > IF 7 - THEN SWAP 10 * + SWAP 1+ SWAP NEXT NIP ;
+: GET-IT ( url u -- a u ) 2DUP ADDRESS! URL-PARSE 2DROP  PAGES AT !  U-PATH @ 1+ DUP C@ 60 > IF DROP 0 ELSE NUMBER THEN FOR BYTES@ 2DROP NEXT BYTES@ PAUSE ;   ' GET-IT 'GET !
+: HASH ( h n -- h' ) XOR 1000193 * DUP 10 RSHIFT XOR ;
+: HASHES ( h a u -- h' ) FOR COUNT ROT SWAP HASH SWAP NEXT DROP ;
+: REC-SUM ( h a -- h' ) >R  R@ 6 FOR DUP @ ROT SWAP HASH SWAP 4 + NEXT DROP
+  R@ C@ 2 = IF R@ 18 + @ R@ 1C + @ 2* HASHES ELSE  R@ C@ 5 7 WITHIN 0= IF
+    R@ 18 + @ DUP 0< R@ C@ 3 = AND IF 7FFFFFFF AND LONG DUP @ 2 = IF DUP 4 + @ SWAP 8 + @ HASHES ELSE DROP THEN ELSE HASH THEN  R@ 1C + @ HASH THEN THEN R> DROP ;
+: LIST-SUM ( h y n -- h' ) PAINT-LIST FOR DUP >R REC-SUM R> 20 + NEXT DROP ;
+: SUM ( -- h ) 0 PAGE-H HASH PAGE-W HASH  LISTS @ NODES @ - HASH  #CHUNKS @ HASH  #NODES @ HASH  0 1000 LIST-SUM  PAGE-H 2 / 800 LIST-SUM  PAGE-H 400 - 800 LIST-SUM
+  8 FOR R@ 9 * R@ 13 * LINK-AT-XY HASH NEXT  #NODES @ 3 / NODE-Y HASH  #NODES @ 1 > IF 1 TEXT-OF HASHES #NODES @ 1- TEXT-OF HASHES THEN
+  BASE-URL BASE-URL# @ HASHES  TARGET @ HASH  #LINKED @ HASH  THE-PAGE @ NO-PAGE = 0= IF PAGE-ADDRESS HASHES 3 PAGE'S @ 4 PAGE'S @ HASHES THEN ;
+VARIABLE OLD-SUM  VARIABLE TURNS  VARIABLE STOP-AT  VARIABLE IN?  0 IN? !  VARIABLE LOOKS 0 LOOKS !  VARIABLE ALONES 0 ALONES !  VARIABLE STOPS 0 STOPS !
+: TURN ( -- ) IN? @ HASTE @ OR IF EXIT THEN  1 TURNS +!  1 IN? !  TWIN @ DUP >R IF TRADE THEN
+  TURNS @ 400 > TURNS @ 3F AND 1 > AND IF ELSE PAINT-END @ IF #CHUNKS @ 40 > TURNS @ 1FF AND 0= 0= AND IF ELSE TURNS @ 3F AND 1 = #NODES @ 4000 < AND IF 1 LOOKS +! SUM OLD-SUM @ = 0= IF 1 #BAD +! THEN ELSE PAGE-H TURNS @ 1F AND * 20 / 200 PAINT-LIST 2DROP THEN THEN ELSE 0 200 PAINT-LIST 2DROP THEN THEN
+  R> IF TRADE THEN  0 IN? !  TURNS @ STOP-AT @ = IF 1 HASTE ! 9 THROW THEN ;
+CREATE URL 40 ALLOT  S" http://t/000#here" URL SWAP MOVE   VARIABLE PAGE#  VARIABLE AS-WIDE
+: DIGIT  ( n i -- ) SWAP F AND 30 + DUP 39 > IF 7 + THEN SWAP URL + 9 + C! ;
+: A-URL  ( -- a u ) PAGE# @ DUP 8 RSHIFT 0 DIGIT DUP 4 RSHIFT 1 DIGIT 2 DIGIT URL 11 ;
+: LAY    AS-WIDE @ LAYOUT ;
+: IT     ( -- ) A-URL OPEN-URL DROP SHEETS LAY ;
+: BACK   ( -- ) BACK-PAGE SHEETS LAY ;
+: BY-TURNS ( xt -- n ) -1 OPENING? ! 0 TURNS ! 0 HASTE ! 0 TWIN ! 0 UNMADE ! ['] TURN 'PAUSE !  CATCH ;
+: OVER-WITH ( -- ) 0 'PAUSE ! 0 OPENING? ! 0 HASTE ! 0 TWIN ! ;
+: IT-BESIDE ( -- ) ['] IT CATCH DUP FULL = TWIN @ 2 = AND IF DROP 1 ALONES +! ALONE-NOW SHOW-PAGE SHEETS LAY ELSE THROW THEN SETTLED ;
+: AGAIN  ( -- ) 400000 BESIDE? 0= IF LAY EXIT THEN TREE-BESIDE ['] LAY CATCH DUP FULL = IF DROP 1 ALONES +! NO-TWIN LAY ELSE THROW THEN SETTLED ;
+: BACK-BESIDE ( -- ) 900000 BESIDE? IF OTHER-BASE THEN ['] BACK CATCH DUP FULL = TWIN @ 2 = AND IF DROP NO-TWIN BACK ELSE THROW THEN SETTLED ;
+: SAME   ( n sum what -- ) SWAP SUM = ROT 0= AND IF DROP ELSE ." WRONG " EMIT SPACE PAGE# @ . 1 #BAD +! CR THEN ;
+: STOPPED ( n -- ) STOPS @ PAGE# @ 7 * + 1F AND 2* 2* 1+ STOP-AT ! 1 STOPS +! ;
+VARIABLE NEW-SUM
+: TRY    ( n -- ) ${process.env.TIMES ? "TICKS HZ 3E8 / / U." : ""} DUP . DUP PAGE# ! 1 AND IF 168 ELSE 1F4 THEN AS-WIDE !  -1 STOP-AT !
+  IT SUM NEW-SUM !  BACK SUM OLD-SUM !
+  STOPPED ['] IT-BESIDE BY-TURNS DUP IF TWIN @ 2 = 0= #NODES @ AND IF DROP OVER-WITH BACK 0 ELSE 9 = 0= NO-TWIN THEN OVER-WITH OLD-SUM @ 53 SAME ELSE OVER-WITH NEW-SUM @ 49 SAME BACK THEN
+  -1 STOP-AT ! ['] IT-BESIDE BY-TURNS OVER-WITH NEW-SUM @ 4E SAME  NEW-SUM @ OLD-SUM !
+  ['] AGAIN BY-TURNS OVER-WITH NEW-SUM @ 41 SAME
+  STOPPED ['] AGAIN BY-TURNS IF TWIN @ 2 = 0= IF OVER-WITH LAY ELSE NO-TWIN THEN THEN OVER-WITH 0 NEW-SUM @ 54 SAME
+  -1 STOP-AT !  THE-PAGE @ @ IF BACK SUM IT DUP ['] BACK-BESIDE BY-TURNS OVER-WITH SWAP 42 SAME DROP THEN ;
+VARIABLE DEEP
+: ALL    0 PAGE# ! 168 AS-WIDE ! IT  0 BEGIN DUP ${names.length.toString(16)} < WHILE DUP >R SP@ DEEP ! R@ TRY SP@ DEEP @ = 0= IF ." DEPTH " R@ . CR THEN R> 1+ REPEAT DROP ." DONE " #BAD @ . LOOKS @ . STOPS @ . ALONES @ . CR ;
+ALL BYE`;
+  fs.writeFileSync(DIR + '/zip.fth', 'HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\n');
+  fs.writeFileSync(DIR + '/nodisk.fth', 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\n');
+  await Promise.all(cpus.map(async cpu => { const t = Date.now();
+    const s = await run(cpu, 'beside', [DIR + '/nodisk.fth', DIR + '/zip.fth', ...'url html text letters css rules classes layout grid places get paint'.split(' ').map(f => `web/${f}.fth`)], text, packed(latin), +process.env.LIMIT || 900000);
+    const [, wrong, looks, stops, alones] = /DONE (\S+) (\S+) (\S+) (\S+)/.exec(s)?.map(x => parseInt(x, 16)) || [];
+    if (wrong !== 0 || /DEPTH/.test(s)) { bad++; console.log(`${cpu}: FAIL ${s.slice(-600)}`, (s.match(/WRONG \S+ \S+/g) || []).slice(0, 12).map(w => w + ' ' + names[parseInt(w.split(' ')[2], 16)]).join('; ')); }
+    else console.log(`${cpu}: ${names.length} pages beside another in ${((Date.now() - t) / 1000).toFixed(1)} s, the old one looked at ${looks} times, stopped ${stops}, no room for both ${alones}`); }));
+}
 async function pages(cpus) {
   const names = fs.readdirSync(DIR + '/pages').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')); if (!names.length) return console.log('none saved in ' + DIR + '/pages');
   const list = names.map(f => fs.readFileSync(`${DIR}/pages/${f}`)), want = [];
@@ -403,7 +461,7 @@ ALL BYE`;
 
 module.exports = { WORDS, packed, FILES, font, chrome, FACES, ASK };
 if (require.main === module) (async () => {
-  const a = process.argv.slice(2), cpus = a.filter(x => CPU[x]), what = a.filter(x => !CPU[x]), ALL = { boxes, looks, words, damage, pages };
+  const a = process.argv.slice(2), cpus = a.filter(x => CPU[x]), what = a.filter(x => !CPU[x]), ALL = { boxes, looks, words, damage, beside, pages };
   for (const g of Object.keys(ALL)) if (!what.length || what.includes(g)) { console.log('== ' + g); await ALL[g](cpus.length ? cpus : ['js', 'arm', 'x86']); }
   console.log(bad ? `${bad} wrong` : 'all good'); process.exit(bad ? 1 : 0);
 })();
