@@ -344,8 +344,8 @@ VARIABLE 'STRUCT
   >R DUP SIZE DUP SLOTS  OVER VS> @ SWAP - DUP VS> !  ROT FOR 2DUP REF SWAP VALUE !  1+ SWAP 1+ SWAP NEXT DROP
   OVER SIZE -  >R 1 SWAP R> R> 1 AND ADD-SYM ;
 : ?VAR     ( type -- type ) DUP BASE-OF DUP 0= SWAP 4 - 2 U< OR IF S" no variable of this type" OOPS THEN ;
-: DECLARE  ( type flags -- )         \ after the type: names, with values
-  BEGIN 2DUP A-NAME >R SWAP ARRAY? ?VAR  2DUP INITIAL  R> ROT ROT SWAP NEW-VAR  TOK , IS WHILE REPEAT 2DROP TOK ; NEED ;
+: DECLARE  ( type flags -- )         \ after the type: names, with values. "float, a" is one, too
+  TOK , IS DROP  BEGIN 2DUP A-NAME >R SWAP ARRAY? ?VAR  2DUP INITIAL  R> ROT ROT SWAP NEW-VAR  TOK , IS WHILE REPEAT 2DROP TOK ; NEED ;
 
 \ --- statements ---
 VARIABLE 'STATEMENT
@@ -436,7 +436,7 @@ VARIABLE EXTRA                       \ operations of loops inside
 : SKIP;    ( -- ) BEGIN TOK ; IS 0= WHILE P @ @ 0= IF S" ; missing" OOPS THEN ADVANCE REPEAT ;
 : TYPE?    ( -- f )                  \ does a declaration begin here?
   NAME? DUP KW const - 8 U< OVER KW struct = OR IF DROP -1 EXIT THEN
-  1 NEXT-IS? 0= IF DROP 0 EXIT THEN  DUP KW void - #TYPES U< IF DROP -1 EXIT THEN
+  1 NEXT-IS?  4 NEXT-IS? P @ 10 + @ TOK , = AND  OR 0= IF DROP 0 EXIT THEN  DUP KW void - #TYPES U< IF DROP -1 EXIT THEN
   LOOKUP DUP IF 4 + @ 2 = THEN ;
 : ONE-STATEMENT ( -- )
   TOK { IS IF ['] STATEMENTS IN-SCOPE TOK } NEED EXIT THEN  TOK ; IS IF EXIT THEN
@@ -488,7 +488,7 @@ VARIABLE U>   VARIABLE A>   VARIABLE V>     \ numbers of uniforms and varyings, 
 : INTERFACE ( type flags -- )
   E AND DUP CLASS !  DUP 2 = IF DROP ['] A-UNIFORM ELSE DUP 4 = IF DROP ['] AN-ATTRIBUTE ELSE
     8 = 0= IF S" syntax error" OOPS THEN ['] A-VARYING THEN THEN  SWAP
-  BEGIN DUP A-NAME  0 TITLE# !  DUP SPELLED TITLE+  SWAP ARRAY?  3 PICK EXECUTE  TOK , IS WHILE REPEAT 2DROP  TOK ; NEED ;
+  TOK , IS DROP  BEGIN DUP A-NAME  0 TITLE# !  DUP SPELLED TITLE+  SWAP ARRAY?  3 PICK EXECUTE  TOK , IS WHILE REPEAT 2DROP  TOK ; NEED ;
 
 : CHECK-IT ( f -- )                  \ compile a function for arguments that we do not know, only for its errors
   SAVE  1 TRIALS +!  1 CHECKING !  1 FRAMES +!  0 LOG> !  NODE> @ SWAP  FLOAT' NEW-GEN !
