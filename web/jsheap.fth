@@ -55,7 +55,7 @@ VARIABLE #GCS
 : PAGE-OF ( a -- p ) HEAP0 @ - C RSHIFT ;
 : PT      ( p -- a ) 4 * PT0 @ + ;
 : PNEXT   ( p -- a ) HEAP# @ + PT ;       \ the next page of the same size, + 1
-CREATE SIZES 10 , 20 , 30 , 40 , 50 , 60 , 80 , A0 , C0 , 100 , 140 , 180 , 200 , 300 , 400 ,
+CREATE SIZES 10 , 20 , 30 , 40 , 50 , 60 , 80 , A0 , 0C0 , 100 , 140 , 180 , 200 , 300 , 400 ,
 F CONSTANT #SIZES
 : SIZE-OF ( class -- n ) 4 * SIZES + @ ;
 CREATE CLASSES 41 ALLOT                    \ of a size / 10
