@@ -50,7 +50,7 @@ VARIABLE FROM-A   VARIABLE FROM-U                      \ and the address of what
 : LOWER    ( a -- ) \ the address there is one in what moves down
   DUP @ TWIN-AT @ LISTS @ 1+ WITHIN IF TWIN-TO @ TWIN-AT @ - SWAP +! ELSE DROP THEN ;
 : LOWER-ALL ( a n step -- ) SWAP FOR OVER LOWER TUCK + SWAP NEXT 2DROP ;
-CREATE LOWERED WEB> , NODES , LAID> , BOXES , CHUNKS , CLIPS , STUCKS , STYLES-TOP , LONGS , TXT-END , THE-PAGE ,
+CREATE LOWERED WEB> , NODES , LAID> , BOXES , CHUNKS , CLIPS , STUCKS , STYLES-TOP , TXT-END , THE-PAGE ,
 : LOWER-LONGS ( -- ) \ addresses of pictures in sheets
   LONGS @ DUP LONGS> @ + SWAP 1000 + BEGIN 2DUP > WHILE DUP 4 + @ 2 = IF DUP 8 + LOWER THEN  DUP @ + 4 + REPEAT 2DROP ;
 : LOWER-LETTERS ( -- )
@@ -60,7 +60,7 @@ CREATE LOWERED WEB> , NODES , LAID> , BOXES , CHUNKS , CLIPS , STUCKS , STYLES-T
   TWIN @ 2 = IF
     NODES @ 4 + #NODES @ C LOWER-ALL  LOWER-LETTERS  LOWER-LONGS  LINKED 4 + #LINKED @ 14 LOWER-ALL  LINKED C + #LINKED @ 14 LOWER-ALL
     CHUNKS @ #CHUNKS @ 14 LOWER-ALL  CHUNKS @ 4 + #CHUNKS @ 14 LOWER-ALL  THE-PAGE @ TWIN-AT @ U< 0= IF 3 PAGE'S LOWER THEN
-    1000 LONGS +!  B FOR R@ 1- 4 * LOWERED + @ LOWER NEXT  -1000 LONGS +!      \ LONGS is 1000 before the long values, which may be before TWIN-AT
+    A FOR R@ 1- 4 * LOWERED + @ LOWER NEXT  1000 LONGS +! LONGS LOWER -1000 LONGS +!        \ it counts from before its first: in a small page that is before the tree
     TWIN-AT @ TWIN-TO @ LISTS @ TWIN-AT @ - 3 + >R 2DUP < IF R> UP-THERE ELSE R> CELLS> THEN  LISTS LOWER  -1 LAST-NODE ! THEN  0 TWIN ! ;
 : NO-TWIN  ( -- ) \ the new page is not wanted, or has no room: the old one is as it was, if there is one
   TWIN @ 2 = IF TWIN-B TWIN-A TWIN# MOVE  WEB-END -4 AND PAINT-END ! THEN  TWIN @ 1 = IF -1 UNMADE ! THEN  0 TWIN ! ;

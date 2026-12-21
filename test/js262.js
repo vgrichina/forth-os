@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+// The JavaScript engine of web/js*.fth on all three machines: scripts go in, what they print must be what node prints.
+//   test/js262.js [js] [arm] [x86] [what..]      without a machine: all three
+//     own        our own scripts, below (this is what it does if nothing is named)
+//     DIR        a folder with name.js and name.expected, or with cases of test262 (its harness folder beside or above it).
+//                We have none here: test262 is large and has its own licence. If it is missing, we say so
+//     host       objects, functions and values that Forth words give to scripts (web/jshost.fth)
+//     damage=N   N damaged scripts: none may fault, or write outside of the engine's memory
+//     stress=N   collect garbage at each safe point, or at every N-th, and spoil what is free
+//     only=TEXT  only cases with this in their name     v    show each that fails
+const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
+process.chdir(__dirname + '/..');
+const args = process.argv.slice(2), opt = (n, d) => { const a = args.find(a => a.startsWith(n + '=')); return a ? a.slice(n.length + 1) : d; };
+const cpus = args.filter(a => /^(js|arm|x86)$/.test(a)), verbose = args.includes('v'), stress = +opt('stress', 0), damage = +opt('damage', 0), only = opt('only', '');
+if (!cpus.length) cpus.push('js', 'arm', 'x86');
+const dirs = args.filter(a => a.includes('/'));
+
+const CPU = {
+  x86: { files: 'x86 lang text pc console guard room stitch86 stitch ide', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
+  arm: { files: 'arm64 lang virt console trap room stitch64 stitch', data: 0x44000000, qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', '-cpu', 'host', '-accel', 'hvf'] },
+  js: { data: 0x4000000 } };
+const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jsgen', 'jslib', 'jspre', 'jshost', 'js'].map(f => `web/${f}.fth`);
+// Boots a system with the engine, runs these words, and gives lines of its output to `line`
+function boot(cpu, words, data, line, quiet = +opt("quiet", 20) * 1000) {
+  const c = CPU[cpu], dir = `build/js262-${cpu}`; fs.mkdirSync(dir, { recursive: true });
+  const w = (n, t) => (fs.writeFileSync(dir + '/' + n, t), dir + '/' + n); w('data', data);
+  const vars = w('vars.fth', '0 VP ! HEX 2D00000 DP ! ' + 'FIND-ROOM NATIVE-ON\n'), silent = w('quiet.fth', ': SCREEN DROP ;\n');
+  const load = cpu === 'js' ? `CODE LOAD-DATA tell("{const d=process.getBuiltinModule('fs').readFileSync('${dir}/data');new Uint8Array(mem).set(d,0x4000000);const I=new Int32Array(mem);I[0x3FFFFF0>>2]=1;Atomics.notify(I,0x3FFFFF0>>2);}"); Atomics.wait(M,0x3FFFFF0>>2,0) ; LOAD-DATA 4000000 CONSTANT DATA\n`
+    : `${c.data.toString(16)} PHYS CONSTANT DATA\n`;
+  const sys = cpu === 'js' ? ['forth/js.fth', 'forth/lang.fth', 'web-os/host.fth', 'forth/text.fth', 'forth/font.fth', 'web-os/screen.fth', 'forth/console.fth', 'web-os/ticks.fth', 'forth/room.fth']
+    : c.files.split(' ').flatMap(f => f === 'console' ? [silent, 'forth/console.fth'] : `forth/${f}.fth`);
+  execFileSync('node', ['tools/cross.js', dir + '/forth.img', 'forth/core.fth', 'forth/boot.fth', ...sys, vars, ...FILES(cpu), w('test.fth', 'HEX ' + load + words + '\nBYE\n'), 'forth/start.fth']);
+  if (cpu === 'arm') { const b = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(b); fs.writeFileSync(dir + '/forth.img', Buffer.concat([b, fs.readFileSync(dir + '/forth.img')])); }
+  const how = cpu === 'arm' ? ['-kernel', dir + '/forth.img'] : ['-kernel', 'build/bootvm', '-initrd', dir + '/forth.img'];
+  return new Promise(done => {
+    const q = cpu === 'js' ? spawn('node', ['vm/js.js', dir + '/forth.img']) : spawn(c.qemu[0], [...c.qemu.slice(1), ...how, '-device', `loader,file=${dir}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
+    let rest = '', all = '', t; const kill = () => q.kill('SIGKILL'), wind = () => { clearTimeout(t); t = setTimeout(() => { all += '\n[no sound for long]'; kill(); }, quiet); }; wind();
+    const got = d => { wind(); all += d = String(d).replace(/\r/g, ''); const l = (rest + d).split('\n'); rest = l.pop(); for (const s of l) line(s); if (/forth-os \w+\n/.test(all)) setTimeout(kill, 300); };
+    q.stdout.on('data', got); q.stderr.on('data', got); q.on('close', () => { clearTimeout(t); if (rest) line(rest); fs.writeFileSync(dir + '/out', all); done(all); });
+  });
+}
+// What the host cases use: nodes 1 to FFF; each knows the one above it, and lives as long as that is reached. 1 lives anyway
+const HOSTWORDS = `VARIABLE NODE   VARIABLE ELEM   VARIABLE #GONE   VARIABLE COLOR   4000 BUFFER UPS
+: UP ( n -- a ) 4 * UPS + ;
+: MORE-NODES ( n -- ) UP @ ?DUP IF ELEM @ HOST-LIVE THEN ;
+: ONE-GONE ( n -- ) DROP 1 #GONE +! ;
+: FIRST-LIVES ( -- ) ELEM @ IF 1 ELEM @ HOST-LIVE THEN ;
+: H-NODE ( -- v ) 0 ARG V>INT FFF AND ELEM @ HOST ;
+: H-ID ( -- v ) NODE @ THIS-HOST INT>V ;
+: H-UP ( -- v ) NODE @ THIS-HOST UP @ DUP IF ELEM @ HOST ELSE DROP NULL THEN ;
+: H-UP! ( -- v ) 0 ARG ELEM @ HOST? IF NODE @ THIS-HOST UP ! ELSE S" not a node" JS-TYPEERROR THEN UNDEF ;
+: H-TWICE ( -- v ) ELEM @ THIS-HOST 2* INT>V ;
+: AT@ ( n key -- v -1 | 0 ) DUP 0< 0= IF DUP 3 < IF SWAP A * + INT>V -1 ELSE 2DROP 0 THEN EXIT THEN
+  KEY-TEXT S" color" BYTES= IF DROP COLOR @ INT>V -1 ELSE DROP 0 THEN ;
+: AT! ( v n key -- f ) NIP DUP 0< IF KEY-TEXT S" color" BYTES= ELSE DROP 0 THEN IF V>INT COLOR ! -1 ELSE 2DROP 0 THEN ;
+: H-GC ( -- v ) 1 WANT-GC ! 1 JCTX ! UNDEF ;
+: H-GONE ( -- v ) #GONE @ INT>V ;
+: H-LOSE ( -- v ) 0 ARG ELEM @ HOST? IF ELEM @ HOST-GONE THEN UNDEF ;
+: H-KEEP ( -- v ) 0 ARG KEEP INT>V ;
+: H-UNKEEP ( -- v ) 0 ARG V>INT UNKEEP UNDEF ;
+: H-CALL ( -- v ) 0 ARG V>INT KEPT >JS UNDEF >JS 1 ARG >JS 1 JS-CALL IF JS> ELSE JS> V>TEXT TEXT>V THEN ;
+: H-TEXT ( -- v ) 0 ARG V>TEXT TEXT>V ;
+: H-FLOAT ( -- v ) 0 ARG V>FLOAT INT>V ;
+: H-FLOATED ( -- v ) 0 ARG V>FLOAT FLOAT>V ;
+: HOST-THINGS ( -- )
+  0 #GONE ! 0 COLOR ! UPS 4000 ERASE  0 ELEM !  ['] FIRST-LIVES 'HOST-ROOTS !
+  0 S" Node" HOST-CLASS NODE !  ['] MORE-NODES ['] ONE-GONE NODE @ CLASS-LIFE  ['] AT@ ['] AT! NODE @ HOST-INDEX
+  S" id" ['] H-ID 0 NODE @ CLASS-PROTO ACCESSOR  S" up" ['] H-UP ['] H-UP! NODE @ CLASS-PROTO ACCESSOR
+  NODE @ S" Elem" HOST-CLASS ELEM !  S" twice" 0 ['] H-TWICE ELEM @ CLASS-PROTO METHOD
+  S" node" 1 ['] H-NODE JS-GLOBAL METHOD  S" gc" 0 ['] H-GC JS-GLOBAL METHOD  S" gone" 0 ['] H-GONE JS-GLOBAL METHOD  S" lose" 1 ['] H-LOSE JS-GLOBAL METHOD
+  S" keep" 1 ['] H-KEEP JS-GLOBAL METHOD  S" unkeep" 1 ['] H-UNKEEP JS-GLOBAL METHOD  S" callkept" 2 ['] H-CALL JS-GLOBAL METHOD
+  S" text" 1 ['] H-TEXT JS-GLOBAL METHOD  S" float" 1 ['] H-FLOAT JS-GLOBAL METHOD  S" floated" 1 ['] H-FLOATED JS-GLOBAL METHOD
+  S" five" 5 INT>V JS-GLOBAL PROPERTY  S" six" S" five" JS-GLOBAL PROPERTY@ V>INT 1+ INT>V JS-GLOBAL PROPERTY ;
+`, REST = 'for(let i=0;i<3;i++){}', HOSTS = [
+  ['five+six', '= 11'], ['node(1)===node(1)', '= true'], ['node(1)===node(2)', '= false'], ['node(7).id', '= 7'], ['node(7).twice()', '= 14'], ['String(node(7))', '= [object Object]'],
+  ['node(1) instanceof Elem&&node(1) instanceof Node&&Object.getPrototypeOf(Elem)===Node&&Elem.name+node.length', '= Elem1'], ['new Elem', '! TypeError'], ['Elem()', '! TypeError'],
+  ['({__proto__:Elem.prototype}).id', '! TypeError'], ['Elem.prototype.id', '! TypeError'], ['node(3).twice.call({})', '! TypeError'], ['"use strict";node(3).id=4', '! TypeError'], ['node(3).id=4;node(3).id', '= 3'],
+  ['node(4)[2]+"|"+node(4)[3]+"|"+node(4).zork', '= 42|undefined|undefined'], ['let n=node(4);n.color=9;n.color+node(5)["co"+"lor"]', '= 18'], ['let s=0;for(let i=0;i<9;i++){const n=node(i%3+1);n.color=i;s+=n.color+n[i%3]}s', '= 225'],
+  ['node(4).foo=5;node(4)[7]=6;node(4).foo+node(4)[7]+(node(5).foo===undefined)', '= 12'], ['let n=node(2);n.up=node(3);n.up.id', '= 3'], ['node(2).up', '= null'], ['node(2).up={}', '! TypeError'],
+  ['node(2).tag="x";gc();' + REST + 'node(2).tag', '= undefined'], ['node(1).tag="x";gc();' + REST + 'node(1).tag', '= x'], ['let n=node(2);n.tag="x";gc();' + REST + 'node(2).tag', '= x'],
+  ['node(1).up=node(2);node(2).up=node(3);node(3).tag="x";gc();' + REST + 'node(3).tag', '= x'], ['for(let i=1;i<200;i++)node(i);gc();' + REST + 'gone()', '= 198'], ['for(let j=0;j<20;j++){for(let i=1;i<1000;i++)node(i).a=[i];gc()}' + REST + 'let s=0;for(let i=1;i<1000;i++)s+=node(i).a?1:0;s', '= 1'],
+  ['let n=node(2);lose(n);n.id', '! TypeError'], ['let n=node(2);lose(n);node(2)===n', '= false'], ['let n=node(2);lose(n);n[1]', '= undefined'],
+  ['let h=keep(x=>x*2);gc();' + REST + 'callkept(h,21)', '= 42'], ['let h=keep(x=>{throw Error("no "+x)});callkept(h,1)', '= Error: no 1'], ['let a=keep(1),b=keep(2);unkeep(a);let c=keep(3);[a===c,b].join()', '= true,2'], ['let h=keep(x=>x?callkept(h,x-1)+1:0);callkept(h,20)', '= 20'],
+  ['text("a\\u00e9\\u20ac\\u{1F600}")==="a\\u00e9\\u20ac\\u{1F600}"', '= true'], ['text({toString(){return "yes"}})', '= yes'], ['text({toString(){throw 5}})', '! 5'], ['text(Symbol())', '! TypeError'],
+  ['float(1.5).toString()+"|"+floated(0.1)+"|"+floated(1e300)+"|"+floated("2.5")', '= 1069547520|0.10000000149011612|Infinity|2.5'],
+  ['class B extends Elem{constructor(){super()}};new B', '! TypeError'], ['function A(){return node(9)};A.prototype=Elem.prototype;class B extends A{x=5;hi(){return this.id+this.x}};Object.setPrototypeOf(node(9),B.prototype);new B().hi()', '= 14'],
+  ['Object.keys(node(3)).length', '= 0'], ['let n=node(3);n.a=1;n.b=2;let r="";for(let k in n)r+=k+",";r', '= a,b,twice,id,up,'],
+].map(([src, end], i) => ({ name: 'host ' + i, src, want: { out: [], end } }));
+// The data: how many, the number of the first, then for each its length and text. The last cell of each: 0
+const WORDS = `40000 CONSTANT GAP   VARIABLE MEM   2000000 CONSTANT MEM#
+: SUM ( a n -- n ) 2 RSHIFT 0 SWAP FOR OVER @ XOR DUP 5 LSHIFT + SWAP 4 + SWAP NEXT NIP ;
+: OUTSIDE ( -- n ) MEM @ GAP - GAP SUM MEM @ MEM# + GAP SUM XOR HERE GAP SUM XOR ;
+: CASE1 ( n a u -- ) ROT 1 EMIT . CR  MEM @ MEM# JS-OPEN  STRESSED STRESS !  1388 JS-LIMIT
+  HOST-THINGS HERE >R OUTSIDE >R  JS-RUN 2 EMIT IF JS> ." = " ELSE JS> ." ! " THEN JS-SAY CR
+  OUTSIDE R> = 0= IF 3 EMIT ." outside!" CR THEN  HERE R> = 0= IF 3 EMIT ." HERE!" CR THEN ;
+: CASE ( n a u -- ) >R >R 5A5A5A SWAP R> R> CASE1 5A5A5A = 0= IF 3 EMIT ." stack!" CR THEN ;
+: CASES ( -- ) DATA 4 + @ DATA @ 0 BEGIN 2DUP > WHILE DUP 2 LSHIFT DATA + 8 + @ DATA + 3PICK 2PICK + SWAP DUP 4 + SWAP @ >R >R >R 2DUP R> R> R> CASE 2DROP 1+ REPEAT ;
+`;
+async function run(cpu, cases) { // -> of each: { out, end } or { dead }
+  const res = []; let from = 0;
+  while (from < cases.length) {
+    const part = cases.slice(from, from + 400), bufs = part.map(c => Buffer.from(c, 'utf8')), head = Buffer.alloc(8 + 4 * part.length); let at = head.length;
+    head.writeUInt32LE(part.length, 0); head.writeUInt32LE(from, 4);
+    const body = bufs.map((b, i) => { head.writeUInt32LE(at, 8 + 4 * i); const n = (b.length + 8) & ~3, r = Buffer.alloc(4 + n); r.writeUInt32LE(b.length); b.copy(r, 4); at += r.length; return r; });
+    let cur = null; const base = from;
+    const mem = 0x800000, data = Buffer.concat([head, ...body]); if (data.length > mem - 0x40000) throw Error('too much for one go');
+    const out = await boot(cpu, `${stress.toString(16)} CONSTANT STRESSED\n` + HOSTWORDS + WORDS.replace(': CASE1', `DATA 800000 + MEM !\n: CASE1`) + 'CASES', data, s => {
+      if (s[0] === '\x01') { cur = res[base + parseInt(s.slice(1), 16) - base] = { out: [] }; from = Math.max(from, parseInt(s.slice(1), 16)); return; }
+      if (!cur) return;
+      if (s.includes('\x02')) { const i = s.indexOf('\x02'); if (i) cur.out.push(s.slice(0, i)); cur.end = s.slice(i + 1); } else if (s[0] === '\x03') cur.bad = s.slice(1); else if (cur.end !== undefined && !cur.bad) cur.end += '\n' + s; else cur.out.push(s);
+    });
+    if (!cur) throw Error(cpu + ' did not start:\n' + out.slice(-600));
+    if (res[from].end === undefined) res[from].dead = out.slice(-300); from++;                 // this one ended it: go on behind it
+  }
+  return res;
+}
+const node = src => { // what node says
+  const out = [], show = x => typeof x === 'symbol' ? x.toString() : String(x), print = (...a) => { out.push(...a.map(show).join(' ').split('\n')); }; let end;
+  try { end = '= ' + (x => typeof x === 'object' || typeof x === 'function' ? x === null ? 'null' : '[' + typeof x + ']' : show(x))(vm.runInNewContext(src, { print, console: { log: print } }, { timeout: 5000 })); } catch (e) { end = '! ' + (e && e.name && e.message !== undefined ? e.name : show(e)); }
+  return { out: out.map(s => s.replace(/[^\0-\x7f]/g, '?')), end: end.replace(/[^\0-\x7f]/g, '?') };
+};
+const OWN = require('./js262-own.js');
+module.exports = { boot, run, node, OWN };
+if (require.main === module) (async () => {
+  let failed = 0; const say = (cpu, what, good, of, bad) => { console.log(good === of ? 'ok  ' : 'FAIL', cpu, what + ':', good, 'of', of); failed |= good !== of;
+    for (const b of bad.slice(0, verbose ? 1e9 : 5)) console.log('   ', b); };
+  const sets = [];
+  if (!dirs.length && !damage && !args.includes('host') || args.includes('own')) sets.push({ name: 'own', cases: OWN.map((src, i) => ({ name: `own ${i}`, src, want: node(src) })) });
+  if (args.includes('host') || !dirs.length && !damage && !args.includes('own')) sets.push({ name: 'host', cases: HOSTS });
+  for (const d of dirs) {
+    if (!fs.existsSync(d)) { console.log('no folder', d + ': its cases were not run'); failed = 1; continue; }
+    const all = [], walk = p => { for (const n of fs.readdirSync(p).sort()) { const f = path.join(p, n); if (fs.statSync(f).isDirectory()) n[0] === '.' || n === 'harness' || walk(f); else if (/\.js$/.test(n) && !/_FIXTURE/.test(n)) all.push(f); } }; walk(d);
+    const cases = []; let left = 0;
+    for (const f of all) {
+      const src = fs.readFileSync(f, 'utf8'), name = path.relative(d, f), exp = f.replace(/js$/, 'expected');
+      if (fs.existsSync(exp)) { cases.push({ name, src, want: { out: fs.readFileSync(exp, 'utf8').replace(/\n$/, '').split('\n').map(s => s.replace(/[^\0-\x7f]/gu, c => '?'.repeat(c.length))), end: null } }); continue; }
+      const meta = src.match(/\/\*---([^]*?)---\*\//)?.[1]; if (!meta) { left++; continue; }
+      const list = k => (meta.match(RegExp(`${k}:\\s*\\[([^\\]]*)`))?.[1] || '').split(',').map(s => s.trim()).filter(Boolean), flags = list('flags'), neg = meta.match(/negative:[^]*?type:\s*(\S+)/)?.[1];
+      if (flags.includes('module')) { left++; continue; }
+      let h = path.dirname(path.resolve(f)); while (h !== '/' && !fs.existsSync(h + '/harness/assert.js')) h = path.dirname(h);
+      if (h === '/') { console.log('no harness folder for', d); failed = 1; break; }
+      const pre = flags.includes('raw') ? '' : ['assert.js', 'sta.js', ...flags.includes('async') ? ['doneprintHandle.js'] : [], ...list('includes')].map(n => fs.readFileSync(`${h}/harness/${n}`, 'utf8')).join('\n') + '\n';
+      cases.push({ name, src: (flags.includes('onlyStrict') ? '"use strict";\n' : '') + pre + src, neg, async: flags.includes('async') });
+    }
+    console.log(d + ':', cases.length, 'cases,', left, 'left out (modules, or no test)'); sets.push({ name: path.basename(d), cases });
+  }
+  for (const s of sets) { s.cases = s.cases.filter(c => c.name.includes(only)); for (const cpu of cpus) {
+    const r = await run(cpu, s.cases.map(c => c.src)), bad = [];
+    s.cases.forEach((c, i) => { const g = r[i], head = s => s.replace(/^! (\w+): [^]*/, '! $1'); let why;
+      if (g.dead) why = 'dead: ' + JSON.stringify(g.dead); else if (g.bad) why = g.bad;
+      else if (/nested too deep|this function is too long/.test(g.end) && c.src.length > 2000 && c.want.end !== null) {}     // node's limit is another one
+      else if (c.want) { const end = head(g.end).replace(/^= (\[object .*|function[^]*|class[^]*|[^]*=>[^]*)$/, '= [thing]'), want = (c.want.end || '').replace(/^= \[(object|function)\]$/, '= [thing]');
+        if (g.out.join('\n') !== c.want.out.join('\n')) { const k = c.want.out.findIndex((l, i) => l !== g.out[i]); why = `line ${k < 0 ? c.want.out.length : k}: ${JSON.stringify(g.out[k < 0 ? c.want.out.length : k])}, not ${JSON.stringify(c.want.out[k])}` + (g.end[0] === '!' ? ' ' + g.end : ''); }
+        else if (c.want.end === null ? 0 : end !== want && end !== '= [thing]' && want !== '= [thing]') why = `${g.end}, not ${c.want.end}`; }
+      else if (c.neg ? !g.end.startsWith('! ' + c.neg) : g.end[0] !== '=' || c.async && !g.out.includes('Test262:AsyncTestComplete')) why = g.end + ' ' + (c.async ? g.out.join('|') : '');
+      if (why) bad.push(c.name + ' -> ' + why.slice(0, 300)); });
+    say(cpu, s.name + (stress ? ' stress' : ''), s.cases.length - bad.length, s.cases.length, bad);
+  } }
+  if (damage) { let seed = +opt('seed', 7); const rnd = n => (seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (seed >>> 5) % n), pick = a => a[rnd(a.length)];
+    const hurt = () => { let s = pick(OWN); for (let k = 1 + rnd(4); k--;) { const a = rnd(s.length + 1), b = Math.min(s.length, a + rnd(12)), t = pick(OWN), c = rnd(t.length + 1);
+      s = [() => s.slice(0, a) + s.slice(b), () => s.slice(0, a) + t.slice(c, c + rnd(60)) + s.slice(b), () => s.slice(0, a), () => s.slice(0, a) + pick(['(', '{', '[', '`', '"', '/', ')', '}', ']', '=>', '...', '\\', '\0', '\uffff', '1e999', '-1', 'null', 'this', 'super', 'return ', ';']) + s.slice(b), () => s.slice(0, a) + s.slice(a, b).repeat(2 + rnd(30)) + s.slice(b)][rnd(5)](); } return s; };
+    const list = Array.from({ length: damage }, hurt);
+    let first; for (const cpu of cpus) { const r = await run(cpu, list), bad = r.flatMap((g, i) => g.dead || g.bad ? [`${g.bad || JSON.stringify(g.dead.slice(-160))} from ${JSON.stringify(list[i]).slice(0, 2000)}`] : []); say(cpu, 'damaged scripts that do no damage', damage - bad.length, damage, bad);
+      if (!first) { first = r; continue; }                 // and all machines have to say the same
+      const text = g => g.out + '\n' + g.end, other = r.flatMap((g, i) => g.dead || first[i].dead || /stopped|call stack|nested too deep|too long/.test(text(g) + text(first[i])) || /random|Date|now/.test(list[i]) || text(g) === text(first[i]) ? [] : [`${JSON.stringify(text(g)).slice(0, 200)}, not ${JSON.stringify(text(first[i])).slice(0, 200)} from ${JSON.stringify(list[i]).slice(0, 900)}`]);
+      say(cpu, 'damaged scripts as on ' + cpus[0], damage - other.length, damage, other); } }
+  process.exit(failed);
+})();
