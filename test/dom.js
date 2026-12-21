@@ -29,7 +29,7 @@ function sources(c) { // [name, text]
     ...engine(c.asm, 'jsheap', 'jsnum', ...c.ops ? ['jsops'] : [], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jsgen', 'jslib', 'jspre', 'jshost', 'js'), ...fs.existsSync('web/jsmore.fth') ? web('jsmore') : [], ...web('domjs', 'dom', 'domnet'), ...hasCanvas ? web(...c.paint, 'path2d', 'canvas2d', 'domcanvas') : []];
 }
 const KEYS = { Enter: 13, Backspace: 8, Escape: 27 };
-const loop = (pages, files) => `HEX 4800000 JS-AT !  2600000 JS-ROOM !  2 SCRIPTS !${hasCanvas ? '  7800000 CANVAS-AT !  800000 CANVAS-ROOM !' : ''}
+const loop = (pages, files, slow) => `HEX 4800000 JS-AT !  2600000 JS-ROOM !  2 SCRIPTS !${hasCanvas ? '  7800000 CANVAS-AT !  800000 CANVAS-ROOM !' : ''}
 ${files.map(([n, a, l]) => `S" ${n}" DATA ${hex(a)} + ${hex(l)} SERVED`).join('\n')}
 : K CR ." [" .S ." ] " ;
 : SAID ( a u -- ) 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !
@@ -40,20 +40,22 @@ VARIABLE T0  VARIABLE ENDS  VARIABLE ACTS  VARIABLE DOWN 0 DOWN !  VARIABLE GOES
   ACTS @ @ DUP 0= IF DROP EXIT THEN
   DUP 3 = IF DROP ACTS @ 4 + @ GOES ! C ACTS +! 0 ['] GO-ACT WHEN-ALONE EXIT THEN
   1 = IF DOWN @ IF 0 DOWN ! C ACTS +! ELSE ACTS @ 4 + @ ZOOM @ * TOUCHES ! ACTS @ 8 + @ ZOOM @ * TOUCHES 4 + ! 1 DOWN ! THEN ELSE ACTS @ 4 + @ DO-KEY C ACTS +! THEN ;
-: MY-IDLE ( -- ) T0 @ MS-SINCE 1F4 > IF LAST-ACT @ MS-SINCE 32 > IF TICKS LAST-ACT ! ONE-ACT THEN THEN  ACTS @ @ 0= T0 @ MS-SINCE ENDS @ > AND IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
+VARIABLE UP                           \\ do scripts run already? The time of a page counts from then
+VARIABLE MAY-TAKE   VARIABLE DRAWERS0 'DRAWERS @ DRAWERS0 !   : IS-UP ( -- ) ." up after " T0 @ MS-SINCE . CR  TICKS T0 !  -1 UP !  MAY-TAKE @ SPENT !  DRAWERS0 @ EXECUTE ;   ' IS-UP 'DRAWERS !
+: MY-IDLE ( -- ) UP @ 0= IF T0 @ MS-SINCE ENDS @ 4 * < IF EXIT THEN THEN  T0 @ MS-SINCE 1F4 > IF LAST-ACT @ MS-SINCE 32 > IF TICKS LAST-ACT ! ONE-ACT THEN THEN  ACTS @ @ 0= T0 @ MS-SINCE ENDS @ > AND IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
 : AT-END ( -- ) AWAKE @ IF 3 EMIT D-ROOT -1 ['] TYPE D-AS-HTML 2 EMIT CR ELSE ." asleep" CR THEN SLEEPS ;   ' AT-END 'DOM-END !
 : NO-SHOW ( -- ) 0 MORE ! ;
-: PAGE ( url u acts ends -- ) ENDS ! ACTS ! CR ." PAGE " 2DUP TYPE CR OPEN-TYPED DROP TICKS T0 ! TICKS LAST-ACT ! ['] NO-SHOW ['] VIEWER CATCH ?DUP IF ." threw " . THEN DROP ;
+: PAGE ( url u acts ends -- ) ENDS ! ACTS ! CR ." PAGE " 2DUP TYPE CR 0 UP !  9C40 SPENT !  OPEN-TYPED DROP TICKS T0 ! TICKS LAST-ACT ! ['] NO-SHOW ['] VIEWER CATCH ?DUP IF ." threw " . THEN DROP ;
 ${process.env.HAND ? process.env.HAND : pages.map((p, i) => { const act = p.act || [];
   return act.filter(a => a[0] === 'go').map(a => `HERE S" http://127.0.0.1:1234/${a[1]}" DUP C, S, ALIGN CONSTANT GO${i}\n`).join('') +
-    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex(p.ms || 1500)} ${hex(p.spent || 10000)} SPENT ! PAGE`; }).join('\n')}
+    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * (p.spent ? slow : 1))} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! PAGE`; }).join('\n')}
 CR ." END " .S CR 4 EMIT BYE
 `;
 function run(cpu, id, pages) { // -> what it printed
   const c = CPU[cpu], d = `build/dom-test/${cpu}-${id}`; fs.mkdirSync(d, { recursive: true }); const w = (n, t) => (fs.writeFileSync(d + '/' + n, t), d + '/' + n);
   const blobs = []; let at = 0; const lay = b => { const a = at; blobs.push(b, Buffer.alloc(8 - b.length % 8)); at += b.length + 8 - b.length % 8; return [a, b.length]; };
   const files = [...entries([...pages, ...HOSTILE.filter(p => p.name === 'after')])].map(([n, e]) => [n, ...lay(bytes(e))]);
-  const texts = [...sources(c), ['test', loop(pages, files)]].map(([n, s]) => [n, ...lay(Buffer.from(s.replace(/^\\ .*\n/gm, '\n').replace(/ {3,}\\ .*$/gm, '') + '\nDECIMAL\n', 'latin1'))]);
+  const texts = [...sources(c), ['test', loop(pages, files, cpu === 'arm' ? 1 : 4)]].map(([n, s]) => [n, ...lay(Buffer.from(s.replace(/^\\ .*\n/gm, '\n').replace(/ {3,}\\ .*$/gm, '') + '\nDECIMAL\n', 'latin1'))]);
   w('data', Buffer.concat(blobs)); w('quiet.fth', cpu === 'arm' ? 'HEX 118000 CONSTANT VGA : CRTC 2DROP ;\n' : ''); w('vars.fth', '0 VP !\nHEX\n' + (cpu === 'js' ? 'DISK? DROP\n' : ''));
   w('load.fth', `HEX ${hex(c.data)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DATA DECIMAL\n${texts.map(([n, a, l]) => `CR ." ${n}" DATA ${a} + ${l} EVALUATE`).join('\n')}\n`);
   const img = d + '/forth.img'; execFileSync('node', ['tools/cross.js', img, ...c.files.split(' ').flatMap(f => [...f === 'text' && cpu === 'arm' ? [d + '/quiet.fth'] : [], f.includes('/') ? f + '.fth' : `forth/${f}.fth`]), d + '/vars.fth', d + '/load.fth', ...cpu === 'js' ? [] : ['forth/start.fth']]);
@@ -61,11 +63,11 @@ function run(cpu, id, pages) { // -> what it printed
   const q = cpu === 'js' ? spawn('node', ['vm/js.js', img, d + '/data'], { stdio: ['pipe', 'pipe', 'pipe'] }) :
     spawn(c.qemu[0], [...c.qemu.slice(1), ...cpu === 'arm' ? ['-kernel', img] : ['-kernel', 'build/bootvm', '-initrd', img], '-device', `loader,file=${d}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const stop = () => q.kill('SIGKILL'); process.on('exit', stop); const b = [], wind = setTimeout(stop, (+process.env.TIME || 100 * SLOW) * 1000); let end;
-  for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); if (x.includes(4)) return stop(); if (end || / \? line \d|CPU fault/.test(x)) { clearTimeout(end); end = setTimeout(stop, 1500); } });
-  return new Promise(done => q.on('close', () => { clearTimeout(wind); process.off('exit', stop); const s = Buffer.concat(b).toString().replace(/\r/g, ''); w('out', s); done(s); }));
+  for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); if (x.includes(4)) return stop(); if (end || / \? line \d/.test(x)) { clearTimeout(end); end = setTimeout(stop, 1500); } });
+  return new Promise(done => q.on('close', () => { clearTimeout(wind); process.off('exit', stop); const s = (cpu === 'js' ? Buffer.from(Buffer.concat(b).toString(), 'latin1') : Buffer.concat(b)).toString().replace(/\r/g, ''); w('out', s); done(s); }));
 }
 function judge(p, t) { // -> lines that say what is wrong
-  if (!t) return ['did not run']; const log = [...t.matchAll(/\x01([^\x02]*)\x02/g)].map(m => m[1]).filter(l => !l.startsWith('A script did not come')), tree = t.match(/\x03([^\x02]*)\x02/)?.[1], bad = [], other = t.replace(/[\x01\x03][^\x02]*\x02/g, '').replace(/\nEND \n[^]*/, '').trim();
+  if (!t) return ['did not run']; const log = [...t.matchAll(/\x01([^\x02]*)\x02/g)].map(m => m[1]).filter(l => !l.startsWith('A script did not come')), tree = t.match(/\x03([^\x02]*)\x02/)?.[1], bad = [], other = t.replace(/[\x01\x03][^\x02]*\x02/g, '').replace(/\nEND \n[^]*/, '').replace(/up after \S+/, '').trim();
   if (/threw|fault| \? line \d/.test(other)) bad.push('also: ' + other.slice(0, 300)); const lines = want => { for (let k = 0; k < Math.max(want.length, log.length); k++) if (want[k] !== log[k]) bad.push(`${k} want: ${want[k]}\n    ${k} have: ${log[k]}`); };
   if (p.want) lines(p.want); else if (p.ends) { if (p.ends.length && log.slice(-p.ends.length).join('|') !== p.ends.join('|')) bad.push('ended with: ' + log.slice(-5).join(' | ')); }
   else if (CHROME[p.name]) { const W = CHROME[p.name]; lines(W.log); if (W.tree !== tree) { let k = 0; while (tree && W.tree[k] === tree[k]) k++; bad.push(`tree want: ${W.tree.slice(Math.max(0, k - 40), k + 80)}\n    tree have: ${tree?.slice(Math.max(0, k - 40), k + 80)}`); } }
