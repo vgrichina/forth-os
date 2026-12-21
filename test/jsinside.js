@@ -141,7 +141,8 @@ module.exports = { judge, lines };
 if (require.main === module) (async () => {
   fs.writeFileSync('build/jsinside.bin', data);
   const cpu = process.env.TCG || process.platform !== 'darwin' || process.arch !== 'arm64' ? ['-cpu', 'cortex-a53'] : ['-cpu', 'host', '-accel', 'hvf'];
-  const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', '512', ...cpu, '-kernel', 'build/virt.img', '-device', 'loader,file=build/jsinside.bin,addr=0x50000000,force-raw=on', '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { timeout: 1500000 });
+  const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', '512', ...cpu, '-kernel', 'build/virt.img', '-device', 'loader,file=build/jsinside.bin,addr=0x50000000,force-raw=on', '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { timeout: process.env.TCG ? 7200000 : 1500000 });
+  q.on('exit', (c, sig) => { console.log('FAIL the emulator ended:', c, sig); process.exit(1); });
   process.on('exit', () => q.kill('SIGKILL')); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
   let got = '', all = ''; q.stdout.on('data', d => { got += d; all += d; }); q.stderr.on('data', d => got += d);
   while (!got.includes('\n')) await sleep(5); await sleep(300);
