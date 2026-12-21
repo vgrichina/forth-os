@@ -5,6 +5,7 @@
 // Both use fonts made here, whose letters are 3 to 6 tenths of an em wide, so that the same words fit in a line. An element or
 // a line of letters may be 2 pixels off (Chrome keeps fractions, we round each letter), and 1 more for each 400 down the page.
 // pages: real ones, saved in build/layout/pages, which never go into git
+require('./ends');
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os');
 const { run, CPU } = require('./paint.js');
 process.chdir(__dirname + '/..');

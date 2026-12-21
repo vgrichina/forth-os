@@ -5,6 +5,7 @@
 // come out. http.fth asks a net without a card (test/dom/net.fth), which answers out of the pages' files.
 //   dom.js [js|arm|x86 ..] [page ..]     MOST=n lines a page  PAGES=another list  TIME=seconds  HAND='forth words' instead of the pages, K shows the stack
 //   test/dom/known.json: lines of a page that we know to be otherwise, by number
+require('./ends');
 const fs = require('fs'), { spawn, execFileSync } = require('child_process'); process.chdir(__dirname + '/..');
 const { entries, bytes } = require('./dom/server.js'), MINE = process.env.PAGES && require(process.env.PAGES), PAGES = MINE || require('./dom/pages.js'), HOSTILE = require('./dom/hostile.js'), CHROME = JSON.parse(fs.readFileSync('test/dom/chrome.json')), KNOWN = JSON.parse(fs.readFileSync('test/dom/known.json'));
 const args = process.argv.slice(2), only = args.filter(a => !/^(js|arm|x86)$/.test(a)), cpus = ['js', 'arm', 'x86'].filter(c => args.includes(c)), own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;

@@ -2,6 +2,7 @@
 // The browser in pixels, whole: in web-os in headless Chrome, and on the emulated phone, with fingers and pages made up
 // here. Screenshots: build/canvas-test/*.ppm, build/shots/canvas*.png.
 //   test/canvas.js [web] [phone]     it builds both itself, see build.sh
+require('./ends');
 const fs = require('fs'), { spawn, execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
 const D = 'build/canvas-test'; fs.mkdirSync(D, { recursive: true });
