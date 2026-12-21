@@ -58,7 +58,7 @@ const rms = (x, from, n) => { let m = 0, s = 0; for (let i = from; i < from + n;
 const dB = x => 20 * Math.log10(Math.max(x, 1e-6));
 const wav = b => Array.from({ length: (b.length - 44) >> 1 }, (_, i) => b.readInt16LE(44 + i * 2));
 
-(async () => {
+if (require.main === module) (async () => {
   process.chdir(__dirname + '/..');
   const p = phone('voice', 'build/nc-fake.bin', 'build/nc-fake.rd'), c = computer(p); let d, fingers;
   const screen = () => { const v = p.read(BASE + 0x118000, 4000); let s = ''; for (let i = 0; i < 2000; i++) s += String.fromCharCode(v[i * 2]) + (i % 80 === 79 ? '\n' : ''); return s; };
@@ -178,3 +178,4 @@ const wav = b => Array.from({ length: (b.length - 44) >> 1 }, (_, i) => b.readIn
   } catch (e) { check(false, e.stack); } finally { if (d) { if (d.log.some(x => /BAD/.test(x))) check(false, d.log.filter(x => /BAD/.test(x)).slice(0, 5)); d.stop(); } c.stop(); await sleep(50); p.stop(); }
   process.exit(failed);
 })();
+module.exports = { adsp, FAKE, FAKE2, BASE, HEAP, BOX };

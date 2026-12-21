@@ -32,6 +32,7 @@ async function run(name) {
     const w = await say('S" GPU-START" FIND 0= . S" ACCEL" FIND 0= . S" FILE-SIZE" FIND 0= . S" BUZZ" FIND 0= .');
     const flags = (w.match(/\n(-?\d) (-?\d) (-?\d) (-?\d)/) || []).slice(1).map(Number);
     check(flags.join() === ['gpu', 'sensors', 'storage', '-'].map(x => x === part || x === also ? -1 : 0).join(), 'only the words of that part are missing');
+    check(/\n-1 /.test(await say('S" BLOCKS" FIND 100000 U< .')), 'BLOCKS maps memory: the one of the store for SHA-256 is hidden');   // before any INCLUDE
     if (nc) { await say('TYPE-IN INCLUDE hello.fth', 1500); check(/ny key/.test(screen()), 'a program runs'); }
   } catch (e) { check(false, e.stack); } finally { c.stop(); await sleep(50); p.stop(); if (part) fs.rmSync(file, { force: true }); }
   console.log(log.trim()); return bad;
