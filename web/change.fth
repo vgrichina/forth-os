@@ -309,7 +309,7 @@ VARIABLE T-H   VARIABLE T-NM   VARIABLE T-NM#   VARIABLE T-VAL   VARIABLE T-VAL#
 : ITS-START? ( str u -- f ) T-NM @ T-NM# @ 2SWAP STARTS-SO? ;
 : ATTR-LEVEL ( -- level )
   BY-CLASSES @  NAMED-FOR @ TREE# @ = 0= OR IF 3 EXIT THEN
-  T-NM @ T-NM# @ LOW-HASH NAMED? IF 3 EXIT THEN  T-H @ S" style" VALUE-OF IF 2DROP 3 EXIT THEN
+  T-NM @ T-NM# @ LOW-HASH AS-ATTR NAMED? IF 3 EXIT THEN  T-H @ S" style" VALUE-OF IF 2DROP 3 EXIT THEN
   S" class" ITS-NAME? S" id" ITS-NAME? OR IF
     T-SET @ IF T-VAL @ T-VAL# @ UNNAMED? ELSE -1 THEN  T-H @ T-NM @ T-NM# @ VALUE-OF IF UNNAMED? AND THEN IF 1 ELSE 3 THEN EXIT THEN
   S" =v" ITS-NAME? IF T-H @ C@ IN{ input textarea select } IF 3 ELSE 1 THEN EXIT THEN
@@ -413,7 +413,7 @@ VARIABLE E-FROM   VARIABLE E-ATTR
 VARIABLE F-FROM   VARIABLE F-END   VARIABLE F-IN
 : AS-TREE  ( xt -- ) \ the flat copy is the tree for it
   NODES @ >R #NODES @ >R  0 D-FLAT NODES !  D-FLAT# @ #NODES !  -1 UNPAUSED !  CATCH  0 UNPAUSED !  R> #NODES ! R> NODES !  THROW ;
-: SEEN     ( n -- n ) \ RECORDS go on to this element, that of the element it is in is there
+: RECORDED ( n -- n ) \ RECORDS go on to this element, that of the element it is in is there
   DUP NEXT-OF F-FROM @ > IF DUP NEXT-REC READ-NODE ELSE DEPTH# @ REC 1 OVER 1C + +! OVER SWAP 20 + ! THEN ;
 : SOUGHT?  ( -- f ) \ does one of the selectors fit the element at DEPTH#?
   D-SELS BEGIN DUP @ ?DUP WHILE
@@ -425,7 +425,7 @@ VARIABLE F-FOUND
     1 D-SEEK !  0 DEPTH# !  RECORDS @ /REC ERASE  #NODES @ 0 REC 4 + !  D-RECS 18000 + 0 REC 10 + ! THEN
   D-SEEK @ BEGIN DUP F-END @ < WHILE
     BEGIN DUP DEPTH# @ REC 4 + @ < 0= WHILE -1 DEPTH# +! REPEAT
-    DUP TAG-OF 4 < IF 1+ ELSE  SEEN  DUP NEXT-OF F-FROM @ > IF
+    DUP TAG-OF 4 < IF 1+ ELSE  RECORDED  DUP NEXT-OF F-FROM @ > IF
         DUP F-FROM @ < 0= IF SOUGHT? IF DUP F-FOUND ! 1+ D-SEEK ! EXIT THEN
           DUP TAG-OF T template = IF NEXT-OF ELSE 1+ THEN ELSE 1+ THEN ELSE NEXT-OF THEN THEN REPEAT  D-SEEK ! ;
 : SELECTORS-IN ( -- ) \ F-FOUND: all were understood
