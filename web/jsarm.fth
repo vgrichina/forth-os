@@ -166,16 +166,20 @@ CREATE VA V# ALLOT   CREATE VB V# ALLOT   CREATE VC V# ALLOT   CREATE VR V# ALLO
 : IN-R?   ( v -- f ) WHERE @ DUP 0<> SWAP 4 < AND ;
 : INT?    ( v -- f ) @ %INTS ONLY? ;
 
-\ --- tables, from 180000 on ---
-180000 CONSTANT CELLS0   20000 CONSTANT CELLS#MAX
-1A0000 CONSTANT LABELS0            \ for each cell: its place in the code, or the last jump to it; the kinds of all locals there + 1 placed + 2 a label
-1E0000 CONSTANT KINDS0   1F8000 CONSTANT KINDS1            \ those kinds: a cell for each local
-1F8000 CONSTANT LOCALS   300 CONSTANT LOCALS#              \ now
-1F8C00 CONSTANT USES     1F8D00 CONSTANT HOLDS   1F8E00 CONSTANT RAW?       \ registers: how many need it, the local in it + 1, only 32 bits
-1F9000 CONSTANT ANYS               \ kinds of locals where nothing is known
-1FA000 CONSTANT SV0      A8 CONSTANT SV#MAX                \ the end of the JS stack
+\ --- tables: their own pages in the dictionary, only while a function is made. Not at a fixed place: on the phone
+\ the page tables lie at 1FD000 ---
+8000 CONSTANT CELLS#MAX            \ bytes of cells; a longer function stays as cells
+HERE FFF + -1000 AND DP !  HERE CONSTANT CELLS0   CELLS#MAX ALLOT
+HERE CONSTANT LABELS0   CELLS#MAX 2* 10 + ALLOT   \ for each cell: its place in the code, or the last jump to it; the kinds of all locals there + 1 placed + 2 a label
+HERE CONSTANT KINDS0   8000 ALLOT  HERE CONSTANT KINDS1   \ those kinds: a cell for each local
+HERE CONSTANT LOCALS   300 CONSTANT LOCALS#                \ now
+LOCALS C00 + CONSTANT USES   LOCALS D00 + CONSTANT HOLDS   LOCALS E00 + CONSTANT RAW?   \ registers: how many need it, the local in it + 1, only 32 bits
+LOCALS 1000 + CONSTANT ANYS        \ kinds of locals where nothing is known
+LOCALS 1C00 + CONSTANT EXAMPLES    \ for each slot: 7 Float32Array, 8 Float64Array, else 0
+LOCALS 2000 + CONSTANT SV0   A8 CONSTANT SV#MAX            \ the end of the JS stack
 \ cold code: 0 last jump there, 4 its place, or -1: needed, 8 where it goes on, C word, 10 IC, 14 how many values, 18 what the result is, 1C where, 20 values
-1FB000 CONSTANT COLD0    68 CONSTANT COLD#   1FDD80 CONSTANT COLD1
+LOCALS 3000 + CONSTANT COLD0   68 CONSTANT COLD#   LOCALS 5D80 + CONSTANT COLD1
+LOCALS 6000 + FFF + -1000 AND DP !   \ code goes on in a page of its own
 VARIABLE N-LOCALS   VARIABLE KINDS>   VARIABLE CHANGED
 VARIABLE SV#   VARIABLE COLD>   VARIABLE NOW               \ the cold code of what we do now
 VARIABLE DEAD                      \ nobody gets here
@@ -481,7 +485,6 @@ VARIABLE LN                        \ a local
   VB INDEX,  VA ?OBJ  B A C LDW, B B ADDR,  0 B 4 LDW,  DUP 0 CMPW, HS JUMPS,  B B ROT 8B204C00 I3, ; \ add x11,x11,w,uxtw #3
 : NUMBER? ( v -- f ) @ %NUM AND 0<> ;
 \ typed arrays: if a parameter was one at the first call, its elements come first. X11: where the numbers are
-1F9C00 CONSTANT EXAMPLES          \ for each slot: 7 Float32Array, 8 Float64Array, else 0
 : TYPED   ( v -- 0|7|8 ) PL @ ?DUP IF 1- 400 MIN EXAMPLES + C@ ELSE 0 THEN ;
 : TYPED,  ( kind -- r ) \ the index
   VB INDEX,  VA ?OBJ  39400149 , 9 1E CMPI, NE JUMPS,       \ ldrb w9,[x10]: is it one at all?
