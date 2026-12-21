@@ -10,7 +10,7 @@ const { run, CPU } = require('./paint.js');
 process.chdir(__dirname + '/..');
 const DIR = 'build/layout'; fs.mkdirSync(DIR + '/pages', { recursive: true });
 const FILES = ['html', 'letters', 'css', 'rules', 'classes', 'layout', 'grid', 'places'].map(f => `web/${f}.fth`);
-const files = cpu => { if (cpu !== 'x86') return FILES; fs.writeFileSync(DIR + '/high.fth', 'HEX 2D00000 DP !\n'); return [DIR + '/high.fth', ...FILES]; };  // below the stacks there is no room
+const files = cpu => { if (cpu === 'js') return FILES; fs.writeFileSync(DIR + '/high.fth', 'HEX 2D00000 DP !\n'); return [DIR + '/high.fth', ...FILES]; };  // below the stacks there is no room
 const own = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')).sort();
 let bad = 0;
 
@@ -83,14 +83,17 @@ const parts = s => { const b = {}, l = []; let h = 0;
 const joined = (l, name) => { const o = []; for (const r of l) { const p = o.find(p => p[0] === r[0] && Math.abs(p[2] - r[2]) < 2 && r[1] - p[1] - p[3] > -3 && r[1] - p[1] - p[3] < (/^inline/.test(name) ? 50 : 3)); if (p) p[3] = r[1] + r[3] - p[1]; else o.push([...r]); } return o; };
 async function boxes(cpus) {
   const pages = own.map(f => numbered(fs.readFileSync('test/layout/' + f, 'utf8'))), want = [];
-  const asked = chrome(async send => {
-    for (const p of pages) for (const w of [360, 500]) {
+  const kept = p => `${DIR}/chrome-${require('crypto').createHash('md5').update(p + ASK + FACES).digest('hex')}.json`, news = [];   // what Chrome said of the same page before
+  for (const p of pages) if (!fs.existsSync(kept(p))) news.push(p);
+  const asked = (async () => { if (news.length) await chrome(async send => {
+    for (const p of news) { const said = []; for (const w of [360, 500]) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.floor(w * 16 / 9), deviceScaleFactor: 1, mobile: false });
       const { frameTree } = await send('Page.getFrameTree');
       await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: (/<head>/.test(p) ? p.replace('<head>', `<head><style>${FACES}</style>`) : p.replace('<title', `<style>${FACES}</style><title`)).replace(/(<script[^>]*) src=/, '$1 not=') });
       const r = await send('Runtime.evaluate', { expression: ASK, returnByValue: true, awaitPromise: true });
-      if (!r.result.value) throw Error(JSON.stringify(r)); want.push(r.result.value);
-    } });
+      if (!r.result.value) throw Error(JSON.stringify(r)); said.push(r.result.value);
+    } fs.writeFileSync(kept(p), JSON.stringify(said)); } });
+    for (const p of pages) want.push(...JSON.parse(fs.readFileSync(kept(p)))); })();
   const text = WORDS + `: ALL FONTS ${pages.length} FOR PAGE PARSE 168 LAID 1F4 LAID NEXT ." DONE" CR ;\nALL BYE`.replace(`${pages.length} FOR`, pages.length.toString(16).toUpperCase() + ' FOR');
   const outs = await Promise.all(cpus.map(c => run(c, 'boxes', files(c), text, packed(pages)))); await asked;
   let first;
@@ -135,7 +138,7 @@ async function words(cpus) {
   await Promise.all(cpus.map(async cpu => {
     const mem = `${DIR}/md-${cpu}.fth`;
     fs.writeFileSync(mem, `HEX ${CPU[cpu].data.toString(16)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DISK
-: SECTOR SWAP 9 LSHIFT DISK + SWAP 200 MOVE ; : 2SWAP ROT >R ROT R> ; : BYTES> MOVE ;\n: NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n${cpu === 'arm' ? ': NOTE-READ 2DROP DROP ;\n' : cpu === 'arm' ? '' : '2D00000 DP !\n'}`);
+: SECTOR SWAP 9 LSHIFT DISK + SWAP 200 MOVE ; : 2SWAP ROT >R ROT R> ; : BYTES> MOVE ;\n: NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n${cpu === 'arm' ? ': NOTE-READ 2DROP DROP ;\n' : ''}2D00000 DP !\n`);
     const s = await run(cpu, 'words', [...cpu === 'arm' ? [] : cpu === 'x86' ? ['forth/source.fth'] : [], mem, DIR + '/fat.fth', 'web/url.fth', 'web/html.fth', 'web/text.fth', 'web/letters.fth', 'web/css.fth', 'web/rules.fth', 'web/classes.fth', 'web/layout.fth', 'web/grid.fth', 'web/places.fth', 'web/get.fth'],
 `SP@ VARIABLE WAS WAS !
 : ID. ( n -- ) DUP . NAME-OF TYPE SPACE ;

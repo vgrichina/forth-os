@@ -115,6 +115,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     const start = await still(); shot('start', start);
     const word = async s => (await line(s)).match(/(-?[0-9A-F]+(?: +-?[0-9A-F]+)*)\s+ok/)?.[1];
     const was = await word('HEX LATEST @ DISK 48 + @ LATEST ! -1 SEEN ! U.');         // the words of the browser's house
+    { const full = parseInt(await word('LATEST @ 2C00000 - U.'), 16); say(full > 0 && full < 0xF8000, `phone: the house of the browser: ${full >> 10} of 1024 KB`); }
     const [touch, panes, dir, at0] = (await word('SEEN-HERE @ U. SEEN-HERE 4 + @ U. SEEN-HERE 8 + @ U. FINGERS U.')).split(' ').map(x => parseInt(x, 16));
     say(touch > at0 && touch < at0 + 0x100 && !panes && !dir, 'phone: the browser sees LOOK of touch.fth, and no word of the commander', hex(touch), hex(panes), hex(dir));  // its LOOK is a viewer: it nested in INKEY until the stacks were full
     const deep = await word('SP@ U. RP@ U.'); await sleep(2000); say(deep === await word('SP@ U. RP@ U.'), 'phone: the stacks stay as deep as they are', deep);
@@ -134,7 +135,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     { const places = (b, list) => list.map(([x, y]) => px(b, x, y)).join(' '), good = list => list.map(p => p[2]).join(' '); b = await to('http://fix.test/'); shot('fixed', b); say(places(b, AT_TOP) === good(AT_TOP), 'phone: fixed, sticky and cut boxes', places(b, AT_TOP)); const first = b;
       for (let y = 1300; y >= 500; y -= 100) { down(500, y); await sleep(30); } await sleep(100); down(); b = await still(); shot('fixed-lower', b); say(places(b, LOWER) === good(LOWER), 'phone: they stay while the page goes', places(b, LOWER));
       await line('0 VIEW-Y !'); say(same(await still(), first), 'phone: and back at the top nothing of them is left behind'); for (let y = 1300; y >= 500; y -= 100) { down(500, y); await sleep(30); } await sleep(100); down(); await still();
-      b = await tap(100, 45); say(px(b, 5, 1700) === '232,255,232', 'phone: a link in a fixed box'); await tap(108, 1860); say(same(await tap(108, 1860), top), 'phone: Back twice'); }
+      /* this host has the same page everywhere */ await tap(100, 45); const where = (await line('PAGE-ADDRESS TYPE')).replace(/PAGE-ADDRESS TYPE/g, ''); say(/fix\.test\/web\/two\.htm/.test(where), 'phone: a link in a fixed box', where.trim()); await tap(108, 1860); say(same(await tap(108, 1860), top), 'phone: Back twice'); }
     await to('http://q.test/'); await sleep(1500); b = await still(); shot('pictures', b); { const got = PLACES.map(([x, y]) => px(b, x, y)); say(got.join(' ') === PLACES.map(p => p[2]).join(' '), 'phone: pictures, and the page laid out for them', got.join(' ')); } say(same(await tap(108, 1860), top), 'phone: Back from the pictures');
     down(400, 700, 700, 1000); await sleep(100); down(300, 600, 800, 1100); await sleep(100); down(); b = await still(); shot('large', b); say(+(await word('ZOOM @ U.')) > 3, 'phone: two fingers make it larger', await word('ZOOM @ U.'));
     await tap(108, 1860); await line('ZOOM @ 3 - NEGATE ZOOM-BY 0 VIEW-X ! 0 VIEW-Y !'); say(same(await still(), start), 'phone: Back, and the usual size: the start page again');

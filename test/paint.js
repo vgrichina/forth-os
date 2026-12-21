@@ -25,7 +25,7 @@ function run(cpu, id, files, text, data = Buffer.alloc(4), time = 90000) {
   const q = cpu === 'js' ? spawn('node', ['vm/js.js', img, d + '/data'], { stdio: ['pipe', 'pipe', 'pipe'], timeout: time }) :
     spawn(c.qemu[0], [...c.qemu.slice(1), ...cpu === 'arm' ? ['-kernel', img] : ['-kernel', 'build/bootvm', '-initrd', img],
       '-device', `loader,file=${d}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { stdio: ['pipe', 'pipe', 'pipe'], timeout: time });
-  return new Promise(done => { const b = []; for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); if (/ \?|CPU fault/.test(x)) setTimeout(() => q.kill(), 1500); });
+  return new Promise(done => { const b = []; let end; for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); if (end || / \?|CPU fault/.test(x)) { clearTimeout(end); end = setTimeout(() => q.kill(), 1500); } });   // an error is the last it says; some ask for one
     q.on('close', () => { const s = Buffer.concat(b).toString('latin1').replace(/\r/g, ''); fs.writeFileSync(d + '/out', s); done(s); }); });
 }
 module.exports = { run, CPU, DIR };

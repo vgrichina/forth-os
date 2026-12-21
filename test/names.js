@@ -19,4 +19,19 @@ for (const f of [...['phone', 'phone/new', 'phone/games', 'demos'].flatMap(d => 
       if (again.has(n) && !own.has(n) && !mine.has(n)) bad.add(`${f}: ${n} of ${older.get(n)} is now that of ${again.get(n)}`); }); mine.forEach(n => own.add(n)); };
   go(f); failed |= bad.size > 0; console.log(bad.size ? 'FAIL' : 'ok  ', 'names', f, [...bad].join('; '));
 }
+// The browser's files are loaded one after another, in this order, and many a short name is made twice: then those after
+// it get the newer one. Which one is meant has to be said here. grid.fth had a G-LEFT, too, as letters.fth: no letter
+// could be painted on the phone any more
+const MEANT_OF = `text KEEP html, text PLAIN html, css LETTER? html, rules ROOM? css, rules FOR-ALL css, rules LOOSE css, rules NAME-AT html,
+  rules CELLS> html, rules W! css, rules KEPT html, layout ROOM? css, layout W! css, layout CELLS> html, layout LETTER? html,
+  layout HOW html, grid ITEM? layout, grid MEASURE layout, grid MARGIN layout, grid MOVED layout, grid ITEMS layout, places CELLS> html,
+  places KIND-OF layout, places MARGIN layout, places MOVED layout, places BOXES layout, places W! css, places WIDEST layout,
+  places ROOM? css, places M-DEPTH layout, places APART layout, places SETTLE layout, get NOTE text, get PLAIN html, paint G-H letters,
+  pictures NOTE text, pictures PLAIN html, view LETTER paint, view NOTE text, view KEEP html, tiles SCALE view, tiles MORE view,
+  tiles RING view, canvas ROW-AT view, canvas R-H view, session WITH-TLS page, session BY-ITSELF page, random WIPE crypto, tls SIGNED? x509`.split(/,\s*/).map(s => s.split(' '));
+{ const made = new Map(), bad = [], list = fs.readFileSync('phone/sys/browse.fth', 'latin1').match(/S" [^"]* (?=")/g).slice(0, 2).flatMap(s => s.split(/\s+/).slice(2));
+  for (const n of list) { const f = ['web/', 'phone/web/', 'phone/wifi/', 'forth/'].map(d => d + n + '.fth').find(fs.existsSync); if (!f) continue; const mine = makes(f);
+    for (const w of new Set(words(f))) { const by = made.get(w) || []; if (by.length > 1 && !mine.has(w) && !MEANT_OF.some(m => m[0] === n && m[1] === w && m[2] === by[by.length - 1])) bad.push(`${n}: ${w} of ${by.join(', ')}`); }
+    for (const w of mine) made.set(w, [...made.get(w) || [], n]); }
+  failed |= bad.length > 0; console.log(bad.length ? 'FAIL' : 'ok  ', 'names of the browser', bad.join('; ')); }
 process.exit(failed);
