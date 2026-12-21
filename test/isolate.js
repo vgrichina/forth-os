@@ -211,8 +211,9 @@ async function test(name, m) {
     await say(`: SLOW ( x y box -- r ) 2DROP 5 MS ; NEW 64 X @ LIMIT-INSIDE ' SLOW 4 X @ PORT S" : L BEGIN ${text} AGAIN ; L" X @ TELL-INSIDE DROP MEASURE X @ I-STATE @ .`, /in time3$/, `a limit of 100 ms holds for ${what}`);
   await say('NEW 64 X @ LIMIT-INSIDE S" CODE E ; PAGE-UP : L [\'] E BEGIN DUP 8 + DUP @ SWAP ! DUP EXECUTE AGAIN ; L" X @ TELL-INSIDE DROP MEASURE X @ I-STATE @ .', /in time3$/, 'and for faults');
   await say('NEW S" CREATE S 5241 , 4F0A0D , 8080C , 90B , S 10 3 ASK ." GO', /^AR\.\.\nO\.{9}0 1$/, 'of all control characters only the end of a line comes out');
-  // its own time: that of our TICK, 7 % in this emulator, is not in it
-  await say(': ENDLESS S" : L BEGIN AGAIN ; L" X @ TELL-INSIDE DROP ; NEW ENDLESS TICKS 5000 X @ LIMIT-INSIDE 100000 X @ RUN-INSIDE . TICKS SWAP - HZ 3E8 / / 5000 6000 WITHIN .', '3 -1', 'also times of many seconds are right');
+  // its own time: that of our TICK is not in it, 7 % of all in the fast emulator, 70 % in the slow one, also without any inside
+  const slow = name === 'phone' && process.env.TCG;
+  await say(`: ENDLESS S" : L BEGIN AGAIN ; L" X @ TELL-INSIDE DROP ; NEW ENDLESS TICKS ${slow ? 800 : 5000} X @ LIMIT-INSIDE 100000 X @ RUN-INSIDE . TICKS SWAP - HZ 3E8 / / ${slow ? '800 8000' : '5000 6000'} WITHIN .`, '3 -1', 'also times of many seconds are right');
   await say('NEW ENDLESS TICKS 7FFFFFFF X @ RUN-INSIDE . TICKS SWAP - HZ 3E8 / / 5000 U< .'.replace('NEW ENDLESS', 'NEW 32 X @ LIMIT-INSIDE ENDLESS'), '3 -1', 'and the largest number is not a negative one');
   if (m.ctrl) {
     await say(': FILL 0 BEGIN MOULD COPY-INSIDE ?DUP WHILE SWAP 1+ REPEAT ; : EMPTY FOR KILL-INSIDE NEXT ; : LEAK BEGIN MOULD COPY-INSIDE KILL-INSIDE AGAIN ; X @ KILL-INSIDE VARIABLE MOST FILL DUP MOST ! EMPTY', '');
@@ -227,7 +228,7 @@ async function test(name, m) {
   await say(`NEW S" CR 41 EMIT CR 42 EMIT CR BYE" X @ TELL-INSIDE DROP X @ S" shop" START-INSIDE W5`, /shop\|\nshop\| A\nshop\| B/, 'each line of a task says whose it is');
   // the browser and the prompt beside two that never wait: whoever polls gets many turns, not one for each of theirs
   await say('NEW ENDLESS X @ S" one" START-INSIDE CONSTANT K6 MOULD COPY-INSIDE CONSTANT Y S" : L BEGIN AGAIN ; L" Y TELL-INSIDE DROP Y S" two" START-INSIDE CONSTANT K7', '');
-  await say(': SOON TICKS 400 FOR PAUSE NEXT TICKS SWAP - HZ 3E8 / / 400 U< ; SOON . 0 X @ 428 + @ < . 0 Y 428 + @ < .', '-1 -1 -1', 'a program that waits has 1024 turns within a second beside two that loop, and both of them go on');
+  await say(`: SOON TICKS 400 FOR PAUSE NEXT TICKS SWAP - HZ 3E8 / / ${slow ? 4000 : 400} U< ; SOON . 0 X @ 428 + @ < . 0 Y 428 + @ < .`, '-1 -1 -1', 'a program that waits has 1024 turns soon beside two that loop, and both of them go on');
   await say('X @ KILL-INSIDE Y KILL-INSIDE K6 W5 K7 W5 X @ BOX? Y BOX? OR .', '0');
   if (name === 'virt') await system(name, say);
   // many

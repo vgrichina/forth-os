@@ -1,6 +1,6 @@
 # Programs with a wall around them
 
-Status: built (forth/inside.fth, test/isolate.js) and tested in the emulator, not on the phone. Nobody uses it yet. See "State" at the end.
+Status: built (forth/inside.fth, test/isolate.js) and tested in the emulator, its main cases also on the phone. Nobody uses it yet. See "State" at the end.
 
 A page's script becomes Forth words and machine code that use only checked words (JS.md): the first wall. This is the second.
 If the compiler, or a decoder, has a bug and the script can run any instruction it likes, the processor still keeps it from
@@ -169,16 +169,18 @@ endless printing; sizes and addresses for BOX> >BOX BOX-AT that lie, also agains
 over the way in and out, its and ours; 262144 system instructions (but on the Mac's CPU); 512 programs of random numbers; Ctrl-C and errors half way; 512 copies made and given back; old data of the one before; three tasks at once, with
 the prompt answering. Each time only the inside dies, and a note says of what.
 
-| costs | A53, emulated | Mac's CPU |
-|---|---|---|
-| to make the mould, once | 2.4 s (0.3 to 0.4 s on the board, whose system is smaller) | 40 ms |
-| a copy of it, 42 pages | 1.6 ms | 0.2 ms |
-| a request and its answer | 20 to 40 us | 0.3 us |
-| a page of code written, then run | 3 to 8 us | 0.2 us |
-| a message to it | 50 to 80 us | 1.2 us |
+| costs | the phone | A53, emulated | Mac's CPU |
+|---|---|---|---|
+| to make the mould, once | 0.38 s | 2.4 s (0.3 to 0.4 s on the board, whose system is smaller) | 40 ms |
+| a copy of it, 42 pages | 1.0 ms | 1.6 ms | 0.2 ms |
+| a request and its answer | 1.3 us | 20 to 40 us | 0.3 us |
+| a page of code written, then run | 19.5 us, with two faults | 3 to 8 us | 0.2 us |
+| a message to it | 9.4 us | 50 to 80 us | 1.2 us |
 
-The phone is 5 to 15 times slower than the Mac's CPU in other tests, so guess 5 us for a request: to be measured there.
+On the phone two insides that never wait let nobody else wait longer than 5.1 ms (1.0 ms without them), with the browser open.
+There were tried: 11 forbidden places and jumps, 19 privileged instructions, registers of floating point, limits, control characters, buffer words.
 
-Not done: the JS engine inside (step I4), with a hostile test that patches it; a run on the phone; a second reader for RUN. Not tested: whether
-physical 22000000 to 2A000000 is really free on the phone, as only our drivers were asked; the caches of the real chip.
+Not done: the JS engine inside (step I4), with a hostile test that patches it; a second core. Physical 22000000 to 2A000000 is free on the phone: the bootloader's map
+has one piece of memory, 0 to 80000000, without reservations; all 128 MB held two patterns. Not tested there: all 262144 system instructions, random
+programs, Ctrl-C half way, camera, modem and sound at the same time, how smooth scrolling is beside an inside.
 On a Mac's CPU QEMU itself answers a read of the cycle counter, which the A53 refuses; the time is no secret anyway.
