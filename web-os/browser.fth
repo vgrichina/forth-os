@@ -30,5 +30,23 @@ INCLUDE /web/pictures.fth
 INCLUDE /web/view.fth
 INCLUDE /sys/canvas.fth
 INCLUDE /web/tiles.fth
+NATIVE-ON
+INCLUDE /web/jsjs.fth
+INCLUDE /web/jsheap.fth
+INCLUDE /web/jsnum.fth
+INCLUDE /web/jsops.fth
+INCLUDE /web/jsval.fth
+INCLUDE /web/jslex.fth
+INCLUDE /web/jsparse.fth
+INCLUDE /web/jsrun.fth
+INCLUDE /web/jsgen.fth
+INCLUDE /web/jslib.fth
+INCLUDE /web/jspre.fth
+INCLUDE /web/jshost.fth
+INCLUDE /web/js.fth
+INCLUDE /web/jsmore.fth
+INCLUDE /web/domjs.fth
+INCLUDE /web/dom.fth
+HEX 8000000 JS-AT !  2000000 JS-ROOM !  DECIMAL            \ memory for scripts, 32 MB where Quake has its data
 : BROWSE-ON ( a u -- ) OPEN-TYPED DROP BROWSE-FB ;       \ S" /web/start.htm" BROWSE-ON
 S" /web/start.htm" BROWSE-ON
