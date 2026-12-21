@@ -122,6 +122,8 @@ Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures 
 A JPEG that is shown small is made from the long waves of its blocks only. The page and the picture that is made share
 16 MB, half a megabyte of it to paint in: a progressive JPEG or a WebP of 4000 x 3000 does not fit and stays gray, a baseline JPEG does.
 All say PAUSE every row or so, and an SVG between its elements and in its rows, so the page can be moved meanwhile.
+1000 x 700 on one core, the emulated phone and web-os on a Mac: JPEG 55 and 31 ms, progressive 77 and 51, WebP 112 and 78, lossless 72 and
+55, a drawing of 120 shapes 62 and 77. The real phone was not measured.
 
 **What it does not do.**
 
