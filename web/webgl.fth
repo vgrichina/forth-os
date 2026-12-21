@@ -231,8 +231,9 @@ CREATE TEXEL#  4 C, 3 C, 1 C, 2 C, 1 C, 2 C, 2 C, 2 C,               \ bytes; 5:
 : POWER?   ( n -- f ) DUP 1- AND 0= ;
 : LOG2     ( n -- n ) 0 SWAP BEGIN 1 RSHIFT DUP WHILE SWAP 1+ SWAP REPEAT DROP ;
 : AT-LEVEL ( n level -- n' ) RSHIFT 1 MAX ;
-\ Lines are multiples of 80 bytes, in the smaller levels too: Mesa's setup_slices, 32 pixels
-: LINE'    ( line level -- bytes ) RSHIFT 80 MAX ;
+\ Lines of level 0 are multiples of 80 bytes; each smaller level has half the line, at least 20. So the chip counts: asked it with a
+\ picture that has its own places as colors. (Mesa's 80 for all levels belongs to another FETCHSIZE than our 0.)
+: LINE'    ( line level -- bytes ) RSHIFT 20 MAX ;
 VARIABLE SUM
 : LEVELS'  ( line h n -- bytes ) 0 SUM !  FOR 2DUP R@ 1- AT-LEVEL SWAP R@ 1- LINE' * SUM +! NEXT 2DROP SUM @ ;
 : NO-STORE ( t -- ) DUP 10 + @ OVER 28 + @ GIVE-BACK  0 OVER 10 + !  0 OVER 28 + !  0 OVER 30 + !  80 + 18 ERASE ;
@@ -794,7 +795,7 @@ VARIABLE PLAIN-UNITS   VARIABLE CUBE-UNITS
 
 \ --- contexts: a number is 1 to 8, and above it how many there were ---
 VARIABLE ALL-CTX                     \ how many there have been
-: STATE-OF ( c -- state | 0 ) DUP 7 AND C LSHIFT STATES + SWAP OVER .ID + @ OVER = SWAP 0= 0= AND AND ;
+: STATE-OF ( c -- state | 0 ) TABLES @ 0= IF DROP 0 EXIT THEN  DUP 7 AND C LSHIFT STATES + SWAP OVER .ID + @ OVER = SWAP 0= 0= AND AND ;
 : WG-ON    ( c -- ) DUP CTX @ IF .ID S@ ELSE 0 THEN = IF DROP EXIT THEN  STATE-OF CTX !  0 LAST-AT !  -1 NEW-VALUES ! ;
 : NO-TARGETS ( -- )                  \ the pictures of this context go
   .C-AT S@ .C-AT 4 + S@ .Z-AT S@  3 FOR .WH S@ LINE-FOR .WH 4 + S@ * GIVE-BACK NEXT  0 .C-AT S! 0 .C-AT 4 + S! 0 .Z-AT S!  0 .PICTURE 10 + S! ;
@@ -858,7 +859,7 @@ CREATE CORNERS' BF800000 , BF800000 , 40400000 , BF800000 , BF800000 , 40400000 
   SHEET S" precision highp float; uniform sampler2D s; uniform vec4 k; void main() { gl_FragColor = texture2D(s, gl_FragCoord.xy * k.xy + k.zw); }" BUILT COPIER !
   1000 ROOM SHEET' !  CORNERS' SHEET' @ 18 MOVE  10000 ROOM CONSTS !  0 CONSTS# ! ;
 : WG-OPEN  ( a n -- ok? )
-  0 TABLES !  DUP 400000 < IF 2DROP 0 EXIT THEN  OVER 3F + -40 AND DUP GIVEN' ! DUP TABLES !  ROT - - GIVEN# !
+  0 TABLES !  0 CTX !  DUP 400000 < IF 2DROP 0 EXIT THEN  OVER 3F + -40 AND DUP GIVEN' ! DUP TABLES !  ROT - - GIVEN# !
   ['] OPENING CATCH IF 0 TABLES ! 0 ELSE -1 THEN ;
 : WG-TIDY  ( -- )
   TABLES @ 0= IF EXIT THEN  DEAD @ 0= IF ['] WAIT-ALL CATCH IF EXIT THEN THEN
