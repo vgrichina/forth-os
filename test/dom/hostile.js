@@ -2,10 +2,13 @@
 const H = (name, html, want, more = {}) => ({ name, html: `<!DOCTYPE html><title>${name}</title><p id=p>text</p>${html}`, want, ...more });
 const demo = f => require('fs').readFileSync(__dirname + '/../../web/' + f, 'utf8');
 module.exports = [
+// pairs as on the phone: from start.htm, which has no scripts, by its link; then a finger on a card
+{ name: 'start', html: demo('start.htm'), files: { 'pairs.htm': demo('pairs.htm') + `<script>table.addEventListener('click', e => setTimeout(() => console.log('after', e.target.className, document.getElementById('tries').textContent), 100)); console.log(document.querySelectorAll('.card').length)</script>` },
+  ends: ['16', 'after card up 0 tries'], act: [['go', 'start/pairs.htm'], ...Array(40).fill(['wait']), ['tap', 53, 137], ...Array(20).fill(['wait'])] },
 // the demo pages: todo, then pairs as from the address bar, and a finger on a card, as on the phone
 { name: 'todo', html: demo('todo.htm'), ends: [] },
 { name: 'pairs', html: demo('pairs.htm') + `<script>table.addEventListener('click', e => setTimeout(() => console.log('after', e.target.className, document.getElementById('tries').textContent), 100)); console.log(document.querySelectorAll('.card').length)</script>`,
-  ends: ['16', 'after card up 0 tries'], act: [['tap', 53, 137]] },
+  ends: ['16', 'after card up 0 tries'], act: [['tap', 53, 137], ...Array(20).fill(['wait'])] },
 H('loop', `<script>console.log("a"); try { while (1); } catch (e) { console.log("caught"); } finally { console.log("finally"); }</script><script>console.log("b")</script>`, ['a', 'Uncaught the script was stopped', 'b'], { spent: 300 }),
 H('looptimer', `<script>let n = 0; setInterval(() => { if (n++ < 2) { console.log("tick " + n); for (;;) document.body.className = n; } else if (n === 4) console.log("goes on"); }, 1);</script>`, ['tick 1', 'Uncaught the script was stopped', 'tick 2', 'Uncaught the script was stopped', 'goes on'], { spent: 200 }),
 H('microtasks', `<script>const f = () => Promise.resolve().then(f); f(); console.log("a"); setTimeout(() => console.log("timer"), 0)</script>`, ['a', 'Uncaught the script was stopped', 'timer'], { spent: 300 }),
