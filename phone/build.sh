@@ -23,7 +23,7 @@ node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.f
   '\ PART rails' rpm.fth  '\ PART storage' emmc.fth ext4.fth files.fth \
   '\ PART sound' $sound mix64.fth  '\ PART mic' $mic \
   '\ PART gpu NATIVE-ON' gpu.fth  '\ PART sensors NATIVE-ON' sensors.fth  '\ PART motor NATIVE-ON' buzz.fth \
-  '\ PART cores NATIVE-ON' heat.fth cores.fth smp.fth \
+  '\ PART cores NATIVE-ON' heat.fth cores.fth smp.fth  '\ PART inside NATIVE-ON' inside.fth \
   '\ PART disk' $G/clock.fth ramdisk.fth $G/fat.fth  '\ PART store NATIVE-ON LATEST @' $G/sha.fth store.fth  '\ PART commander' nctap.fth  '\ PART start' $G/show.fth
 (dd if=../build/bootvm64 bs=4096 conv=sync 2>/dev/null; cat $G/forth.img) > $G/forth.bin
 cd ..
