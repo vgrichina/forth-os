@@ -12,7 +12,7 @@ CREATE K-ARG 40 ALLOT              \ numbers from outside
 : K-FINITE? ( ~a -- f ) ~ABS 7F800000 < ;
 : K-ARGS    ( ~1 .. ~n n -- ok? ) \ to K0 K1 ..; are all of them numbers, and finite?
   1 SWAP FOR SWAP DUP K-FINITE? ROT AND SWAP  R@ 1- 4 * K-ARG + ! NEXT ;
-: K-HOLD    ( ~a -- ~b ) DUP ~ABS 4E6E6B28 > IF 80000000 AND 4E6E6B28 OR THEN ;      \ at most 10^9, also what is no number
+: K-HOLD    ( ~a -- ~b ) DUP ~ABS 4E6E6B28 > IF DUP ~ABS 7F800000 > 0= AND 80000000 AND 4E6E6B28 OR THEN ;      \ at most 10^9, also what is no number
 : K-PT@     ( a -- ~x ~y ) DUP @ SWAP 4 + @ ;
 : K-PT!     ( ~x ~y a -- ) SWAP OVER 4 + ! ! ;
 : K-PT+     ( ~a ~b ~c ~d -- ~a+c ~b+d ) ROT ~+ >R ~+ R> ;
@@ -159,7 +159,9 @@ CREATE K-KNOTS 20 ALLOT            \ from, two that bend, to
   R@ 10 + @ R@ 8 + @ ~- 40400000 ~* OVER 10 + @ ~- OVER 8 + !
   R> DUP 18 + @ SWAP @ ~- OVER 10 + @ ~- OVER 8 + @ ~- OVER !
   DUP @ 40400000 ~* OVER 8 + @ ~+ ~ABS SWAP 8 + @ ~ABS ~MAX ;
+: K-HOLDS   ( a n -- ) FOR DUP @ K-HOLD OVER ! 4 + NEXT DROP ;    \ so that sums of a few of them are finite, too
 : K-BENDS   ( -- ) \ the curve of K-KNOTS
+  0 K-KNOT 8 K-HOLDS
   0 K-COEFFS 4 K-COEFFS ~MAX 40A00000 ~* ~SQRT ~>N 100 MIN 1+
   DUP K-MORE ?DUP IF OVER K-BENT-BY K-BEND K-PATH# +! ELSE DROP THEN ;
 : K-CURVE   ( ~x1 ~y1 ~x2 ~y2 ~x ~y -- )
@@ -173,7 +175,7 @@ CREATE K-KNOTS 20 ALLOT            \ from, two that bend, to
 
 CREATE K-SPUN 28 ALLOT             \ of K-SPIN: middle, U, V, cosine, sine, and those of a step
 : K-ARC-TO  ( n -- ) \ so many points
-  DUP K-MORE ?DUP IF K-GOES-ON? >R DROP DUP K-MORE ?DUP IF OVER K-SPUN K-SPIN
+  DUP K-MORE ?DUP IF K-GOES-ON? >R DROP DUP K-MORE ?DUP IF K-SPUN 6 K-HOLDS OVER K-SPUN K-SPIN
       R> 0= IF K-PATH K-PATH# @ 8 * + DUP @ 1 OR SWAP ! K-PATH# @ K-PART# ! 0 K-IS-SHUT ! THEN  K-PATH# +! ELSE R> 2DROP THEN ELSE DROP THEN ;
 : K-SWEEP   ( ~from ~to back? -- ~ ) IF SWAP THEN SWAP ~-
   DUP 40C90FDB ~< 0= IF DROP 40C90FDB EXIT THEN  DUP 0 ~< IF DUP 40C90FDB ~/ ~>N N>~ 40C90FDB ~* ~- 0 ~MAX THEN ;

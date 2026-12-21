@@ -171,6 +171,11 @@ function hostile(seed) {
   for (let i = 0; i < 150; i++) calls[rnd(calls.length)](); return w.o.join('\n');
 }
 const SOUND = `: SOUND ( -- ) K-LOW @ BEGIN DUP K-END @ U< WHILE DUP DUP 4 + @ 2 U< 0= SWAP @ F AND OR IF . ." broken" CR EXIT THEN DUP @ DUP 10 U< IF 2DROP ." broken" CR EXIT THEN + REPEAT K-END @ = IF ." sound" ELSE ." broken" THEN CR ;\n`;
+// where a machine draws other than js
+async function how(cpu, off) {
+  if (!off.length) return; const a = await ours(cpu, off, true), b = await ours('js', off, true);
+  for (const n of off) { const p = a[n]?.pixels, q = b[n]?.pixels, d = []; if (p && q) p.forEach((v, i) => { if (v !== q[i]) d.push([Math.abs(v - q[i]), i, v, q[i]]); }); d.sort((x, y) => y[0] - x[0]); console.log(`     ${n}: ${d.length} bytes, ` + d.slice(0, 3).map(([, i, v, w]) => `${v} for ${w} at ${(i >> 2) % W},${(i >> 2) / W | 0} part ${i & 3}`).join('; ')); }
+}
 async function main(cpus, names, seeds) {
   const want = names.length ? await theirs(names) : {}, js = names.length ? await ours('js', names, true) : {};
   for (const n of names) { const a = js[n]?.pixels, b = want[n]; if (!a) { say('js ' + n, false, 'nothing'); continue; }
@@ -179,8 +184,8 @@ async function main(cpus, names, seeds) {
   if (names.length > 9) seeds = Array.from({ length: +process.env.HOSTILE || 40 }, (_, i) => `${i + 1}`); let first;
   if (seeds.length) { first = await ours('js', seeds, false); const off = seeds.filter(n => first[n]?.said !== 'sound' || first[n].depth !== '0'); say(`js ${seeds.length} times 150 calls with any numbers`, !off.length, off.map(n => n + ' ' + first[n]?.said + ' ' + first[n]?.depth).slice(0, 5).join('; ')); }
   for (const cpu of cpus) if (cpu !== 'js') {
-    if (seeds.length) { const got = await ours(cpu, seeds, false), off = seeds.filter(n => got[n]?.said !== 'sound' || got[n].hash !== first[n]?.hash); say(`${cpu} the same with any numbers`, !off.length, off.join(' ')); } if (!names.length) continue; const got = await ours(cpu, names, false), off = names.filter(n => got[n]?.hash !== js[n]?.hash); say(`${cpu} the same as js in ${names.length - off.length} of ${names.length}`, !off.length, off.join(' '));
-    if (off.length) { const [a, b] = [await ours(cpu, off, true), await ours('js', off, true)]; for (const n of off) { const p = a[n]?.pixels, q = b[n]?.pixels, d = []; if (p && q) p.forEach((v, i) => { if (v !== q[i]) d.push([Math.abs(v - q[i]), i, v, q[i]]); }); d.sort((x, y) => y[0] - x[0]); console.log(`     ${n}: ${d.length} bytes, ` + d.slice(0, 3).map(([, i, v, w]) => `${v} for ${w} at ${(i >> 2) % W},${(i >> 2) / W | 0} part ${i & 3}`).join('; ')); } } }
+    if (seeds.length) { const got = await ours(cpu, seeds, false), off = seeds.filter(n => got[n]?.said !== 'sound' || got[n].hash !== first[n]?.hash); say(`${cpu} the same with any numbers`, !off.length, off.join(' ')); await how(cpu, off); } if (!names.length) continue; const got = await ours(cpu, names, false), off = names.filter(n => got[n]?.hash !== js[n]?.hash); say(`${cpu} the same as js in ${names.length - off.length} of ${names.length}`, !off.length, off.join(' '));
+    await how(cpu, off); }
 }
 // --- how long typical pictures take on the emulated ARM, 1080 x 1200; the phone is about 10 times slower than an M-chip ---
 async function times() {
@@ -190,7 +195,7 @@ async function times() {
     '200 pictures 32 x 32': 'C8 EACH PIC @ K-PIXELS 0 0 42000000 DUP RECTS 4@ 2DROP 42000000 DUP K-DRAW NEXT', '200 of them twice as large': 'C8 EACH PIC @ K-PIXELS 0 0 42000000 DUP RECTS 4@ 2DROP 42800000 DUP K-DRAW NEXT', '200 of them turned': 'C8 EACH K-SAVE RECTS 4@ 2DROP K-SHIFT R@ N>~ K-TURN PIC @ K-PIXELS 0 0 42000000 DUP 0 0 42000000 DUP K-DRAW K-RESTORE NEXT',
     '40 letters': 'LETTERS 28 41200000 42C80000 7F800000 K-TEXT', 'gradient over all': 'LIN @ 0 K-PAINT! 0 0 WH K-FILL-RECT', 'round gradient over all': 'RAD @ 0 K-PAINT! 0 0 WH K-FILL-RECT', 'a picture over all, larger': 'PIC @ K-PIXELS 0 0 42000000 DUP 0 0 WH K-DRAW', '20 shadows': 'FF000000 41200000 40800000 40800000 K-SHADOW 14 EACH RECTS 4@ 2DROP 42C80000 DUP K-FILL-RECT NEXT' };
   const text = `QUICK-PAINT
-DATA 2000000 + 3000000 K-ROOM  DATA ${hex(FONT.length)} 0 FONT+ DROP
+${CPU.arm.data.toString(16)} PHYS DUP 2000000 + 3000000 K-ROOM ${hex(FONT.length)} 0 FONT+ DROP
 //CUT
 ${table('RECTS', () => [rnd(0, 1060), rnd(0, 1180), 20, 20])}
 //CUT

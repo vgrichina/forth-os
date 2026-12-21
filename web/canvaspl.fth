@@ -63,6 +63,10 @@ VARIABLE K-X0   VARIABLE K-Y0   VARIABLE K-X1   VARIABLE K-Y1   VARIABLE K-PER  
 
 \ K-SUM ( to line odd? box -- ) the sheet of K-RASTER to a byte for each pixel, where the spans say, FF is all of it; the sheet
 \ is 0 again. What is beside the spans in the bytes is not written.
+: K-BLUR    ( in out n d m -- ) \ bytes: the sum of d bytes up to each of n, times m / 10000
+  K-B ! K-A !  0 K-N !  FOR OVER C@ K-N +!  OVER K-A @ - C@ NEGATE K-N +!  K-N @ K-B @ * 8000 + 10 RSHIFT FF MIN OVER C!  1+ SWAP 1+ SWAP NEXT 2DROP ;
+: K-THREAD  ( from step to step n -- ) \ n bytes
+  SWAP K-A ! ROT K-B !  FOR OVER C@ OVER C!  K-A @ + SWAP K-B @ + SWAP NEXT 2DROP ;
 : K-SAME    ( c to n -- ) FOR 2DUP C! 1+ NEXT 2DROP ;            \ n bytes
 VARIABLE K-ODD
 : K-MUCH    ( sum -- byte )

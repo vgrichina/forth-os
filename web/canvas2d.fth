@@ -47,7 +47,8 @@ VARIABLE K-OP   CREATE K-MODE-NOW 8 ALLOT                       \ the mode, and 
 \ those 6 bytes are 0 or FF, here as 6 bits: over in out atop, the same for the destination, lighter copy xor multiply screen
 CREATE K-MODES 15 C, 2 C, 3 C, 16 C, 7 C, 10 C, 14 C, 13 C, 5 C, 1 C, 17 C, 37 C, 29 C, ALIGN
 CREATE K-LIGHTER FF C, 0 C, FF C, 0 C, 0 C, 0 C, ALIGN
-: K-OP!     ( mode -- ) DUP K-OP !  DUP D < IF K-MODES + C@ 6 FOR DUP R@ 1- RSHIFT 1 AND NEGATE K-MODE-NOW R@ + 1- C! NEXT THEN DROP ;
+-1 K-OP !
+: K-OP!     ( mode -- ) DUP K-OP @ = IF DROP EXIT THEN  DUP K-OP !  DUP D < IF K-MODES + C@ 6 FOR DUP R@ 1- RSHIFT 1 AND NEGATE K-MODE-NOW R@ + 1- C! NEXT THEN DROP ;
 : K-WIDE-OP? ( -- f ) 1 K-OP @ LSHIFT 2A6 AND ;                  \ does it change what is beside the drawing, too?
 : K-PIXEL   ( x y -- a ) K-W * + 2 LSHIFT K-BITS + ;
 : K-PREMUL  ( rgba share -- pixel ) OVER 18 RSHIFT * K-/FF  SWAP FF000000 OR SWAP K-PART ;
@@ -288,15 +289,12 @@ VARIABLE K-WIDER   VARIABLE K-BOX#   VARIABLE K-L-IN   VARIABLE K-L-OUT
       K-SOURCE @ IF K-PIXELS-OF 3 + SWAP K-N @ FOR 2DUP C@ SWAP C@ * K-/FF OVER C! 1+ SWAP 4 + SWAP NEXT DROP THEN DROP
     ELSE 2DROP THEN NEXT ;
 : K-BOX-LINE ( n off d -- ) \ of K-L-IN to K-L-OUT: the middle of d bytes from i - off on. They are 0 near both ends
-  K-BOX# !  0 K-SA !  10000 K-BOX# @ / 1+ K-DA !                                                   ( n off )
-  K-L-IN @ K-BOX# @ + 1- SWAP -  K-L-OUT @                                                             ( n in out )
-  ROT FOR OVER C@ K-SA +!  OVER K-BOX# @ - C@ NEGATE K-SA +!  K-SA @ K-DA @ * 8000 + 10 RSHIFT FF MIN OVER C!
-    1+ SWAP 1+ SWAP NEXT 2DROP  K-L-IN @ K-L-OUT @ K-L-IN ! K-L-OUT ! ;
+  K-BOX# !  K-L-IN @ K-BOX# @ + 1- SWAP -  K-L-OUT @ ROT  K-BOX# @ 10000 OVER / 1+ K-BLUR  K-L-IN @ K-L-OUT @ K-L-IN ! K-L-OUT ! ;
 : K-BLUR-LINE ( a step n -- ) \ through both buffers, thrice
-  DUP >R K-3RD K-3RD K-L-IN @ R> FOR >R OVER C@ R@ C! SWAP OVER + SWAP R> 1+ NEXT 2DROP DROP                  ( a step n )
+  DUP >R K-3RD K-3RD K-L-IN @ 1 R> K-THREAD                  ( a step n )
   K-WIDER @ DUP 1 AND IF >R DUP R@ 2 / R@ K-BOX-LINE DUP R@ 2 / R@ K-BOX-LINE DUP R@ 2 / R> K-BOX-LINE
     ELSE >R DUP R@ 2 / R@ K-BOX-LINE DUP R@ 2 / 1- R@ K-BOX-LINE DUP R@ 2 / R> 1+ K-BOX-LINE THEN
-  K-L-IN @ SWAP FOR >R R@ C@ K-3RD C! SWAP OVER + SWAP R> 1+ NEXT 2DROP DROP ;
+  >R >R >R K-L-IN @ 1 R> R> R> K-THREAD ;
 NATIVE-OFF
 VARIABLE K-SH-MORE   VARIABLE K-SH-OX   VARIABLE K-SH-OY      \ how far the blur goes; where the shadow falls
 : K-BUFFERS ( a -- a ) DUP K-SH-W @ K-SH-H @ MAX 400 + 2DUP 2* K-CLEAN  OVER + 200 + K-L-OUT !  200 + K-L-IN ! ;
@@ -418,7 +416,7 @@ VARIABLE K-LEFT-IS                 \ is the left side the one that is outside?
 : K-OUTER   ( v -- ~x ~y ) K-LEFT-IS @ IF K-P+ ELSE K-P- THEN ;
 CREATE K-FANNED 48 8 * ALLOT
 : K-ROUNDED ( ~cos ~sin -- ) \ from middle + U on, to the outer side; without both ends
-  K-NIB K-PT@ K-SPUN K-PT!  K-FAN DUP K-FANNED SWAP K-SPUN K-SPIN
+  K-NIB K-PT@ K-SPUN K-PT!  K-FAN DUP K-FANNED SWAP K-SPUN 6 K-HOLDS K-SPUN K-SPIN
   2 - 0 MAX K-FANNED 8 + SWAP FOR DUP K-PT@ K-OUTER, 8 + NEXT DROP ;
 : K-TURN-90 ( u v -- ) K-PT@ K-SPUN 10 + K-PT! K-PT@ K-SPUN 8 + K-PT!  0 3F800000 K-ROUNDED ;
 CREATE K-U 8 ALLOT                 \ the outer N of the piece before
