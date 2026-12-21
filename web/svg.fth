@@ -137,12 +137,13 @@ VARIABLE S-TO                      \ the pixels
     1+ 0 OVER S-ACROSS @ * 1- 4 * S-SHEET @ + ! REPEAT 2DROP  S-NO-EDGES ;
 
 \ --- a path: its lines are edges if it is filled, and its points are kept if it has a line around it ---
-4000 CONSTANT S-MOST               \ points: x * 2 + 1 for the first of a piece, y * 2 + 1 there if it is closed
+4000 CONSTANT S-MOST               \ points: x * 2 + 1 for the first of a piece, y * 2 + 1 there if it is closed, and elsewhere if a curve goes on through it
 VARIABLE S-POINTS   VARIABLE S-#   VARIABLE S-FIRST-AT   VARIABLE S-FILLS?   VARIABLE S-LINES?
 VARIABLE S-CX   VARIABLE S-CY   VARIABLE S-SX   VARIABLE S-SY   \ where we are, and where the piece began
 VARIABLE S-HX   VARIABLE S-HY   VARIABLE S-NEW?                 \ the latter in the picture; must a new piece begin?
+VARIABLE S-THROUGH   0 S-THROUGH !
 : S-KEEP   ( x y first -- )
-  S-LINES? @ 0= S-# @ S-MOST = OR IF 2DROP DROP EXIT THEN  ROT 2* OR  S-# @ 8 * S-POINTS @ + SWAP OVER !  4 + SWAP 2* SWAP !  1 S-# +! ;
+  S-LINES? @ 0= S-# @ S-MOST = OR IF 2DROP DROP EXIT THEN  ROT 2* OR  S-# @ 8 * S-POINTS @ + SWAP OVER !  4 + SWAP 2* S-THROUGH @ OR SWAP !  1 S-# +! ;
 : S-GO     ( x y -- ) 2DUP S-FILLS? @ IF S-EDGE ELSE S-PY ! S-PX ! THEN  0 S-KEEP ;       \ in the picture
 : S-BACK   ( -- ) S-FILLS? @ IF S-HX @ S-HY @ S-EDGE THEN ;             \ what is filled is always closed
 : S-MOVE   ( x y -- )
@@ -167,7 +168,7 @@ VARIABLE S-HOW-WIDE                \ of the line around it
   S-Q S-FACTORS S-FACTORS!  S-Q 4 + S-FACTORS C + S-FACTORS!
   S-Q S-BEND S-Q 4 + S-BEND MAX  DUP IF S-HOW-WIDE @ + THEN 8 / S-ROOT 2 + 60 MIN                  ( pieces )
   DUP BEGIN 1- DUP WHILE 2DUP - 10000 * ROT DUP >R ROT ROT R> /                                    ( n left t )
-    DUP S-Q S-FACTORS S-AT SWAP S-Q 4 + S-FACTORS C + S-AT S-GO REPEAT 2DROP  S-Q 18 + @ S-Q 1C + @ S-GO ;
+    DUP S-Q S-FACTORS S-AT SWAP S-Q 4 + S-FACTORS C + S-AT  1 S-THROUGH ! S-GO 0 S-THROUGH ! REPEAT 2DROP  S-Q 18 + @ S-Q 1C + @ S-GO ;
 VARIABLE S-VX   VARIABLE S-VY
 : S-THIRDS ( from to -- n ) OVER - AAAB S* + ;
 : S-ARCH   ( x y x y -- ) \ a curve with only one point that bends it
@@ -253,11 +254,11 @@ VARIABLE S-QX   VARIABLE S-QY   VARIABLE S-DX   VARIABLE S-DY   VARIABLE S-FX   
   FOR R@ 1680000 S-#DOTS @ U*/ DUP 5A0000 + S-SINE S-HW @ S*  SWAP S-SINE S-HW @ S*  R@ 1- 8 * S-DOTS + ROT OVER ! 4 + ! NEXT ;
 : S-DOT    ( x y -- )
   S-QY ! S-QX !  S-DOTS @ S-QX @ + S-DOTS 4 + @ S-QY @ + S-PEN  S-#DOTS @ FOR R@ 1- 8 * S-DOTS + DUP @ S-QX @ + SWAP 4 + @ S-QY @ + S-EDGE NEXT ;
-VARIABLE S-JX   VARIABLE S-JY   VARIABLE S-COMMON
+VARIABLE S-JX   VARIABLE S-JY   VARIABLE S-COMMON   VARIABLE S-SOFT?    \ a curve turns there: always round
 : S-JOIN   ( x y dx dy dx dy -- ) \ here, from one way to another
   2SWAP S-DY ! S-DX !  2SWAP S-QY ! S-QX !                                                          ( the new one )
   2DUP S-DY @ S* SWAP S-DX @ S* + S-COMMON !
-  .S-JOINS S-S 1 = S-COMMON @ F000 < AND IF 2DROP S-QX @ S-QY @ S-DOT EXIT THEN                     \ after a small turn a corner is round enough
+  .S-JOINS S-S 1 = S-SOFT? @ OR S-COMMON @ F000 < AND IF 2DROP S-QX @ S-QY @ S-DOT EXIT THEN                     \ after a small turn a corner is round enough
   2DUP S-DX @ S* SWAP S-DY @ S* - >R  S-NORMAL S-DX @ S-DY @ S-NORMAL                               ( new old ; to which side )
   R> 0 > IF NEGATE SWAP NEGATE SWAP 2SWAP NEGATE SWAP NEGATE SWAP THEN  S-NY ! S-NX ! S-JY ! S-JX !   \ first N, then J
   S-QX @ S-QY @ S-PEN  S-QX @ S-NX @ + S-QY @ S-NY @ + S-EDGE
@@ -268,27 +269,37 @@ VARIABLE S-JX   VARIABLE S-JY   VARIABLE S-COMMON
   .S-ENDS S-S DUP 0= IF DROP 2DROP 2DROP EXIT THEN  1 = IF 2DROP S-DOT EXIT THEN
   S-KY ! S-KX !  2DUP S-KY @ S-HW @ S* + SWAP S-KX @ S-HW @ S* + SWAP  S-KX @ S-KY @ S-BAR ;
 VARIABLE S-AX   VARIABLE S-AY   VARIABLE S-WX   VARIABLE S-WY      \ the last point, and the way there
-VARIABLE S-EX0   VARIABLE S-EY0   VARIABLE S-AGAIN?                   \ where the last bar began; does this one go back over it?
+VARIABLE S-EX0   VARIABLE S-EY0   VARIABLE S-EX1   VARIABLE S-EY1   VARIABLE S-TX   VARIABLE S-TY
 VARIABLE S-PARTS   VARIABLE S-CLOSED?      \ 1: the piece has its first point, 2: another, 3: one that is elsewhere
 : S-HERE   ( -- x y ) S-HX @ S-HY @ ;
 : S-DONE   ( -- ) \ with a piece
   S-PARTS @ 2 < IF EXIT THEN
   S-PARTS @ 2 = IF S-HERE 10000 0 S-END  .S-ENDS S-S 2 = IF S-HERE -10000 0 S-END THEN EXIT THEN
-  S-CLOSED? @ IF S-HERE S-WX @ S-WY @ S-FX @ S-FY @ S-JOIN EXIT THEN
+  0 S-SOFT? !  S-CLOSED? @ IF S-HERE S-WX @ S-WY @ S-FX @ S-FY @ S-JOIN EXIT THEN
   S-HERE S-FX @ NEGATE S-FY @ NEGATE S-END  S-AX @ S-AY @ S-WX @ S-WY @ S-END ;
-: S-AGAIN! ( -- ) S-VX @ S-WX @ S* S-VY @ S-WY @ S* + 0<  S-VX @ S-WY @ S* S-VY @ S-WX @ S* - ABS 20 <  AND S-AGAIN? ! ;
-: S-ALONG  ( x y -- ) \ the bar from the last point to there. What lies on the last bar is not drawn again: its edges would count twice
-  2DUP S-AY @ - SWAP S-AX @ - S-LONG  S-AX @ S-EX0 @ - S-AY @ S-EY0 @ - S-LONG  > 0= S-AGAIN? @ AND IF 2DROP EXIT THEN
-  S-AGAIN? @ IF S-EX0 @ S-EY0 @ ELSE S-AX @ S-AY @ THEN 2SWAP S-WX @ S-WY @ S-BAR ;
-: S-ON     ( x y -- ) \ to the next point; the way to one very near is not to be trusted
-  S-PARTS @ 2 MAX S-PARTS !  2DUP S-AY @ - SWAP S-AX @ - SWAP  2DUP S-FARTHER 8 < IF 2DROP 2DROP EXIT THEN  S-UNIT S-VY ! S-VX !
-  0 S-AGAIN? !  S-PARTS @ 3 = IF S-AGAIN!  S-AX @ S-AY @ S-WX @ S-WY @ S-VX @ S-VY @ S-JOIN ELSE S-VX @ S-FX ! S-VY @ S-FY !  3 S-PARTS ! THEN
-  S-VX @ S-WX !  S-VY @ S-WY !  2DUP S-ALONG  S-AX @ S-EX0 ! S-AY @ S-EY0 !  S-AY ! S-AX ! ;
+\ Lines go on straight or back over themselves, as a closed one of two points does. Nothing is drawn twice then, or its edges
+\ would count twice: S-E0 and S-E1 are the ends of the straight part we are on, S-NEXT is the next point
+: S-E0     ( -- x y ) S-EX0 @ S-EY0 @ ;  : S-E1 S-EX1 @ S-EY1 @ ;  : S-NEXT S-TX @ S-TY @ ;
+: S-AIM    ( x y x y -- ) ROT - >R SWAP - R> S-UNIT S-KY ! S-KX ! ;                      \ S-K: the way from one to the other
+: S-FROM   ( x y x y -- along beside ) \ where the second is, seen from the first that way
+  ROT - >R SWAP - R>  2DUP S-KY @ S* SWAP S-KX @ S* +  ROT ROT S-KX @ S* SWAP S-KY @ S* - ABS ;
+: S-ON-IT? ( x y x y -- f ) S-FROM SWAP DROP 3 < ;
+: S-PIECE  ( x y x y -- ) S-KX @ S-KY @ S-BAR ;
+: S-ALONG  ( x y -- ) \ the bar from the last point to there, or what is new of it
+  S-TY ! S-TX !  S-E0 S-E1 S-AIM  S-KX @ S-KY @ OR IF  S-E0 S-NEXT S-FROM DROP
+    DUP 0< IF DROP  S-E1 S-NEXT S-AIM  S-E1 S-E0 S-ON-IT? IF S-E0 S-NEXT S-PIECE  S-NEXT S-EY0 ! S-EX0 ! EXIT THEN
+    ELSE S-E0 S-E1 S-FROM DROP > IF  S-E0 S-NEXT S-AIM  S-E0 S-E1 S-ON-IT? IF S-E1 S-NEXT S-PIECE  S-NEXT S-EY1 ! S-EX1 ! EXIT THEN
+    ELSE S-E0 S-NEXT S-ON-IT? IF EXIT THEN THEN THEN THEN
+  S-AX @ S-EX0 ! S-AY @ S-EY0 !  S-NEXT S-EY1 ! S-EX1 !  S-E0 S-E1 S-AIM S-E0 S-E1 S-PIECE ;
+: S-ON     ( x y curve? -- ) \ to the next point; the way to one very near is not to be trusted
+  >R  S-PARTS @ 2 MAX S-PARTS !  2DUP S-AY @ - SWAP S-AX @ - SWAP  2DUP S-FARTHER 8 < IF R> DROP 2DROP 2DROP EXIT THEN  S-UNIT S-VY ! S-VX !
+  S-PARTS @ 3 = IF S-AX @ S-AY @ S-WX @ S-WY @ S-VX @ S-VY @ S-JOIN ELSE S-VX @ S-FX ! S-VY @ S-FY !  3 S-PARTS ! THEN
+  S-VX @ S-WX !  S-VY @ S-WY !  2DUP S-ALONG  S-AY ! S-AX !  R> S-SOFT? ! ;
 : S-STROKE ( -- ) \ the edges of the line around what was kept
-  .S-ENDS S-S 1 = .S-JOINS S-S 1 = OR IF S-DOTS! THEN  0 S-PARTS !
+  S-DOTS!  0 S-PARTS !
   S-POINTS @ S-# @ FOR DUP @ OVER 4 + @ OVER 1 AND IF                                               ( at x y )
-      S-DONE  DUP 1 AND S-CLOSED? !  1 S-PARTS !  S-HALF SWAP S-HALF SWAP  2DUP S-HY ! S-HX !  S-AY ! S-AX !
-    ELSE S-HALF SWAP S-HALF SWAP S-ON THEN  8 + NEXT DROP  S-DONE ;
+      S-DONE  DUP 1 AND S-CLOSED? !  1 S-PARTS !  S-HALF SWAP S-HALF SWAP  2DUP S-HY ! S-HX !  2DUP S-EY0 ! S-EX0 !  2DUP S-EY1 ! S-EX1 !  S-AY ! S-AX !
+    ELSE DUP >R S-HALF SWAP S-HALF SWAP R> 1 AND S-ON THEN  8 + NEXT DROP  S-DONE ;
 
 \ --- colors. A gradient is kept as the place of its name, with the highest bit set ---
 VARIABLE S-TEXT                    \ where the text starts, up to TXT-END; there may be others who look for a name in it
