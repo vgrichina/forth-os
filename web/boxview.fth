@@ -10,7 +10,7 @@ VARIABLE VIEW-BOX   0 VIEW-BOX !      \ the box that paints the page on the glas
 VARIABLE ON-DOC   VARIABLE ON-ZOOM     \ DOC# of that page, and ZOOM: at another we paint it
 VARIABLE BOX-FOR   -1 BOX-FOR !       \ DOC# of the page that the task BOX-MAKER makes a box for; -1: none
 VARIABLE NEW-BOX    0 NEW-BOX !       \ what it made, and for which DOC#
-VARIABLE NEW-DOC
+VARIABLE NEW-DOC   VARIABLE NEW-ZOOM   \ and the zoom it laid the page out at
 VARIABLE MAKER#     0 MAKER# !
 VARIABLE FRAME-MS   10 FRAME-MS !     \ 16 ms
 VARIABLE BOX-LATE   0 BOX-LATE !      \ something was not painted in time
@@ -37,8 +37,8 @@ VARIABLE B-A   VARIABLE B-LINE   VARIABLE B-W   VARIABLE B-X   VARIABLE B-Y   VA
 
 \ --- on and off ---
 : BOX-SIZE-IN ( -- ) VIEW-BOX @ PAGE-SIZE  DUP IF PAGE-END ! WIDEST ! KEEP-IN ELSE 2DROP THEN ;
-: BOX-ON    ( box -- )
-  VIEW-BOX !  DOC# @ ON-DOC !  ZOOM @ ON-ZOOM !  PAGE-W OUR-W !  PAGE-H OUR-H !  -1 BOX-TOLD-Y !  0 BOX-EDITS !  0 BOX-LATE !  0 BOX-HAS !
+: BOX-ON    ( box zoom -- ) \ the zoom it was made at: at another we paint
+  ON-ZOOM !  VIEW-BOX !  DOC# @ ON-DOC !  PAGE-W OUR-W !  PAGE-H OUR-H !  -1 BOX-TOLD-Y !  0 BOX-EDITS !  0 BOX-LATE !  0 BOX-HAS !
   0 BOX-WANT# !  0 GOT-AT !  TICKS BOX-TURN-AT !  ['] BOX-PAINT 'PAINT-TO !  0 #STUCK !  BOX-SIZE-IN  ALL-ANEW ;
 : BOX-OFF   ( -- ) \ its page is gone, or the viewer
   -1 BOX-FOR !  NEW-BOX @ ?DUP IF 0 NEW-BOX ! KILL-INSIDE THEN
@@ -47,16 +47,16 @@ VARIABLE B-A   VARIABLE B-LINE   VARIABLE B-W   VARIABLE B-X   VARIABLE B-Y   VA
   DOC# @ ON-DOC @ =  BOX-OFF  IF OUR-W @ WIDEST !  OUR-H @ PAGE-END !  KEEP-IN  1 PAGE# +!  ALL-ANEW THEN ;
 
 \ --- the task that makes one: the mould once, a copy, the page's address and text, its scripts awake, the glass ---
-VARIABLE M-DOC   VARIABLE M-BOX   VARIABLE NO-MOULD   0 NO-MOULD !     \ it could not be made: no more tries
+VARIABLE M-DOC   VARIABLE M-ZOOM   VARIABLE M-BOX   VARIABLE NO-MOULD   0 NO-MOULD !     \ it could not be made: no more tries
 : STILL?    ( -- f ) M-DOC @ BOX-FOR @ =  M-DOC @ DOC# @ = AND ;
 : MAKE-ONE  ( -- )
   0 M-BOX !  BOX-FOR @ M-DOC !  NO-MOULD @ IF 0 ELSE PAGE-MOULD DUP 0= NO-MOULD ! THEN  IF PAGE-BOX ELSE 0 THEN  DUP M-BOX !  DUP IF DROP
     STILL? IF PAGE-ADDRESS M-BOX @ PAGE-ADDRESS! ELSE 0 THEN
-    STILL? AND IF 3 PAGE'S @ 4 PAGE'S @ ZOOM @ GLASS-W USUAL / M-BOX @ SHOW-INSIDE ELSE 0 THEN
+    STILL? AND IF 3 PAGE'S @ 4 PAGE'S @ ZOOM @ DUP M-ZOOM ! GLASS-W USUAL / M-BOX @ SHOW-INSIDE ELSE 0 THEN
     STILL? AND IF M-BOX @ WAKE-PAGE ELSE 0 THEN
     STILL? AND IF GLASS-W USUAL / WINDOW-H 8 M-BOX @ INPUT> ELSE 0 THEN
     STILL? AND THEN
-  IF NEW-BOX @ ?DUP IF KILL-INSIDE THEN  M-DOC @ NEW-DOC !  M-BOX @ NEW-BOX !  -1 BOX-FOR ! EXIT THEN
+  IF NEW-BOX @ ?DUP IF KILL-INSIDE THEN  M-DOC @ NEW-DOC !  M-ZOOM @ NEW-ZOOM !  M-BOX @ NEW-BOX !  -1 BOX-FOR ! EXIT THEN
   M-BOX @ ?DUP IF KILL-INSIDE THEN  M-DOC @ BOX-FOR @ = IF -1 BOX-FOR ! THEN ;
 : BOX-MAKER ( -- ) BEGIN BOX-FOR @ -1 = 0= WHILE ['] MAKE-ONE CATCH IF M-BOX @ ?DUP IF KILL-INSIDE THEN  -1 BOX-FOR !  -1 NO-MOULD ! THEN REPEAT ;
 : BOX-WANTED? ( -- f ) \ SCRIPTS 2, a page of the network, and it has scripts
@@ -87,7 +87,7 @@ VARIABLE GETTER
   VIEW-Y @ BOX-TOLD-Y @ = IF  TICKS BOX-TURN-AT @ - HZ 20 / U< IF EXIT THEN  0 0 0
   ELSE VIEW-Y @ BOX-TOLD-Y !  0 VIEW-Y @ 7 THEN
   TICKS BOX-TURN-AT !  BOX-INPUT IF BOX-WANTS-DO ELSE -1 BOX-TOLD-Y ! THEN ;
-: ?NEW-BOX  ( -- ) NEW-BOX @ ?DUP 0= IF EXIT THEN  0 NEW-BOX !  NEW-DOC @ DOC# @ = VIEW-BOX @ 0= AND IF BOX-ON ELSE KILL-INSIDE THEN ;
+: ?NEW-BOX  ( -- ) NEW-BOX @ ?DUP 0= IF EXIT THEN  0 NEW-BOX !  NEW-DOC @ DOC# @ = VIEW-BOX @ 0= AND IF NEW-ZOOM @ BOX-ON ELSE KILL-INSIDE THEN ;
 
 \ --- fingers and keys: to the box while it paints, else as before ---
 VARIABLE WAS-FINGER   'FINGER @ WAS-FINGER !     VARIABLE WAS-KEPT   'KEPT @ WAS-KEPT !

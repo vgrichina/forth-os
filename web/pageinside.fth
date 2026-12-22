@@ -91,12 +91,14 @@ CREATE BOX-ASKED 40 ALLOT
 \ for handles that are no box
 CREATE ADDRESSES 9 URL-ROOM * ALLOT   CREATE ADDRESS# 24 ALLOT   CREATE BOX-WANTED 120 ALLOT   CREATE BOX-SIZES 48 ALLOT   CREATE BOX-KEYS 24 ALLOT
 CREATE BOX-TAPPED 24 ALLOT   CREATE BOX-UNDER-WAY 24 ALLOT   ADDRESS# 24 ERASE  BOX-WANTED 120 ERASE  BOX-SIZES 48 ERASE  BOX-KEYS 24 ERASE  BOX-TAPPED 24 ERASE  BOX-UNDER-WAY 24 ERASE
+CREATE BOX-GEN 24 ALLOT   BOX-GEN 24 ERASE   VARIABLE BOXES-MADE   0 BOXES-MADE !   \ which box it is: a new one may get the same handle
 : BOX#     ( box -- i | -1 ) 8 FOR R@ INSIDE# OVER = IF DROP R> 1- EXIT THEN NEXT DROP -1 ;
 : BOX-SLOT     ( box -- i ) DUP BOX? IF BOX# DUP 0< IF DROP 8 THEN ELSE DROP 8 THEN ;
 : BOX'S       ( box table -- a ) SWAP BOX-SLOT 4 * + ;
 : BOX-WANTS ( box -- a ) BOX-SLOT 20 * BOX-WANTED + ;   : BOX-SIZE ( box -- a ) BOX-SLOT 8 * BOX-SIZES + ;
 : ITS-ADDRESS ( box -- a u ) BOX-SLOT DUP 8 = IF DROP 0 0 EXIT THEN  DUP URL-ROOM * ADDRESSES +  SWAP 4 * ADDRESS# + @ ;
-: NEW-BOX-SLOT ( box -- ) DUP ADDRESS# BOX'S 0 SWAP !  DUP BOX-WANTS 20 ERASE  DUP BOX-SIZE 8 ERASE  DUP BOX-KEYS BOX'S 0 SWAP !  DUP BOX-TAPPED BOX'S 0 SWAP !  BOX-UNDER-WAY BOX'S 0 SWAP ! ;
+: NEW-BOX-SLOT ( box -- ) DUP ADDRESS# BOX'S 0 SWAP !  DUP BOX-WANTS 20 ERASE  DUP BOX-SIZE 8 ERASE  DUP BOX-KEYS BOX'S 0 SWAP !  DUP BOX-TAPPED BOX'S 0 SWAP !  DUP BOX-UNDER-WAY BOX'S 0 SWAP !
+  1 BOXES-MADE +!  BOXES-MADE @ SWAP BOX-GEN BOX'S ! ;
 VARIABLE PAGE-TIME   3A98 PAGE-TIME !    \ ms a page may take for one thing; the engine stops a script after 10 s itself
 VARIABLE PAGE-SAYS   10000 PAGE-SAYS !   \ bytes it may print for one
 VARIABLE PAGE-HURRY   0 PAGE-HURRY !   VARIABLE PORT-HELD   0 PORT-HELD !   VARIABLE PORT-BY
@@ -146,7 +148,7 @@ CREATE MOSTS  100000 , 1 , FF , -1 , -1 , 3 , 3 , 1 ,
   SWAP 7 AND DUP 2 = IF DROP DUP BOX-WANTS 8 + @ IF BOX-KEYS BOX'S @ ELSE DROP 0 THEN EXIT THEN                \ only the key we gave it
   4 * DUP ROT BOX-WANTS + @  SWAP MOSTS + @  DUP -1 = IF DROP ELSE MIN -1 MAX THEN ;
 : (INPUT>)  ( x y what box -- ok? )
-  >R ASK-FRESH  DUP 5 = OVER 3 = OR OVER 6 = OR IF TICKS R@ BOX-TAPPED BOX'S ! THEN               \ a tap, a finger that goes, a key: the user
+  >R ASK-FRESH  DUP 5 = OVER 6 = OR IF TICKS R@ BOX-TAPPED BOX'S ! THEN               \ a tap, a key: the user. A finger that goes may have scrolled
   DUP 6 = IF ROT DUP R@ BOX-KEYS BOX'S ! ROT ROT ELSE 0 R@ BOX-KEYS BOX'S ! THEN
   BOX-ASKED !  BOX-ASKED 8 + !  BOX-ASKED 4 + !  S" INPUT-IN" R@ BOX-ASKS
   DUP IF BOX-ASKED 10 + R@ BOX-WANTS 20 MOVE ELSE R@ BOX-WANTS 20 ERASE  -1 R@ BOX-WANTS ! THEN  R> DROP ;    \ else: nowhere, and soon again
@@ -163,9 +165,9 @@ CREATE MOSTS  100000 , 1 , FF , -1 , -1 , 3 , 3 , 1 ,
 : PAGE-ADDRESS! ( url u box -- ok? ) \ where the page in it comes from: http or https. The box is told, for its links and
   \ document.URL, but what it makes of it is judged against ours
   PORT-OPEN? IF ['] (PAGE-ADDRESS!) PORT-DONE ELSE 2DROP DROP 0 THEN ;
-VARIABLE HOME?
+VARIABLE HOME?   \ a page of the home may ask it, if the user typed the way there: HOME-OK of text.fth
 : JUDGED   ( a u box -- url u | 0 0 ) \ in URL-BUF: copy it before PAUSE. Nothing is nothing, not the page itself
-  OVER 0= IF DROP 2DROP 0 0 EXIT THEN  ITS-ADDRESS DUP 0= IF 2DROP 2DROP 0 0 EXIT THEN  2DUP URL-PARSE 2DROP OWN-NET? HOME? !
+  OVER 0= IF DROP 2DROP 0 0 EXIT THEN  ITS-ADDRESS DUP 0= IF 2DROP 2DROP 0 0 EXIT THEN  2DUP URL-PARSE 2DROP OWN-NET? HOME-OK @ AND HOME? !
   2SWAP URL-JOIN  2DUP WEB? 0= IF 2DROP 0 0 EXIT THEN  OWN-NET? HOME? @ 0= AND IF 2DROP 0 0 THEN ;
 CREATE BOX-SAID-URL URL-ROOM ALLOT   VARIABLE BOX-SAID#                                   \ the copy
 : BOX-SAID     ( at box -- a u | 0 0 ) \ the text of the box at 4600000, its length at 10 + at of BOX-ASKED
@@ -187,7 +189,7 @@ VARIABLE 'BOX-GET   ' NET-GET 'BOX-GET !   \ ( url u -- a u code end u ) of the 
 \ Another must ask as OUT-GET does: of each address a redirect leads to before it goes there, of what the name server answers
 \ One GET> at a time, GETTING: what it keeps here is its own while it waits for the network, without the lock of the ports
 CREATE GET-URL URL-ROOM ALLOT   VARIABLE GET#   VARIABLE GET-HOW   CREATE GET-END URL-ROOM ALLOT   VARIABLE GET-END#
-VARIABLE GET-BUSY   0 GET-BUSY !   VARIABLE GET-BOX   VARIABLE GET-CODE
+VARIABLE GET-BUSY   0 GET-BUSY !   VARIABLE GET-BOX   VARIABLE GET-GEN   VARIABLE GET-CODE
 : ASKS-GET? ( box -- f ) \ is what it wants a GET that may go out? Then its address is in GET-URL
   >R  ASK-FRESH S" REQ-OUT" R@ BOX-ASKS 0= IF R> DROP 0 EXIT THEN  BOX-ASKED 10 + @ DUP GET-HOW !  1 3 WITHIN 0= IF R> DROP 0 EXIT THEN
   BOX-ASKED 14 + @ 3 = 0= IF R> DROP 0 EXIT THEN  BOX-ASKED 20 + S" GET" SAME? 0= IF R> DROP 0 EXIT THEN
@@ -199,13 +201,13 @@ CREATE END-SITE 100 ALLOT   VARIABLE END-SITE#
   GET-HOW @ 1 = 0= IF DROP -1 EXIT THEN  >R  GET-END GET-END# @ URL-PARSE NIP 0= URL-WEB? 0= OR IF R> DROP 0 EXIT THEN
   URL-SECURE? URL-SITE DUP FF > IF 2DROP DROP R> DROP 0 EXIT THEN  DUP END-SITE# ! END-SITE SWAP MOVE
   R> ITS-ADDRESS URL-PARSE NIP 0= IF DROP 0 EXIT THEN  URL-SECURE? =  URL-SITE END-SITE END-SITE# @ SAME-SITE? AND ;
-: ANSWERS> ( a u box -- ok? ) \ the answer GET-CODE a u from GET-END, judged, into the box
-  >R  GET-END GET-END# @ R@ JUDGED NIP 0= IF 2DROP 0 0  0 GET-CODE !  0 GET-END# ! THEN        \ led into the home: nothing comes in
+: ANSWERS> ( a u box -- ok? ) \ the answer GET-CODE a u from GET-END, judged, into the box: the one that asked, not a newer one
+  DUP BOX-GEN BOX'S @ GET-GEN @ = 0= IF DROP 2DROP 0 EXIT THEN  >R  GET-END GET-END# @ R@ JUDGED NIP 0= IF 2DROP 0 0  0 GET-CODE !  0 GET-END# ! THEN        \ led into the home: nothing comes in
   R@ MAY-READ? 0= IF 2DROP 0 0  0 GET-CODE !  0 GET-END# ! THEN
   ASK-FRESH GET-CODE @ BOX-ASKED !  DUP BOX-ASKED 4 + !  P-SCRIPT 2000 + SWAP R@ >BOX DROP  GET-END# @ BOX-ASKED 8 + !  GET-END P-SCRIPT GET-END# @ R@ >BOX DROP
   S" ANSWER-IN" R> BOX-ASKS ;
 : (GET>)   ( box -- ok? )
-  DUP GET-BOX !  PORT-OPEN? 0= IF DROP 0 EXIT THEN  ['] ASKS-GET? PORT-DONE  'BOX-GET @ AND IF GET-URL GET# @ 'BOX-GET @ EXECUTE ELSE 0 0 0 0 0 THEN
+  DUP GET-BOX !  DUP BOX-GEN BOX'S @ GET-GEN !  PORT-OPEN? 0= IF DROP 0 EXIT THEN  ['] ASKS-GET? PORT-DONE  'BOX-GET @ AND IF GET-URL GET# @ 'BOX-GET @ EXECUTE ELSE 0 0 0 0 0 THEN
   DUP URL-ROOM U< 0= IF 2DROP 0 0 THEN  DUP GET-END# !  GET-END SWAP MOVE  GET-CODE !  0 MAX PAGE-TEXT# 2000 - MIN
   GET-BOX @ PORT-OPEN? IF ['] ANSWERS> PORT-DONE ELSE DROP 2DROP 0 THEN ;
 : GET>     ( box -- ok? ) \ the request a page waits for: judged, asked with 'BOX-GET, the answer in, and the page's turn

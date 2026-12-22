@@ -45,7 +45,7 @@ async function onPhone() {
     was = await word('HEX LATEST @ DISK 48 + @ LATEST ! -1 SEEN ! U.'); };
   const close = async how => { if (how) await how(); else await tap(...CLOSE); const t = Date.now(), ok = await until(async () => { await sleep(10); return /Press any key/.test(text80()); }, 9000); times.push(['Close', Date.now() - t]);
     if (!ok) return false; await line(`${was} LATEST ! -1 SEEN ! 0 CONSOLE !`); await c.type(' '); await sleep(200); await c.type('\x1c'); return until(async () => { await sleep(10); return /10Quit/.test(text80()); }, 9000); };
-  const to = url => line(`: GO-IT DROP S" ${SITE}${url}" ['] OPEN-URL OPEN-WITH ;  ' GO-IT WISH !`);        // the prompt says ok first
+  const to = url => line(`: GO-IT DROP S" ${SITE}${url}" ['] OPEN-TYPED OPEN-WITH ;  ' GO-IT WISH !`);        // as if typed: the server here is in the home's net (10.0.2.2)
   const gap = async what => { const [n, hz] = (await word('LONGEST @ U. HZ U. 0 LONGEST !')).split(' ').map(x => parseInt(x, 16)); const ms = n / hz * 1e3; console.log('     longest wait for a finger,', what + ':', ms.toFixed(1), 'ms'); return ms; };
 
   try {

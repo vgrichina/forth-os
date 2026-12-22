@@ -64,9 +64,24 @@ execFileSync('node', ['tools/ramfat.js', D + '/rd', 'build/nc/forth.bin', 'sys/=
     await has('ELSEWHERE?', '0', 'no connection was made to an address of the home');
     say(asked.join() === '/r-loop,/r-lan,/r-name,/r-lan-name', 'this computer was asked only for the redirects, never for what they lead to', asked.join());
     await has('S" \'HOP-OK?" 0 IT @ S" ANY-HOP" 0 OF = .  S" \'DIAL-OK?" 0 IT @ S" ANY-IP" 0 OF = .  S" \'LINK-OK?" 0 IT @ S" ANY-LINK" 0 OF = .', '-1 -1 -1', 'the hooks are as before');
+    // the browser's own loader, text.fth's WHAT-IS-AT, for pages, pictures and what a page sends us to: the same guard
+    await line(': WI ( a u -- ) S" WHAT-IS-AT" 2 OF CATCH IF 2DROP ." refused " S" NOTE" 2 IT @ S" NOTE#" 2 IT @ TYPE ELSE TYPE THEN ;');
+    await has(`S" ${at}/fine" WI`, 'fine', 'the browser\'s loader gets a page of the web');
+    asked.length = 0;
+    await has(`S" ${at}/r-lan" WI`, /^refused/, 'its redirect to 192.168.1.1 is not followed');
+    await has(`S" ${at}/r-name" WI`, /^refused/, 'nor one to a name of 127.0.0.1');
+    await has(`S" http://192.168.1.1/x" WI`, /^refused into the home only by an address the user types$/, 'an address of the home is not asked: a link, a script or a picture of a page');
+    await has(`S" http://home.test:${port}/secret" WI`, /^refused/, 'nor a name that the name server says is 127.0.0.1');
+    await has('ELSEWHERE?', '0', 'no connection was made to an address of the home');
+    say(asked.join() === '/r-lan,/r-name', 'this computer was asked only for the redirects', asked.join());
+    await has('S" \'HOP-OK?" 0 IT @ S" ANY-HOP" 0 OF = .  S" \'DIAL-OK?" 0 IT @ S" ANY-IP" 0 OF = .  S" \'LINK-OK?" 0 IT @ S" ANY-LINK" 0 OF = .', '-1 -1 -1', 'the hooks are as before again');
     await has(`S" ${at}/r-plain" 0 OG`, `${at}/secret 200 secret`, 'a redirect to the same server is followed');
     await has(`S" ${at}/r-name" -1 OG`, /^http:\/\/home\.test:\d+\/secret (0|200 secret)$/, 'a page of the home may go there: home.test is asked');
     await has('ELSEWHERE?', '1', 'and only then a connection goes elsewhere');
+    await has(`S" http://home.test:${port}/secret" S" KEEP-TYPED" 2 IT WI  0 S" TYPED#" 2 IT !`, /^(refused|secret)/, 'an address the user typed may lead into the home');
+    await has('ELSEWHERE?', '2', 'and a connection goes there');
+    await has('S" WENT-HOME" 0 IT @ RUNNING @ = .', '-1', 'the loader knows that it went into the home');
+    await has(`-1 S" HOME-OK" 2 IT !  S" ${at}/fine" S" ADDRESS!" 2 IT  S" HOME-LOAD" 2 IT  S" HOME-OK" 2 IT @ .`, '0', 'a page that did not come from the home is not of the home: HOME-OK');
   } catch (e) { say(false, e.stack); } finally { c.stop(); await sleep(50); p.stop(); s.close(); s.closeAllConnections(); }
   process.exit(failed);
 })();

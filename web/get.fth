@@ -7,12 +7,12 @@ HEX
 VARIABLE FROM-A   VARIABLE FROM-U                      \ and the address of what asks for it, later its own
 : LINKED#  ( i -- a ) 14 * LINKED + ;
 : ROOM-OK? ( -- f ) WEB-END WEB> @ - 800000 < 0= ;
-: ?LOAD    ( -- f ) \ what is at NEW-ADDRESS; it becomes THE-PAGE
-  HASTE @ IF 0 EXIT THEN  0 NOTE# !  ['] LOAD-PAGE CATCH ?DUP IF CANNOT-GO = 0= IF S" it cannot be read" NOTE# ! NOTE ! THEN 0 ELSE -1 THEN ;
+: ?LOAD    ( xt -- f ) \ LOAD-PAGE or HOME-LOAD: what is at NEW-ADDRESS; it becomes THE-PAGE
+  HASTE @ IF DROP 0 EXIT THEN  0 NOTE# !  CATCH ?DUP IF CANNOT-GO = 0= IF S" it cannot be read" NOTE# ! NOTE ! THEN 0 ELSE -1 THEN ;
 : KEPT     ( -- a u ) 3 PAGE'S @ 4 PAGE'S @  2DUP + FREE-FROM ;       \ its text stays
 : GET      ( a u -- a u )
   0 #LINKED !  ROOM-OK? 0= IF WEB-AT WEB> ! NO-PAGE THE-PAGE ! THEN
-  ADDRESS DUP IF ADDRESS! ?LOAD ELSE 2DROP S" a bad address" NOTE# ! NOTE ! 0 THEN
+  ADDRESS DUP IF KEEP-TYPED ADDRESS! ['] HOME-LOAD ?LOAD 0 TYPED# ! ELSE 2DROP S" a bad address" NOTE# ! NOTE ! 0 THEN
   IF KEPT PAGE-ADDRESS BASED ELSE NOTE @ NOTE# @ TYPE CR 0 0 THEN ;
 : LINKED?  ( href u -- entry | 0 ) NAME-HASH #LINKED @ FOR R@ 1- LINKED# 2DUP @ = IF NIP R> DROP EXIT THEN DROP NEXT DROP 0 ;
 : AT-HAND  ( href u -- a u ) LINKED? DUP IF DUP 4 + @ SWAP 8 + @ EXIT THEN 0 ;
@@ -22,7 +22,7 @@ VARIABLE FROM-A   VARIABLE FROM-U                      \ and the address of what
 : A-SHEET  ( entry -- ) \ from its address to its text, and what that imports
   >R  R@ C + @ R@ 10 + @  R@ 4 + @ R@ 8 + @  0 R@ 8 + !  TO-HREF URL-JOIN  DUP ROOM-OK? AND IF
     2DUP ADDRESS!  WEB> @ FROM-A ! DUP FROM-U !  WEB> @ SWAP DUP 3 + -4 AND WEB> +! MOVE  FROM-A @ R@ C + !  FROM-U @ R@ 10 + !
-    THE-PAGE @ >R  ?LOAD IF KEPT ELSE 0 0 THEN  R> THE-PAGE !  2DUP R@ 8 + ! R@ 4 + !  ['] IMPORTS READING-IT ELSE 2DROP THEN R> DROP ;
+    THE-PAGE @ >R  ['] LOAD-PAGE ?LOAD IF KEPT ELSE 0 0 THEN  R> THE-PAGE !  2DUP R@ 8 + ! R@ 4 + !  ['] IMPORTS READING-IT ELSE 2DROP THEN R> DROP ;
 : SHEETS   ( -- ) \ fetches what the page links to, and parses it again behind that
   GIVE-WAY
   3 PAGE'S @ 4 PAGE'S @ + TXT-END @ = THE-PAGE @ NO-PAGE = 0= AND 0= IF EXIT THEN

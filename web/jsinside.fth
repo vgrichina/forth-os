@@ -22,7 +22,8 @@ VARIABLE FOR-BOX   VARIABLE NAME   VARIABLE NAME#
   S" /web/jsparse.fth" FILE> S" /web/jsrun.fth" FILE> S" /web/jscoro.fth" FILE> S" /web/jsgen.fth" FILE> S" /web/jslib.fth" FILE>
   S" /web/jspre.fth" FILE> S" /web/jshost.fth" FILE> S" /web/jsmath.fth" FILE> S" /web/jstext.fth" FILE> S" /web/jsbytes.fth" FILE>
   S" /web/jsjson.fth" FILE> S" /web/jsdate.fth" FILE> S" /web/jsasync.fth" FILE> S" /web/jsmaps.fth" FILE> S" /web/jsproxy.fth" FILE>
-  S" /web/jsuni.fth" FILE> S" /web/jsregexp.fth" FILE> S" /web/js.fth" FILE> S" /web/jsmods.fth" FILE> ;
+  S" /web/jsuni.fth" FILE> S" /web/jsregexp.fth" FILE> S" /web/jsuri.fth" FILE>
+  S" /web/jsbig.fth" FILE> S" /web/jsintl.fth" FILE> S" /web/jsiter.fth" FILE> S" /web/js.fth" FILE> S" /web/jsmods.fth" FILE> ;
 VARIABLE 'ENGINE-TEXT   ' FROM-DISK 'ENGINE-TEXT !      \ ( box -- ) gives it the engine
 : OPEN-IT   ( box -- )
   DUP 'ENGINE-TEXT @ EXECUTE  >R  ['] READY 4 R@ PORT  0 OPENED !
