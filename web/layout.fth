@@ -285,7 +285,8 @@ VARIABLE WHICH                     \ the node ALONE-M is for
 : REPLACED? ( n -- f ) TAG-OF IN{ img svg embed canvas input select textarea } ;
 : OWN-SIZE ( n -- w h ) DUP PICTURE? IF PICTURE-SIZE ELSE FORM-SIZE THEN ;
 : LIKE-LETTERS? ( n -- f ) \ a picture of which we know nothing: its alt text
-  DUP TAG-OF T img = IF DUP STYLE-AT PICTURE-SIZE OR 0= ELSE DROP 0 THEN ;
+  DUP TAG-OF T img = IF DUP STYLE-AT DUP PICTURE-SIZE OR IF DROP 0 ELSE
+    S" alt" ATTR-OF IF NIP 0= 0= ELSE -1 THEN THEN ELSE DROP 0 THEN ;  \ empty alt is a zero-size replaced box
 
 \ --- elements measured: with the border, without margins. STY is that of the element ---
 VARIABLE 'M-TABLE   VARIABLE 'M-FLEX         \ ( n -- ) to M-LEAST and M-MOST
@@ -501,12 +502,24 @@ VARIABLE TB
 : TB+       ( -- old roof ) TB @ ROOF @  C40 BORROW DUP C40 ERASE TB ! ;
 : TB-       ( old roof -- ) ROOF ! TB ! ;
 VARIABLE ROW-NODE                  \ <tr> of the row, or 0
+2C CONSTANT ROW-GROUP-REC  30 CONSTANT ROW-GROUP-END  34 CONSTANT ROW-GROUPS
+: END-ROW-GROUP ( -- )
+  ROW-GROUP-REC T@ ?DUP IF
+    LAID> @ OVER 10 + !  DUP 14 + LAID> @ < IF Y @ GAP T@ - OVER Y-OF - 0 MAX ELSE 0 THEN
+    SWAP C + !  0 ROW-GROUP-REC T! THEN ;
+: PAST-ROW-GROUP ( n -- )
+  ROW-GROUP-REC T@ IF ROW-GROUP-END T@ < 0= IF END-ROW-GROUP THEN ELSE DROP THEN ;
+: START-ROW-GROUP ( n -- ) \ only in the layout pass; the measure pass walks the same rows
+  ROW-GROUPS T@ ROW-GROUP-REC T@ 0= AND IF
+    DUP NEXT-OF ROW-GROUP-END T!  0 Y @ CX @ GAP T@ 0 MAX + CW @ GAP T@ 0 MAX 2* - RECORD, ROW-GROUP-REC T!
+  ELSE DROP THEN ;
 : FOR-ROWS ( table xt -- ) \ xt ( first end -- ) gets the nodes of a row
   >R DUP NEXT-OF SWAP CHILD  BEGIN 2DUP > WHILE                                        ( end n )
+    DUP PAST-ROW-GROUP
     DUP TAG-OF 4 < IF NEXT-OF ELSE  DUP DISPLAY-OF
-    DUP 0= OVER @CAP = OR IF DROP NEXT-OF ELSE  DUP @ROWGROUP = IF DROP CHILD ELSE
+    DUP 0= OVER @CAP = OR IF DROP NEXT-OF ELSE  DUP @ROWGROUP = IF DROP DUP START-ROW-GROUP CHILD ELSE
     @TR = IF DUP ROW-NODE !  DUP CHILD OVER NEXT-OF R@ EXECUTE NEXT-OF ELSE
-      0 ROW-NODE !  OVER R@ EXECUTE DUP THEN THEN THEN THEN REPEAT  2DROP R> DROP ;      \ cells without a row
+      0 ROW-NODE !  OVER R@ EXECUTE DUP THEN THEN THEN THEN REPEAT  2DROP END-ROW-GROUP R> DROP ;      \ cells without a row
 : T+!      ( n offset -- ) TB @ + +! ;
 1C CONSTANT COLS-WIDE   20 CONSTANT MORE-ROWS   24 CONSTANT TASK                             \ of the cell we are at
 : FOR-CELLS ( first end xt -- ) \ xt ( n -- ), its column is at COL, COLS-WIDE columns wide
@@ -582,7 +595,7 @@ VARIABLE FOR-WHICH
   DUP DUP NEXT-OF SWAP CHILD BEGIN 2DUP > WHILE                                         \ captions
     DUP TAG-OF 3 > IF DUP DISPLAY-OF @CAP = IF DUP BLOCK THEN THEN NEXT-OF REPEAT 2DROP
   SETTLE FRESH-LINE  TB+ >R >R  DUP COLUMNS  #COLS T@ IF
-    GAP T@ 0 MAX Y +!  COL-WIDTHS  ['] L-ROW FOR-ROWS
+    GAP T@ 0 MAX Y +!  COL-WIDTHS  -1 ROW-GROUPS T!  ['] L-ROW FOR-ROWS
     COLS# FOR 0 R@ 1- SPAN-OF ! NEXT  Y @ GAP T@ - ROW-Y T!  0 ROW-H T!  ['] FILLED EACH-DONE         \ rows that are missing
     GAP T@ 0< IF GAP T@ NEGATE Y +! THEN
   ELSE DROP THEN  FRESH-LINE  R> R> TB- ;

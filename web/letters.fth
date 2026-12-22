@@ -100,7 +100,7 @@ VARIABLE EMOJIS   VARIABLE EMOJIS#   VARIABLE #EMOJIS   0 #EMOJIS !     \ see "e
   SMEARED? DROP  F-MAP @ IF UC @ GLYPH# ELSE 0 THEN ?DUP IF TT-WIDTH ELSE PC-ADVANCE THEN  DUP ROT 4 + ! ;
 
 : PC-UP     ( -- n ) EM @ C * 7 + E / ;
-: PC-DOWN   ( -- n ) EM @ 4 * 7 + E / ;
+: PC-DOWN   ( -- n ) EM @ 10 * 7 + E / PC-UP - ;   \ round the whole 16-row cell once
 : UP        ( -- n ) F-MAP @ IF F-UP @ SCALED ELSE PC-UP THEN ;
 : DOWN      ( -- n ) F-MAP @ IF F-DOWN @ SCALED ELSE PC-DOWN THEN ;
 : FACE-OF   ( face size -- ) 0 ROT ROT KEY-OF DROP SMEARED? DROP ;
