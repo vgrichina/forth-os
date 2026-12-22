@@ -205,7 +205,7 @@ pre code,pre kbd,pre samp,pre tt,code code{font-size:1em}small,sub,sup{font-size
 hr{border:1px solid gray;margin:.5em auto}center{text-align:-webkit-center}nobr{white-space:nowrap}details>*{display:none}details[open]>*,summary{display:block}
 table{display:table;border-spacing:2px;text-indent:0}tr{display:table-row}thead,tbody,tfoot{display:table-row-group}col,colgroup{display:none}
 thead,tbody,tfoot,table>tr{vertical-align:middle}tr,td,th{vertical-align:inherit}td,th{display:table-cell;padding:1px}caption{display:table-caption;text-align:center}th{text-align:-webkit-center}
-button,input,select,textarea{display:inline-block;font:13.3333px sans-serif;text-align:left;border:2px solid #767676;padding:1px 2px;background:white;color:black;white-space:pre}
+button,input,select,textarea{display:inline-block;font:13.3333px sans-serif;text-align:left;border:2px solid #767676;padding:1px 2px;background:white;color:black;white-space:pre}button{white-space:normal}
 button,input[type=submit],input[type=button],input[type=reset]{padding:1px 6px;background:#efefef;text-align:center}
 input[type=checkbox],input[type=radio]{margin:3px 3px 3px 4px;width:13px;height:13px;box-sizing:border-box;border-width:1px;padding:0}input[type=image]{border:0;padding:0}
 input:focus,textarea:focus,select:focus{border-color:#000}input,textarea,button{overflow:hidden}textarea{white-space:pre-wrap;font-family:monospace}select option{display:none}select option:first-child{display:inline}

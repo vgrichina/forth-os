@@ -1,0 +1,14 @@
+<!doctype html><title>Whitespace in buttons</title>
+<style>
+body { font-size: 16px; margin: 10px }
+button { font-size: 16px; border: 1px solid #333; padding: 4px 8px }
+.keep { white-space: pre }
+</style>
+<div><button><span></span><span>Open</span></button></div>
+<div><button>
+    <span></span>
+    <span>Open</span>
+</button></div>
+<div><button class=keep>one
+  two</button></div>
+<p>Text below controls.</p>

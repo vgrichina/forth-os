@@ -1,0 +1,7 @@
+<!doctype html><title>Groups of table rows</title>
+<style>body{margin:8px;font-size:16px;line-height:20px}table{width:220px;border-spacing:4px}td,th{width:100px;padding:2px}thead{background:#ddd}tbody.shade{background:#def}tfoot{background:#eee}.nested{width:64px;border-spacing:2px}.nested td{width:56px}</style>
+<table><thead><tr><th>Heading<th>Other</thead>
+<tbody class=shade><tr><td>one<td>two<tr><td>three<td>four</tbody>
+<tbody><tr><td><table class=nested><tbody><tr><td>inside</tbody></table><td>outside</tbody>
+<tbody hidden><tr><td>hidden<td>hidden</tbody>
+<tfoot><tr><td colspan=2>End</tfoot></table>
