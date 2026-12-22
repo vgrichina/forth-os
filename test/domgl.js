@@ -2,7 +2,7 @@
 // getContext("webgl") for scripts, web/domgl.fth: in web-os in headless Chrome, where the WG- words are those of
 // web-os/sys/webgl.fth over Chrome's WebGL. Pages: web/cube.htm .. and the checks in test/domgl/*.htm, which say themselves
 // in the title what came out. Screenshots: build/shots/domgl-*.png
-//   test/domgl.js [page ..]
+//   test/domgl.js [page ..]          test/domgl.js arm [cube|plasma|small ..]: on the emulated ARM, see arm()
 require('./ends');
 const fs = require('fs'), { spawn, execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
@@ -10,7 +10,7 @@ const D = 'build/domgl-test'; fs.mkdirSync(D, { recursive: true });
 let failed = 0; const say = (ok, ...what) => { console.log(ok ? "ok  " : "FAIL", ...what); failed |= !ok; return ok; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const CHECKS = fs.existsSync('test/domgl') ? fs.readdirSync('test/domgl').filter(n => n.endsWith('.htm')).sort() : [];
-const only = process.argv.slice(2);
+const ARM = process.argv.includes('arm'), only = process.argv.slice(2).filter(a => a !== 'arm');
 
 async function main() {
   const W = D + '/page';
@@ -58,4 +58,77 @@ async function main() {
     }
   }); } finally { server.kill(); }
 }
-main().then(() => { console.log(failed ? 'FAILED' : 'all right'); process.exit(failed ? 1 : 0); }, e => { console.log('FAIL', e.stack); process.exit(1); });
+// arm: cube, plasma and small on the emulated ARM, the whole browser in one image: DOM, JavaScript, webgl.fth with glslcpu.fth
+// drawing (test/gpusoft.fth stands for the GPU). Time stands still in the pages but for their frames, devicePixelRatio is 1; after K frames each reads
+// 12 x 12 pixels, and Chrome does the same with the same page.   test/domgl.js arm [cube|plasma|small ..]
+async function arm() {
+  const { entries, bytes } = require('./dom/server.js'), { chrome } = require('./glsl.js'), src = f => fs.readFileSync(f, 'latin1'), hex = n => '0' + n.toString(16).toUpperCase();
+  const own = process.arch === 'arm64' && process.platform === 'darwin', A = D + '/arm'; fs.mkdirSync(A, { recursive: true });
+  const look = k => `<script>(() => { let t = 0, n = 0, q = []; const said = window.said = [], log = console.log; console.log = (...a) => { said.push(a.join(' ')); log(...a); };
+  try { performance.now = () => t; } catch (e) {} try { Object.defineProperty(window, 'devicePixelRatio', { value: 1 }); } catch (e) {} window.requestAnimationFrame = f => { q.push(f); return q.length; };
+  const look = () => { const c = document.getElementById("c"), gl = c.getContext("webgl"), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(4), s = [];
+    for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) { gl.readPixels(Math.floor((i + .5) * w / 12), Math.floor((j + .5) * h / 12), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); s.push(d[0], d[1], d[2], d[3]); }
+    console.log("@pixels " + w + " " + h + " " + s.join(",")); };
+  const step = () => { const l = q; q = []; t += 40; n++; for (const f of l) f(t); if (n === ${k}) look(); else setTimeout(step, 0); };
+  setTimeout(step, 50); try { console.log("@window " + window.innerWidth + " " + window.innerHeight + " " + (window.devicePixelRatio || 1)); } catch (e) { console.log("@window 0 360 640"); } })();</script>`;
+  const PAGES = [['cube', 'web/cube.htm', 6, ''], ['small', 'test/domgl/small.htm', 21, ''], ['plasma', 'web/plasma.htm', 3, '<style>canvas { width: 160px !important; height: 120px !important }</style>']]
+    .filter(p => !only.length || only.includes(p[0])).map(([name, f, k, more]) => ({ name, html: src(f).replace('<script>', more + look(k) + '<script>') }));
+  // the image: as test/dom.js makes it for arm, and the WebGL of the phone with glslcpu.fth for the GPU, first, as gl.fth on the phone (html.fth
+  // has another PARSE); names of its own it hides
+  const soft = src('test/gpusoft.fth').split(/^(?=\\ --- after glslcpu)/m), web = (...l) => l.map(f => [f, src(`web/${f}.fth`)]), engine = (...l) => l.map(f => [f, 'NATIVE-ON\n' + src(`web/${f}.fth`)]);
+  const PRE = `HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;
+: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;
+NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;
+NATIVE-OFF 2D00000 DP !
+`;
+  const sources = [['pre', PRE],
+    ['gpusoft', soft[0]], ...web('glsl64', 'glslpre', 'glsl', 'glsla4', 'glslgpu', 'webgl', 'glslcpu'), ['gpusoft2', soft[1]], ['alone', 'GLSL-ALONE'],
+    ...web('gzip', 'url'), ['net', src('test/dom/net.fth')], ...web(...'http html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view'.split(' ')),
+    ...engine('js64', 'jsheap', 'jsnum', 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'js', 'jsmods'),
+    ...web('domjs', 'dom', 'domnet', 'paint64', 'canvas64', 'path2d', 'canvas2d', 'domcanvas', 'domgl')];
+  const blobs = []; let at = 0; const lay = b => { const a = at; blobs.push(b, Buffer.alloc(8 - b.length % 8)); at += b.length + 8 - b.length % 8; return [a, b.length]; };
+  const files = [...entries(PAGES)].map(([n, e]) => [n, ...lay(bytes(e))]);
+  const loop = `HEX 4800000 JS-AT !  2600000 JS-ROOM !  2 SCRIPTS !  7800000 CANVAS-AT !  800000 CANVAS-ROOM !  10000000 WEBGL-AT !  2000000 WEBGL-ROOM !
+${files.map(([n, a, l]) => `S" ${n}" DATA ${hex(a)} + ${hex(l)} SERVED`).join('\n')}
+VARIABLE T0  VARIABLE ENDS  VARIABLE UP  VARIABLE DONE
+: SAID ( a u -- ) OVER S" @p" DROP 2 SAME? IF -1 DONE ! THEN 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !
+VARIABLE DRAWERS0 'DRAWERS @ DRAWERS0 !   : IS-UP ( -- ) ." up after " T0 @ MS-SINCE . CR  TICKS T0 !  -1 UP !  EA60 SPENT !  DRAWERS0 @ EXECUTE ;   ' IS-UP 'DRAWERS !
+: MY-IDLE ( -- ) NATIVE-OFF  DONE @ T0 @ MS-SINCE ENDS @ > OR IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
+: AT-END ( -- ) SLEEPS ;   ' AT-END 'DOM-END !
+: NO-SHOW ( -- ) 0 MORE ! ;
+: PAGE ( url u ends -- ) ENDS ! CR ." PAGE " 2DUP TYPE CR 0 UP ! 0 DONE !  EA60 SPENT !  OPEN-TYPED DROP TICKS T0 ! ['] NO-SHOW ['] VIEWER CATCH ?DUP IF ." threw " . THEN DROP ;
+${PAGES.map(p => `S" http://127.0.0.1:1234/${p.name}/" ${hex(+process.env.TIME_PAGE || 240000)} PAGE`).join('\n')}
+CR ." END " .S CR 4 EMIT BYE
+`;
+  const texts = [...sources, ['test', loop]].map(([n, s]) => [n, ...lay(Buffer.from(s.replace(/^\\ .*\n/gm, '\n').replace(/ {3,}\\ .*$/gm, '') + '\nDECIMAL\n', 'latin1'))]);
+  const w = (n, t) => (fs.writeFileSync(A + '/' + n, t), A + '/' + n); w('data', Buffer.concat(blobs)); w('quiet.fth', 'HEX 118000 CONSTANT VGA : CRTC 2DROP ;\n'); w('vars.fth', '0 VP !\nHEX\n');
+  w('load.fth', `HEX 4C000000 PHYS CONSTANT DATA DECIMAL\n${texts.map(([n, a, l]) => `CR ." ${n}" DATA ${a} + ${l} EVALUATE`).join('\n')}\n`);
+  const img = A + '/forth.img'; execFileSync('node', ['tools/cross.js', img, ...'core boot arm64 lang virt text font console trap room tasks stitch64 stitch'.split(' ').flatMap(f => [...f === 'text' ? [A + '/quiet.fth'] : [], `forth/${f}.fth`]), A + '/vars.fth', A + '/load.fth', 'forth/start.fth']);
+  const vm = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(vm); fs.writeFileSync(img, Buffer.concat([vm, fs.readFileSync(img)]));
+  const t0 = Date.now(), q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53'], '-kernel', img, '-device', `loader,file=${A}/data,addr=${0x4C000000},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const stop = () => q.kill('SIGKILL'); process.on('exit', stop); const b = [], wind = setTimeout(stop, (+process.env.TIME || 900) * 1000); let end;
+  fs.writeFileSync(A + '/live', ''); for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); fs.appendFileSync(A + '/live', x); if (x.includes(4)) return stop(); if (end || / \? line [0-9A-F]/.test(x)) { clearTimeout(end); end = setTimeout(stop, 1500); } });
+  const out = await new Promise(done => q.on('close', () => { clearTimeout(wind); process.off('exit', stop); done(Buffer.concat(b).toString('latin1').replace(/\r/g, '')); }));
+  w('out', out); console.log(`arm: ${((Date.now() - t0) / 1000).toFixed(0)} s, build/domgl-test/arm/out`);
+  const parts = out.split(/\nPAGE http:\S+\n/); if (parts.length < 2) { say(false, 'arm: it does not load', out.slice(-800)); return; }
+  const said = PAGES.map((p, i) => { const t = parts[i + 1] || ''; return { t, log: [...t.matchAll(/\x01([^\x02]*)\x02/g)].map(m => m[1]) }; });
+  // Chrome, the same pages in a frame of the size that the box has; without antialias, as we have none
+  const SHARP = '<script>HTMLCanvasElement.prototype.getContext = (g => function (t, o) { return g.call(this, t, { ...o, antialias: false }); })(HTMLCanvasElement.prototype.getContext);</script>';
+  const theirs = []; await chrome(async ask => { for (const [i, p] of PAGES.entries()) { const win = said[i].log.find(l => l.startsWith('@window '))?.split(' ') || [0, 360, 640];
+    await ask(`(() => { document.body.innerHTML = ''; const f = document.createElement('iframe'); f.style = 'border: 0; width: ${win[1]}px; height: ${win[2]}px'; f.srcdoc = ${JSON.stringify(p.html.replace('<script>', SHARP + '<script>'))}; document.body.append(f); return 0; })()`);
+    let l; for (let n = 0; n < 200 && !(l = await ask(`(document.querySelector('iframe').contentWindow.said || []).slice()`)).some(s => s.startsWith('@pixels')); n++) await sleep(100); theirs.push(l); } });
+  for (const [i, p] of PAGES.entries()) {
+    const ours = said[i].log, px = l => l.find(s => s.startsWith('@pixels '))?.split(' '), a = px(ours), c = px(theirs[i]);
+    const KNOWN = /Uncaught TypeError: Failed to construct .URL.: Invalid URL/;   // no decodeURIComponent in joined2 12942e7: messages.txt, 17:27
+    if (ours.some(l => KNOWN.test(l))) console.log('     known, not ours:', p.name, ours.find(l => KNOWN.test(l)));
+    const other = ours.filter(l => !l.startsWith('@') && !/^(ok|done)\b/.test(l) && !KNOWN.test(l)), wrong = [...ours, ...said[i].t.split('\n')].filter(l => /^(FAIL|Uncaught)|threw|GPUSOFT| \? line/.test(l) && !KNOWN.test(l));
+    if (!say(a && c, `arm ${p.name}: pixels, ours and Chrome's`, a ? '' : said[i].t.slice(-600))) continue;
+    const A4 = a[3].split(',').map(Number), C4 = c[3].split(',').map(Number); let off = 0, most = 0;
+    for (let k = 0; k < A4.length; k += 4) { const d = Math.max(...[0, 1, 2, 3].map(j => Math.abs(A4[k + j] - C4[k + j]))); most = Math.max(most, d); if (d > 8) off++; }
+    say(off <= 3, `arm ${p.name}: ${a[1]} x ${a[2]} (Chrome ${c[1]} x ${c[2]}), ${off} of 144 points more than 8 away, at most ${most}${(m => m ? `, scripts after ${parseInt(m[1], 16)} ms` : '')(said[i].t.match(/up after (\S+)/))}`);
+    if (off > 3) for (const [n, X] of [['ours', A4], ['Chrome', C4]]) console.log(`      ${n}:`, Array.from({ length: 12 }, (_, j) => Array.from({ length: 12 }, (_, i) => X.slice((j * 12 + i) * 4, (j * 12 + i) * 4 + 3).map(v => (v >> 4).toString(16)).join('')).join(' ')).reverse().join('\n         '));
+    say(!wrong.length, `arm ${p.name}: no errors`, wrong.slice(0, 4).join(' | '), other.length ? '(also: ' + other.slice(0, 3).join(' | ') + ')' : '');
+  }
+}
+
+(ARM ? arm() : main()).then(() => { console.log(failed ? 'FAILED' : 'all right'); process.exit(failed ? 1 : 0); }, e => { console.log('FAIL', e.stack); process.exit(1); });
