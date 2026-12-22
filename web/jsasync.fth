@@ -34,7 +34,7 @@ VARIABLE 'JS-REJECTED              \ ( promise reason -- ) both values: nobody h
 VARIABLE 'JS-THREW                 \ ( v -- ) a job threw this
 : NO-ONE-CARES ( v v -- ) 2DROP 2DROP ;   ' NO-ONE-CARES 'JS-REJECTED !
 : NOR-HERE ( v -- ) 2DROP ;   ' NOR-HERE 'JS-THREW !
-ROOT RUN-JOBS                      \ the function that does them
+ROOT RUN-JOBS   ROOT DROP-JOBS     \ the function that does them, and the one that forgets them
 LIB: MADE-LIB                      \ things with something inside that scripts cannot see
 : P-MADE  \ (kind, new.target or undefined, prototype, what is inside)
   1 ARG OBJECT? IF 1 ARG DROP PROTO-FOR ELSE 0 THEN ?DUP 0= IF 2 ARG DROP THEN 1 1 ROOT-SHAPE 1 0 ARG DROP MADE  3 ARG 2PICK 10 + V! O>V ;   4 M: made
@@ -53,7 +53,7 @@ LIB: ASYNC-HELP
   0 ARG %GENERATOR IS-KIND? 0= IF UNDEF EXIT THEN  0 ARG DROP 28 + ARGC 2 < IF V@ ELSE 1 ARG ROT V! UNDEF THEN ;   2 M: genHold
 : P-REJECTED 0 ARG 1 ARG 'JS-REJECTED @ EXECUTE UNDEF ;   2 M: rejected
 : P-THREW 0 ARG 'JS-THREW @ EXECUTE UNDEF ;   1 M: threw
-: P-DRIVERS 0 ARG DROP ASYNC-START !  1 ARG DROP RUN-JOBS !  UNDEF ;   2 M: drivers
+: P-DRIVERS 0 ARG DROP ASYNC-START !  1 ARG DROP RUN-JOBS !  2 ARG DROP DROP-JOBS !  UNDEF ;   3 M: drivers
 : P-AGENPROTO AGEN-PROTO @ O>V ;   0 M: agenProto
 LIB: ASYNC-GLOBAL
 : P-SETGLOBAL 1 ARG 0 KEY-ARG GLOBAL @ SET-NEW UNDEF ;   2 M: setGlobal
@@ -143,7 +143,7 @@ const ask = (g, mode, v) => { const s = fresh(); let x = isKind(26, g) && genSta
   if (x === null) { x = { f(x, mode, v) { go(x, mode, v); work(x); }, g, busy: false, list: [] }; genHold(g, x); }
   if (x === undefined) settle(s, 2, new TypeError("next method called on incompatible receiver " + $.say(g))); else { x.list.push({ mode, v, s }); work(x); } return s.p; };
 methods(G, { next(v) { return ask(this, 0, v); }, return(v) { return ask(this, 2, v); }, throw(v) { return ask(this, 1, v); } });
-$.drivers(start, run);
+$.drivers(start, run, () => { now = []; at = 0; next = []; late = []; });   // the last: a script was stopped, its jobs are gone
 // yield* of a usual iterable in an async generator: each value is waited for
 const fromSync = it => { const next = it.next, step = (f, v) => new Promise((ok, bad) => { const r = $call(f, it, v);
     if (!isObj(r)) throw new TypeError("Iterator result " + $.say(r) + " is not an object"); const done = !!r.done; Promise.resolve(r.value).then(v => ok({ value: v, done }), bad); });

@@ -164,7 +164,7 @@ VARIABLE CL-A   VARIABLE 'GUARD
   REPEAT 2DROP ;
 : GUARD   ( a xt -- n ) \ -1: it threw, THROWN has it; else what xt says. All in the JS stack from a on belongs to xt
   SWAP >R JSP@ >R FP@ >R ARGC# @ >R  CATCH DUP JS-THROWS = IF DROP
-    UNDEF NEWT V!  R> ARGC# ! R> FP! R> R> CLOSE-OPEN JSP!  -1     \ new.target of a constructor that threw before it took it
+    UNDEF NEWT V!  R> ARGC# ! R> FP! R> R> CLOSE-OPEN JSP!  WANT-GC @ 1 = IF COLLECT THEN  -1   \ new.target; memory ran out: catch frees it
   ELSE THROW  R> R> R> R> 2DROP 2DROP THEN ;   ' GUARD 'GUARD !
 : SLOT    ( n -- a ) 8 * FP@ + ;
 : JTRY    ( slot xt -- n ) \ the body of a try shares our frame, from slot on places are its own

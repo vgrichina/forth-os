@@ -43,13 +43,14 @@ VARIABLE INSIDE?   0 INSIDE? !     \ 1: this runs in forth/inside.fth, where the
   SWAP FP!  DUP JS-THROWS = IF OVER ['] CLOSE-OPEN CATCH IF DROP THEN THEN  SWAP JSP!
   DUP JS-THROWS = IF DROP JTHROWN 0 EXIT THEN
   DUP TOO-LONG = IF DROP S" the script was stopped" A>S S>V >JS 0 EXIT THEN  THROW ;
-: START-RUN ( -- ) RUNS @ 0= IF SP@ SP-FROM ! RP@ RP-FROM !  RP@ RP-ROOM @ - JCTX C + !  LIMIT @ MS-LEFT !  0 STOP-IT !  0 ARGC# !  UNDEF NEWT V!  TICKS T-LAST ! THEN  1 RUNS +! ;
+: START-RUN ( -- ) RUNS @ 0= IF SP@ SP-FROM ! RP@ RP-FROM !  RP@ RP-ROOM @ - JCTX C + !  LIMIT @ MS-LEFT !  0 STOP-IT !  0 ARGC# !  UNDEF NEWT V!  TICKS T-LAST !  WANT-GC @ 1 = IF COLLECT THEN THEN  1 RUNS +! ;   \ memory ran out before: free it now
 : JS-CALL ( n -- f ) \ function this arguments -> result
   START-RUN  DUP 2 + 8 * JSP@ SWAP - >R FP@ >R  ['] JCALL CATCH DUP IF NIP THEN  R> R> SWAP END-RUN ;
 : JS-RUN  ( a u -- f ) \ the text of a script -> its result
   START-RUN  JSP@ >R FP@ >R  UTF8>S ['] RUN-TEXT CATCH DUP IF NIP THEN  R> R> SWAP END-RUN ;
 : JS-JOBS ( -- ) \ what waits for the end of a script: promises, async functions. Call it after each JS-RUN and JS-CALL from outside
-  RUN-JOBS @ ?DUP IF RUNS @ IF DROP ELSE O>V >JS JUNDEF 0 JS-CALL JS> ROT IF 2DROP ELSE 'JS-THREW @ EXECUTE THEN THEN THEN ;
+  RUN-JOBS @ ?DUP IF RUNS @ IF DROP ELSE O>V >JS JUNDEF 0 JS-CALL IF JDROP ELSE
+    DROP-JOBS @ ?DUP IF O>V >JS JUNDEF 0 JS-CALL DROP JDROP THEN  JS> 'JS-THREW @ EXECUTE THEN THEN THEN ;   \ stopped: the jobs are dropped
 : JS-STOP ( -- ) 1 STOP-IT !  1 JCTX ! ;
 : JS-LIMIT ( ms -- ) LIMIT ! ;
 : ERROR>S ( v -- s ) \ String(v), whatever that does
