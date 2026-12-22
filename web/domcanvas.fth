@@ -134,7 +134,7 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 : STYLE>V   ( s class -- v ) SWAP ?DUP IF SWAP @ HOST ELSE DROP S" no room for it" JS-RANGEERROR THEN ;
 : C-LINEAR 4 ON-2D K-LINEAR C-GRADIENT STYLE>V ;   4 M: createLinearGradient
 : C-RADIAL 6 NEEDS 2 ~ARG ?SIZE 5 ~ARG ?SIZE 6 ON-2D K-RADIAL C-GRADIENT STYLE>V ;   6 M: createRadialGradient
-: K-SEEN    ( k -- a w h | 0 ) DUP K-PIXELS ROT DROP DUP 0= IF 2DROP DROP 0 THEN ;
+: K-SEEN    ( k -- a w h | 0 ) K-PIXELS ROT DUP 0= IF DROP 2DROP 0 EXIT THEN ROT ROT ;
 : A-SOURCE  ( v -- a w h | 0 ) \ the pixels of a canvas or of a picture in the page
   C-NODE CLASS-AT HOST? 0= IF S" this is no picture" JS-TYPEERROR THEN  \ a handle; 'PIXELS wants the number of the tree that is laid out
   DUP 0 CANVAS-I ?DUP IF NIP 4 + @ K-SEEN EXIT THEN  LAID-AT DUP 0< IF DROP 0 EXIT THEN  'PIXELS @ EXECUTE ;

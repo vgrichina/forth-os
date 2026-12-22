@@ -63,7 +63,7 @@ async function main() {
 // the same each time; after K frames each reads 12 x 12 pixels of its first canvas, and Chrome does the same with the same page from the
 // same server.   test/domgl.js arm [cube|plasma|small|mdn|toy|crate|sparks|wire|stencil ..]
 // mdn: MDN's tutorial "Using textures in WebGL" (sample6 of github.com/mdn/dom-examples, CC0) with gl-matrix 2.8.1 (MIT, its licence in
-// the file) from here and not from cdnjs; its three modules as one classic script, as the DOM runs no type=module yet; mdn-modules: as
+// the file) from here and not from cdnjs; its three modules as one classic script; mdn-modules: as
 // it is, only when asked. The others are ours, written as such demos are.
 async function arm() {
   const { entries, bytes, serve } = require('./dom/server.js'), { chrome } = require('./glsl.js'), src = f => fs.readFileSync(f, 'latin1'), hex = n => '0' + n.toString(16).toUpperCase();
@@ -79,9 +79,9 @@ async function arm() {
     mdn = { 'gl-matrix-min.js': src(M + 'gl-matrix-min.js'), 'cubetexture.png': { body: fs.readFileSync(M + 'cubetexture.png') } }, sized = (w, h) => `<style>canvas { width: ${w}px !important; height: ${h}px !important }</style>`, small = sized(160, 120);  // as our CSS has no height: 100% and other vh yet
   const tries = h => JSON.parse(process.env.TRY || '[]').reduce((h, [a, b]) => h.replace(a, b), h);   // TRY='[["text", "other"], ..]': changes to try in the pages
   const PAGES = [['cube', 'web/cube.htm', 6, ''], ['small', 'test/domgl/small.htm', 21, ''], ['plasma', 'web/plasma.htm', 3, small],
-    ['mdn', M + 'index.html', 10, '', { 'demo.js': tries(['init-buffers', 'draw-scene', 'webgl-demo'].map(n => src(M + n + '.js').replace(/^(import|export) .*$/gm, '')).join('\n')), ...mdn },
+    ['mdn', M + 'index.html', 60, '', { 'demo.js': tries(['init-buffers', 'draw-scene', 'webgl-demo'].map(n => src(M + n + '.js').replace(/^(import|export) .*$/gm, '')).join('\n')), ...mdn },
       h => cdn(h).replace('<script src="webgl-demo.js" type="module">', '<script src="demo.js" defer>')],
-    ['mdn-modules', M + 'index.html', 10, '', { 'webgl-demo.js': src(M + 'webgl-demo.js'), 'init-buffers.js': src(M + 'init-buffers.js'), 'draw-scene.js': src(M + 'draw-scene.js'), ...mdn }, cdn],
+    ['mdn-modules', M + 'index.html', 60, '', { 'webgl-demo.js': src(M + 'webgl-demo.js'), 'init-buffers.js': src(M + 'init-buffers.js'), 'draw-scene.js': src(M + 'draw-scene.js'), ...mdn }, cdn],
     ['toy', 'test/domgl/classic-toy.htm', 4, small], ['crate', 'test/domgl/classic-textured.htm', 8, sized(300, 300)], ['sparks', 'web/sparks.htm', 12, sized(360, 400)],
     ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
     .filter(p => only.length ? only.includes(p[0]) : !['mdn', 'mdn-modules'].includes(p[0])).map(([name, f, k, more, files, fix = h => h]) => ({ name, files, html: tries(fix(src(f))).replace(/<script\b/, more + look(k) + '$&') }));
@@ -97,10 +97,10 @@ NATIVE-OFF 2D00000 DP !
     ['gpusoft', soft[0]], ...web('glsl64', 'glslpre', 'glsl', 'glsla4', 'glslgpu', 'webgl', 'glslcpu'), ['gpusoft2', soft[1]], ['alone', 'GLSL-ALONE'],
     ...web('gzip', 'url'), ['net', src('test/dom/net.fth')], ...web(...'http html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view'.split(' ')),
     ...engine('js64', 'jsheap', 'jsnum', 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'js', 'jsmods'),
-    ...web('domjs', 'dom', 'domnet', 'paint64', 'canvas64', 'path2d', 'canvas2d', 'domcanvas', 'domgl')];
+    ...web('domjs', 'dom', 'domout', 'domnet', 'paint64', 'canvas64', 'path2d', 'canvas2d', 'domcanvas', 'domgl', 'domapi')];
   const blobs = []; let at = 0; const lay = b => { const a = at; blobs.push(b, Buffer.alloc(8 - b.length % 8)); at += b.length + 8 - b.length % 8; return [a, b.length]; };
   const files = [...entries(PAGES)].map(([n, e]) => [n, ...lay(bytes(e))]);
-  const loop = `HEX 4800000 JS-AT !  2600000 JS-ROOM !  2 SCRIPTS !  7800000 CANVAS-AT !  800000 CANVAS-ROOM !  10000000 WEBGL-AT !  2000000 WEBGL-ROOM !
+  const loop = `HEX 4800000 JS-AT !  2600000 JS-ROOM !  3 SCRIPTS !  7800000 CANVAS-AT !  800000 CANVAS-ROOM !  10000000 WEBGL-AT !  2000000 WEBGL-ROOM !
 ${files.map(([n, a, l]) => `S" ${n}" DATA ${hex(a)} + ${hex(l)} SERVED`).join('\n')}
 VARIABLE T0  VARIABLE ENDS  VARIABLE UP  VARIABLE DONE
 : SAID ( a u -- ) OVER S" @p" DROP 2 SAME? IF -1 DONE ! THEN 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !

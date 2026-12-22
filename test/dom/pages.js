@@ -168,6 +168,15 @@ import(URL.createObjectURL(new Blob(["export const c = 7; export { default as d 
 import("./one.js").then(m => Z("file", m.one, m.two, typeof m.default), e => Z("file", N(e)));
 import("./nothere.js").then(m => Z("missing", "loaded"), e => Z("missing", N(e)));
 setTimeout(() => { for (const l of A.sort()) console.log(l); }, 500);`), { ms: 1500, files: { 'one.js': 'import { two } from "./two.js"; export const one = 1; export { two };', 'two.js': 'export const two = 2; export default 3;' } }),
+// <script type=module>: inline and from a file, after the classic ones and in order with defer, before DOMContentLoaded; nomodule does not run.
+// new Image(): its size before it is in the page, and its pixels for a canvas
+p('modscripts', `<script type=module>import { two } from "./two.js"; console.log("inline module", two, typeof document.currentScript, import.meta.url.startsWith(location.href.split("#")[0]));</script>
+<script nomodule>console.log("nomodule ran")</script><script defer src="d.js"></script><script type=module src="m.js"></script><script type=module>throw new Error("thrown")</script>
+<script>console.log("classic", HTMLScriptElement.supports("module")); document.addEventListener("DOMContentLoaded", () => console.log("DOMContentLoaded"));</script>` + js(`addEventListener("load", () => { const i = new Image(), log = console.log; i.onerror = () => log("image error");
+i.onload = () => { log("image", i.width, i.height, i.naturalWidth, i.naturalHeight, i.complete, i.isConnected); const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d"); x.drawImage(i, 0, 0);
+  log("its pixels", [[10, 10], [128, 128], [200, 60]].map(([a, b]) => x.getImageData(a, b, 1, 1).data.join()).join(" ")); }; i.src = "cube.png"; });`),
+  { ms: 3000, files: { 'two.js': 'export const two = 2; export default 3;', 'd.js': 'console.log("defer")', 'm.js': 'import t, { two } from "./two.js"; console.log("module file", t, two);',
+    'cube.png': { type: 'png', body: require('fs').readFileSync(__dirname + '/../domgl/mdn6/cubetexture.png') } } }),
 sent('sendget', `<form action="echo.htm?old=1#h"><input name=a value="x y&z+"><input type=checkbox name=c checked><input type=checkbox name=d value=no><textarea name=t>l1
 l2</textarea><select name=s multiple><option selected>o1<option value=v2 selected>o2<option>o3</select><select name=s1><option value="">none<option>o</select><input type=radio name=r value=1><input type=radio name=r value=2 checked><input name=dis value=1 disabled><fieldset disabled><input name=fd value=1></fieldset><input type=hidden name=_charset_><input name=u value="ä€ 😀"><input name="" value=noname><input type=number name=n value=5><input type=range name=g><input type=color name=co><input type=date name=dt value=2024-02-30><output name=o>out</output><button name=b value=bv id=b>B</button><button name=b2 value=no>N</button><input type=submit name=sub value=S><input type=reset name=re><input type=button name=bu value=x></form>`,
   `f.addEventListener("formdata", e => e.formData.append("extra", "1")); setTimeout(() => f.requestSubmit(document.getElementById("b")), 0);`),
