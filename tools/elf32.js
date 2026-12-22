@@ -6,14 +6,21 @@ run('sh', ['tools/hex.sh', 'vm/arm32.hex', 'build/vm32']);
 // Share the phone keycaps and scancodes, web port's FAT subset and commander.
 const read = f => fs.readFileSync(f + '.fth','utf8');
 const part = (name, text) => fs.writeFileSync('build/' + name + '.fth', text);
-part('keycaps', read('forth/keys').split('CREATE HELD')[0] +
+// On e-ink a sticky Shift or Ctrl is a black key with a white label: yellow and grey look the same.
+part('keycaps', read('forth/keys').split('CREATE HELD')[0]
+  .replace('IF E ELSE 7 THEN ;', 'IF 0 ELSE 7 THEN ;')
+  .replace('FOR COUNT PAINT 4 LSHIFT X#', 'FOR COUNT PAINT 4 LSHIFT DUP 0= F AND OR X#') +
   read('forth/keys').match(/: STRIKE[^]*?(?=: HIT )/)[0]);
+// A tap opens a file only when the tap before selected it, not when keys or a refresh did.
+part('tap', read('phone/sys/tap')
+  .replace('HEX\n', 'HEX\nVARIABLE ARMED  -1 ARMED !\n')
+  .replace('DUP CUR @ = IF DROP D K ! ELSE CUR ! THEN', 'DUP CUR @ = OVER ARMED @ = AND IF DROP -1 ARMED ! D K ! ELSE DUP ARMED ! CUR ! THEN'));
 part('fat', read('forth/fat').split('\\ --- a system saved')[0]);
 part('write', read('disk/sys/write').replace(/\\ mov edx,ebx[^]*?RELEASE ;/, ''));
 part('nc', read('disk/sys/nc').replace('BD K? IF', 'BE K? IF EDITOR @ TRY THEN  BD K? IF')
   .replace('R@ 8 =', 'R@ 7 9 WITHIN'));
 run('node', ['tools/ramfat.js','build/ldisk','/dev/null','disk/hello.fth','disk/readme.txt',
-  ...['build/write','disk/sys/cp','build/nc','phone/sys/tap','forth/edit'].map(f => 'sys/=' + f + '.fth')]);
+  ...['build/write','disk/sys/cp','build/nc','build/tap','forth/edit'].map(f => 'sys/=' + f + '.fth')]);
 const disk = fs.readFileSync('build/ldisk');
 run('node', ['tools/cross.js', 'build/linux.img',
   ...'core boot a32user lang linux32 text font lglass console paper keycaps evdev ldisk fat desk lstart'.split(' ')

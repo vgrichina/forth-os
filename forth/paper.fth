@@ -78,7 +78,8 @@ CODE GLYPH E92D4660 E0880004 E890005E E3A09000 E3A07003 E730F719 E7D30000 E1A0A0
 CREATE GREYS 00 C, 22 C, 55 C, 66 C, 44 C, 55 C, 77 C, CC C,
              66 C, 88 C, BB C, CC C, 99 C, AA C, EE C, FF C,
 VARIABLE FAST
-: INK     F AND GREYS + C@ FAST @ IF 80 < IF 0 ELSE FF THEN THEN ;
+\ Fast updates are black and white. 66 goes white, so a selected line (black on 66) stays readable.
+: INK     F AND GREYS + C@ FAST @ IF 60 < IF 0 ELSE FF THEN THEN ;
 : DRAW    ( cell i -- )
   50 U/MOD 2E * 10 + STRIDE @ * SWAP F * + 10 + FB @ + PTR PEN !
   STRIDE @ PEN 4 + ! DUP FF AND 10 * FONT + PTR PEN 8 + !

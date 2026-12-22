@@ -7,14 +7,15 @@ fs.mkdirSync('build/overlay/watch', {recursive:true});
 fs.writeFileSync('build/overlay/watch/kindle.sh', fs.readFileSync('tools/kindle.sh','utf8')
   .replace('/dev/fb0','/fb').replace('-c "$fb"', '-f "$fb"')
   .replace('/usr/sbin/eips','/bin/true').replace('seconds=120','seconds=2'));
-// Linux input_event, type B multitouch. Select hello.fth, F4, a, Ctrl-S, F10.
+// Linux input_event, type B multitouch. Tap the selected sys folder once (it must
+// not open), select hello.fth, F4, a, Ctrl-S, F10.
 const events = [];
 function event(type, code, value) {
   const b = Buffer.alloc(16);
   b.writeUInt16LE(type,8); b.writeUInt16LE(code,10); b.writeInt32LE(value,12);
   events.push(b);
 }
-for (const [x,y] of [[3,4],[26,24],[8,29],[2,29],[14,29],[77,24]]) {
+for (const [x,y] of [[3,2],[3,4],[26,24],[8,29],[2,29],[14,29],[77,24]]) {
   event(3,47,0); event(3,57,1);
   event(3,53,16+x*15); event(3,54,16+y*46); event(0,0,0);
   event(3,57,-1); event(0,0,0);
