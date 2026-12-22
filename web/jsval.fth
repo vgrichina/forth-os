@@ -95,12 +95,15 @@ VARIABLE T-HASH   \ ( thing -- n )
   DUP C@ %WIDE = IF
     DUP LEN FOR DUP R@ 1- CHAR@ FF > IF R> DROP EXIT THEN NEXT
     DUP LEN 0 NEW-TEXT  OVER LEN FOR OVER R@ 1- CHAR@ OVER R@ 1- CHAR! NEXT NIP THEN ;
+VARIABLE HIDING                    \ 4000000: the atom is one no script can name, as private names #x
 : ATOM    ( s -- s ) \ the one string that names a property with this text
   FLAT DUP @ 1000000 AND IF EXIT THEN  >LATIN  ['] HASH T-HASH !  ATOMS ROOMY
   DUP HASH BEGIN                                          ( s h )
     ATOMS @ 4 + @ 1- AND  DUP 4 * ATOMS @ + 10 + @ DUP WHILE                ( s h x )
-    DUP 1 > IF 2PICK OVER SAME-TEXT? IF NIP NIP EXIT THEN THEN DROP 1+ REPEAT 2DROP
-  DUP @ 1000000 OR OVER !  DUP ATOMS @ PUT-IN ;
+    DUP 1 > IF DUP @ 4000000 AND HIDING @ = IF 2PICK OVER SAME-TEXT? IF NIP NIP EXIT THEN THEN THEN DROP 1+ REPEAT 2DROP
+  DUP @ 1000000 OR HIDING @ OR OVER !  DUP ATOMS @ PUT-IN ;
+: HIDDEN  ( s -- s ) \ a key of its own with this text: s has to be new
+  4000000 HIDING ! ['] ATOM CATCH 0 HIDING ! THROW ;
 
 \ --- names: a key is one cell, 2n+1 for the index n, or an even address: an atom, or a symbol ---
 : INDEX-OF ( s -- n -1 | 0 ) \ is a flat text the usual way to write a number below 7FFFFFFF?
@@ -330,7 +333,7 @@ VARIABLE 'HOST-SET                 \ ( key o -- f ) value: on the JS stack
   DUP C@ %BOXED = IF OVER $LENGTH @ = OVER 14 + @ %STR = AND IF NIP 10 + @ LEN %INT TMPV V! TMPV 0 -1 EXIT THEN THEN
   2DUP COMPLETE? IF RECURSE ELSE 2DROP 0 THEN ;
 VARIABLE HOLDER                    \ who had it
-: PRIVATE? ( key -- f ) DUP C@ %SYMBOL = IF DROP 0 ELSE DUP LEN IF 0 CHAR@ 1 = ELSE DROP 0 THEN THEN ;
+: PRIVATE? ( key -- f ) DUP 1 AND IF DROP 0 EXIT THEN  DUP C@ %SYMBOL = IF DROP 0 ELSE @ 4000000 AND 0<> THEN ;
 : NOT-DECLARED ( -- ) S" Cannot read private member from an object whose class did not declare it" JS-TYPEERROR ;
 : LOOKUP  ( key o|0 -- a attr -1 | 0 ) \ it, or its prototype ..
   0 PX !  BEGIN DUP WHILE  DUP PROXY? IF OVER PRIVATE? IF NOT-DECLARED THEN PX ! DROP 0 EXIT THEN

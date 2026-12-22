@@ -52,12 +52,13 @@ const console = { log: say(0), info: say(0), debug: say(0), dir: say(0), dirxml:
   count(n = "default") { counts[n] = (counts[n] || 0) + 1; $.log(0, n + ": " + counts[n]); }, countReset(n = "default") { counts[n] = 0; },
   time(n = "default") { times[n] = $.now(); }, timeLog(n = "default") { $.log(0, n + ": " + ($.now() - times[n]) + " ms"); }, timeEnd(n = "default") { console.timeLog(n); delete times[n]; } };
 for (const k of O.keys(console)) console[k] = console[k].bind(console);
+const first = e => e instanceof Error ? e.name + ": " + e.message : show(e);   // as Chrome logs what nobody caught: without the stack
 let reporting = false;
 const report = e => { // an error that nobody caught
   if (!reporting) { reporting = true;
     try { const ev = new KINDS.ErrorEvent("error", { cancelable: true, error: e, message: "Uncaught " + (e instanceof Error ? e.name + ": " + e.message : show(e)), filename: here }); if (!dispatch(G, ev)) return; }
-    catch (x) { $.log(2, "Uncaught " + show(x)); } finally { reporting = false; } }
-  $.log(2, "Uncaught " + show(e)); };
+    catch (x) { $.log(2, "Uncaught " + first(x)); } finally { reporting = false; } }
+  $.log(2, "Uncaught " + first(e)); };
 
 // --- events ---
 const NONE = O.freeze([]);
@@ -709,7 +710,7 @@ all({ MessageChannel, MessagePort, PerformanceObserver, ShadowRoot, Intersection
 
 // --- what dom.fth says ---
 let size = $.view(0) + "x" + $.view(1);
-const forsaken = (promise, reason) => { if (dispatch(G, new G.PromiseRejectionEvent("unhandledrejection", { cancelable: true, promise, reason }))) $.log(2, "Uncaught (in promise) " + show(reason)); };
+const forsaken = (promise, reason) => { if (dispatch(G, new G.PromiseRejectionEvent("unhandledrejection", { cancelable: true, promise, reason }))) $.log(2, "Uncaught (in promise) " + first(reason)); };
 if (G.pxjobs) G.pxbad = forsaken;                                            // jsmore.fth
 return (what, a, b, c, d, e, f) => { depth = 1; try {
   switch (what) {
