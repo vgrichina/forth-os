@@ -166,7 +166,7 @@ CREATE RECS 80 40 * ALLOT   CREATE NUMS #ROWS 6 * ALLOT   VARIABLE REC>
   BEGIN 2DUP > 0= WHILE OVER A-ROW SWAP 1+ SWAP REPEAT 2DROP  RECS REC> @ OVER - 5 RSHIFT ;
 : NTH-LINK ( i -- node | 0 ) 1+ #NODES @ 1- FOR #NODES @ R@ - DUP TAG-OF T a = IF SWAP 1- SWAP OVER 0= IF NIP R> DROP EXIT THEN THEN DROP NEXT DROP 0 ;
 : LINK-AT-XY ( x y -- node | 0 ) ROW / SWAP 64 ZOOM @ * < IF NTH-LINK ELSE DROP 0 THEN ;
-: NO-PICTURES ;  : PICTURE-NEXT 2DROP 0 ;  : GET-MINE ;  : PICTURE-DONE ;  : MAX! DUP @ ROT MAX SWAP ! ;  : SIZES 0 ;  : FOR-BOXES DROP ;  : Y-OF ;  : NODE-AT ;  VARIABLE 'REDRAW      \\ for pictures.fth
+: NO-PICTURES ;  : PICTURE-NEXT 2DROP 0 ;  : GET-MINE ;  : PICTURE-DONE ;  : MAX! DUP @ ROT MAX SWAP ! ;  : SIZES 0 ;  : FOR-BOXES DROP ;  : Y-OF ;  : X-OF ;  : W-OF ;  : H-OF ;  : END-OF ;  : KIND-OF ;  : REC-H ;  : NODE-AT ;  VARIABLE 'REDRAW      \\ for pictures.fth
 : BESIDE? DROP 0 ;  : TREE-BESIDE ;  : OTHER-BASE ;  : ALONE-NOW ;  : NO-TWIN 0 TWIN ! ;  : SETTLED 0 TWIN ! ;                  \\ for get.fth
 VARIABLE LAYOUTS  VARIABLE D-DIRTY  VARIABLE 'RELAY  VARIABLE 'ANCHOR  : D-CHANGED? 0 ;  : D-UPDATE ;  : D-AGAIN ;                        \\ for change.fth
 : NODE-Y ( node -- y ) 0 SWAP FOR R@ TAG-OF T a = IF 1+ THEN NEXT 1- 0 MAX ROW * ;
@@ -198,13 +198,13 @@ DECIMAL
 0 VIEW-Y ! 500 800 FINGER UP 400 SPEED ! 500 800 FINGER HELD @ 5 = . VIEW-Y @ 500 770 FINGER 500 710 FINGER 500 650 FINGER VIEW-Y @ SWAP - DUP 95 > SWAP 193 < . . UP ." CAUGHT" CR 0 SPEED !
 0 QUICK !
 HEX C7 DO-KEY ONCE ." 3 " WHERE  CF DO-KEY ONCE ." 4 " WHERE  D0 DO-KEY ONCE ." 5 " WHERE  C9 DO-KEY ONCE ." 6 " WHERE  C8 DO-KEY ONCE ." 7 " WHERE DECIMAL
-648 1850 TAP-AT ." 8 " WHERE  432 1850 TAP-AT ." 9 " WHERE
+756 1850 TAP-AT 540 1852 TAP-AT ." 8 " WHERE  756 1850 TAP-AT 180 1852 TAP-AT ." 9 " WHERE
 HEX C7 DO-KEY DECIMAL 100 210 TAP-AT ." 10 " WHERE HEX C7 DO-KEY DECIMAL
 300 600 300 1200 TWO 300 500 300 1300 TWO SCALE @ . ." PINCHED" CR 1 #F ! ONCE 300 100 FINGER UP ." 11 " WHERE
 500 500 FINGER 100 500 FINGER 90 500 FINGER 100 MS UP ." 12 " WHERE  300 600 300 1400 TWO 300 900 300 910 TWO UP ." 13 " WHERE  300 600 300 1200 TWO 300 700 300 1100 TWO UP ." 14 " WHERE  300 600 300 1000 TWO 300 500 300 1100 TWO UP ." 14b " WHERE
 VIEW-Y @ 10 60 * - NEGATE 45 + 100 SWAP TAP-AT ." 15 " WHERE  108 1850 TAP-AT ." 16 " WHERE
 HEX C7 DO-KEY DECIMAL 100 330 TAP-AT NOTICE @ . BAR-H . ." 17 " WHERE  100 1720 TAP-AT NOTICE @ . ." 18 " WHERE  100 390 TAP-AT NOTICE @ . ." 19 " WHERE
-300 1850 TAP-AT BAR-H . ." 20 " WHERE  1160 DUP 120 + 3 128 * + 60 + CONSTANT ROW4 DROP
+540 1850 TAP-AT BAR-H . ." 20 " WHERE  1160 DUP 120 + 3 128 * + 60 + CONSTANT ROW4 DROP
 : KEYP ( c -- ) 40 FOR DUP KEYS-AT R@ 1- + C@ = IF R@ 1- 10 /MOD 128 * 1160 + 120 + 60 + SWAP 108 * 50 + SWAP TAP-AT THEN NEXT DROP ;
 : TEXTP ( a u -- ) FOR COUNT KEYP NEXT DROP ;
 S" t.testx/z" TEXTP  700 1860 TAP-AT 324 1860 TAP-AT S" Q" TEXTP  TYPED-ADDRESS TYPED-N @ TYPE SPACE ." TYPED " CR 1000 1860 TAP-AT TYPING @ . ." 21 " WHERE
@@ -216,7 +216,7 @@ S" t.testx/z" TEXTP  700 1860 TAP-AT 324 1860 TAP-AT S" Q" TEXTP  TYPED-ADDRESS 
   has('a finger takes the page along', p(2, 0, 400, 3, a)); has('it glides on and stops', '-1 -1 0 -1 GLIDE');
   say(cpu + ' view: a finger stops it and opens nothing', /^-1 0 -1 STOPPED .*t.test\/a bad/m.test(out), out.slice(-2500));
   has('and may take it along', '-1 -1 -1 CAUGHT');
-  has('Home, End and not beyond, page up, up', p(3, 0, 0, 3, a), p(4, 0, 13584, 3, a), p(5, 0, 13584, 3, a), p(6, 0, 11888, 3, a), p(7, 0, 11768, 3, a)); has('buttons Down and Up', p(8, 0, 13464, 3, a), p(9, 0, 11768, 3, a));
+  has('Home, End and not beyond, page up, up', p(3, 0, 0, 3, a), p(4, 0, 13584, 3, a), p(5, 0, 13584, 3, a), p(6, 0, 11888, 3, a), p(7, 0, 11768, 3, a)); has('Down and Up in the menu', p(8, 0, 13464, 3, a), p(9, 0, 11768, 3, a));
   has('a link to a #part', p(10, 0, 6000, 3, a)); has('two fingers zoom, around the place between them', '87381 PINCHED', p(11, 100, 300, 4, a), p(12, 110, 300, 4, a), p(13, 0, 0, 2, a), p(14, 0, 0, 2, a), p('14b', 0, 400, 3, a));
   has('a link, Back, and the place there', p(15, 0, 0, 3, b + 10), p(16, 0, 399, 3, a)); has('what went wrong, and on', '2 216 ' + p(17, 0, 0, 3, a), '0 ' + p(18, 0, 0, 3, a), '2 ' + p(19, 0, 0, 3, a));
   has('an address from the keyboard', '760 ' + p(20, 0, 0, 3, a), 't.testx/Q TYPED', '0 ' + p(21, 0, 0, 3, 'https://t.testx/Q'), p(22, 0, 0, 3, a)); has('Close; the glass always shows what PAINT-TO draws', '-1 -1 LEFT 0');

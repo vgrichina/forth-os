@@ -102,5 +102,9 @@ VARIABLE WAS-TURN     'DOM-TURN @ WAS-TURN !     VARIABLE WAS-END    'DOM-END @ 
 : B-KEYED   ( c -- f ) BOXED? 0= IF WAS-KEYED @ EXECUTE EXIT THEN  DUP 0 6 BOX-INPUT IF 2 VIEW-BOX @ PAGE-WANTS = 0= ELSE DROP 0 THEN ;
 : B-TURN    ( -- ) WAS-TURN @ EXECUTE  ?BOX-PAGE  ?NEW-BOX  BOXED? IF BOX-TURN THEN ;
 : B-END     ( -- ) BOX-OFF  -1 BOX-DOC !  WAS-END @ EXECUTE ;
+\ --- tabs of view.fth: a page that goes aside keeps its box, which paints it again when it comes back ---
+: BOX-ASIDE ( -- box | 0 ) VIEW-BOX @ DUP IF 0 VIEW-BOX !  ['] PAINT-TO 'PAINT-TO ! THEN ;
+: BOX-BACK  ( box -- ) ?DUP IF DOC# @ BOX-DOC !  NEW-BOX @ ?DUP IF KILL-INSIDE THEN  NEW-BOX !  DOC# @ NEW-DOC ! THEN ;
+' BOX-ASIDE 'TAB-OUT !   ' BOX-BACK 'TAB-IN !   ' KILL-INSIDE 'TAB-KILL !
 ' B-FINGER 'FINGER !   ' B-KEPT 'KEPT !   ' B-TAPPED 'TAPPED !   ' B-KEYED 'KEYED !   ' B-TURN 'DOM-TURN !   ' B-END 'DOM-END !
 DECIMAL

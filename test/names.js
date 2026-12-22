@@ -22,7 +22,7 @@ for (const f of [...['phone', 'phone/new', 'phone/games', 'demos'].flatMap(d => 
 // The browser's files are loaded one after another, in this order, and many a short name is made twice: then those after
 // it get the newer one. Which one is meant has to be said here. grid.fth had a G-LEFT, too, as letters.fth: no letter
 // could be painted on the phone any more
-const MEANT_OF = `domgl MORE view, gltiles BOXED? change, gltiles X0 tiles, gltiles X1 tiles, gltiles Y0 tiles, gltiles Y1 tiles, gltiles OPEN? domgl, gltiles ENTRY domgl, text KEEP html, change MARGIN layout, text PLAIN html, css LETTER? html, canvas64 V-ON paint64, canvas2d G-H letters, domcanvas MORE view, rules ROOM? css, rules FOR-ALL css, rules LOOSE css, rules NAME-AT html,
+const MEANT_OF = `view KIND-OF layout, domgl MORE view, gltiles BOXED? change, gltiles X0 tiles, gltiles X1 tiles, gltiles Y0 tiles, gltiles Y1 tiles, gltiles OPEN? domgl, gltiles ENTRY domgl, text KEEP html, change MARGIN layout, text PLAIN html, css LETTER? html, canvas64 V-ON paint64, canvas2d G-H letters, domcanvas MORE view, rules ROOM? css, rules FOR-ALL css, rules LOOSE css, rules NAME-AT html,
   rules CELLS> html, rules W! css, rules KEPT html, layout ROOM? css, layout W! css, layout CELLS> html, layout LETTER? html,
   layout HOW html, grid ITEM? layout, grid MEASURE layout, grid MARGIN layout, grid MOVED layout, grid ITEMS layout, places CELLS> html,
   places KIND-OF layout, places MARGIN layout, places MOVED layout, places BOXES layout, places W! css, places WIDEST layout,

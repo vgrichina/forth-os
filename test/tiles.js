@@ -21,7 +21,7 @@ VARIABLE MORE  VARIABLE PAGE# 0 PAGE# !  VARIABLE BAR# 0 BAR# !  VARIABLE LONG 4
 VARIABLE PX  VARIABLE PLINE  VARIABLE PW  VARIABLE ASKED 0 ASKED !
 : PAINT-TO ( a line w h x y -- ) 1 ASKED +!  SWAP PX ! 800 * PX @ + ZOOM @ 1C LSHIFT + SALT @ + PX !  >R PW ! PLINE ! R>
   FOR PX @ OVER PW @ FOR 2DUP ! 4 + SWAP 1+ SWAP NEXT 2DROP  PLINE @ +  800 PX +! NEXT DROP ;
-VARIABLE 'PAINT-TO  ' PAINT-TO 'PAINT-TO !
+VARIABLE 'PAINT-TO  ' PAINT-TO 'PAINT-TO !   : PAINT-PAGE 'PAINT-TO @ EXECUTE ;
 438 CONSTANT GLASS-W  780 CONSTANT GLASS-H  2F8 CONSTANT BAR-MOST
 : PAINT-BAR ( a line -- ) BAR-H FOR OVER GLASS-W FOR R@ BAR# @ 18 LSHIFT + OVER ! 4 + NEXT DROP  SWAP OVER + SWAP NEXT 2DROP ;
 VARIABLE OVER# 0 OVER# !  VARIABLE #STUCK 0 #STUCK !  VARIABLE EYE-Y  VARIABLE EYE-H  : STUCK-AT 0 ;  : STUCK-BY ;  : BURIED? DROP 0 ;  : ?STAYS ;  2000000 CONSTANT RING  10E0 CONSTANT RING-LINE  VARIABLE R-ZOOM  VARIABLE R-BAR
@@ -237,7 +237,7 @@ async function view() {
     say(await check('the start, with the bar', y => y === 0) > 20000, 'view: with its pictures'); await shot('view');
     let was = 0; await keys('down down'); await check('arrow down twice', y => y === 0xF0);
     await keys('space'); await check('a page down by Space', y => y > 1500); was = (await state())[1];
-    await fingers([756, 1850]); await check('and by a tap on Down', y => y > was + 1500);
+    await fingers([756, 1850]); await fingers([540, 1852]); await check('and by Down in the menu', y => y > was + 1500);
     await keys('end'); await check('the end', (y, z, h) => y > h - 1920); was = (await state())[1];
     await fingers([500, 600], [500, 700], [500, 900], [500, 1000]); await check('pushed up by a finger, gliding on', y => y < was - 350);
     await keys('home'); await check('back to the start', y => y === 0);

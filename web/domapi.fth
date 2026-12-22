@@ -262,6 +262,24 @@ VARIABLE API-WAS
 S" ATTR-SET" MAYBE CONSTANT 'ATTR-SET   S" D-ATTR-" MAYBE CONSTANT 'ATTR-
 DOM-LIB LIB !
 : X-MARK  'ATTR- IF 0 N-ARG 1 I-ARG DUP 0< IF DROP S" =i" 'ATTR- EXECUTE ELSE IF S" 1" ELSE S" 0" THEN ROT S" =i" 'ATTR-SET EXECUTE DROP THEN TOUCHED THEN UNDEF ;   2 M: mark
+: X-MODULE \ (text or undefined, url) -> a promise: a <script type=module> of domjs.fth, by jsmods.fth
+  MODS-READY MOD-START @ O>V >JS JUNDEF 0 ARG >JS 1 ARG >JS 2 JS-CALL IF JS> ELSE JTHROW THEN ;   2 M: module
+\ --- a picture that a script loads and does not put in the page (new Image()): its pixels as a canvas of canvas2d.fth, which
+\ texImage2D and drawImage find by the element. Only if they are here ---
+S" K-MAKE" MAYBE CONSTANT 'K-MAKE   S" K-GONE" MAYBE CONSTANT 'K-GONE   S" CANVAS-OF" MAYBE CONSTANT 'CANVAS-OF   S" NO-CANVAS-ANY" MAYBE CONSTANT 'NO-CANVAS
+S" CANVASES" MAYBE CONSTANT 'CANVASES   S" #CANVASES" MAYBE CONSTANT '#CANVASES   S" MOST-CANVASES" MAYBE CONSTANT 'MOST-CANVASES   S" CANVAS-ROOM" MAYBE CONSTANT 'CANVAS-ROOM
+VARIABLE REQ-K   0 REQ-K !         \ those of the last picture, until keepPicture takes them or the next comes
+: REQ-K-GONE ( -- ) REQ-K @ ?DUP IF 0 REQ-K ! 'K-GONE EXECUTE THEN ;
+: DRAWN-IN ( k -- ok? ) @ DUP IF PICTURE-DRAW THEN ;
+: REQ-PIXELS ( -- ) \ for 'REQ-PIXELS of domout.fth: after PICTURE-OPEN, of REQ-W x REQ-H
+  REQ-K-GONE  REQ-W @ REQ-H @ * 0=  'CANVAS-ROOM EXECUTE @ 0= OR IF EXIT THEN
+  REQ-W @ REQ-H @ PNG-FOR 'K-MAKE EXECUTE ?DUP 0= IF EXIT THEN  DUP REQ-K !  ['] DRAWN-IN CATCH IF DROP 0 THEN 0= IF REQ-K-GONE THEN ;
+: X-KEEP \ (picture): the pixels of the last one are its own
+  0 N-ARG REQ-K @ DUP 0= IF 2DROP UNDEF EXIT THEN  0 REQ-K !                                         ( node k )
+  OVER 'CANVAS-OF EXECUTE ?DUP IF 'NO-CANVAS EXECUTE THEN
+  '#CANVASES EXECUTE @ 'MOST-CANVASES EXECUTE = IF 'K-GONE EXECUTE DROP UNDEF EXIT THEN
+  '#CANVASES EXECUTE @ 8 * 'CANVASES EXECUTE + DUP >R 4 + ! R> !  1 '#CANVASES EXECUTE +! UNDEF ;   1 M: keepPicture
+: ?PIXELS  'K-MAKE 0= 'K-GONE 0= OR 'CANVAS-OF 0= OR 'NO-CANVAS 0= OR 'CANVASES 0= OR '#CANVASES 0= OR 'MOST-CANVASES 0= OR 'CANVAS-ROOM 0= OR 0= IF ['] REQ-PIXELS 'REQ-PIXELS ! THEN ;   ?PIXELS
 : API-BEGINS ( -- ) \ with a page that has scripts
   API-WAS @ EXECUTE  0 API-FN !  ['] API-FETCH 'JS-FETCH !  ['] API-RESOLVE 'JS-RESOLVE !
   API-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT 0= IF COMPLAINED EXIT THEN

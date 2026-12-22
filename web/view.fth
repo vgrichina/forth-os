@@ -2,11 +2,12 @@
 \ addresses and way back it uses.
 \   VIEWER ( xt -- )   shows the page we have, until Close. xt ( -- ) puts what VIEW-X VIEW-Y and SCALE say on the glass
 \   SHOW-CANVAS        is such a word: the CPU draws. tiles.fth has the one for a GPU
-\ One finger: scroll, or tap a link. Two: zoom. Keys: arrows, page up and down, Home, End; Backspace: back; g: an
-\ address; + and -: zoom; Esc, q: leave. The machine gives 'TOUCH 'IDLE 'HANDS and 'TO-GLASS, see canvas.fth in phone/web
+\ One finger: scroll, or tap a link. Two: zoom. Keys: arrows, page up and down, Home, End; Backspace: back; right: forward;
+\ g: an address; f: find in page; m: the menu; + and -: zoom; Esc, q: leave. The menu: find in page, bookmarks, tabs. The machine gives 'TOUCH 'IDLE 'HANDS and 'TO-GLASS, see canvas.fth in phone/web
 \ and web-os/sys.
 HEX  NATIVE-OFF
 : NO-FINGERS 0 ;   : NOTHING ;
+: WORD-XT   ( a u -- xt | 0 ) FIND DUP IF 4 + @ THEN ;      \ a word that may not be there
 438 CONSTANT GLASS-W   780 CONSTANT GLASS-H
 3 CONSTANT USUAL                   \ ZOOM to begin with: so the glass is 168 (360) of CSS's pixels wide
 VARIABLE VIEW-X   VARIABLE VIEW-Y  \ what of the page is in the upper left corner
@@ -53,7 +54,8 @@ VARIABLE LONGEST                   \ most ticks from one turn to the next: so lo
 
 \ --- the bar at the bottom: buttons, above them what is loading or went wrong; or a keyboard for an address ---
 VARIABLE NOTICE                    \ 0, 1: HINT, 2: NOTE
-VARIABLE TYPING                    \ is it the keyboard? 1: for an address, 2: for a field of the page
+VARIABLE TYPING                    \ is it the keyboard? 1: for an address, 2: for a field of the page, 3: to find in it
+VARIABLE DRAWER   0 DRAWER !       \ or a list as high as it: 1 the menu, 2 bookmarks, 3 tabs
 CREATE HINT 80 ALLOT   VARIABLE HINT#
 : +HINT     ( c -- ) HINT# @ 80 < IF HINT HINT# @ + C! 1 HINT# +! ELSE DROP THEN ;
 : +HINTS    ( a u -- ) FOR COUNT +HINT NEXT DROP ;
@@ -62,10 +64,29 @@ CREATE GOAL 40 ALLOT   VARIABLE GOAL#                              \ the start o
 : GOAL!     ( a u -- ) 40 MIN DUP GOAL# ! GOAL SWAP MOVE ;
 : HINT!     ( kilobytes seconds -- ) \ Loading 12 KB, 3 s: http://...
   0 HINT# !  S" Loading " +HINTS  SWAP ?DUP IF +HINT-N S"  KB, " +HINTS THEN  ?DUP IF +HINT-N S"  s: " +HINTS THEN  GOAL GOAL# @ +HINTS ;
+\ find in page: what, and where it is: x y w h in the page, as the records of its letters say
+CREATE LOOK-FOR 40 ALLOT   VARIABLE LOOK-FOR#   0 LOOK-FOR# !
+40 CONSTANT MOST-HITS   CREATE HITS MOST-HITS 10 * ALLOT   VARIABLE #HITS   0 #HITS !
+VARIABLE THIS-HIT   VARIABLE HIT-PAGE   VARIABLE HIT-DOC
+: HIT-AT    ( i -- a ) 10 * HITS + ;
+\ bookmarks: addresses, each after a cell with its length, and as many bytes as make a cell. The store keeps them, if
+\ there is one (store.fth), so they are there until the phone starts anew
+CREATE BMS 1000 ALLOT   VARIABLE BMS#   0 BMS# !
+: BM-NEXT   ( a -- a' ) DUP @ 3 + -4 AND + 4 + ;
+: BM-AT     ( i -- a u ) BMS SWAP FOR BM-NEXT NEXT DUP 4 + SWAP @ ;
+: #BM       ( -- n ) 0 BMS BEGIN DUP BMS BMS# @ + < WHILE BM-NEXT SWAP 1+ SWAP REPEAT DROP ;
+VARIABLE FIRST-MARK   0 FIRST-MARK !                 \ the first one in the list
+\ tabs: 4 pages at most. Each: the length of its address, how far down, the box it has (boxview.fth), the address
+CREATE TABS 410 4 * ALLOT   VARIABLE #TABS   0 #TABS !   VARIABLE THIS-TAB   0 THIS-TAB !
+: TAB       ( i -- a ) 410 * TABS + ;
+: TAB-NAME  ( i -- a u ) TAB DUP 10 + SWAP @ ;
+VARIABLE 'TAB-OUT   ' NO-FINGERS 'TAB-OUT !          \ ( -- box | 0 ) the box of the page goes aside, and lives on
+VARIABLE 'TAB-IN    ' DROP 'TAB-IN !                 \ ( box -- ) it shows the page that has come again
+VARIABLE 'TAB-KILL  ' DROP 'TAB-KILL !               \ ( box -- )
 90 CONSTANT BUTTONS-H   48 CONSTANT NOTICE-H   78 CONSTANT FIELD-H   80 CONSTANT KEY-H
 GLASS-W WINDOW-SHAPE !  GLASS-H BUTTONS-H - WINDOW-SHAPE 4 + !      \ vh: the window without the buttons, as innerHeight
 FIELD-H KEY-H 5 * + CONSTANT BAR-MOST
-: BAR-H     ( -- n ) TYPING @ IF BAR-MOST ELSE BUTTONS-H NOTICE @ IF NOTICE-H + THEN THEN ;
+: BAR-H     ( -- n ) TYPING @ DRAWER @ OR IF BAR-MOST ELSE BUTTONS-H NOTICE @ IF NOTICE-H + THEN THEN ;
 : CHANGED-BAR ( -- ) 1 BAR# +! ;
 : NOTICE!   ( n -- ) NOTICE ! CHANGED-BAR ;
 NATIVE-ON
@@ -81,10 +102,14 @@ VARIABLE LONG   VARIABLE C-X   VARIABLE C-Y   VARIABLE C-W   VARIABLE C-SIZE
   2DUP C-SIZE @ LENGTH C-W @ SWAP - 2 / C-X @ +  C-Y @ C-SIZE @ 0 WRITE-ON ;
 : BUTTON    ( a u i -- ) \ one of five
   D8 *  BAR-H BUTTONS-H - 30 + D8 28 CENTERED ;
+: FIND-BAND ( -- ) \ what is sought, which of how many; <, >, x
+  0 0 GLASS-W NOTICE-H FFE680 INKED  0 HINT# !  LOOK-FOR LOOK-FOR# @ +HINTS  S"   " +HINTS
+  #HITS @ IF THIS-HIT @ 1+ +HINT-N S"  of " +HINTS #HITS @ +HINT-N ELSE S" not found" +HINTS THEN  HINT HINT# @ 14 C 24 0 WRITE-ON
+  S" <" 2D0 C 78 24 CENTERED  S" >" 348 C 78 24 CENTERED  S" x" 3C0 C 78 24 CENTERED ;
 : BUTTONS-ON ( -- )
   0 BAR-H BUTTONS-H - GLASS-W BUTTONS-H F2F2F2 INKED  0 BAR-H BUTTONS-H - GLASS-W 2 AAAAAA INKED
-  S" Back" 0 BUTTON S" Address" 1 BUTTON S" Up" 2 BUTTON S" Down" 3 BUTTON S" Close" 4 BUTTON
-  NOTICE @ 0= IF EXIT THEN
+  S" Back" 0 BUTTON S" Forward" 1 BUTTON S" Address" 2 BUTTON S" Menu" 3 BUTTON S" Close" 4 BUTTON
+  NOTICE @ 0= IF EXIT THEN  NOTICE @ 3 = IF FIND-BAND EXIT THEN
   0 0 GLASS-W NOTICE-H NOTICE @ 1 = IF 2060A0 ELSE B02020 THEN INKED
   NOTICE @ 1 = IF HINT HINT# @ 0 0 ELSE NOTE @ NOTE# @ NEW-ADDRESS NEW-ADDRESS# @ THEN
   2SWAP 14 C 24 FFFFFF WRITE-ON  R-X @ 14 + C 24 FFFFFF WRITE-ON ;
@@ -95,7 +120,7 @@ VARIABLE TYPED-N                   \ letters at TYPED-ADDRESS
 : FIELD     ( -- ) \ its end, if it is too long
   0 0 GLASS-W FIELD-H FFFFFF INKED
   TYPED-ADDRESS TYPED-N @ 2DUP 30 LENGTH  GLASS-W 30 - SWAP - 18 MIN 20 30 0 WRITE-ON  R-X @ 2 + 1C 4 40 2060A0 INKED
-  TYPED-N @ 0= TYPING @ 1 = AND IF S" Address" 28 20 30 AAAAAA WRITE-ON THEN ;
+  TYPED-N @ 0= IF TYPING @ 1 = IF S" Address" 28 20 30 AAAAAA WRITE-ON THEN  TYPING @ 3 = IF S" Find in page" 28 20 30 AAAAAA WRITE-ON THEN THEN ;
 : KEY-FACE  ( x y w -- ) >R 5 + SWAP 5 + SWAP R> A - KEY-H A - FFFFFF INKED ;
 : WIDE-KEY  ( a u i -- ) D8 * FIELD-H KEY-H 4 * +  2DUP D8 KEY-FACE  24 + D8 28 CENTERED ;
 : LETTER-KEY ( i -- )
@@ -104,9 +129,24 @@ VARIABLE TYPED-N                   \ letters at TYPED-ADDRESS
 : KEYBOARD  ( -- )
   0 0 GLASS-W BAR-H C8CCD4 INKED  FIELD  28 FOR R@ 1- LETTER-KEY NEXT
   S" Cancel" 0 WIDE-KEY S" Shift" 1 WIDE-KEY S" .com" 2 WIDE-KEY S" Delete" 3 WIDE-KEY S" Go" 4 WIDE-KEY ;
+: ROW-Y     ( i -- y ) KEY-H * FIELD-H + ;
+: DRAWER-ROW ( a u i -- ) \ one of four, as wide as the glass; the start, if it is long
+  ROW-Y >R  0 R@ GLASS-W KEY-FACE  2C MIN 28 R> 28 + 2C 0 WRITE-ON ;
+: THIRD-KEY ( a u j -- ) \ of the row at the bottom
+  168 * 4 ROW-Y 2DUP 168 KEY-FACE  24 + 168 28 CENTERED ;
+: DRAWER-HEAD ( a u -- ) 0 0 GLASS-W FIELD-H FFFFFF INKED  28 20 30 0 WRITE-ON ;
+: MENU-ON   ( -- ) S" Menu" DRAWER-HEAD  S" Find in page" 0 DRAWER-ROW  S" Add bookmark" 1 DRAWER-ROW  S" Bookmarks" 2 DRAWER-ROW
+  S" Tabs" 3 DRAWER-ROW  S" Up" 0 THIRD-KEY  S" Down" 1 THIRD-KEY  S" Cancel" 2 THIRD-KEY ;
+: MARKS-ON  ( -- ) S" Bookmarks" DRAWER-HEAD  #BM 0= IF S" none yet" 0 DRAWER-ROW THEN
+  4 FOR 4 R@ - DUP FIRST-MARK @ + DUP #BM < IF BM-AT ROT DRAWER-ROW ELSE 2DROP THEN NEXT
+  S" <" 0 THIRD-KEY  S" >" 1 THIRD-KEY  S" Cancel" 2 THIRD-KEY ;
+: TABS-ON   ( -- ) S" Tabs" DRAWER-HEAD
+  4 FOR 4 R@ - DUP #TABS @ < IF DUP TAB-NAME ROT DRAWER-ROW ELSE DUP #TABS @ = IF S" + New tab" ROT DRAWER-ROW ELSE DROP THEN THEN NEXT
+  0 THIS-TAB @ ROW-Y 5 + C KEY-H A - 2060A0 INKED  S" Close tab" 0 THIRD-KEY  S" Cancel" 2 THIRD-KEY ;
+: DRAWER-ON ( -- ) 0 0 GLASS-W BAR-H C8CCD4 INKED  DRAWER @ DUP 1 = IF DROP MENU-ON EXIT THEN  2 = IF MARKS-ON ELSE TABS-ON THEN ;
 : PAINT-BAR ( a line -- ) \ as PAINT-TO does it; GLASS-W wide, BAR-H high
   BOX-LINE ! TO !  GLASS-W ALL-W !  BAR-H ALL-H !  0 AT-X !  0 AT-Y !
-  TYPING @ IF KEYBOARD ELSE BUTTONS-ON THEN ;
+  TYPING @ IF KEYBOARD ELSE DRAWER @ IF DRAWER-ON ELSE BUTTONS-ON THEN THEN ;
 
 \ --- canvas: the lines of the page on the glass lie in a ring, so that scrolling paints only the new ones. Line y is
 \ at y modulo its height; behind it is the bar, and both together are as high as the glass ---
@@ -121,8 +161,15 @@ VARIABLE PAINTED                   \ ticks it took to paint
 : ROW-AT    ( row of the glass -- a ) DUP R-H @ < IF VIEW-Y @ + RING-AT ELSE RING-LINE * RING + THEN ;
 VARIABLE DOWN-BY   0 DOWN-BY !     \ so far down is what is painted there
 VARIABLE 'PAINT-TO  ' PAINT-TO 'PAINT-TO !     \ ( a line w h x y -- ) who paints the page: we, or its box (boxview.fth)
+CREATE PAINT-ARGS 18 ALLOT
+: HITS-ON   ( -- ) \ over what PAINT-PAGE has painted: those found, the one at hand darker
+  PAINT-ARGS @ TO !  PAINT-ARGS 4 + @ BOX-LINE !  PAINT-ARGS 8 + @ ALL-W !  PAINT-ARGS C + @ ALL-H !  PAINT-ARGS 10 + @ AT-X !  PAINT-ARGS 14 + @ AT-Y !
+  #HITS @ FOR R@ 1- DUP THIS-HIT @ = IF 60FF8C00 ELSE 90FFE000 THEN INK!  HIT-AT >R R@ @ R@ 4 + @ R@ 8 + @ R> C + @ FILL-AREA NEXT ;
+: PAINT-PAGE ( a line w h x y -- ) \ 'PAINT-TO, and the marks of find in page
+  #HITS @ 0= IF 'PAINT-TO @ EXECUTE EXIT THEN
+  6 FOR R@ 1- 4 * PAINT-ARGS + ! NEXT  6 FOR 6 R@ - 4 * PAINT-ARGS + @ NEXT  'PAINT-TO @ EXECUTE  HITS-ON ;
 : ROWS-ON   ( y h -- ) \ not across the end of the ring
-  OVER RING-AT ROT ROT >R >R  RING-LINE GLASS-W R> R> SWAP VIEW-X @ SWAP DOWN-BY @ - 'PAINT-TO @ EXECUTE ;
+  OVER RING-AT ROT ROT >R >R  RING-LINE GLASS-W R> R> SWAP VIEW-X @ SWAP DOWN-BY @ - PAINT-PAGE ;
 : STRIP-ON  ( y h -- )
   OVER R-H @ MOD R-H @ SWAP - 2DUP > IF                           ( y h first )
     >R OVER R@ ROWS-ON  R@ - SWAP R> + SWAP ELSE DROP THEN  ?DUP IF ROWS-ON ELSE DROP THEN ;
@@ -156,6 +203,32 @@ NATIVE-OFF
 : KEEP-IN   ( -- ) VIEW-Y @ LAST-Y MIN 0 MAX VIEW-Y !  VIEW-X @ PAGE-W GLASS-W - 0 MAX MIN 0 MAX VIEW-X ! ;
 : BY        ( x y -- ) PAINT-END @ IF VIEW-Y +! VIEW-X +! KEEP-IN ELSE 2DROP THEN ;    \ no page, no way
 : LAY       ( -- ) GLASS-W USUAL / LAYOUT  0 UNMADE ! ;
+
+\ --- find in page: in the records of the letters. Each place found is a part of the record's width, as if all its
+\ letters were alike ---
+: LOW-C     ( c -- c ) DUP 41 5B WITHIN 20 AND OR ;
+: FITS-AT?  ( a -- f ) LOOK-FOR# @ FOR DUP R@ 1- + C@ LOW-C  LOOK-FOR R@ 1- + C@ LOW-C = 0= IF DROP R> DROP 0 EXIT THEN NEXT DROP -1 ;
+VARIABLE F-REC   VARIABLE HIT-W   VARIABLE HIT-L
+: +HIT      ( rec i -- )
+  #HITS @ MOST-HITS < 0= IF 2DROP EXIT THEN
+  SWAP DUP F-REC ! DUP W-OF HIT-W ! END-OF 1 MAX HIT-L !  #HITS @ HIT-AT >R
+  HIT-W @ * HIT-L @ / F-REC @ X-OF + R@ !  F-REC @ Y-OF R@ 4 + !  HIT-W @ LOOK-FOR# @ * HIT-L @ / 4 MAX R@ 8 + !  F-REC @ REC-H R> C + !  1 #HITS +! ;
+: SEEK-IN   ( rec -- )
+  DUP KIND-OF 1 = 0= IF DROP EXIT THEN  0 BEGIN 2DUP SWAP END-OF LOOK-FOR# @ - > 0= WHILE
+    2DUP SWAP H-OF + FITS-AT? IF 2DUP +HIT LOOK-FOR# @ + ELSE 1+ THEN REPEAT 2DROP ;
+: SEEK-ALL  ( -- ) 0 #HITS !  LOOK-FOR# @ THE-PAGE @ NO-PAGE = 0= AND IF ['] SEEK-IN FOR-BOXES THEN  DOC# @ HIT-DOC ! ;
+: FIRST-HIT ( -- ) \ the first one below the top of the glass
+  0 THIS-HIT !  #HITS @ FOR #HITS @ R@ - DUP HIT-AT 4 + @ VIEW-Y @ < 0= IF THIS-HIT ! R> DROP EXIT THEN DROP NEXT ;
+: SHOW-HIT  ( -- ) \ the page goes there if it is not on the glass, and is painted again with its marks
+  #HITS @ IF THIS-HIT @ HIT-AT  DUP 4 + @ DUP VIEW-Y @ - SEEN-H 80 - U< IF DROP ELSE SEEN-H 3 / - VIEW-Y ! THEN
+    @ DUP VIEW-X @ - GLASS-W 40 - U< IF DROP ELSE 40 - VIEW-X ! THEN THEN  KEEP-IN  1 PAGE# +!  PAGE# @ HIT-PAGE !  CHANGED-BAR ;
+: FIND-TYPED ( -- ) TYPED-ADDRESS TYPED-N @ 40 MIN DUP LOOK-FOR# ! LOOK-FOR SWAP MOVE  0 TYPING !  SEEK-ALL FIRST-HIT 3 NOTICE! SHOW-HIT ;
+: NEXT-HIT  ( n -- ) #HITS @ IF THIS-HIT @ + #HITS @ + #HITS @ MOD THIS-HIT ! SHOW-HIT ELSE DROP THEN ;
+: FIND-OFF  ( -- ) 0 #HITS !  0 LOOK-FOR# !  0 NOTICE!  1 PAGE# +!  KEEP-IN ;
+: FIND-TAP  ( x -- ) DUP 3C0 < 0= IF DROP FIND-OFF EXIT THEN  DUP 348 < 0= IF DROP 1 NEXT-HIT EXIT THEN  2D0 < 0= IF -1 NEXT-HIT THEN ;
+: ?HITS     ( -- ) \ another page has none; the same one laid out anew has them elsewhere
+  #HITS @ 0= IF EXIT THEN  DOC# @ HIT-DOC @ = 0= IF 0 #HITS ! 0 LOOK-FOR# ! NOTICE @ 3 = IF 0 NOTICE! THEN EXIT THEN
+  PAGE# @ HIT-PAGE @ = IF EXIT THEN  SEEK-ALL  THIS-HIT @ #HITS @ 1- 0 MAX MIN THIS-HIT !  1 PAGE# +!  PAGE# @ HIT-PAGE !  CHANGED-BAR ;
 VARIABLE 'SHEETS                   \ ( -- ) gets the style sheets that the page links to: SHEETS of get.fth, if it is there
 : SHEETS?   ( -- ) S" AT-HAND" FIND IF S" SHEETS" FIND 4 + @ ELSE ['] NOTHING THEN 'SHEETS ! ;   SHEETS?   \ css.fth has a SHEETS too
 : LAY-NEW   ( -- ) 'SHEETS @ EXECUTE LAY ;
@@ -184,7 +257,14 @@ VARIABLE AGAIN?   0 AGAIN? !       \ the sizes of some pictures are known now: L
   PAINT-END @ IF DROP  HASTE @ IF 0 ELSE 2 THEN NOTICE! KEEP-IN EXIT THEN                \ as it was; stopped by a finger: we know
   MADE LAY-NEW  DUP IF 0 ELSE 2 THEN NOTICE!  IF TARGET-Y ELSE TOP-LINE @ ZOOM @ * THEN ARRIVED ;
 : KEEP-PLACE ( -- ) PAINT-END @ IF VIEW-Y @ ZOOM @ / TOP-LINE ! THEN ;      \ for the way back, in CSS's pixels
-: LEAVE-HERE ( url u -- url u ) 'LEAVES @ EXECUTE  KEEP-PLACE  2DUP GOAL! 0 0 HINT!  1 NOTICE! SHOW-NOW ;
+\ --- what Back left: Forward opens it again. Any other way to another page forgets them ---
+8 CONSTANT MOST-AHEAD   CREATE AHEADS MOST-AHEAD 800 * ALLOT   VARIABLE #AHEAD   0 #AHEAD !   VARIABLE GOING-ON   0 GOING-ON !
+: AHEAD-AT  ( i -- a ) 800 * AHEADS + ;
+: +AHEAD    ( a u -- ) \ the oldest goes if there is no room
+  #AHEAD @ MOST-AHEAD = IF 1 AHEAD-AT 0 AHEAD-AT MOST-AHEAD 1- 800 * MOVE  -1 #AHEAD +! THEN
+  7FC MIN DUP #AHEAD @ AHEAD-AT !  #AHEAD @ AHEAD-AT 4 + SWAP MOVE  1 #AHEAD +! ;
+: AHEAD-POP ( -- a u ) -1 #AHEAD +!  #AHEAD @ AHEAD-AT DUP 4 + SWAP @ ;
+: LEAVE-HERE ( url u -- url u ) GOING-ON @ 0= IF 0 #AHEAD ! THEN  0 GOING-ON !  'LEAVES @ EXECUTE  KEEP-PLACE  2DUP GOAL! 0 0 HINT!  1 NOTICE! SHOW-NOW ;
 
 \ --- to open a page: main does it, with a turn of the viewer in each PAUSE. The old page stays until the new one is laid out;
 \ if it has to go before, for lack of room, there is none for a while, and only the bar answers ---
@@ -225,16 +305,72 @@ VARIABLE OPENER   VARIABLE O-URL   VARIABLE O-URL#
   900000 BESIDE? IF OTHER-BASE THEN  ['] BACK-THERE CATCH
   DUP FULL = TWIN @ 2 = AND IF DROP NO-TWIN BACK-THERE ELSE THROW THEN  0 NOTICE!  TOP-LINE @ ZOOM @ * ARRIVED ;
 : GO-BACK   ( n -- ) \ alone
-  DROP 0 NOTICE!  THE-PAGE @ DUP NO-PAGE = IF DROP EXIT THEN  @ IF S" the page before" LEAVE-HERE 2DROP -1 ['] THERE-AGAIN WITH-TURNS THEN ;
+  DROP 0 NOTICE!  THE-PAGE @ DUP NO-PAGE = IF DROP EXIT THEN  @ IF PAGE-ADDRESS +AHEAD  -1 GOING-ON !  S" the page before" LEAVE-HERE 2DROP -1 ['] THERE-AGAIN WITH-TURNS THEN ;
 : STEP-BACK ( -- )
   'BACK @ EXECUTE IF EXIT THEN
   THE-PAGE @ @ PAINT-END @ OR 0= IF EXIT THEN                                              \ the first page is not there yet
   0 OPENING? @ 0< PAINT-END @ 0= 0= AND IF ['] DROP ELSE ['] GO-BACK THEN WHEN-ALONE ;       \ the page that is coming is not wanted: that is all
-: ASK       ( -- ) 0 TYPED-N ! 0 SHIFTED ! 0 NOTICE ! 1 TYPING ! CHANGED-BAR ;
+: GO-FORE   ( n -- ) DROP #AHEAD @ IF -1 GOING-ON !  AHEAD-POP ['] OPEN-URL OPEN-WITH THEN ;      \ alone
+: STEP-FORE ( -- ) #AHEAD @ IF 0 ['] GO-FORE WHEN-ALONE THEN ;
+: ASK-FOR   ( n -- ) 0 TYPED-N ! 0 SHIFTED ! 0 NOTICE ! 0 DRAWER !  TYPING ! CHANGED-BAR ;
+: ASK       ( -- ) 1 ASK-FOR ;
 : ASKED     ( -- ) 0 TYPING !  OPENING? @ 0< IF 1 NOTICE ! THEN  CHANGED-BAR KEEP-IN ;
 : OPEN-FIELD ( n -- ) DROP TYPED-ADDRESS TYPED-N @ ['] OPEN-TYPED OPEN-WITH ;      \ alone
 : GO-TYPED  ( -- ) ASKED TYPED-N @ IF 0 ['] OPEN-FIELD WHEN-ALONE THEN ;
 : BY-PAGE   ( n -- ) SEEN-H 50 - * 0 SWAP BY ;
+
+\ --- the menu, bookmarks and tabs ---
+: SHUT-DRAWER ( -- ) 0 DRAWER ! CHANGED-BAR KEEP-IN ;
+: DRAWER!   ( n -- ) DRAWER !  0 TYPING !  CHANGED-BAR ;
+: MENU      ( -- ) DRAWER @ IF SHUT-DRAWER ELSE 1 DRAWER! THEN ;
+: TEXT-SAME? ( a u a u -- f ) ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;
+S" SHA256-START" WORD-XT CONSTANT 'SHA-START   S" SHA256-ADD" WORD-XT CONSTANT 'SHA-ADD   S" SHA256-END" WORD-XT CONSTANT 'SHA-END
+S" NEW-MODEL" WORD-XT CONSTANT 'NEW-MODEL   S" NEW-ADD" WORD-XT CONSTANT 'NEW-ADD   S" NEW-DONE" WORD-XT CONSTANT 'NEW-DONE   S" MODEL" WORD-XT CONSTANT 'MODEL
+CREATE BM-HASH 20 ALLOT   CREATE BM-SUM 40 ALLOT
+: NIBBLE    ( n -- c ) F AND DUP 9 > 27 AND + 30 + ;
+: STORE-MARKS ( -- ) \ as "bookmarks" in the store, which wants their SHA-256 first
+  'SHA-END 0= 'NEW-DONE 0= OR IF EXIT THEN
+  'SHA-START EXECUTE  BMS BMS# @ 'SHA-ADD EXECUTE  BM-HASH 'SHA-END EXECUTE
+  20 FOR BM-HASH 20 R@ - + C@ DUP 4 RSHIFT NIBBLE BM-SUM 40 R@ 2* - + C!  NIBBLE BM-SUM 41 R@ 2* - + C! NEXT
+  S" bookmarks" BMS# @ BM-SUM 40 'NEW-MODEL EXECUTE  BMS BMS# @ 'NEW-ADD EXECUTE  'NEW-DONE EXECUTE ;
+: READ-MARKS ( -- ) 'MODEL IF S" bookmarks" 'MODEL EXECUTE ?DUP IF 1000 MIN DUP BMS# ! BMS SWAP MOVE ELSE DROP THEN THEN ;
+: LOAD-MARKS ( -- ) BMS# @ 0= IF ['] READ-MARKS CATCH DROP THEN ;
+: MARKED?   ( a u -- f ) #BM FOR 2DUP R@ 1- BM-AT TEXT-SAME? IF 2DROP R> DROP -1 EXIT THEN NEXT 2DROP 0 ;
+: ADD-MARK  ( -- ) \ the page at hand
+  THE-PAGE @ NO-PAGE = IF EXIT THEN  LOAD-MARKS
+  PAGE-ADDRESS 2DUP MARKED? IF 2DROP S" It is a bookmark already" ELSE
+    DUP 3 + -4 AND BMS# @ + 4 + 1000 > IF 2DROP S" No room for more bookmarks" ELSE
+      DUP BMS BMS# @ + !  BMS BMS# @ + 4 + SWAP DUP >R MOVE  R> 3 + -4 AND 4 + BMS# +!  ['] STORE-MARKS CATCH DROP  S" Bookmark added" THEN THEN
+  0 HINT# ! +HINTS  1 NOTICE! ;
+: OPEN-MARK ( i -- ) BM-AT ['] OPEN-URL OPEN-WITH ;   \ alone
+: KEEP-TAB  ( -- ) THIS-TAB @ TAB >R  PAGE-ADDRESS 400 MIN DUP R@ ! R@ 10 + SWAP MOVE  VIEW-Y @ R> 4 + ! ;
+: TABS-READY ( -- ) #TABS @ 0= IF 1 #TABS ! 0 THIS-TAB ! THEN  KEEP-TAB ;
+: TAB-AWAY  ( -- ) \ the page of this tab goes aside: where it was, its box
+  KEEP-TAB  'TAB-OUT @ EXECUTE THIS-TAB @ TAB 8 + !  0 #AHEAD ! ;
+: TAB-TO    ( i -- ) \ alone
+  DUP THIS-TAB @ = IF DROP EXIT THEN  TAB-AWAY THIS-TAB !  THIS-TAB @ TAB-NAME DUP 0= IF 2DROP EXIT THEN
+  ['] OPEN-URL OPEN-WITH  THIS-TAB @ TAB 4 + @ VIEW-Y ! KEEP-IN  THIS-TAB @ TAB 8 + DUP @ 0 ROT ! 'TAB-IN @ EXECUTE ;
+: NEW-TAB   ( -- ) #TABS @ 4 < IF TAB-AWAY  #TABS @ THIS-TAB !  1 #TABS +!  KEEP-TAB  ASK THEN ;
+: SHUT-TAB  ( n -- ) \ alone: this one; the one before it, or after, comes
+  DROP #TABS @ 2 < IF EXIT THEN  THIS-TAB @ >R  R@ IF R@ 1- ELSE 1 THEN TAB-TO
+  R@ TAB 8 + @ ?DUP IF 'TAB-KILL @ EXECUTE THEN  R@ 1+ TAB R@ TAB #TABS @ R@ - 1- 410 * MOVE  -1 #TABS +!
+  THIS-TAB @ R> > IF -1 THIS-TAB +! THEN ;
+: KILL-TABS ( -- ) \ their boxes, when the viewer ends
+  #TABS @ FOR R@ 1- TAB 8 + DUP @ ?DUP IF 'TAB-KILL @ EXECUTE THEN 0 SWAP ! NEXT ;
+: MENU-DOES ( x i -- )
+  DUP 0= IF 2DROP 3 ASK-FOR EXIT THEN  DUP 1 = IF 2DROP SHUT-DRAWER ADD-MARK EXIT THEN
+  DUP 2 = IF 2DROP 0 FIRST-MARK ! LOAD-MARKS 2 DRAWER! EXIT THEN  DUP 3 = IF 2DROP TABS-READY 3 DRAWER! EXIT THEN
+  DROP 168 / SHUT-DRAWER  DUP 0= IF -1 BY-PAGE THEN  1 = IF 1 BY-PAGE THEN ;
+: MARKS-DOES ( x i -- )
+  DUP 4 < IF NIP FIRST-MARK @ + DUP #BM < IF SHUT-DRAWER ['] OPEN-MARK WHEN-ALONE ELSE DROP THEN EXIT THEN
+  DROP 168 /  DUP 0= IF FIRST-MARK @ 4 - 0 MAX FIRST-MARK ! THEN  DUP 1 = IF FIRST-MARK @ 4 + DUP #BM < IF FIRST-MARK ! ELSE DROP THEN THEN
+  2 = IF SHUT-DRAWER ELSE CHANGED-BAR THEN ;
+: TABS-DOES ( x i -- )
+  DUP 4 < IF NIP DUP #TABS @ < IF SHUT-DRAWER ['] TAB-TO WHEN-ALONE EXIT THEN  #TABS @ = IF SHUT-DRAWER NEW-TAB THEN EXIT THEN
+  DROP 168 /  DUP 0= IF SHUT-DRAWER 0 ['] SHUT-TAB WHEN-ALONE THEN  2 = IF SHUT-DRAWER THEN ;
+: TAP-DRAWER ( x y -- )
+  FIELD-H - DUP 0< IF 2DROP EXIT THEN  KEY-H / 4 MIN
+  DRAWER @ DUP 1 = IF DROP MENU-DOES EXIT THEN  2 = IF MARKS-DOES ELSE TABS-DOES THEN ;
 
 \ --- zoom: SCALE goes into ZOOM, and what was at P-X P-Y on the page stays at FX FY on the glass ---
 VARIABLE P-X   VARIABLE P-Y
@@ -258,28 +394,29 @@ VARIABLE FX   VARIABLE FY          \ where a finger was, or the place between tw
 \ --- keys ---
 : TYPED     ( c -- )
   TYPING @ 2 = IF 'KEYED @ EXECUTE DROP EXIT THEN
-  DUP D = OVER A = OR IF DROP GO-TYPED EXIT THEN  DUP 1B = IF DROP ASKED EXIT THEN
+  DUP D = OVER A = OR IF DROP TYPING @ 3 = IF FIND-TYPED ELSE GO-TYPED THEN EXIT THEN  DUP 1B = IF DROP ASKED EXIT THEN
   DUP 8 = OVER 7F = OR IF DROP TYPED-N @ 1- 0 MAX TYPED-N ! ELSE
     DUP 20 7F WITHIN TYPED-N @ FF < AND IF TYPED-ADDRESS TYPED-N @ + C! 1 TYPED-N +! ELSE DROP THEN THEN CHANGED-BAR ;
 : KEY-DOES  ( c -- )
   DUP C8 = OVER 6B = OR IF 0 -78 BY THEN           DUP D0 = OVER 6A = OR IF 0 78 BY THEN
   DUP C9 = OVER 62 = OR IF -1 BY-PAGE THEN         DUP D1 = OVER 20 = OR IF 1 BY-PAGE THEN
   DUP C7 = IF 0 VIEW-Y ! THEN                      DUP CF = IF LAST-Y VIEW-Y ! THEN
-  DUP 8 = OVER 7F = OR OVER CB = OR IF STEP-BACK THEN
+  DUP 8 = OVER 7F = OR OVER CB = OR IF STEP-BACK THEN  DUP CD = IF STEP-FORE THEN  DUP 6D = IF MENU THEN  DUP 66 = IF 3 ASK-FOR THEN
   DUP 67 = IF ASK THEN                             DUP 2B = IF 1 ZOOM-BY THEN  DUP 2D = IF -1 ZOOM-BY THEN
   DUP 1B = OVER 71 = OR OVER C4 = OR SWAP F = OR IF -1 LEAVING ! THEN ;
 : DO-KEY    ( c -- ) \ Escape is always ours
-  TYPING @ IF TYPED EXIT THEN  DUP 1B = 0= IF DUP 'KEYED @ EXECUTE IF DROP EXIT THEN THEN  KEY-DOES ;
+  TYPING @ IF TYPED EXIT THEN  DUP 1B = IF DRAWER @ IF DROP SHUT-DRAWER EXIT THEN  NOTICE @ 3 = IF DROP FIND-OFF EXIT THEN THEN
+  DUP 1B = 0= IF DUP 'KEYED @ EXECUTE IF DROP EXIT THEN THEN  KEY-DOES ;
 
 \ --- fingers ---
-CREATE BUTTON-CODES 8 C, 67 C, C9 C, D1 C, 1B C, ALIGN
+CREATE BUTTON-CODES 8 C, CD C, 67 C, 6D C, 1B C, ALIGN
 : TAP-KEYS  ( x y -- )
   FIELD-H - DUP 0< IF 2DROP EXIT THEN  KEY-H / 4 MIN DUP 4 < IF A * SWAP 6C / + KEYS-AT + C@ TYPED EXIT THEN
   DROP D8 /  DUP 0= IF 1B TYPED THEN  DUP 1 = IF SHIFTED @ 0= SHIFTED ! CHANGED-BAR THEN
   DUP 2 = IF 2E TYPED 63 TYPED 6F TYPED 6D TYPED THEN  DUP 3 = IF 8 TYPED THEN  4 = IF D TYPED THEN ;
 : TAP-BAR   ( x y -- ) \ y from its top
-  TYPING @ IF TAP-KEYS EXIT THEN
-  BAR-H BUTTONS-H - < IF DROP OPENING? @ 0< 0= IF 0 NOTICE! KEEP-IN THEN EXIT THEN  D8 / 4 MIN BUTTON-CODES + C@ KEY-DOES ;
+  TYPING @ IF TAP-KEYS EXIT THEN  DRAWER @ IF TAP-DRAWER EXIT THEN
+  BAR-H BUTTONS-H - < IF NOTICE @ 3 = IF FIND-TAP EXIT THEN  DROP OPENING? @ 0< 0= IF 0 NOTICE! KEEP-IN THEN EXIT THEN  D8 / 4 MIN BUTTON-CODES + C@ KEY-DOES ;
 CREATE AROUND                      \ a finger is wider than a letter: x y
   0 , 0 , 0 , -C , 0 , C , -C , 0 , C , 0 , 0 , -18 , 0 , 18 , -18 , 0 , 18 , 0 , -18 , -18 , 18 , -18 , -18 , 18 , 18 , 18 ,
 : LINK-NEAR ( x y -- node | 0 )
@@ -288,7 +425,7 @@ CREATE AROUND                      \ a finger is wider than a letter: x y
     LINK-AT-XY ?DUP IF R> DROP NIP NIP EXIT THEN NEXT 2DROP 0 ;
 : TAP       ( x y -- )
   DUP SEEN-H < 0= IF SEEN-H - TAP-BAR EXIT THEN
-  TYPING @ 1 = IF 2DROP ASKED EXIT THEN  2DUP 'TAPPED @ EXECUTE IF 2DROP EXIT THEN
+  TYPING @ DUP 1 = SWAP 3 = OR IF 2DROP ASKED EXIT THEN  DRAWER @ IF 2DROP SHUT-DRAWER EXIT THEN  2DUP 'TAPPED @ EXECUTE IF 2DROP EXIT THEN
   VIEW-Y @ + SWAP VIEW-X @ + SWAP LINK-NEAR ?DUP IF ['] FOLLOW WHEN-ALONE THEN ;
 VARIABLE HELD                      \ 0 nobody, 1 may be a tap, 2 takes the page along, 3 two fingers, 4 is done,
                                    \ 5 stopped a page that went on by itself: no tap, but it may take it along, 6 a script has it
@@ -352,7 +489,7 @@ CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
   VIEW-Y @ SEEN-H PICTURE-NEXT DUP 0= ALL-IN !  0= IF SIZES AGAIN? ! EXIT THEN
   ['] PICTURE-HERE 'LOADED !  ['] PICTURE-TASK S" picture" RUN-TASK 0= IF GET-MINE PICTURE-HERE THEN ;           \ 0: no room for another task
 : VIEW-TURN ( -- )
-  TICKS TURN-AT @ - LONGEST MAX!  'IDLE @ EXECUTE  FINGERS? GLIDE ?SHOW
+  TICKS TURN-AT @ - LONGEST MAX!  'IDLE @ EXECUTE  FINGERS? GLIDE ?HITS ?SHOW
   INKEY ?DUP IF DUP 1B = IF DROP ESCAPED-KEY THEN DO-KEY THEN  TICKS TURN-AT ! ;
 ' VIEW-TURN 'TURN !
 : AMID      ( -- ) \ where a task runs on top of us, see web-os/tasks.fth: our turn in its PAUSE
@@ -370,7 +507,7 @@ VARIABLE SINCE                     \ since when a change waits for a picture, se
   BEGIN VIEW-TURN ?LOADED 'DOM-TURN @ EXECUTE ?PICTURE ?WISH ?CHANGED  BEGIN PAUSE LOADING? 0= DUE? OR UNTIL  LEAVING @ UNTIL ;
 : FIRST-SIGHT ( -- ) OVER-NOW MADE LAY-NEW TARGET-Y ARRIVED ;
 : LOOKED-AT ( -- ) -1 ['] FIRST-SIGHT WITH-TURNS  VIEW-LOOP ;
-: LOOK-ON   ( -- ) 0 AS-LINES !  ['] LOOKED-AT CATCH  -1 AS-LINES !  0 'MEANWHILE !  NO-LOADER  'DOM-END @ EXECUTE  THROW ;
+: LOOK-ON   ( -- ) 0 AS-LINES !  ['] LOOKED-AT CATCH  -1 AS-LINES !  0 'MEANWHILE !  NO-LOADER  'DOM-END @ EXECUTE  KILL-TABS  0 DRAWER !  0 #HITS !  THROW ;
 : VIEWER    ( xt -- )
   DUP ['] SHOW-CANVAS = IF ['] RING-ANEW 'REDRAW ! THEN  'SHOW !  NO-PICTURES 0 ALL-IN !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED !  0 WISH ! 0 AGAIN? ! 0 IN-TURN ! TICKS TURN-AT ! 0 LONGEST !  USUAL ZOOM !  HAVE-PAGE  NOTE# @ IF 2 ELSE 0 THEN NOTICE!
   0 PAINT-END !  0 ARRIVED  -1 MORE !  ['] AMID 'MEANWHILE !  ['] LOOK-ON 'HANDS @ EXECUTE  VIEW-Y @ ZOOM @ / TOP-LINE ! ;
