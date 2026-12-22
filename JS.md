@@ -18,6 +18,7 @@ on after a script was compiled.
     jsmaps.fth  Map Set WeakMap WeakSet WeakRef FinalizationRegistry, Symbol.for
     jsproxy.fth Proxy, Reflect                  jsuni.fth   tables of Unicode for \p{..}
     jsregexp.fth RegExp: its own backtracking machine, steps counted against the time limit
+    jsuri.fth   encodeURI and the others, escape, EvalError, URIError
     js.fth      open, run, stop                 jsmods.fth  import, export, import(), import.meta
     This is also the order to load them, all in web/. Most of the library is made only when a script first names it.
 

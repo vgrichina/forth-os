@@ -86,12 +86,17 @@ methods(O, {
   fromEntries(list) { const o = {}; for (const e of list) { must(e, "Iterator value"); put(o, toKey(e[0]), 7, e[1]); } return o; },
   groupBy(list, f) { fn(f); const o = O.create(null); let i = 0; for (const x of list) { const k = toKey(f(x, i++)); (o[k] || (o[k] = [])).push(x); } return o; }
 });
+const lookup = (o, k, w) => { o = obj(o); for (; o !== null; o = proto(o)) { const d = O.getOwnPropertyDescriptor(o, k); if (d) return d[w]; } };
 methods(O.prototype, {
   hasOwnProperty(k) { k = toKey(k); return own(obj(this), k) !== undefined; },
   isPrototypeOf(o) { if (!isObj(o)) return false; const me = obj(this); while ((o = proto(o)) !== null) if (o === me) return true; return false; },
   propertyIsEnumerable(k) { k = toKey(k); const d = own(obj(this), k); return !!d && (d[0] & 2) !== 0; },
   toLocaleString() { return this.toString(); },
-  valueOf() { return obj(this); }
+  valueOf() { return obj(this); },
+  __defineGetter__(k, f) { fn(f); O.defineProperty(obj(this), k, { get: f, enumerable: true, configurable: true }); },
+  __defineSetter__(k, f) { fn(f); O.defineProperty(obj(this), k, { set: f, enumerable: true, configurable: true }); },
+  __lookupGetter__(k) { return lookup(this, k, "get"); },
+  __lookupSetter__(k) { return lookup(this, k, "set"); }
 });
 
 // where an error was made: line and column of the functions that ran, or of a SyntaxError itself
