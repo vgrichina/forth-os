@@ -4,6 +4,7 @@
 //                           colour in every pixel, which tells where it belongs, so any seam or slip shows
 //   tiles.js page           web-os/sys/gpu.fth in headless Chrome: WebGL's pixels against PAINT-TO's. Run web-os/build.sh first
 //   tiles.js view           a real page there, with the loop of view.fth, keys and fingers: WebGL against the canvas mode
+//                          TODO_ONLY=1 runs just the real GPU TODO interaction
 // Without arguments: js, arm and page; x86 takes minutes
 require('./ends');
 const { spawn, execFileSync } = require('child_process'), fs = require('fs');
@@ -186,12 +187,13 @@ async function page() {
 }
 
 // --- the whole browser, loaded from the disk as web-os/browser.fth does. BOTH is an xt for VIEWER: the tiles, and when they
-// are all there the same view by SHOW-CANVAS, at 8000000 for us, above the disk; cell 3F00000 counts these
+// are all there the same view by SHOW-CANVAS, at A800000 for us, above the JavaScript region and below the GL list;
+// cell 3F00000 counts these
 const STORY = '<!DOCTYPE html><title>Tiles</title><style>body{margin:8px;background:#fffbe8}h2{color:#a02020}.b{background:#d0e8ff;border:2px solid #2060a0;padding:6px}.top{position:fixed;top:0;left:0;right:0;height:26px;background:#345;color:#fff;z-index:9}.foot{position:fixed;bottom:12px;right:9px;border:3px solid #a03;padding:3px;color:#050}.b{position:sticky;top:26px}.c{overflow:hidden;height:30px;width:120px;position:relative}.c i{position:absolute;left:70px;top:10px;width:99px;height:99px;background:#7c4}</style><div class=top>What <a href="#p7">stays</a> here</div><div class=foot>See through</div><h1>Tiles and canvas</h1><div class=c>cut off <i></i></div><img src="/web/red.png" width=120 height=30><p>and <img src="/web/grn.png"> in a line' +
   Array.from({ length: 60 }, (_, i) => '<h2 id=p' + i + '>Part ' + i + '</h2><p>The same page in <b>two</b> <i>modes</i>: ' + 'words of many lengths, '.repeat(3 + i % 5) + '<a href="#p' + (i * 7 % 60) + '">a link</a>.</p>' + (i % 3 ? '' : '<div class=b>A box with <code>code</code>.</div><ul><li>one<li>two</ul>')).join('');
 const BOTH = `HEX
 VARIABLE FULL-ONES 0 FULL-ONES !
-: COPY-CANVAS 780 FOR R@ 1- DUP ROW-AT SWAP 10E0 * 8000000 + 10E0 POUR NEXT ;
+: COPY-CANVAS 780 FOR R@ 1- DUP ROW-AT SWAP 10E0 * A800000 + 10E0 POUR NEXT ;
 : BOTH ( -- ) 1 3F00038 !  SHOW-TILES MORE @ SCALE @ 10000 - OR IF EXIT THEN  'TO-GLASS @ ['] NOTHING 'TO-GLASS ! SHOW-CANVAS 'TO-GLASS ! COPY-CANVAS
   VIEW-Y @ 3F00024 !  ZOOM @ 3F00028 !  PAGE-H 3F0002C !  VIEW-X @ 3F00030 !  TILE-TIME @ 3F00034 !  1 FULL-ONES +!  FULL-ONES @ 3F00000 !  0 3F00038 ! ;
 : BOTH-ANEW ( y h -- ) 2DUP REPAINT RING-ANEW ;
@@ -205,13 +207,30 @@ VARIABLE SLOW   VARIABLE MOST-US
 S" /web/story.htm" OPEN-TYPED DROP
 DECIMAL 4711 .
 `;
+// The real disk's TODO page in the GPU view. Read its tree only between scripts and layouts.
+// The tap itself comes through the canvas's pointer handlers.
+const TODO = `HEX
+VARIABLE TODO-IDLE0
+CV 3F00058 !
+: TODO-COUNT ( -- n ) S" left" D-BY-ID D-FIRST D-TEXT@  2DUP S" 2 things to do" BYTES= IF 2DROP 2 EXIT THEN S" 1 thing to do" BYTES= NEGATE ;
+: TODO-PROBE ( -- )
+  TODO-IDLE0 @ EXECUTE  LOG# @ 3F00040 ! LOG 3F00054 !
+  AWAKE @ BUSY @ 0= AND D-BUSY? 0= AND D-CHANGED? 0= AND MORE @ 0= AND 0= IF EXIT THEN
+  TODO-COUNT 3F00044 !  S" list" D-BY-ID D-FIRST ?DUP IF
+    DUP S" class" D-ATTR@ IF S" done" BYTES= ELSE 0 THEN 3F00048 !
+    D-FIRST D-BOX IF 2 / ROT + SWAP 2 / ROT +  ZOOM @ * 40 / VIEW-X @ - 3F0004C !  ZOOM @ * 40 / VIEW-Y @ - 3F00050 ! ELSE 2DROP 2DROP THEN THEN ;
+: TODO-WITH ( xt -- ) S" /web/todo.htm" OPEN-TYPED DROP
+  'IDLE @ TODO-IDLE0 ! ['] TODO-PROBE 'IDLE !  CATCH TODO-IDLE0 @ 'IDLE ! THROW ;
+: TODO-MODE ( -- ) ['] BROWSE-GPU TODO-WITH ;
+: TODO-BOTH ( -- ) ['] BOTH-MODES TODO-WITH ;
+`;
 // web-os/build.sh into a directory of our own, with the browser on the disk whether it has it already or not
 function pageBuild() {
   const D = T + '/web', W = D + '/page', names = [...fs.readFileSync('web-os/browser.fth', 'latin1').matchAll(/^INCLUDE \/web\/(.*)/gm)].map(m => 'web/' + m[1]);
   fs.mkdirSync(D + '/tools', { recursive: true }); fs.writeFileSync(D + '/story.htm', STORY); { const { png } = require('./pictures.js'); fs.writeFileSync(D + '/red.png', png(200, 100, 200, 0, 0)); fs.writeFileSync(D + '/grn.png', png(80, 40, 0, 200, 0)); }
   // BOTH right after tiles.fth: the files after it have words of the same names (SCALE of jsmath.fth, NOTHING of jsval.fth)
   const [words, end] = BOTH.split(/(?=^S" \/web\/story)/m);
-  fs.writeFileSync(D + '/both.fth', fs.readFileSync('web-os/browser.fth', 'latin1').replace(/^S" .*BROWSE-ON$/m, '').replace(/^INCLUDE \/web\/tiles\.fth\n/m, m => m + words) + end);
+  fs.writeFileSync(D + '/both.fth', fs.readFileSync('web-os/browser.fth', 'latin1').replace(/^S" .*BROWSE-ON$/m, '').replace(/^INCLUDE \/web\/tiles\.fth\n/m, m => m + words) + TODO + end);
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
   b = b.replace(/^node tools\/ramfat/m, 'put web web/url.fth ' + names.filter(n => n !== 'web/url.fth').join(' ') + ' web/start.htm ' + D + '/red.png ' + D + '/grn.png ' + D + '/story.htm ' + D + '/both.fth\nnode tools/ramfat');
   fs.writeFileSync(D + '/build.sh', b); execFileSync('sh', [D + '/build.sh'], { stdio: ['ignore', 'ignore', 'inherit'] });
@@ -221,35 +240,71 @@ function pageBuild() {
 async function view() {
   const { browser } = require('./web.js'), server = spawn('node', [pageBuild(), '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
   const port = await new Promise(r => server.stdout.on('data', d => r(String(d).match(/:(\d+)\//)[1])));
-  try { await browser(port, async ({ open, see, keys, type, js, shot, send }) => {
-    await open(); await see('boots', '10Quit'); await keys('f10');
+  try { await browser(port, async ({ screen, keys, js, shot, send }) => {
+    // The navigation crosses renderer processes. The old execution context may disappear
+    // before its reply arrives, so wait for the guest's own ready marker.
+    let openingError;
+    send('Runtime.evaluate', { expression: 'location.assign(' + JSON.stringify(`http://localhost:${port}/`) + ')', returnByValue: true }, 30000).catch(e => { openingError = e; });
+    const ready = async (what, want, ms = 120000) => {
+      let last = '', error;
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
+        try { last = await screen(10000); if (last.includes(want)) { say(true, what); return; } }
+        catch (e) { error = e; }
+      }
+      throw Error(what + ': missing ' + want + '\n' + [last, openingError, error].filter(Boolean).join('\n'));
+    };
+    const forth = line => js('more(chars(' + JSON.stringify(line + '\r') + '))');
+    await ready('boots', '10Quit'); await keys('f10');
     await js('for (let i = 0; i < 16; i++) I[(0x3F00000 >> 2) + i] = 0');
-    await type('include /web/both.fth'); await see('loads the browser', '4711  ok'); await type('both-modes 4712 decimal .');
-    await js('new Promise(r => { const t = setInterval(() => { if (!picture) return; clearInterval(t); const p = picture; window.glass = new Uint8Array(1080 * 1920 * 4); picture = () => { const last = I[0x10B0A4 >> 2]; p(); if (I[0x10B0A4 >> 2] !== last) gl.readPixels(0, 0, 1080, 1920, gl.RGBA, gl.UNSIGNED_BYTE, glass); }; r(); }, 1); setTimeout(r, 5000); })');
-    const state = () => js('[0, 9, 10, 11, 12].map(i => I[(0x3F00000 >> 2) + i])');
-    const check = async (name, good = () => true) => {
-      await sleep(150); for (let last = -1, same = 0, end = Date.now() + 20000; same < 20 && Date.now() < end; await sleep(20)) { const n = (await state())[0]; same = n && n === last && !await js('I[0x3F00038 >> 2]') ? same + 1 : 0; last = n; }
-      const [n, y, zoom, high, x] = await state();
-      const [wrong, most, ink, green] = await js('(() => { let wrong = 0, most = 0, ink = 0, green = 0, near = 0; for (let i = 0; i < 1080 * 1920; i++) { const a = 0x8000000 + i * 4, b = ((1919 - (i / 1080 | 0)) * 1080 + i % 1080) * 4; let d = 0; for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(U[a + k] - glass[b + k])); if (d > 1) wrong++; else if (d) near++; if (d > most) most = d; if (U[a] < 128) ink++; if (U[a] === 0 && U[a + 1] === 200 && !U[a + 2]) green++; } return [near > 1500 ? near : wrong, most, ink, green]; /* half transparent letters: WebGL may round the other way */ })()');
-      say(n > 0 && !wrong && ink > 5000 && good(y, zoom, high, x), 'view:', name + ', at', x, y, 'of', high, 'zoom', zoom + ':', wrong, 'pixels differ, by', most, 'at most;', ink, 'dark', green, 'green'); return green; };
+    await forth('include /web/both.fth'); await ready('loads the browser', '4711  ok');
     // fingers on the picture: places one after the other, then none
     const fingers = async (...steps) => { const r = await js('(r => [r.left, r.top, r.width, r.height])(face.getBoundingClientRect())');
       for (const [i, p] of [...steps, []].entries()) { const touchPoints = []; for (let k = 0; k < p.length; k += 2) touchPoints.push({ x: r[0] + p[k] * r[2] / 1080, y: r[1] + p[k + 1] * r[3] / 1920, id: k });
-        await send('Input.dispatchTouchEvent', { type: !i ? 'touchStart' : p.length ? 'touchMove' : 'touchEnd', touchPoints }); await sleep(16); } };
-    say(await check('the start, with the bar', y => y === 0) > 20000, 'view: with its pictures'); await shot('view');
-    let was = 0; await keys('down down'); await check('arrow down twice', y => y === 0xF0);
-    await keys('space'); await check('a page down by Space', y => y > 1500); was = (await state())[1];
-    await fingers([756, 1850]); await fingers([540, 1852]); await check('and by Down in the menu', y => y > was + 1500);
-    await keys('end'); await check('the end', (y, z, h) => y > h - 1920); was = (await state())[1];
-    await fingers([500, 600], [500, 700], [500, 900], [500, 1000]); await check('pushed up by a finger, gliding on', y => y < was - 350);
-    await keys('home'); await check('back to the start', y => y === 0);
-    await fingers([400, 500, 600, 900], [350, 400, 650, 1000], [300, 300, 700, 1100]); await check('two fingers apart: larger', (y, z) => z > 3); await shot('view-zoom');
-    await keys('g'); await check('the keyboard'); await shot('view-keys'); await keys('esc'); await check('the keyboard is gone');
+        await send('Input.dispatchTouchEvent', { type: !i ? 'touchStart' : p.length ? 'touchMove' : 'touchEnd', touchPoints });
+        if (!i) {
+          // The guest samples the start of a drag. Do not move until it has seen the down event.
+          let seen = false;
+          for (const end = Date.now() + 10000; Date.now() < end; await sleep(8)) if (await js('(a => I[a + 4] > 0 && I[a + 5])(I[0x3F00058 >> 2] >> 2)', 10000)) { seen = true; break; }
+          if (!seen) throw Error('guest did not see touch start');
+        }
+        await sleep(16); } };
+    if (!process.env.TODO_ONLY) {
+      await forth('both-modes 4712 decimal .');
+      await js('new Promise(r => { const t = setInterval(() => { if (!picture) return; clearInterval(t); const p = picture; window.glass = new Uint8Array(1080 * 1920 * 4); picture = () => { const last = I[0x10B0A4 >> 2]; p(); if (I[0x10B0A4 >> 2] !== last) gl.readPixels(0, 0, 1080, 1920, gl.RGBA, gl.UNSIGNED_BYTE, glass); }; r(); }, 1); setTimeout(r, 5000); })');
+      const state = () => js('[0, 9, 10, 11, 12].map(i => I[(0x3F00000 >> 2) + i])');
+      const check = async (name, good = () => true) => {
+        await sleep(150); for (let last = -1, same = 0, end = Date.now() + 20000; same < 20 && Date.now() < end; await sleep(20)) { const n = (await state())[0]; same = n && n === last && !await js('I[0x3F00038 >> 2]') ? same + 1 : 0; last = n; }
+        const [n, y, zoom, high, x] = await state();
+        const [wrong, most, ink, green] = await js('(() => { let wrong = 0, most = 0, ink = 0, green = 0, near = 0; for (let i = 0; i < 1080 * 1920; i++) { const a = 0xA800000 + i * 4, b = ((1919 - (i / 1080 | 0)) * 1080 + i % 1080) * 4; let d = 0; for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(U[a + k] - glass[b + k])); if (d > 1) wrong++; else if (d) near++; if (d > most) most = d; if (U[a] < 128) ink++; if (U[a] === 0 && U[a + 1] === 200 && !U[a + 2]) green++; } return [near > 1500 ? near : wrong, most, ink, green]; /* half transparent letters: WebGL may round the other way */ })()');
+        say(n > 0 && !wrong && ink > 5000 && good(y, zoom, high, x), 'view:', name + ', at', x, y, 'of', high, 'zoom', zoom + ':', wrong, 'pixels differ, by', most, 'at most;', ink, 'dark', green, 'green'); return green; };
+      say(await check('the start, with the bar', y => y === 0) > 20000, 'view: with its pictures'); await shot('view');
+      let was = 0; await keys('down down'); await check('arrow down twice', y => y === 0xF0);
+      await keys('space'); await check('a page down by Space', y => y > 1500); was = (await state())[1];
+      await fingers([756, 1850]); await fingers([540, 1852]); await check('and by Down in the menu', y => y > was + 1500);
+      await keys('end'); await check('the end', (y, z, h) => y > h - 1920); was = (await state())[1];
+      await fingers([500, 600], [500, 700], [500, 900], [500, 1000]); await check('pushed up by a finger, gliding on', y => y < was - 350);
+      await keys('home'); await check('back to the start', y => y === 0);
+      await fingers([400, 500, 600, 900], [350, 400, 650, 1000], [300, 300, 700, 1100]); await check('two fingers apart: larger', (y, z) => z > 3); await shot('view-zoom');
+      await keys('g'); await check('the keyboard'); await shot('view-keys'); await keys('esc'); await check('the keyboard is gone');
 
-    await keys('q'); await see('ends', '4712  ok');
-    await type('browse-gpu 4713 decimal .'); await sleep(1500); await shot('view-gpu'); say(await js('face !== canvas && !!gl.readPixels'), 'view: BROWSE-GPU itself is on the glass'); say(await js('!turned'), 'view: and upright'); await keys('q'); await see('and ends', '4713  ok');
-    await type('speed 4714 decimal .'); for (const end = Date.now() + 15000; Date.now() < end && !await js('I[0x3F00008 >> 2]'); await sleep(100)); await see('scrolls', '4714  ok'); const [us, holes, most] = await js('[2, 3, 4].map(i => I[(0x3F00000 >> 2) + i])');
-    say(us > 0 && us < 12e6, 'view: scrolls', (300e6 / us).toFixed(1), 'pictures a second of a real page;', holes, 'places without a tile; the slowest tile', most, 'us'); }); }
+      await keys('q'); await ready('ends', '4712  ok');
+      await forth('browse-gpu 4713 decimal .'); await sleep(1500); await shot('view-gpu'); say(await js('face !== canvas && !!gl.readPixels'), 'view: BROWSE-GPU itself is on the glass'); say(await js('!turned'), 'view: and upright'); await keys('q'); await ready('and ends', '4713  ok');
+      await forth('speed 4714 decimal .'); for (const end = Date.now() + 15000; Date.now() < end && !await js('I[0x3F00008 >> 2]'); await sleep(100)); await ready('scrolls', '4714  ok'); const [us, holes, most] = await js('[2, 3, 4].map(i => I[(0x3F00000 >> 2) + i])');
+      say(us > 0 && us < 12e6, 'view: scrolls', (300e6 / us).toFixed(1), 'pictures a second of a real page;', holes, 'places without a tile; the slowest tile', most, 'us');
+    }
+    // fill returns the whole shared-memory view, which Chrome cannot serialize by value.
+    await js('void I.fill(0, 0x3F00040 >> 2, 0x3F00058 >> 2)'); await forth((process.env.TODO_ONLY ? 'todo-mode' : 'todo-both') + ' 4715 decimal .');
+    const todoState = () => js('Array.from(I.subarray(0x3F00040 >> 2, 0x3F00058 >> 2))');
+    const todoLog = () => js('(() => { const n = I[0x3F00040 >> 2], a = I[0x3F00054 >> 2]; return new TextDecoder().decode(U.slice(a, a + Math.min(n, 4096))); })()');
+    let todo;
+    const awaitTodo = async f => { for (const end = Date.now() + 90000; Date.now() < end; await sleep(100)) { todo = await todoState(); if (todo[0]) return false; if (f(todo)) return true; } return false; };
+    const initial = await awaitTodo(([log, left, done, x, y]) => !log && left === 2 && !done && x > 0 && y > 0) && await js('face !== canvas && !!gl?.readPixels');
+    say(initial, 'view: TODO list in GPU mode', todo, await todoLog()); await shot('view-todo');
+    if (initial) {
+      await fingers([todo[3], todo[4]]);
+      say(await awaitTodo(([log, left, done]) => !log && left === 1 && done === -1), 'view: tick a TODO box', todo, await todoLog()); await shot('view-todo-done');
+    }
+    await keys('q'); await ready('TODO ends', '4715  ok'); }); }
   finally { server.kill(); }
 }
 

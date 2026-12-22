@@ -2,7 +2,7 @@
 \ A module is read once for its list of imports and exports (jsparse.fth: ROW), then linked: each exported or imported variable
 \ is a cell among the constants, which the code reads directly, and the importer's code reads the exporter's cell: live bindings.
 \ Its body is an async generator: made, it has its functions; next() runs it. The host loads the texts:
-\   'JS-RESOLVE ( spec base -- url )  values; base is undefined for a classic script. Undefined: ./ ../ / against the base
+\   'JS-RESOLVE ( spec base -- url )  values; base is undefined for a classic script. Null: blocked; undefined: ./ ../ / against the base
 \   'JS-FETCH ( url n -- )  starts loading; later the host says  n JS-LOADED ( a u n -- )  or  JS-NOT-LOADED ( a u n -- ) why
 \   JS-MODULE ( a u url-a url-u -- f ) runs a module's text, JS-IMPORT ( url-a url-u -- f ) the module there: -> a promise
 HEX
@@ -41,7 +41,7 @@ const join = (spec, base) => { // ./ ../ / against the base
   const out = [], parts = path.split("/"); for (let i = 0; i < parts.length; i++) { const p = parts[i];
     if (p === "..") { if (out.length > 1) out.pop(); if (i === parts.length - 1) out.push(""); } else if (p === ".") { if (i === parts.length - 1) out.push(""); } else out.push(p); }
   return head + out.join("/"); };
-const resolve = (spec, base) => { const r = $.hostResolve(spec, base); return r === undefined ? join(spec, base) : `${r}`; };
+const resolve = (spec, base) => { const r = $.hostResolve(spec, base); if (r === null) throw new TypeError("Blocked module specifier "+spec); return r === undefined ? join(spec, base) : `${r}`; };
 const fail = (m, e) => { m.state = -1; m.error = e; m.bad(e); };
 const record = url => { const m = { url, fn: undefined, names: undefined, rows: undefined, deps: undefined, state: 0, ready: undefined, ok: undefined, bad: undefined,
     p: undefined, gen: undefined, cells: undefined, local: undefined, ind: undefined, stars: undefined, nsCell: 0, ns: false, meta: undefined, error: undefined, m1: 0, m2: 0, m3: 0 };

@@ -1,6 +1,6 @@
 // bootvm for JavaScript: Forth VM for Node and for web pages. No drivers.
 // This file is the source, there is nothing to build. The same image as for the other
-// CPUs, in 256 MB of shared memory at offset 0, and only what is used costs any:
+// CPUs, in 256 MB of shared memory at offset 0, plus 1 MB for the main return stack:
 //   node vm/js.js build/js.img [disk]
 //   <script src="js.js" data-image="js.img">
 //
@@ -16,7 +16,8 @@
 function vm(mem, tell, core) {      // tell(js): the main thread runs it. core: see below
   const M = new Int32Array(mem), B = new Uint8Array(mem);                     // cells and bytes
   const D = new DataView(mem);      // for @ and !: any address, and one outside is an error
-  let t = 0, [job, s, r] = core || [0, 0xF0000, 0x100000], ip;      // top of stack, rest, return stack, IP
+  let t = 0, [job, s, r] = core || [0, 0xF0000, 0x10100000], ip;      // top of stack, rest, return stack, IP
+  const rTop = r, sTop = s, sFloor = job ? s - 0x1000 : 0xE1000, rFloor = job ? r - 0x1000 : 0x10010000;
   const at = a => D.getInt32(a, true), put = (a, n) => D.setInt32(a, n, true);
   const push = n => { put(s -= 4, t); t = n | 0; };
   const pop = () => { const n = t; t = at(s); s += 4; return n; };
@@ -41,7 +42,7 @@ function vm(mem, tell, core) {      // tell(js): the main thread runs it. core: 
   // Who moves r up throws UNWIND, so that the calls of run() that are over end
   // If JavaScript's own stack is full, that happens only 50 calls of run() further out
   const UNWIND = {};
-  let fault = 0, error, depth = 0;
+  let fault = 0, error, depth = 0, handlingFault = false, unwindingFault = false, faultSteps = 0;
 
   const BELL = job ? 0x10B0FC >> 2 : 0;       // where an interrupt is left; a core gets none
 
@@ -53,6 +54,15 @@ function vm(mem, tell, core) {      // tell(js): the main thread runs it. core: 
     ip = 0;
     for (;;) try {
       for (;;) {
+        // The fault handler has independent stacks below the main return stack.
+        if (handlingFault) {
+          if (unwindingFault && s <= sTop) {
+            if (s < sFloor) throw Error("Invalid data stack during unwind");
+            handlingFault = unwindingFault = false;
+          } else if (++faultSteps > 100000) throw Error("Fault handler did not unwind");
+        }
+        const emergency = handlingFault && !job;
+        if (r < (emergency ? 0x10008000 : rFloor) || r > rTop || s < (emergency ? 0x10000000 : sFloor)) throw RangeError('Stack overflow');
         switch (x) {
           case 0: ip = M[r >> 2]; r += 4; break;                              // EXIT
           case 1: M[(s -= 4) >> 2] = t; t = M[ip >> 2]; ip += 4; break;       // LIT
@@ -79,7 +89,6 @@ function vm(mem, tell, core) {      // tell(js): the main thread runs it. core: 
           case 23: D.setUint8(t, M[s >> 2]); t = M[s + 4 >> 2]; s += 8; break;          // C!
           default:
             if (M[x >> 2] === 5) word(x).f();                                 // NATIVE
-            else if (r < 0xF1000 || s < 0xE1000) throw RangeError('Stack overflow');
             else { M[(r -= 4) >> 2] = ip; ip = x; }                           // a word
         }
         if (!ip) { ip = back; depth--; return; }
@@ -87,10 +96,15 @@ function vm(mem, tell, core) {      // tell(js): the main thread runs it. core: 
         else { x = M[ip >> 2]; ip += 4; }
       }
     } catch (e) {
-      if (e === UNWIND ? r >= base : !fault || depth > 50 && /call stack/.test(e)) { depth--; throw e; }
-      if (e === UNWIND) { x = M[ip >> 2]; ip += 4; continue; }
-      error = e; x = fault;
-      if (r < 0xF1000 || s < 0xE1000) { s = 0xE8000; r = 0xF8000; }           // spare stacks
+      if (e === UNWIND) {
+        if (r < rFloor || r > rTop) { depth--; throw Error("Invalid return stack during unwind"); }
+        if (r >= base) { depth--; throw e; }
+        unwindingFault = handlingFault; x = M[ip >> 2]; ip += 4; continue;
+      }
+      // Preserve the CATCH frames on the stacks. A fault in the fault handler is fatal.
+      if (!fault || handlingFault || depth > 50 && /call stack/.test(e)) { depth--; throw e; }
+      error = e; handlingFault = true; unwindingFault = false; faultSteps = 0; x = fault;
+      if (!job) { s = 0x10008000; r = 0x10010000; t = 0; }
     }
   };
 
@@ -99,14 +113,14 @@ function vm(mem, tell, core) {      // tell(js): the main thread runs it. core: 
 
   // The header, as on the other CPUs
   if (at(0) !== 0x48545246) throw Error('no FRTH image');
-  put(0, 0); put(24, 3); put(28, B.length / 1024 - 1024);               // ARCH, RAM-KB
+  put(0, 0); put(24, 3); put(28, 255 * 1024);               // ARCH, RAM-KB
   run(at(4));
 }
 
 // The two threads
 {
   const start = (image, worker) => {
-    const mem = new SharedArrayBuffer(256 << 20);
+    const mem = new SharedArrayBuffer(257 << 20);
     new Uint8Array(mem).set(image);
     return worker(mem);
   };

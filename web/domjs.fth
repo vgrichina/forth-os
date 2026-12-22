@@ -646,30 +646,34 @@ O.assign(performance, { timeOrigin: Date.now() - began, navigation: { type: 0 },
 const fresh = new Set(), waiting = [];                                   // made by a script and not run yet; those still to run
 let running = null, state = "loading", told2 = false, pending = 0;
 const isJs = n => { let t = $.attr(n, "type"); if (t === null) { t = $.attr(n, "language"); t = t ? "text/" + t : ""; } t = low(t).trim(); return !t || ["text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript", "text/jscript"].includes(t) || t.startsWith("text/javascript1."); };
-const runScript = (n, s) => { const was = running; running = n; try { $.eval(s, n); } catch (e) { report(e); } finally { running = was; } };
-const loadThen = (n, f) => { pending++; const own = absolute($.attr(n, "src")) || ""; if (own.startsWith("data:") || own.startsWith("blob:")) { const r = inline(own); soon(() => { pending--; f(r ? { ...r, ok: true, text: () => $.utf8(r.body) } : { ok: false, url: own }); step(); }); return; } ask("GET", absolute($.attr(n, "src")) || "", "", "", 2); answers.set(asked, r => { pending--; f(r); step(); }); };
-const outcome = (n, r) => { if (r.ok) { runScript(n, r.text()); fire(n, "load"); } else { $.log(2, "A script did not come: " + r.url); fire(n, "error"); } };
+// The test host may observe script lifecycle and queue sizes, without inspecting script text.
+const scriptTrace = $.scriptTrace && ((what, n) => $.scriptTrace(what, n ? $.attr(n, "src") === null ? 0 : 1 : -1, waiting.length, deferred.length, pending));
+const runScript = (n, s) => { const was = running; running = n; scriptTrace?.("begin", n); try { $.eval(s, n); scriptTrace?.("returned", n); } catch (e) { scriptTrace?.("exception", n); report(e); } finally { running = was; } };
+const loadThen = (n, f) => { pending++; scriptTrace?.("fetch", n); const own = absolute($.attr(n, "src")) || ""; if (own.startsWith("data:") || own.startsWith("blob:")) { const r = inline(own); soon(() => { pending--; f(r ? { ...r, ok: true, text: () => $.utf8(r.body) } : { ok: false, url: own }); step(); }); return; } ask("GET", absolute($.attr(n, "src")) || "", "", "", 2); answers.set(asked, r => { pending--; f(r); step(); }); };
+const outcome = (n, r) => { if (r.ok) { runScript(n, r.text()); fire(n, "load"); } else { scriptTrace?.("missing", n); $.log(2, "A script did not come: " + r.url); fire(n, "error"); } };
 const isMod = n => !!$.module && low($.attr(n, "type") || "").trim() === "module";       // modules of jsmods.fth, through domapi.fth
-const ready = n => { if (n[RAN] || !(isJs(n) || isMod(n)) || n.localName !== "script") return false; if ($.module && !isMod(n) && $.attr(n, "nomodule") !== null) return false; if ($.attr(n, "src") === null && !n.textContent) return false; set(n, RAN, true); return true; };
-let inlineMods = 0;
-const runModule = (n, then) => { // its imports come first; it is over when the whole graph has run. An inline one has the page's address, and a mark of its own
-  const src = $.attr(n, "src") !== null; pending++; let p; try { p = $.module(src ? undefined : n.textContent, src ? absolute($.attr(n, "src")) || "" : G.location.href.split("#")[0] + "#module" + ++inlineMods); } catch (e) { p = Promise.reject(e); }
-  Promise.resolve(p).then(() => { if (src) fire(n, "load"); }, e => { report(e); if (src) fire(n, "error"); }).finally(() => { pending--; then?.(); step(); }); };
-const runFresh = () => { for (const n of [...fresh]) if (n.isConnected && ready(n)) { fresh.delete(n); if (isMod(n)) runModule(n); else if ($.attr(n, "src") === null) runScript(n, n.textContent); else if (n.async) loadThen(n, r => outcome(n, r)); else { inOrder.push({ n, r: null }); const mine = inOrder[inOrder.length - 1]; loadThen(n, r => { mine.r = r; while (inOrder.length && inOrder[0].r) { const x = inOrder.shift(); outcome(x.n, x.r); } }); } } };
+const isMap = n => !!$.importMap && low($.attr(n, "type") || "").trim() === "importmap";
+const runMap = n => { if ($.attr(n, "src") !== null) return fire(n, "error"); try { $.importMap(n.textContent); } catch (e) { report(e); } };
+const ready = n => { if (n[RAN] || !(isJs(n) || isMod(n) || isMap(n)) || n.localName !== "script") return false; if ($.module && !isMod(n) && !isMap(n) && $.attr(n, "nomodule") !== null) return false; if ($.attr(n, "src") === null && !n.textContent && !isMap(n)) return false; set(n, RAN, true); return true; };
+const runModule = (n, then) => { // its imports come first; it is over when the whole graph has run. An inline one has the document base URL and its own record
+  const src = $.attr(n, "src") !== null; pending++; scriptTrace?.("module-begin", n); let p; try { p = $.module(src ? undefined : n.textContent, src ? absolute($.attr(n, "src")) || "" : doc.baseURI); } catch (e) { p = Promise.reject(e); }
+  Promise.resolve(p).then(() => { scriptTrace?.("module-returned", n); if (src) fire(n, "load"); }, e => { scriptTrace?.("module-exception", n); report(e); if (src) fire(n, "error"); }).finally(() => { pending--; then?.(); step(); }); };
+const runFresh = () => { for (const n of [...fresh]) if (n.isConnected && ready(n)) { fresh.delete(n); if (isMap(n)) runMap(n); else if (isMod(n)) runModule(n); else if ($.attr(n, "src") === null) runScript(n, n.textContent); else if (n.async) loadThen(n, r => outcome(n, r)); else { inOrder.push({ n, r: null }); const mine = inOrder[inOrder.length - 1]; loadThen(n, r => { mine.r = r; while (inOrder.length && inOrder[0].r) { const x = inOrder.shift(); outcome(x.n, x.r); } }); } } };
 const inOrder = [];
 const deferred = [];
 const start = () => { // all scripts that came with the page; those with nomodule too if there are no modules. A module waits as one with defer, unless async
   for (const n of found(doc, "script", true)) { if (!ready(n)) continue; const src = $.attr(n, "src") !== null, item = { n, src, r: null };
+    if (isMap(n)) { runMap(n); continue; }
     if (isMod(n)) { if ($.attr(n, "async") !== null) runModule(n); else deferred.push({ n, mod: 1 }); continue; }
     if (src) { const own = $.attr(n, "async") !== null; if (own) { loadThen(n, r => outcome(n, r)); continue; } loadThen(n, r => { item.r = r; }); } (src && $.attr(n, "defer") !== null ? deferred : waiting).push(item); }
-  step(); };
+  scriptTrace?.("queued"); step(); };
 const step = () => $.step();                                             // dom.fth calls next soon
 const next = () => { // runs one; each is a turn of its own, so that the page stays alive between them
   if (waiting.length && waiting[0].mod) { const w = waiting[0]; if (w.mod === 1) { w.mod = 2; runModule(w.n, () => { w.mod = 3; }); } if (w.mod !== 3) return; waiting.shift(); return step(); }
-  if (waiting.length) { const w = waiting[0]; if (w.src && !w.r) return; waiting.shift(); w.src ? outcome(w.n, w.r) : runScript(w.n, w.n.textContent); return step(); }
-  if (state === "loading") { state = "interactive"; fire(doc, "readystatechange"); waiting.push(...deferred.splice(0)); return step(); }
-  if (!told2) { told2 = true; touched(); fire(doc, "DOMContentLoaded", "Event", { bubbles: true }); return step(); }
-  if (state === "interactive" && !pending && !pictures) { state = "complete"; fire(doc, "readystatechange"); fire(G, "load", "Event", {}, doc); fire(G, "pageshow", "PageTransitionEvent"); if (location.hash) $.aim(location.hash.slice(1)); } };
+  if (waiting.length) { const w = waiting[0]; if (isMap(w.n)) { waiting.shift(); runMap(w.n); return step(); } if (w.src && !w.r) return; waiting.shift(); w.src ? outcome(w.n, w.r) : runScript(w.n, w.n.textContent); return step(); }
+  if (state === "loading") { state = "interactive"; scriptTrace?.("interactive"); fire(doc, "readystatechange"); waiting.push(...deferred.splice(0)); return step(); }
+  if (!told2) { told2 = true; scriptTrace?.("dom-content-loaded"); touched(); fire(doc, "DOMContentLoaded", "Event", { bubbles: true }); return step(); }
+  if (state === "interactive" && !pending && !pictures) { state = "complete"; fire(doc, "readystatechange"); fire(G, "load", "Event", {}, doc); fire(G, "pageshow", "PageTransitionEvent"); if (location.hash) $.aim(location.hash.slice(1)); scriptTrace?.("complete"); } };
 let pictures = 0;                                                        // that a script asked for with new Image or src=
 const loadAttr = (n, name) => { if ((name === "width" || name === "height") && n.localName === "canvas") { for (const k in contexts) contexts[k](1, n); return; } if (name === "src" && n instanceof G.HTMLImageElement) { set(n, RAN, 1); const url = absolute($.attr(n, "src")); pictures++; ask("GET", url || "", "", "", 3); answers.set(asked, r => { pictures--; if (url !== absolute($.attr(n, "src"))) return step(); set(n, RAN, r.w ? { w: r.w, h: r.h } : 0); if (r.w && !n.isConnected) $.keepPicture?.(n); fire(n, r.w ? "load" : "error"); step(); }); } else if (name === "src" && fresh.has(n) && n.isConnected) runFresh(); };
 
@@ -686,7 +690,7 @@ const customElements = { define(name, C, o) { const key = o && o.extends ? o.ext
   get(name) { return customs.get(name); }, whenDefined(name) { if (customs.has(name)) return Promise.resolve(customs.get(name)); if (!hopes.has(name)) { const h = {}; h.p = new Promise(ok => { h.ok = ok; }); hopes.set(name, h); } return hopes.get(name).p; }, upgrade: upgradeAll };
 for (const k of HTMLS) { const p = P(k), made = { [k]: function () { if (!new.target || new.target === made) throw new TypeError("Illegal constructor"); if (!new.target["\x01name"]) throw new TypeError("Illegal constructor"); const n = raising || $.make(new.target["\x01name"], 0); raising = null; if (n["\x01own"] === undefined) set(n, "\x01own", new.target); return O.setPrototypeOf(n, new.target.prototype); } }[k];
   O.setPrototypeOf(made, k === "HTMLElement" ? G.Element : G.HTMLElement); O.defineProperty(made, "prototype", { value: p, writable: false }); set(p, "constructor", made); set(G, k, made); }
-G.HTMLScriptElement.supports = t => t === "classic" || t === "module" && !!$.module;
+G.HTMLScriptElement.supports = t => t === "classic" || t === "module" && !!$.module || t === "importmap" && !!$.importMap;
 const maker = (Kind, f) => { const C = { [Kind]: function (...a) { return f(...a); } }[Kind]; return C; };
 set(G, "Text", O.assign(function Text(s = "") { return textNode(s); }, {})); G.Text.prototype = O.getPrototypeOf($.text("")); set(G, "Comment", function Comment(s = "") { return $.comment(String(s)); }); G.Comment.prototype = O.getPrototypeOf($.comment("")); set(G, "DocumentFragment", function DocumentFragment() { return $.fragment(); }); G.DocumentFragment.prototype = O.getPrototypeOf($.fragment());
 set(G, "Image", function Image(w, h) { const n = make("img"); if (w !== undefined) n.width = w; if (h !== undefined) n.height = h; return n; }); G.Image.prototype = P("HTMLImageElement"); set(G, "Option", function Option(t, v, d, s) { const n = make("option"); if (t !== undefined) n.text = t; if (v !== undefined) n.value = v; if (s) n.selected = true; return n; }); G.Option.prototype = P("HTMLOptionElement"); set(G, "Audio", function Audio(src) { const n = make("audio"); if (src) n.src = src; return n; }); G.Audio.prototype = P("HTMLAudioElement");
@@ -717,7 +721,7 @@ gets(P("Document"), {
   get hidden() { return false; }, get visibilityState() { return "visible"; }, get scrollingElement() { return this.documentElement; }, get fullscreenElement() { return null; }, get pointerLockElement() { return null; }, get styleSheets() { return found(this, "style", true).map(n => n.sheet); }, get adoptedStyleSheets() { return this[STYLE] || []; }, set adoptedStyleSheets(l) { set(this, STYLE, l); }, get implementation() { return new DOMImplementation(); }, get fonts() { const f = new EventTarget(); return O.assign(f, { ready: Promise.resolve(f), status: "loaded", load: () => Promise.resolve([]), check: () => true, add() {} }); },
   get forms() { return live(() => found(this, "form", true)); }, get images() { return live(() => found(this, "img", true)); }, get links() { return live(() => found(this, "a[href]", true)); }, get scripts() { return live(() => found(this, "script", true)); }, get all() { return live(() => found(this, "*", true)); }, get embeds() { return []; }, get anchors() { return live(() => found(this, "a[name]", true)); },
   write(...a) { const s = a.join(""); if (state !== "loading" || !running) return void $.log(1, "document.write after the page has come is ignored"); const n = inside(this.body || this.documentElement, s), scripts = found(n, "script", true), p = running.parentNode; for (const x of scripts) if (!ready(x)) scripts.splice(scripts.indexOf(x), 1); let at = running[CONTENT] || running; const list = kids(n); if (p) for (const c of list) { put(p, c, at.nextSibling); at = c; } set(running, CONTENT, at);
-    waiting.unshift(...scripts.map(x => { const item = { n: x, src: $.attr(x, "src") !== null, r: null }; if (item.src) loadThen(x, r => { item.r = r; }); return item; })); }, writeln(...a) { this.write(...a, "\n"); }, open() { return this; }, close() {} });
+    waiting.unshift(...scripts.map(x => { const item = { n: x, src: $.attr(x, "src") !== null, r: null }; if (item.src && !isMap(x)) loadThen(x, r => { item.r = r; }); return item; })); }, writeln(...a) { this.write(...a, "\n"); }, open() { return this; }, close() {} });
 
 // --- addresses ---
 let here = $.address();
@@ -876,7 +880,7 @@ return (what, a, b, c, d, e, f) => { depth = 1; try {
     case 9: fire(doc, "scroll", "Event", { bubbles: true }); return look();
     case 10: { const ok = fire(G, "beforeunload", "Event", { cancelable: true }); fire(G, "pagehide", "PageTransitionEvent"); fire(G, "unload"); return ok ? 0 : 1; }
     case 14: contexts[a] = b; return;
-    case 15: nested = 0; nowEvent = undefined; wake(); if (state !== "complete") step(); return;  // a script was stopped
+    case 15: scriptTrace?.("stopped"); nested = 0; nowEvent = undefined; wake(); if (state !== "complete") step(); return;  // a script was stopped
     case 13: if (spot > 0) { move(-1); return 1; } return 0;             // the button Back
     case 12: return forsaken(a, b);
   } } finally { depth = 0; } };

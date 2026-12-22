@@ -1,7 +1,7 @@
 \ lang.fth: arithmetic, strings and exceptions, on top of the CPU's words.
 
 F0000  CONSTANT S0
-100000 CONSTANT R0
+ARCH @ 3 = 10000000 AND 100000 + CONSTANT R0   \ JS VM: its main return stack is above ordinary RAM
 
 \ --- arithmetic ---
 : >       SWAP < ;

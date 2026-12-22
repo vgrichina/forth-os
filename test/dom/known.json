@@ -60,20 +60,13 @@
  "apis": [
   "2"
  ],
- "forawait": [
-  "also: CPU fault: RangeError: Stack overflow js",
-  "0 js",
-  "tree js"
- ],
  "bomb": [
   "3"
  ],
  "modules": [
-  "also: CPU fault: RangeError: Stack overflow js",
   "0 js",
   "1 js",
   "2 js",
-  "3 js",
-  "tree js"
+  "3 js"
  ]
 }

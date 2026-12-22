@@ -29,6 +29,7 @@ const run = (img, text, ...options) => new Promise(done => {
 
 // What only this platform has: errors of JavaScript, stacks that run away, REPLACE under stitched callers
 const OWN = `HEX NATIVE-OFF
+: DEEP-ROOM DUP IF 1- RECURSE ELSE DROP RP@ THEN ; RP@ 4000 DEEP-ROOM - 10000 U< 0= ." deep room " . CR
 : DEEP1 1 >R RECURSE R> DROP ; ' DEEP1 CATCH . : DEEP2 1 RECURSE DROP ; ' DEEP2 CATCH .
 NATIVE-ON : DEEP3 1 RECURSE DROP ; ' DEEP3 CATCH .
 : LONG1 BEGIN 1- DUP 0= UNTIL ; : OLD 3 LONG1 1+ ['] LONG1 DROP ['] LONG1 DROP ['] LONG1 DROP ['] LONG1 DROP
@@ -57,6 +58,7 @@ NATIVE-OFF .( ${on === 'ON' ? 'stitched' : 'threaded'} us: ADD-LOOP BENCH SIEVE 
   const want = ['70 words, 0 bad\n', 'CPU fault: RangeError: Offset is outside', 'Stack overflow\n-1 CPU fault: RangeError: Stack overflow\n-1',
     'call stack size exceeded\n-1 15 7 ', ...fs.readFileSync('test/native.out', 'utf8').trim().split('\n')].filter(s => !native.includes(s));
   result('js stitcher ' + want.join(' | '), !want.length, native);
+  result('js return stack room', native.includes('deep room -1 '), native);
 
   // The main thread's DataView may write a cell in pieces, the VM then ran what half an xt said. Here 1 ms is between them
   const torn = file('build/js-torn.js', `if (require('worker_threads').isMainThread) DataView.prototype.setInt32 = function (a, n) {
