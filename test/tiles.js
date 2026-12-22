@@ -209,7 +209,9 @@ DECIMAL 4711 .
 function pageBuild() {
   const D = T + '/web', W = D + '/page', names = [...fs.readFileSync('web-os/browser.fth', 'latin1').matchAll(/^INCLUDE \/web\/(.*)/gm)].map(m => 'web/' + m[1]);
   fs.mkdirSync(D + '/tools', { recursive: true }); fs.writeFileSync(D + '/story.htm', STORY); { const { png } = require('./pictures.js'); fs.writeFileSync(D + '/red.png', png(200, 100, 200, 0, 0)); fs.writeFileSync(D + '/grn.png', png(80, 40, 0, 200, 0)); }
-  fs.writeFileSync(D + '/both.fth', fs.readFileSync('web-os/browser.fth', 'latin1').replace(/^S" .*BROWSE-ON$/m, '') + BOTH);
+  // BOTH right after tiles.fth: the files after it have words of the same names (SCALE of jsmath.fth, NOTHING of jsval.fth)
+  const [words, end] = BOTH.split(/(?=^S" \/web\/story)/m);
+  fs.writeFileSync(D + '/both.fth', fs.readFileSync('web-os/browser.fth', 'latin1').replace(/^S" .*BROWSE-ON$/m, '').replace(/^INCLUDE \/web\/tiles\.fth\n/m, m => m + words) + end);
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
   b = b.replace(/^node tools\/ramfat/m, 'put web web/url.fth ' + names.filter(n => n !== 'web/url.fth').join(' ') + ' web/start.htm ' + D + '/red.png ' + D + '/grn.png ' + D + '/story.htm ' + D + '/both.fth\nnode tools/ramfat');
   fs.writeFileSync(D + '/build.sh', b); execFileSync('sh', [D + '/build.sh'], { stdio: ['ignore', 'ignore', 'inherit'] });
