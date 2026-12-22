@@ -1,0 +1,10 @@
+\ Write-one-to-clear events, auto-clearing CSR, FIFO and clock status.
+VARIABLE DIN   VARIABLE DOUT   VARIABLE CSR0
+100 BUFFER F-IN   100 BUFFER F-OUT
+: U! ( n reg -- )
+  DUP 241C = IF MAC + DUP @ ROT -1 XOR AND SWAP ! EXIT THEN
+  DUP 100 = IF OVER CSR0 ! SWAP 40000 AND SWAP THEN MAC + ! ;
+: FIFO@ F-IN DIN @ + @ 4 DIN +! ;
+: FIFO! F-OUT DOUT @ + C! 1 DOUT +! ;
+501 IPPC 10 + ! 1 IPPC 14 + ! 200 IPPC 18 + ! 1000 C08 U! 3 800 U!
+20 UART 14 + !

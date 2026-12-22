@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Compare threaded and machine code, on QEMU's ARM board or PC: the words of native.fth
-// here, then random ones, then native2.fth; js in Node. native.js arm|x86|js seed repeats a run.
+// here, then random ones, then native2.fth; js in Node. native.js arm|arm32|x86|js seed repeats a run.
 // Run ./build.sh first.
 require('./ends');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), path = require('path');
 process.chdir(__dirname + '/../forth');
 const cpu = process.argv[2] || 'arm', x86 = cpu === 'x86';
+const a32 = cpu === 'arm32';
 let seed = Number(process.argv[3] || Date.now() % 1e6);
 const random = n => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return Math.floor(seed / 65536) % n; };
 const pick = a => a[random(a.length)];
@@ -48,7 +49,8 @@ function code(d, size, level, r) {
   return [out.join(' '), d];
 }
 const N = +process.env.N || 100;
-let text = ': TUCKED SWAP OVER ; 5 V ! 7 W ! WIPE\n';
+// Keep the exhaustive A32 triples. Accelerate the common setup and checksum loops.
+let text = (a32 ? ': WIPE AREA 100 ZERO32 ; : CRC AREA CRC32 ;\n' : '') + ': TUCKED SWAP OVER ; 5 V ! 7 W ! WIPE\n';
 // Each starts from the same memory
 for (let i = 0; i < N; i++) text += `: R${i} 5 V ! 7 W ! WIPE ${code(3, 5 + random(25), 0, 0)[0].replace(/(.{60,90}) /g, '$1\n  ')} CRC V @ W @ T;\n`;
 text += 'DECIMAL #TESTS @ . ." words, " BAD# @ . ." bad" CR HEX\nNATIVE-OFF\n'
@@ -64,17 +66,17 @@ fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(dir + '/random.fth', text);
 const js = cpu === 'js';
 execFileSync('node', ['../tools/cross.js', dir + '/forth.img', ...js ? [...files('core boot js lang', ''), ...files('host text font screen console ticks', 'web-os/').map(f => fs.existsSync('../' + f) ? '../' + f : path.basename(f))]
-    : files(x86 ? 'core boot x86 lang text pc console guard stitch86 stitch' : 'core boot arm64 lang virt console trap stitch64 stitch', ''),
-  ...files((js ? 'nativejs' : x86 ? 'native86' : 'native64') + ' native', '../test/'), dir + '/random.fth', '../test/native2.fth', 'start.fth']);
-if (cpu === 'arm') {
-  const vm = Buffer.alloc(4096); fs.readFileSync('../build/bootvm64').copy(vm);
+    : files(a32 ? 'core boot arm32 lang virt32 console trap32 stitch32 stitch' : x86 ? 'core boot x86 lang text pc console guard stitch86 stitch' : 'core boot arm64 lang virt console trap stitch64 stitch', ''),
+  ...files((a32 ? 'native32' : js ? 'nativejs' : x86 ? 'native86' : 'native64') + ' native', '../test/'), dir + '/random.fth', '../test/native2.fth', 'start.fth']);
+if (a32 || cpu === 'arm') {
+  const vm = Buffer.alloc(4096); fs.readFileSync(a32 ? '../build/bootvm32' : '../build/bootvm64').copy(vm);
   fs.writeFileSync(dir + '/forth.img', Buffer.concat([vm, fs.readFileSync(dir + '/forth.img')]));
 }
 // Apple's processors run ARM code themselves, which also tests that SYNC is right
 const own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
-const machine = js ? ['node', '../vm/js.js', dir + '/forth.img'] : x86 ? ['qemu-system-i386', '-kernel', '../build/bootvm', '-initrd', dir + '/forth.img']
+const machine = a32 ? ['qemu-system-arm', '-M', 'virt', '-cpu', 'cortex-a7', '-kernel', dir + '/forth.img'] : js ? ['node', '../vm/js.js', dir + '/forth.img'] : x86 ? ['qemu-system-i386', '-kernel', '../build/bootvm', '-initrd', dir + '/forth.img']
   : ['qemu-system-aarch64', '-M', 'virt', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53'], '-kernel', dir + '/forth.img'];
-const q = spawn(machine[0], [...machine.slice(1), ...js ? [] : ['-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']], { timeout: 50000 });
+const q = spawn(machine[0], [...machine.slice(1), ...js ? [] : ['-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']], { timeout: a32 ? 105000 : 50000 });
 let got = '', loops = 0, over;
 q.stdout.on('data', d => {
   got += d;
