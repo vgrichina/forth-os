@@ -591,16 +591,19 @@ const clickOn = (n, trusted, init) => { // with what a click does of itself
   return true; };
 const down = new Map();                                                  // fingers
 const touchOf = (id, t) => new Touch({ identifier: id, target: t.target, clientX: t.x, clientY: t.y, screenX: t.x, screenY: t.y, pageX: t.x, pageY: t.y + G.scrollY });
+// A canvas that listens to the finger keeps it, as if its touch-action were none: a game or a cube to turn, not the page to scroll
+const GRABBY = ["pointerdown", "pointermove", "touchstart", "touchmove", "mousedown", "mousemove"];
+const grabs = n => n?.localName === "canvas" && GRABBY.some(k => (n[LIST]?.[k] || []).some(l => !l.gone && !l.quiet) || $.attr(n, "on" + k) !== null);
 const pointer = (kind, x, y, id) => { // 1 comes down, 2 moves, 3 goes up, 4 the page scrolls instead. -> 1: a script keeps it for itself
   let t = down.get(id);
-  if (kind === 1) { down.set(id, t = { target: $.at(x, y) || doc.documentElement, x, y, kept: false, captured: null }); if (t.target.nodeType !== 1) t.target = t.target.parentElement; }
+  if (kind === 1) { down.set(id, t = { target: $.at(x, y) || doc.documentElement, x, y, kept: false, captured: null }); if (t.target.nodeType !== 1) t.target = t.target.parentElement; t.grab = grabs(t.target); }
   if (!t) return 0; const moved = [x - t.x, y - t.y]; t.x = x; t.y = y; if (kind > 2) down.delete(id);
   const mouse = { bubbles: true, cancelable: true, composed: true, view: G, clientX: x, clientY: y, screenX: x, screenY: y }, over = t.captured || t.target;
   const p = (type, more) => fire(over, type, "PointerEvent", { ...mouse, pointerId: id + 2, pointerType: "touch", isPrimary: id === 0, width: 20, height: 20, pressure: kind < 3 ? 0.5 : 0, movementX: moved[0], movementY: moved[1], button: kind === 2 ? -1 : 0, buttons: kind < 3 ? 1 : 0, ...more });
   if (kind === 1) { p("pointerover"); p("pointerenter", { bubbles: false }); } p(["", "pointerdown", "pointermove", "pointerup", "pointercancel"][kind]); if (kind > 2) { p("pointerout"); p("pointerleave", { bubbles: false }); }
   const mine = touchOf(id, t), touches = [...down].map(([i, t]) => touchOf(i, t));
   if (!fire(t.target, ["", "touchstart", "touchmove", "touchend", "touchcancel"][kind], "TouchEvent", { bubbles: true, cancelable: kind < 4, composed: true, view: G, touches, targetTouches: touches.filter(o => o.target === t.target), changedTouches: [mine] })) t.kept = true;
-  return t.kept || kind < 3 && $.seen(t.target, "touch-action") === "none" ? 1 : 0; };
+  return t.kept || kind < 3 && (t.grab || $.seen(t.target, "touch-action") === "none") ? 1 : 0; };
 const AROUND = [0, 0, 0, -4, 0, 4, -4, 0, 4, 0, 0, -8, 0, 8, -8, 0, 8, 0, -8, -8, 8, -8, -8, 8, 8, 8];
 const minds = n => { for (; n && n !== doc.body && n !== doc; n = n.parentNode) if (n.nodeType === 1 && (canFocus(n) || n.localName === "label" || n.localName === "summary" || n[LIST]?.click || $.attr(n, "onclick") !== null)) return true; return false; };
 const near = (x, y) => { let first = null; for (let i = 0; i < AROUND.length; i += 2) { const n = $.at(x + AROUND[i], y + AROUND[i + 1]); if (!i) first = n; if (n && minds(n)) return n; } return first; };

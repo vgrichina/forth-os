@@ -222,9 +222,9 @@ VARIABLE O-DP   VARIABLE O-LATEST   VARIABLE O-LO   VARIABLE O-SPAN
 \ --- what fingers and keys want, until no script runs. Three cells each: what, x, y ---
 40 CONSTANT MOST-WAIT   CREATE WAITS MOST-WAIT C * ALLOT   VARIABLE #WAITS
 : WAIT-AT  ( i -- a ) C * WAITS + ;
-: +WAIT    ( x y what -- ) \ of moves the last one is enough
+: +WAIT    ( x y what -- ) \ of moves the last one is enough; when full a move gives way, so that a finger that goes is said
   #WAITS @ IF DUP 2 = #WAITS @ 1- WAIT-AT @ 2 = AND IF -1 #WAITS +! THEN THEN
-  #WAITS @ MOST-WAIT = IF DROP 2DROP EXIT THEN  #WAITS @ WAIT-AT SWAP OVER ! SWAP OVER 8 + ! 4 + !  1 #WAITS +! ;
+  #WAITS @ MOST-WAIT = IF DUP 2 = #WAITS @ 1- WAIT-AT @ 2 = 0= OR IF DROP 2DROP EXIT THEN  -1 #WAITS +! THEN  #WAITS @ WAIT-AT SWAP OVER ! SWAP OVER 8 + ! 4 + !  1 #WAITS +! ;
 : WAIT-1   ( -- x y what ) \ the first
   WAITS DUP 4 + @ SWAP DUP 8 + @ SWAP @  -1 #WAITS +!  WAITS C + WAITS #WAITS @ C * MOVE ;
 : SINCE?    ( ticks ms -- f ) HZ 3E8 / * SWAP TICKS SWAP - U> 0= ;
