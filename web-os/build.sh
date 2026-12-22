@@ -23,7 +23,7 @@ mkdir -p $W/doom $W/quake
 { cat web-os/doom/pc.fth; sed -n '/^\\ --- keys: scancodes/,$p' doom/pc.fth; } > $W/doom/pc.fth
 sed -e '/^: CHARS /{' -e 'r web-os/quake/keys.fth' -e 'd' -e '}' quake/main.fth > $W/quake/main.fth
 put() { d=$1; shift; for f; do files="$files $d/=$f"; done; }
-files="web-os/readme.txt web-os/browser.fth web-os/doom.fth web-os/quake.fth web-os/race.fth disk/hello.fth disk/mandel.fth disk/teapot.fth disk/paint.fth disk/orbs.fth disk/tracker.fth disk/demo.mod"
+files="web-os/readme.txt disk/guide.fth web-os/browser.fth web-os/doom.fth web-os/quake.fth web-os/race.fth disk/hello.fth disk/mandel.fth disk/teapot.fth disk/paint.fth disk/orbs.fth disk/tracker.fth disk/demo.mod"
 files="$files phone/ball.fth phone/beer.fth phone/compass.fth phone/cube.fth phone/vader.fth phone/new/cores.fth phone/new/ray.fth phone/new/camera.fth $W/voice.fth"
 put sys web-os/sys/*.fth forth/mix64.fth $W/sys/write.fth $W/sys/gpu*.fth $W/sys/ball.fth phone/sys/tap.fth demos/*.fth
 for f in keep cp see nc ray mod; do put sys disk/sys/$f.fth; done
