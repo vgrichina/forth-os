@@ -247,7 +247,7 @@ CREATE CMP-WORDS ' J< , ' J> , ' J<= , ' J>= , ' J=== , ' J== , ' J=== , ' J== ,
 : G-DELETE
   .A  DUP @ N-GET = IF DUP .A EXPR .B S>V CONST,V ~ JDELETE EXIT THEN
   DUP @ N-AT = IF DUP .A EXPR .B EXPR ~ JDELETE EXIT THEN
-  DUP @ N-ID = IF IN-STRICT? IF S" Delete of an unqualified identifier in strict mode." SYNTAX THEN DROP 0 ELSE EFFECT -1 THEN ~N ~ JBOOL ;   N-DELETE GEN
+  DUP UNQUALIFIED? IF DROP 0 ELSE EFFECT -1 THEN ~N ~ JBOOL ;   N-DELETE GEN
 : TEST,   ( kind -- off ) \ of && || ??: the value stays and that is all, or we go on without it
   DUP N-AND = IF DROP ~ JDUP ~ JTRUTH ELSE N-OR = IF ~ JDUP ~ JTRUTH ~ 0= ELSE ~ JNULLISH? THEN THEN UNLESS ~ JDROP DROPPED ;
 : G-LOGIC DUP .A EXPR DUP @ TEST, SWAP .B EXPR LANDS ;   N-AND GEN   : G-OR G-LOGIC ; N-OR GEN   : G-?? G-LOGIC ; N-NULLISH GEN

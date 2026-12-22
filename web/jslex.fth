@@ -28,6 +28,7 @@ LEX 14 + CONSTANT TOK-LAST         \ where the one before it ended
 LEX 18 + CONSTANT TOKN             \ a number, two cells
 LEX 20 + CONSTANT TOK-RAW          \ template: its text as it is
 LEX 24 + CONSTANT TOK-TAIL         \ template: does it end here?
+LEX 2C + CONSTANT TOK-LEGACY       \ a leading zero or an octal escape
 LEX 28 + CONSTANT TOK-ESC          \ a name with \u in it is no keyword; a string with \ is no "use strict"
 : C0      ( -- c ) P @ CHAR ;
 : C1      ( -- c ) P @ 1+ CHAR ;
@@ -90,6 +91,7 @@ VARIABLE BIG-TOK   VARIABLE NT0    \ a BigInt? Then TOKN is its text. Where the 
   B0 NT0 @ BEGIN DUP P @ < WHILE DUP CHAR DUP 5F = IF DROP ELSE B+ THEN 1+ REPEAT DROP  B>S ATOM S>V TOKN V!  -1 BIG-TOK !  1 P+ ;
 : NUMBER-TOK ( -- )
   2 TOK !  0 BIG-TOK !  P @ NT0 !  B0
+  C0 30 = C1 DIGIT? AND TOK-LEGACY !
   C0 30 = IF C1 20 OR DUP 78 = IF DROP 10 ELSE DUP 6F = IF DROP 8 ELSE 62 = 2 AND THEN THEN ELSE 0 THEN  ?DUP IF
     2 P+ DUP DIGS+ B>A DUP 0= IF S" digits missing" SYNTAX THEN ROT RADIX>D DROP
   ELSE
@@ -107,6 +109,7 @@ VARIABLE BIG-TOK   VARIABLE NT0    \ a BigInt? Then TOKN is its text. Where the 
   DUP 62 = IF DROP 8 B+ EXIT THEN  DUP 66 = IF DROP C B+ EXIT THEN  DUP 76 = IF DROP B B+ EXIT THEN
   DUP 78 = IF DROP 2 HEX# B+ EXIT THEN  DUP 75 = IF DROP U-ESC B+U EXIT THEN
   DUP D = IF DROP C0 A = IF 1 P+ THEN EXIT THEN  DUP LINE-END? IF DROP EXIT THEN
+  DUP 30 - A U< IF DUP 30 <> C0 DIGIT? OR IF 1 TOK-LEGACY ! THEN THEN
   DUP 30 - 8 U< IF 30 -  2 FOR C0 30 - 8 U< OVER 20 < AND IF 8 * C0 30 - + 1 P+ THEN NEXT THEN
   DUP 0< IF S" string without end" SYNTAX THEN  B+ ;
 : STRING-TOK ( -- )
@@ -141,9 +144,12 @@ A SIGNS: SIGNS3 === !== **= <<= >>= >>> ... &&= ||= ??=
   DUP SIGNS3 SIGN? IF NIP 3 P+  DUP P" >>>" = C0 3D = AND IF DROP P" >>>=" 1 P+ THEN  TOKV ! EXIT THEN DROP
   DUP SIGNS2 SIGN? IF DUP P" ?." = P @ 2 + CHAR DIGIT? AND 0= IF TOKV ! 2 P+ EXIT THEN THEN  FF AND TOKV ! 1 P+ ;
 VARIABLE TOK#
+VARIABLE PARSE-MARK
+: PARSE-GC ( -- ) \ at a token boundary, when no lexer allocation is in flight
+  WANT-GC @ IF 1 WANT-GC ! -1 PARSE-MARK ! ['] COLLECT CATCH 0 PARSE-MARK ! THROW THEN ;
 : NEXT-TOK ( -- )
-  1 TOK# +!  TOK# @ 3FF AND 0= IF WATCH THEN
-  P @ TOK-LAST !  SKIP  P @ TOK-POS !  0 TOK-ESC !
+  1 TOK# +!  TOK# @ 3FF AND 0= IF PARSE-GC WATCH THEN
+  P @ TOK-LAST !  SKIP  P @ TOK-POS !  0 TOK-ESC !  0 TOK-LEGACY !
   C0 DUP LETTER? OVER 5C = OR IF DROP 1 TOK ! NAME TOKV ! EXIT THEN
   DUP DIGIT? IF DROP NUMBER-TOK EXIT THEN  DUP 22 = OVER 27 = OR IF DROP STRING-TOK EXIT THEN
   DUP 60 = IF DROP 1 P+ TEMPLATE-TOK EXIT THEN  DUP 2E = C1 DIGIT? AND IF DROP NUMBER-TOK EXIT THEN
