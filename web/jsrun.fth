@@ -106,6 +106,16 @@ VARIABLE KN-O   VARIABLE KN-P   VARIABLE KN-K
   TOP V@ NULLISH? IF JDROP EXIT THEN  D PROXIED DROP  TOP V@ >OBJECT O>V TOP V!  TOP @ 7 OWN-KEYS O>V >JS  0 BEGIN DUP TOP @ LENGTH < WHILE
     DUP 8 * TOP @ ELEMS + 8 + V@ >JS  2 PICKV JOVER JAT   ( i ; object source keys key value )
     JS> TOP>KEY %WEC JSP@ 18 - @ DEFINE  1+ REPEAT DROP J2DROP ;
+: ITEM@   ( i o -- v ) ELEMS SWAP 8 * + 8 + V@ ;               \ of an array without holes
+: CLONE   ( v -- v' ) \ a new copy of a literal of constants, as jsgen's BUILD made it: arrays and plain objects of data
+  DUP %OBJ = 0= IF EXIT THEN DROP
+  DUP C@ %ARRAY = IF 0 NEW-ARRAY >R
+    0 BEGIN 2DUP SWAP LENGTH < WHILE 2DUP SWAP ITEM@ RECURSE R@ APPEND 1+ REPEAT 2DROP R> O>V EXIT THEN
+  DUP 3 OWN-KEYS NEW-OBJECT >R                            ( o keys )
+  0 BEGIN 2DUP SWAP LENGTH < WHILE
+    2DUP SWAP ITEM@ DROP S>KEY >R  2PICK R@ SWAP OWN 2DROP V@  RECURSE R> %WEC R@ DEFINE 1+ REPEAT
+  2DROP DROP R> O>V ;
+: JCLONE  ( -- ) TOP V@ CLONE TOP V! ;                     \ blueprint -> a new one
 : JOBJREST ( n -- ) \ object n keys -> a new object with all but these
   NEW-OBJECT O>V >JS  DUP 1+ PICKV JCOPYPROPS  JS> DROP SWAP              ( new n )
   FOR TOP>KEY OVER REMOVE DROP NEXT  O>V TOP V! ;
