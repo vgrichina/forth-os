@@ -11,7 +11,15 @@ on after a script was compiled.
     jsval.fth   strings, objects, properties    jslex.fth jsparse.fth    source to tree
     jsrun.fth   what code calls when it runs    jsgen.fth   tree to cells
     jslib.fth   built-ins in Forth              jspre.fth   built-ins in JavaScript
-    jshost.fth  objects of the page             js.fth      open, run, stop. This is also the order to load them, all in web/
+    jshost.fth  objects of the page
+    jsmath.fth  Math, Number, parseInt ..       jstext.fth  String, its methods, normalize, case
+    jsbytes.fth ArrayBuffer, typed arrays, DataView   jsjson.fth  JSON      jsdate.fth  Date
+    jscoro.fth  generators and async functions: stopping and going on        jsasync.fth Promise, jobs, async generators
+    jsmaps.fth  Map Set WeakMap WeakSet WeakRef FinalizationRegistry, Symbol.for
+    jsproxy.fth Proxy, Reflect                  jsuni.fth   tables of Unicode for \p{..}
+    jsregexp.fth RegExp: its own backtracking machine, steps counted against the time limit
+    js.fth      open, run, stop                 jsmods.fth  import, export, import(), import.meta
+    This is also the order to load them, all in web/. Most of the library is made only when a script first names it.
 
 A JS function becomes a colon definition without a name. `a + b * 2` is `0 LOCAL 1 LOCAL 2 INT J* J+`. So all of Forth's
 tools work on it, and only the words that make up the code have to know a CPU. A function is compiled when it is first
@@ -65,7 +73,24 @@ SyntaxError. An iterator is closed when a throw leaves its loop: the body needs 
 Generated code uses only words that check: every access looks at kind, shape and bounds, and no number from a script becomes
 an address.
 
-Left out on purpose: modules, Intl, Temporal, `with`, eval that sees local variables, HTML comments, tail calls, arrays longer than
+Each error has a hidden list of the functions that ran when it was made (a SyntaxError: its script and place); `e.stack` and
+JS-ERROR show them as url:line:column of the function's start; past a built-in function only the innermost JS function is known.
+A function body with more than 6 KB of source is cut into words of about 2 KB of source each (as if they were `try { } finally { }`),
+64 of those again into one word and so on, as one word holds 40000 bytes of code. A generator's word lists the pieces it can go
+on in, not each place inside them.
+
+**Modules.** A module is read once for its list of imports and exports, its texts are loaded, all are linked, then run, the
+deepest first. Each exported or imported variable is a cell among the constants: the code of the exporter and of each importer
+reads that very cell, so bindings are live and cost no more than another variable; a read checks for "not yet" only while the
+cell still is empty at compile time. A module's body is an async generator: next() runs it, await at the top level waits.
+Namespace objects have getters; not as the standard says: getOwnPropertyDescriptor shows get, not value.
+
+**RegExp** is compiled to a small program for a machine in Forth (jsregexp.fth: 28 operations, a backtracking stack of up to 4 MB,
+then RangeError). Each step counts against the time limit, so `/^(a+)+$/` on a long text ends in "the script was stopped", not in
+a hang. All flags (dgimsuyv), named groups, lookbehind, \p{..} with General_Category, Script and the binary properties that pages
+use; v without strings in classes.
+
+Left out on purpose: Intl (but for toLocaleString in en-US), Temporal, `with`, eval that sees local variables, HTML comments, tail calls, arrays longer than
 2^31-1. `arguments` is a copy. A few syntax errors (break without a loop, `{a = 1}`) come only when the function is first called.
 
 ## What the DOM side gets
@@ -91,6 +116,19 @@ Everything is `( .. )` on Forth's stack; `v` is a value, two cells. Names are UT
     V>TEXT ( v -- a u )     as String(v), UTF-8; stays until the next V>TEXT but three. May call toString
     BYTES-OF ( v -- a n kind | 0 )    what a typed array or ArrayBuffer shows; good until the next call into JS
     UNDEF NULL TRUE FALSE ( -- v )
+    NEW-TYPED ( n kind -- v )   a typed array of n elements, kind as BYTES-OF gives it
+
+    JS-JOBS                     after each JS-RUN, JS-CALL and event from outside: promises and async functions go on
+    'JS-REJECTED ( promise reason -- )   a variable: called when a rejected promise has nobody listening (both values)
+    'JS-THREW ( v -- )          a job threw this
+    'JS-CLOCK ( -- minutes )    minutes since 2000-01-01 00:00 UTC, or 0 if not known: Date.now() is the time of the engine's
+                                start plus ticks since
+    'JS-ZONE ( d -- minutes )   difference of the local time to UTC at the time d (a double, ms since 1970); 0 if not set
+    JS-MODULE ( a u url-a url-u -- f )   runs the text of a module that has this address: -> a promise, as JS-RUN
+    JS-IMPORT ( url-a url-u -- f )       loads and runs the module at this address: -> a promise
+    'JS-RESOLVE ( spec base -- url )     values; base undefined for a classic script. Undefined: ./ ../ / against the base
+    'JS-FETCH ( url n -- )      url a value: start loading it; when it is there say  JS-LOADED ( a u n -- )  with the text, or
+                                JS-NOT-LOADED ( a u n -- ) with the reason. Both may come at once, or later from outside
 
 **Built-in functions.** A word `( -- v )` that finds its arguments with
 
@@ -119,13 +157,15 @@ Getters and setters on a prototype are fast, as places in the code remember them
 
 ## State
 
-Done: M1 and M2, that is the language itself (all but generators, async, RegExp, BigInt, tagged-template extras), objects, classes,
-exceptions, the collector, host objects. Of the library: what these need, not yet Map, Set, Proxy, Date, JSON, RegExp, typed arrays,
-Promise, most of String, Number and Math. JS-JOBS comes with Promise.
+Done: M1 and M2, that is the language itself, objects, classes, exceptions, the collector, host objects. M3 and M4: generators,
+async functions and generators, for await, Promise and its jobs, modules with import(), import.meta, top-level await; Math, Number,
+String (normalize, case for all of Unicode), Array, typed arrays, ArrayBuffer, DataView, JSON, Date (with 'JS-CLOCK and 'JS-ZONE),
+Map, Set, WeakMap, WeakSet, WeakRef, Symbol.for, Reflect, Proxy, RegExp. Errors know where they were made. Not yet: BigInt, Intl,
+the rest of tagged templates; eval and Function from text are left out.
 
-    node test/js262.js [js] [arm] [x86] [own] [host] [folder/ ..] [stress=N] [damage=N seed=N] [v]
+    node test/js262.js [js] [arm] [x86] [own] [lib] [host] [folder/ ..] [stress=N] [damage=N seed=N] [v]
 
-`own` and `host` are in test/js262-own.js. A folder has x.js with x.js.expected, or test262's own files; it says so if the folder is
+`own` is in test/js262-own.js, `host` in test/js262.js itself, `lib` in test/js262-lib.txt (one script a line; node gives what is right). A folder has x.js with x.js.expected, or test262's own files; it says so if the folder is
 missing. stress=N collects at each Nth safe point and spoils what was freed. damage=N runs N scripts that were cut or mixed by chance.
 
 Times on ARM64, in QEMU on a fast Mac; the phone takes about 10 times as long. JS-OPEN 10 ms, fib(25) 3.5 ms, loop of 1e6 14 ms,
@@ -133,4 +173,6 @@ nbody of 1e4 steps 36 ms, 1e5 objects with an array each 19 ms with 6 collection
 collection takes up to 11 ms: marking is not split yet. node's compiler is 4 to 35 times faster.
 
 Memory: 500 KB of code for the engine on ARM64 (230 KB of cells on the js machine), 512 KB of stacks, 70 KB of built-in objects. 1 KB of source
-becomes about 4 KB of machine code; one eighth of the memory is for code, and it is only given back by JS-CLOSE.
+becomes 15 to 30 KB of machine code on ARM64 (straight code; a function is compiled when it is first called); one eighth of the
+memory is for code, and it is only given back by JS-CLOSE. With 32 MB that is 4 MB: about 150 KB of source run at once. Past half
+of their room, places in the code with the same property name share one cache.

@@ -39,7 +39,7 @@ CODE VCOPY a b n -- { M.copyWithin(b>>2,a>>2,(a>>2)+2*n); } ;
 CODE VFILL lo hi a n -- { for(let i=a>>2,e=i+2*n;i<e;i+=2){M[i]=lo;M[i+1]=hi;} } ;
 CODE U>F n -- J.i[0] J.i[1] { J.is(n>>>0); } ;
 CODE F>U a b -- J.d(a,b)>>>0 ;
-CODE F>N a b -- Math.max(-0x80000000,Math.min(0x7FFFFFFF,J.d(a,b)|0||J.d(a,b)||0)) ;
+CODE F>N a b -- Math.max(-0x80000000,Math.min(0x7FFFFFFF,Math.trunc(J.d(a,b))||0)) ;
 CODE F>INT const x=J.d(at(s),t); if (Object.is(x|0,x)) { put(s,x|0); t=-1; } else { s+=4; t=0; } ;
 CODE BYTES a b n -- { B.copyWithin(b,a,a+n) } ;
 CODE RP@ -- r ;                        \ as before, but one that the stitcher can paste

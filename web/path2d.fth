@@ -103,7 +103,7 @@ NATIVE-OFF
   K-NOW @ K-STATE @ >R >R  80 K-GRAB DUP IF DUP 80 K-CLEAN
     100 K-GRAB DUP IF DUP 100 K-CLEAN OVER C + ! DUP >R K-SIZE DROP R> ELSE DROP K-FREE 2DROP 0 THEN ELSE NIP NIP THEN
   R> K-NOW ! R> K-STATE ! ;
-: K-CANVAS  ( w h -- k | 0 ) K-NEW ;          \ the same, for those after jslex.fth: there K-NEW is a keyword
+: K-MAKE    ( w h -- k | 0 ) K-NEW ;   \ for those after jslex.fth, which names a keyword K-NEW
 : K-GONE    ( k -- ) \ gives its memory back
   DUP K-ON K-RESET K-DROP-STATE K-STATE @ K-FREE K-PATH K-FREE K-BITS K-FREE K-FREE 0 K-NOW ! 0 K-STATE ! ;
 : K-PIXELS  ( k -- a w h ) DUP @ OVER 4 + @ ROT 8 + @ ;

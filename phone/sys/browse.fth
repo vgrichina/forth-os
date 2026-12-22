@@ -16,7 +16,7 @@ S" wifi pcie wifi wpa wlan net time gzip url http page fetch " 0 HOUSE-IN
 \ if there are words for the GPU
 : BROWSER-FILES ( -- a u )
   S" GPU-OPEN" FIND IF
-    S" web gl crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 canvas64 path2d canvas2d pictures view canvas tiles js64 jsheap jsnum jsval jslex jsparse jsrun jsgen jslib jspre jshost js jsmore domjs dom domout domcanvas domnet scripts session "
-  ELSE S" web crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 canvas64 path2d canvas2d pictures view canvas js64 jsheap jsnum jsval jslex jsparse jsrun jsgen jslib jspre jshost js jsmore domjs dom domout domcanvas domnet scripts session " THEN ;
+    S" web gl crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 canvas64 path2d canvas2d pictures view canvas tiles js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp js jsmods domjs dom domout domcanvas domnet scripts session "
+  ELSE S" web crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 canvas64 path2d canvas2d pictures view canvas js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp js jsmods domjs dom domout domcanvas domnet scripts session " THEN ;
 VARIABLE DISK-AT                  \ the newest word when ON-WIFI runs
 BROWSER-FILES ON-WIFI
