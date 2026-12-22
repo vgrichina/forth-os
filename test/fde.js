@@ -48,22 +48,36 @@ function makeExt4(payload) {
     n.writeUInt32LE(startBlock, 0x3C); // ee_start_lo
   }
 
-  // Inode 2 = root directory (block 4), Inode 12 = /secret.bin (blocks 5..7)
+  // Inode 2 = root directory (block 4), Inode 12 = /secret.bin (blocks 5..7),
+  // Inode 13 = /media (block 8), Inode 14 = /media/0 (block 9), Inode 15 = /media/0/note.txt (block 10)
+  const note = Buffer.from('Hello from Forth FDE!\n');
   writeInode(2, 0x41ED, BS, 4, 1);
   const fileBlocks = Math.ceil(payload.length / BS);
   writeInode(12, 0x81A4, payload.length, 5, fileBlocks);
+  writeInode(13, 0x41ED, BS, 8, 1);
+  writeInode(14, 0x41ED, BS, 9, 1);
+  writeInode(15, 0x81A4, note.length, 10, 1);
 
-  // Root directory block 4: single entry "secret.bin" -> inode 12
+  const addDirEnt = (buf, off, ino, recLen, ftype, name) => {
+    const nb = Buffer.from(name);
+    buf.writeUInt32LE(ino, off);
+    buf.writeUInt16LE(recLen, off + 4);
+    buf.writeUInt8(nb.length, off + 6);
+    buf.writeUInt8(ftype, off + 7);
+    nb.copy(buf, off + 8);
+  };
+  // Root directory block 4: "secret.bin" (file) + "media" (dir)
   const dir = img.subarray(4 * BS, 5 * BS);
-  const name = Buffer.from('secret.bin');
-  dir.writeUInt32LE(12, 0);          // inode
-  dir.writeUInt16LE(BS, 4);          // rec_len (rest of block)
-  dir.writeUInt8(name.length, 6);    // name_len
-  dir.writeUInt8(1, 7);              // file_type = EXT4_FT_REG_FILE (1)
-  name.copy(dir, 8);
+  addDirEnt(dir, 0, 12, 24, 1, 'secret.bin');
+  addDirEnt(dir, 24, 13, BS - 24, 2, 'media');
+  // /media block 8: "0" (dir)
+  addDirEnt(img.subarray(8 * BS, 9 * BS), 0, 14, BS, 2, '0');
+  // /media/0 block 9: "note.txt" (file)
+  addDirEnt(img.subarray(9 * BS, 10 * BS), 0, 15, BS, 1, 'note.txt');
 
-  // File contents at block 5
+  // File contents at block 5 (/secret.bin) and block 10 (/media/0/note.txt)
   payload.copy(img, 5 * BS);
+  note.copy(img, 10 * BS);
   return img;
 }
 
@@ -216,6 +230,12 @@ VARIABLE PN-A  VARIABLE PN-U  VARIABLE PN-E
       THEN DROP
     1+ REPEAT 2DROP
   1+ REPEAT 2DROP 0 0 ;
+: GPT-COUNT ( -- n ) 0 ;
+: GPT-ENTRY ( i -- 0 ) DROP 0 ;
+: PART-SPAN ( e -- 0 0 ) DROP 0 0 ;
+: ID-ZERO? ( a -- f ) DROP -1 ;
+: UUID-STRING ( a n -- a u ) 2DROP S" " ;
+: ID-PREFIX? ( a u p u -- f ) 2DROP 2DROP 0 ;
 NATIVE-OFF
 `;
 
@@ -231,6 +251,8 @@ VARIABLE MK-BLOB#  100 BUFFER MK-BLOB
 VARIABLE MK-IN#    200 BUFFER MK-IN
 VARIABLE MK-A  VARIABLE MK-B  VARIABLE MK-C  VARIABLE MK-D  VARIABLE MK-K  VARIABLE MK-FN  VARIABLE MK-RES
 VARIABLE MK-REQ  VARIABLE MK-RLEN  VARIABLE MK-RSP  VARIABLE MK-RSLEN
+VARIABLE MK-ABORT-HIT 0 MK-ABORT-HIT !
+VARIABLE MK-FAIL-UPD  0 MK-FAIL-UPD !
 CREATE MK-IDX 1 ALLOT
 
 : MK-OK ( r1 r2 r3 -- err ) MK-RES @ C + !  MK-RES @ 8 + !  MK-RES @ 4 + !  0 MK-RES @ !  0 ;
@@ -255,6 +277,7 @@ CREATE MK-IDX 1 ALLOT
     0 MK-RSP @ !  0 MK-RSP @ 8 + !  0 MK-RSP @ C + !
     CAFEBABE MK-RSP @ 10 + !  12345678 MK-RSP @ 14 + !  1 MK-RSP @ 18 + !  -1 EXIT THEN
   DUP 111 = IF DROP                                    \\ KEYMASTER_UPDATE
+    MK-FAIL-UPD @ IF 0 MK-FAIL-UPD !  -99 THROW THEN
     MK-REQ @ 4 + @ CAFEBABE =  MK-REQ @ 8 + @ 12345678 = AND 0= IF -7 MK-RSP @ ! -1 EXIT THEN
     MK-RSP @ 8 + @ 14 = 0= IF -8 MK-RSP @ ! -1 EXIT THEN      \\ verify pre-filled rsp+8 = 0x14
     MK-REQ @ 18 + @ DUP 201 U< 0= IF DROP -9 MK-RSP @ ! -1 EXIT THEN
@@ -269,7 +292,7 @@ CREATE MK-IDX 1 ALLOT
       HW-KEY 10 MAC[ MK-BLOB MK-BLOB# @ HASH MK-IN MK-IN# @ HASH MK-IDX 1 HASH
       DUP 5 LSHIFT MK-RSP @ 10 + + ]MAC
     1+ REPEAT 2DROP -1 EXIT THEN
-  DUP 113 = IF DROP 0 MK-RSP @ ! -1 EXIT THEN          \\ KEYMASTER_ABORT
+  DUP 113 = IF DROP 1 MK-ABORT-HIT +!  0 MK-RSP @ ! -1 EXIT THEN   \\ KEYMASTER_ABORT
   DUP 1002 = IF DROP                                   \\ GATEKEEPER_VERIFY (co-hosted in keymaster TA)
     MK-RLEN @ 3F AND IF -11 MK-RSP @ ! -1 EXIT THEN    \\ must be 64-byte aligned
     MK-REQ @ 10 + @ 20 = 0= IF -12 MK-RSP @ ! -1 EXIT THEN
@@ -282,6 +305,7 @@ CREATE MK-IDX 1 ALLOT
 
 VARIABLE MK-LST-REG   0 MK-LST-REG !
 VARIABLE MK-LST-HIT   0 MK-LST-HIT !
+VARIABLE MK-LATE-ONCE 0 MK-LATE-ONCE !
 : MK-MOCK-LST ( id -- st ) 2000 = IF 1 MK-LST-HIT +! 0 ELSE -1 THEN ;
 
 : MOCK-QSEE-SMC ( a b c d kinds fn res -- err )
@@ -299,6 +323,7 @@ VARIABLE MK-LST-HIT   0 MK-LST-HIT !
     MK-K @ 2 =  MK-A @ 2000 = AND  MK-B @ 0= AND 0= IF -7 MK-FAIL EXIT THEN
     MK-TA-CMD IF 0 EE01 42 MK-OK ELSE -4 MK-FAIL THEN EXIT THEN
   MK-FN @ 30000101 = IF                                \\ TZ_APP_QSAPP_SEND_DATA_ID
+    MK-LATE-ONCE @ IF 0 MK-LATE-ONCE !  1 LATE ! THEN
     MK-K @ 885 = 0= IF -2 MK-FAIL EXIT THEN
     MK-A @ 42 = 0= IF -3 MK-FAIL EXIT THEN
     MK-B @ PHYS MK-REQ !  MK-C @ MK-RLEN !
@@ -312,18 +337,12 @@ VARIABLE MK-LST-HIT   0 MK-LST-HIT !
 ' MK-MOCK-LST 'QSEE-LST !
 
 4000 BUFFER READ-BUF
-1000 BUFFER DIR-BUF
 20 BUFFER HASH-BUF
 : .HEX ( a u -- ) FOR COUNT DUP 4 RSHIFT 9 OVER < IF 7 + THEN 30 + EMIT F AND 9 OVER < IF 7 + THEN 30 + EMIT NEXT DROP ;
-: EXT-MOUNT ( -- ok? ) S" userdata" PARTITION VOL# ! VOL ! -1 META# ! EXT? ;
+: EXT-MOUNT ( -- ok? ) S" userdata/secret.bin" FILE-SIZE 0< 0= ;
 : READ-SECRET ( -- )
-  EXT-MOUNT 0= IF -1 . EXIT THEN
-  2 EXT-OPEN  0 EXT-RUN DROP DIR-BUF 1000 VOL-READ
-  DIR-BUF EXT-ENTRY 0= IF -2 . EXIT THEN DROP
-  FILE-NAME# @ A =  FILE-NAME @ S" secret.bin" DROP A EQUAL? AND 0= IF -3 . EXIT THEN
-  ID @ EXT-OPEN  SIZE @ DUP .
-  0 EXT-RUN DROP READ-BUF SIZE @ VOL-READ
-  READ-BUF SIZE @ HASH-BUF SHA256  HASH-BUF 20 .HEX ;
+  S" userdata/secret.bin" READ-BUF 4000 LOAD-FILE DUP 0< IF . EXIT THEN
+  DUP .  READ-BUF SWAP HASH-BUF SHA256  HASH-BUF 20 .HEX ;
 : ANY-NZ ( acc a u -- acc' ) FOR DUP C@ ROT OR SWAP 1+ NEXT DROP ;
 : CHECK-WIPED ( -- f )
   0  FDE-ESSIV ESSIV-SIZE ANY-NZ  FDE-FTR A00 ANY-NZ  0= ;
@@ -342,17 +361,34 @@ VARIABLE T-WIFI  0 T-WIFI !
   38 PIN-PUSH 30 PIN-PUSH 39 PIN-PUSH 8 PIN-PUSH 32 PIN-PUSH 36 PIN-PUSH D PIN-PUSH
   PIN-DONE @ 1 =  PIN# @ 4 = AND  PIN-BUF S" 8026" DROP 4 EQUAL? AND
   PIN-WIPE  0 PIN-BUF 40 ANY-NZ 0= ;
+: TEST-STACK-WIPE ( -- ds-zero? rs-zero? )
+  DEADBEEF SP@ 40 - !  CAFEBABE RP@ 40 - !
+  STACK-WIPE
+  SP@ 40 - @ 0=  RP@ 40 - @ 0= ;
+: TRY-KM-SIGN ( -- ) S" blob" S" data" FDE-SIG KM-SIGN DROP ;
+: TEST-KM-ABORT ( -- caught? aborts op0 hold0 )
+  0 MK-ABORT-HIT !  1 MK-FAIL-UPD !
+  ['] TRY-KM-SIGN CATCH 0= 0=
+  MK-ABORT-HIT @  KM-OPLO @ KM-OPHI @ OR 0=  HOLD @ 0= ;
+: TRY-UNLOCK ( -- ) S" 8026" FDE-UNLOCK DROP ;
+VARIABLE ATTR   VARIABLE TAP-CELL
+: AT ( x y -- ) 2DROP ;
 NATIVE-OFF
 `;
+
+const fdeUiSrc = fs.readFileSync('../phone/fde.fth', 'utf8')
+  .replace(/^: FDE-LOAD[\s\S]*?;$/m, '')
+  .replace(/^: FDE-APP[\s\S]*$/m, '');
 
 fs.writeFileSync(out + 'a.fth', '0 VP !\n' + mockClean);
 fs.writeFileSync(out + 'b.fth', 'NATIVE-ON\n');
 fs.writeFileSync(out + 'c.fth', 'NATIVE-OFF\n' + qseeMock);
+fs.writeFileSync(out + 'u.fth', fdeUiSrc);
 
 execFileSync('node', ['../tools/cross.js', out + 'forth',
   ...'core.fth boot.fth arm64.fth lang.fth virt.fth console.fth trap.fth stitch64.fth stitch.fth'.split(' '),
-  out + 'a.fth', 'ext4.fth', out + 'b.fth', '../web/crypto.fth', '../web/crypto64.fth',
-  'fdecryp.fth', 'qsee.fth', 'fde.fth', 'fdepin.fth', out + 'c.fth', 'start.fth'],
+  out + 'a.fth', 'ext4.fth', 'files.fth', out + 'b.fth', '../web/crypto.fth', '../web/crypto64.fth',
+  'fdecryp.fth', 'qsee.fth', 'fde.fth', 'fdepin.fth', out + 'c.fth', out + 'u.fth', 'start.fth'],
   { stdio: 'inherit' });
 const vm = Buffer.alloc(4096); fs.readFileSync('../build/bootvm64').copy(vm);
 fs.writeFileSync(out + 'img', Buffer.concat([vm, fs.readFileSync(out + 'forth')]));
@@ -415,6 +451,17 @@ q.stdout.on('data', d => got += d); q.stderr.on('data', d => process.stderr.writ
   await say('1064 T-CLK !  FDE-TICK  FDE-OPEN @ .', '-1', 'still unlocked before timeout (6.25s < 10s)');
   await say('10A0 T-CLK !  FDE-TICK  FDE-OPEN @ .  CHECK-WIPED .', '0 -1', 'idle timeout auto-locks and wipes all keys (10s >= 10s)');
   await say('1 T-WIFI !  -1 FDE-SEALED !  S" 8026" FDE-UNLOCK .  0 FDE-SEALED !  0 T-WIFI !', '0', 'Sealed Mode refuses unlock while Wi-Fi PCIe DMA is active');
+  await say('TEST-STACK-WIPE . .', '-1 -1', 'STACK-WIPE scrubs unused data & return stack frames');
+  await say('TEST-KM-ABORT . . . .', '-1 -1 1 -1', 'KM-SIGN calls KM-ABORT & clears HOLD on fault unwind');
+  await say("1 MK-LATE-ONCE !  ' TRY-UNLOCK CATCH DROP  FDE-OPEN @ . CHECK-WIPED . HOLD @ .", /0 -1 0/, 'deferred Ctrl-C during unlock locks & wipes before BREAK');
+
+  // Interactive phone/fde.fth browser logic against unlocked ext4 userdata
+  await say('S" 8026" FDE-UNLOCK .  S" userdata" FB-SET-PATH  FB-LOAD-DIR  FB-CNT @ .', '-1 2', 'browser lists 2 entries in userdata root (secret.bin + media/)');
+  await say('S" userdata/media/0" FB-SET-PATH  FB-LOAD-DIR  FB-CNT @ .  0 FB-NAME TYPE', '1 note.txt', 'browser navigates to userdata/media/0 and finds note.txt');
+  await say('FB-GO-UP  FB-PATH FB-PATH# @ TYPE', 'userdata/media', 'browser [Up] navigates to parent directory');
+  await say('S" userdata/media/0/note.txt" FB-DATA 10000 LOAD-FILE DUP FB-DATA# ! .  FB-GUESS-HEX .', '16 0', 'browser loads note.txt and auto-selects Text preview');
+  await say('S" userdata/secret.bin" FB-DATA 10000 LOAD-FILE DUP FB-DATA# ! .  FB-GUESS-HEX .', '2329 -1', 'browser loads secret.bin and auto-selects Hex preview');
+  await say('FB-WIPE  FDE-LOCK  0 FB-DATA 10000 ANY-NZ .  0 FB-CAP 4000 ANY-NZ .', '0 0', 'browser FB-WIPE + FDE-LOCK scrubs preview and capture buffers');
 
   q.kill();
   process.exit(failed);

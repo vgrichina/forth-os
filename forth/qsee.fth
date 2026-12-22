@@ -17,7 +17,7 @@ CREATE QSEE-RES 10 ALLOT                           \ x0 x1 x2 x3 from last SMC
 
 CODE QSEE-TLBI D5033F9F D508871F D5033F9F D5033FDF ;
 : QSEE-MAP  ( -- )
-  17000000  709 OVER OR  OVER 15 RSHIFT 1FF AND 8 * 1FF000 + !
+  17000000  F09 OVER OR  OVER 15 RSHIFT 1FF AND 8 * 1FF000 + !
   QSEE-TLBI  PHYS QSEE-BASE ! ;
 
 : QSEE-BUF  ( -- a ) QSEE-BASE @ ;
@@ -123,22 +123,30 @@ VARIABLE KM-OPLO  VARIABLE KM-OPHI
   DUP 1 201 WITHIN  2DUP + 9FE4 U< 0= 0= AND 0= IF 2DROP 2DROP -1 EXIT THEN
   >R + SWAP R@ BYTES  R> ;
 
-VARIABLE KM-DAT   VARIABLE KM-DAT#   VARIABLE KM-OUT
-: KM-SIGN ( blob u data u sig-out -- sig-len | -1 )
-  KM-OUT ! KM-DAT# ! KM-DAT !
-  KM-APP @ 0= IF KM-OPEN 0= IF 2DROP -1 EXIT THEN THEN
-  KM-BEGIN 0= IF KM-WIPE -1 EXIT THEN
+VARIABLE KM-BLB   VARIABLE KM-BLB#   VARIABLE KM-DAT   VARIABLE KM-DAT#   VARIABLE KM-OUT
+: KM-ABORT-IF ( -- )
+  KM-OPLO @ KM-OPHI @ OR IF ['] KM-ABORT CATCH DROP  0 KM-OPLO ! 0 KM-OPHI ! THEN ;
+: KM-SIGN-DO ( -- sig-len | -1 )
+  KM-APP @ 0= IF KM-OPEN 0= IF -1 EXIT THEN THEN
+  KM-BLB @ KM-BLB# @ KM-BEGIN 0= IF KM-WIPE -1 EXIT THEN
   KM-DAT @ KM-DAT# @ KM-UPDATE 0= IF KM-ABORT -1 EXIT THEN
   KM-OUT @ KM-FINISH  DUP 0< IF KM-ABORT THEN
   KM-WIPE  0 KM-OPLO ! 0 KM-OPHI ! ;
+: KM-SIGN ( blob u data u sig-out -- sig-len | -1 )
+  KM-OUT ! KM-DAT# ! KM-DAT ! KM-BLB# ! KM-BLB !
+  1 HOLD +!
+  ['] KM-SIGN-DO CATCH ?DUP IF
+    KM-ABORT-IF KM-WIPE  0 KM-BLB ! 0 KM-BLB# ! 0 KM-DAT ! 0 KM-DAT# ! 0 KM-OUT !
+    RELEASE THROW
+  THEN
+  0 KM-BLB ! 0 KM-BLB# ! 0 KM-DAT ! 0 KM-DAT# ! 0 KM-OUT !  RELEASE ;
 
 \ --- Co-hosted Gatekeeper 1.0 TA protocol (0x1002 VERIFY inside "keymaster") ---
 \ Request length rounded up to 64-byte boundary: (raw + 0x40) & ~0x3F.
 \ Returns ( st tok-len ): st=0 -> verified (tok-len=0x45 hw_auth_token_t), st>0 -> throttle ms, st<0 -> error.
 VARIABLE GK-UID  VARIABLE GK-CLO  VARIABLE GK-CHI  VARIABLE GK-HA  VARIABLE GK-HU
 VARIABLE GK-PA   VARIABLE GK-PU   VARIABLE GK-OUT  VARIABLE GK-REQ#
-: GK-VERIFY ( uid chal-lo chal-hi handle hu pw pu tok-out -- st tok-len )
-  GK-OUT ! GK-PU ! GK-PA ! GK-HU ! GK-HA ! GK-CHI ! GK-CLO ! GK-UID !
+: GK-VERIFY-DO ( -- st tok-len )
   GK-HU @ 400 U<  GK-PU @ 100 U< AND 0= IF -1 0 EXIT THEN
   KM-APP @ 0= IF KM-OPEN 0= IF -1 0 EXIT THEN THEN
   KM-WIPE
@@ -154,3 +162,10 @@ VARIABLE GK-PA   VARIABLE GK-PU   VARIABLE GK-OUT  VARIABLE GK-REQ#
   DUP 4 + @  OVER 8 + @                             ( rsp off len )
   DUP 1 101 WITHIN  2DUP + QSEE-MAX GK-REQ# @ - U< AND 0= IF 2DROP DROP KM-WIPE -1 0 EXIT THEN
   >R + GK-OUT @ R@ BYTES  KM-WIPE  0 R> ;
+: GK-VERIFY ( uid chal-lo chal-hi handle hu pw pu tok-out -- st tok-len )
+  GK-OUT ! GK-PU ! GK-PA ! GK-HU ! GK-HA ! GK-CHI ! GK-CLO ! GK-UID !
+  1 HOLD +!
+  ['] GK-VERIFY-DO CATCH ?DUP IF
+    KM-WIPE  0 GK-PA ! 0 GK-PU !  RELEASE THROW
+  THEN
+  0 GK-PA ! 0 GK-PU !  RELEASE ;
