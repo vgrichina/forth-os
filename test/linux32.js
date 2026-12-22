@@ -234,8 +234,8 @@ for (const [letters, ink] of [['A',255], ['AB',255]]) {
   const hash = require('crypto').createHash('md5').update(frame).digest('hex');
   if (!s.includes(hash)) throw Error('picture ' + letters + ' expected ' + hash);
 }
-if (!/16\s+24\s+40\s+46\s+1\s+0\s/.test(s)) throw Error("DU");
+if (!/16\s+24\s+40\s+46\s+6\s+0\s/.test(s)) throw Error("A2");
 if (!/16\s+16\s+1200\s+1610\s+2\s+1\s+96\s/.test(s) ||
-    !/16\s+24\s+40\s+46\s+1\s+0\s+192\s/.test(s)) throw Error('dirty rows');
+    !/16\s+24\s+40\s+46\s+6\s+0\s+192\s/.test(s)) throw Error('dirty rows');
 if ((s.match(/\n97  ok/g) || []).length !== 2 || s.includes(' ?\r'))
   throw Error('touch, editor or copy');
