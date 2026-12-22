@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The system keeps the source of its words, see forth/source.fth: on the PC, on the phone, and on the
 // phone in safe mode. After: ./build.sh; phone/build.sh fake; phone/build.sh safe fake
+require('./ends');
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs'), { phone, computer, sleep, until } = require('./phone.js'), { get } = require('../tools/get.js'), { frame } = require('../tools/port.js');
 let failed = 0;

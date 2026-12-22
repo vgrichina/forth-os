@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<title>Balls</title>
+<meta name=viewport content="width=device-width">
+<style>
+body { font-family: sans-serif; margin: 0; background: #101828; color: #dde; text-align: center }
+canvas { display: block; margin: 8px auto; border-radius: 8px }
+button { font-size: 16px; padding: 8px 14px; border: 0; border-radius: 6px; background: #f0c040 }
+a { color: #a0c8ff }
+</style>
+<p><b id=count></b>: tap for a new one, or hold a finger there: they come to it.
+<canvas id=c width=336 height=420></canvas>
+<button id=fewer>fewer</button> <button id=heavy>no weight</button> <a href=start.htm>Start</a>
+<script>
+const $ = id => document.getElementById(id), c = $("c"), g = c.getContext("2d"), W = c.width, H = c.height, balls = [];
+let finger = null, weight = 500, last = 0;
+const add = (x, y) => { if (balls.length === 40) balls.shift(); const r = 10 + Math.random() * 16;
+  balls.push({ x, y, r, vx: Math.random() * 300 - 150, vy: Math.random() * 200 - 100, hue: Math.floor(Math.random() * 360) }); tell(); };
+const tell = () => { $("count").textContent = balls.length + (balls.length === 1 ? " ball" : " balls"); };
+function move(b, t) {
+  if (finger) { b.vx += (finger.x - b.x) * 6 * t; b.vy += (finger.y - b.y) * 6 * t; } else b.vy += weight * t;
+  b.x += b.vx * t; b.y += b.vy * t;
+  if (b.x < b.r || b.x > W - b.r) { b.vx *= -0.9; b.x = b.x < b.r ? b.r : W - b.r; }
+  if (b.y < b.r || b.y > H - b.r) { b.vy *= -0.85; b.y = b.y < b.r ? b.r : H - b.r; } }
+function hit(a, b) { // two of them: what goes along the line between them is changed for the other's
+  const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, over = a.r + b.r - d; if (over <= 0) return;
+  const nx = dx / d, ny = dy / d, ma = a.r * a.r, mb = b.r * b.r, v = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+  a.x -= nx * over / 2; a.y -= ny * over / 2; b.x += nx * over / 2; b.y += ny * over / 2;
+  if (v > 0) { const p = 1.9 * v / (ma + mb); a.vx -= p * mb * nx; a.vy -= p * mb * ny; b.vx += p * ma * nx; b.vy += p * ma * ny; } }
+function draw() {
+  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#203868"); sky.addColorStop(1, "#0a1020"); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  for (const b of balls) {
+    g.fillStyle = `hsl(${b.hue} 80% 55%)`; g.beginPath(); g.arc(b.x, b.y, b.r, 0, 7); g.fill();
+    g.fillStyle = "rgba(255,255,255,0.6)"; g.beginPath(); g.arc(b.x - b.r / 3, b.y - b.r / 3, b.r / 4, 0, 7); g.fill(); } }
+function frame(now) {
+  const t = Math.min(0.03, (now - last) / 1000); last = now;
+  for (const b of balls) move(b, t); for (let i = 0; i < balls.length; i++) for (let k = 0; k < i; k++) hit(balls[i], balls[k]);
+  draw(); requestAnimationFrame(frame); }
+const at = e => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+c.addEventListener("pointerdown", e => { finger = at(e); add(finger.x, finger.y); e.preventDefault(); });
+c.addEventListener("pointermove", e => { if (finger) { finger = at(e); e.preventDefault(); } });
+for (const s of ["pointerup", "pointercancel"]) addEventListener(s, () => { finger = null; });
+$("fewer").onclick = () => { balls.length >>= 1; tell(); };
+$("heavy").onclick = () => { weight = 500 - weight; $("heavy").textContent = weight ? "no weight" : "weight"; };
+for (let i = 0; i < 12; i++) add(30 + i * 25, 40 + i % 3 * 60);
+requestAnimationFrame(frame);
+</script>

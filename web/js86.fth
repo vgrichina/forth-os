@@ -2,7 +2,7 @@
 \ in Forth, jsops.fth. EBX top of stack, ESP rest, EDI base, ECX must stay.
 \ TWO: pop eax; push ebx; push eax; fld qword ptr [esp]; add esp,8; pop edx; pop eax; push edx; push eax   (st0 is the second, [esp] the first)
 \ ONE: pop eax; push ebx; push eax; fld qword ptr [esp]   GIVE: fstp qword ptr [esp]; pop eax; pop ebx; push eax
-HEX
+HEX  NATIVE-ON
 100 BUFFER JCTX                    \ 0 countdown, 4 end of the JS stack, 8 EPOCH, C end of Forth's return stack, 40 slow words
 : SLOW!   ( xt n -- ) 4 * JCTX + 40 + ! ;
 VARIABLE J-SP   VARIABLE J-FP

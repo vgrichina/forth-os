@@ -2,6 +2,7 @@
 // The browser in pixels, whole: in web-os in headless Chrome, and on the emulated phone, with fingers and pages made up
 // here. Screenshots: build/canvas-test/*.ppm, build/shots/canvas*.png.
 //   test/canvas.js [web] [phone]     it builds both itself, see build.sh
+require('./ends');
 const fs = require('fs'), { spawn, execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
 const D = 'build/canvas-test'; fs.mkdirSync(D, { recursive: true });
@@ -28,7 +29,7 @@ fs.writeFileSync(D + '/two.css', 'body { background: #e8ffe8 }'); fs.writeFileSy
 
 // --- web-os: its own build, as web-os/build.sh would be with the browser's files, and a server for it ---
 async function web() {
-  const W = D + '/page', WEB = 'gl gzip url html text letters css rules classes layout grid places get png jpeg gif vp8 webp svg kinds paint pictures view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
+  const W = D + '/page', WEB = 'gl gzip url html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view tiles'.split(' ').map(f => `web/${f}.fth`).join(' ');
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
   if (!b.includes('web-os/browser.fth')) b = b.replace('web-os/race.fth', 'web-os/race.fth web-os/browser.fth');
   if (!/^put web /m.test(b)) b = b.replace(/^node tools\/ramfat/m, `put web ${WEB} web/start.htm\nnode tools/ramfat`);
@@ -55,6 +56,7 @@ async function web() {
     const bar = await js('(d => [d[0], d[1], d[2]].join())(glass(5, 1915, 1, 1))'); say(bar === '242,242,242', 'web: with the bar', bar);
     await tap(970, 1860); await see('Close', 'ok'); say(await js('face === canvas'), 'web: text screen is back');
     await type(': where hex view-x @ u. view-y @ u. zoom @ u. page-h u. note# @ u. page-address type decimal ;');
+    await type('s" /web/todo.htm" browse-on'); if (await up('todo')) { await still(); const x = () => js(`(() => { const d = glass(85, 480, 40, 50); let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) n++; return n; })()`), t0 = Date.now(); while (await x() > 200 && Date.now() - t0 < 20000) await sleep(100); const was = await x(), ms = Date.now() - t0; await tap(104, 504); const now = await x(); await shot('canvas-todo'); say(was < 200 && now > was + 50, 'web: a page with a script: a tap on a box', was, now, 'after', ms, 'ms'); await tap(970, 1860); }
     await type('s" /web/pix.htm" browse-on'); if (!await up('a page')) return; await still(); const top = await look(); await shot('canvas-page'); say(top[0] > 5000 && top[1] === '255,251,232', 'web: a page with its colors', top.join(' '));
     await drag(1200, 500); const down = await look(); say(down[2] !== top[2], 'web: a finger moves it'); await shot('canvas-moved');
     await keys('home'); await still(); say((await look())[2] === top[2], 'web: Home: the same pixels again');
@@ -84,7 +86,8 @@ async function web() {
 }
 
 // --- the emulated phone: the image of phone/build.sh fake with a disk of its own. No Wi-Fi, no TLS there ---
-async function phone() {
+// more: other files for its disk; checks: another list of them, see scripts.js
+async function phone(more = [], checks) {
   const { phone, computer, until } = require('./phone.js'), w = (n, s) => { fs.writeFileSync(`${D}/${n}`, s); return `${D}/${n}`; };
   w('fake.fth', `HEX  NATIVE-ON
 CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ what canvas.fth would get without this file
@@ -101,7 +104,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
   const sys = ['phone/sys', 'disk/sys'].flatMap(p => fs.readdirSync(p).filter(n => p + n !== 'disk/sysinit.fth' && n !== 'write.fth' && (/^(init|reside)\./.test(n) || init.includes(n))).map(n => `sys/=${p}/${n}`));
   const find = (n, ...dirs) => dirs.map(p => `${p}/${n}.fth`).find(f => fs.existsSync(f));
   execFileSync('node', ['tools/ramfat.js', D + '/nc.rd', N + '/forth.bin', `sys/=${N}/write.fth`, ...sys, `sys/=${D}/browse.fth`, ...names('wifi').map(n => 'wifi/=' + find(n, 'phone/wifi', 'forth', 'web')),
-    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/fix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/pic.htm`, `web/=${D}/red.png`, `web/=${D}/one.wbp`, `web/=${D}/grn.png`, `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/pixels.fth']);
+    ...names('web').map(n => 'web/=' + (find(n, 'web', 'phone/web'))), `web/=${D}/fake.fth`, `web/=${D}/pix.htm`, `web/=${D}/fix.htm`, `web/=${D}/two.htm`, `web/=${D}/two.css`, `web/=${D}/pic.htm`, `web/=${D}/red.png`, `web/=${D}/one.wbp`, `web/=${D}/grn.png`, `web/=${D}/roots.bin`, 'web/=web/start.htm', ...more, 'phone/pixels.fth']);
   const p = phone('canvas', D + '/nc.rd.kernel', D + '/nc.rd', [], 240000), c = computer(p), R = 0x40081000, at = R + 0x1FF8000;
   const screen = () => { const v = p.read(R + 0x118000, 4000); let s = ''; for (let i = 0; i < 2000; i++) s += (i % 80 ? '' : '\n') + String.fromCharCode(v[i * 2] > 31 && v[i * 2] < 127 ? v[i * 2] : 32); return s.slice(1); };
   const line = async (s, ms = 30000) => { await c.type(s + '\r'); let h; await until(async () => { await sleep(20); return /( ok|\.\.|\?( line \S+)?)\r?\n/.test(h = c.heard()); }, ms); if (/\?( line \S+)?\r?\n|fault/.test(h)) console.log('     said:', h.replace(/\r/g, '')); return h.replace(/\r/g, ''); };
@@ -117,6 +120,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     const came = await until(async () => { await sleep(100); return px(glass(), 5, 1915) === '242,242,242'; }, 60000); say(came, 'phone: the start page, after', Date.now() - t, 'ms', came ? '' : said + screen()); if (!came) { for (const s of (process.env.ASK || '').split('|').filter(Boolean)) console.log(await line(s, 5000)); return; }
     const start = await still(); shot('start', start);
     const word = async s => (await line(s)).match(/(-?[0-9A-F]+(?: +-?[0-9A-F]+)*)\s+ok/)?.[1];
+    if (checks) return await checks({ line, word, still, tap, down, shot, px, glass, p, to: async url => { await line(`: GO S" ${url}" LEAVE-HERE OPEN-URL ANEW ; GO`); await sleep(200); return still(); }, screen });
     const was = await word('HEX LATEST @ DISK 48 + @ LATEST ! -1 SEEN ! U.');         // the words of the browser's house
     { const full = parseInt(await word('LATEST @ 4000000 - U.'), 16); say(full > 0 && full < 0x7F8000, `phone: the house of the browser: ${full >> 10} of 8192 KB`); }
     const [touch, panes, dir, at0] = (await word('SEEN-HERE @ U. SEEN-HERE 4 + @ U. SEEN-HERE 8 + @ U. FINGERS U.')).split(' ').map(x => parseInt(x, 16));
@@ -131,7 +135,7 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     let wrong = 0; for (let y = 0; y < 1776; y += 592) { await line(`3000000 10E0 438 250 0 VIEW-Y @ ${hex(y).toUpperCase()} + PAINT-TO`); const ref = p.read(R + 0x3000000, 4320 * 592);
       for (let i = 0; i < 1080 * 592; i++) for (let k = 0; k < 3; k++) if (b[(i + y * 1080) * 3 + k] !== ref[i * 4 + 2 - k]) wrong++; }
     say(!wrong, 'phone: every pixel is as PAINT-TO has it', wrong);
-    await line(': DRAWN ( n -- us ) 1 R-PAGE +! SHOW-CANVAS DROP PAINTED @ ; : STEPS TICKS 64 FOR 0 14 BY SHOW-CANVAS NEXT TICKS SWAP - ; : LAYS TICKS LAY TICKS SWAP - ;');
+    await line(`: DRAWN ( n -- us ) 1 R-PAGE +! SHOW-CANVAS DROP PAINTED @ ; : STEPS TICKS 64 FOR 0 14 BY SHOW-CANVAS NEXT TICKS SWAP - ; : LAYS TICKS 'RELAY @ EXECUTE TICKS SWAP - ;`);
     const speed = [await word('DECIMAL HZ .'), await word('0 DRAWN .'), await word('SENT-IN @ .'), await word('STEPS .'), await word('LAYS .')].map(Number); await line('HEX'); console.log('     here: the whole glass in', (speed[1] / speed[0] * 1e3).toFixed(1), 'ms, to the panel', (speed[2] / speed[0] * 1e3).toFixed(1), 'ms,', (100 * speed[0] / speed[3]).toFixed(0), 'pictures a second while it scrolls; laid out in', (speed[4] / speed[0] * 1e3).toFixed(1), 'ms');
     await line('0 VIEW-Y !'); say(same(await still(), top), 'phone: back at the top the same picture');
     b = await to('http://two.test/'); say(px(b, 5, 1700) === '232,255,232', 'phone: a style sheet the page links to', px(b, 5, 1700)); say(same(await tap(108, 1860), top), 'phone: Back from there');
@@ -149,7 +153,8 @@ CREATE SEEN-HERE  S" LOOK" FIND ,  S" PANES" FIND ,  S" DIR?" FIND ,      \\ wha
     b = await still(); shot('after', b); say(px(b, 5, 1915) !== '242,242,242', 'phone: and its picture');
   } finally { c.stop(); await sleep(50); p.stop(); }
 }
-(async () => {
+if (require.main !== module) module.exports = { phone, say, sleep, until: require('./phone.js').until, failed: () => failed };
+else (async () => {
   const list = process.argv.slice(2).length ? process.argv.slice(2) : ['web', 'phone'];
   for (const [n, f] of Object.entries({ web, phone })) if (list.includes(n)) try { await f(); } catch (e) { say(false, n, e.stack); }
   process.exit(failed);

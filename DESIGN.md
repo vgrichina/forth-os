@@ -215,14 +215,22 @@ The phone's memory, where it differs from the PC's, as offsets from the base:
     2D00000  the dictionary once the disk part is loaded, 6.5 MB
     337F000  the screen
     4000000  the browser, 8 MB, up to 47FFFFF; the disk's 64 MB are at physical 30000000
+    4800000  scripts of a page, 39 MB, up to 6F7EFFF; from 4F7F000 on the memory behind it is physical 2E000000
+    21F7F000 physical 22000000 to 2A000000: programs with a wall around them, see ISOLATION.md and inside.fth
+             The stock kernel's device tree reserves nothing at a fixed place there: its last such place ends at 1FF40000
 
 If the dictionary is full, the word that does not fit is an error and gone again (room.fth, on all systems). A new place
 for a dictionary needs a line in ROOMS there.
 
 The browser is behind the screen because calls and addresses reach 128 MB, and because the stock kernel has ordinary
 memory there: physical 4000000 to 5000000, between what the secure firmware takes for the GPU and what modem, sound and
-the firmware itself have. ramdisk.fth maps 4000000 to 4A00000 of it, the rest is free and not mapped. cores.fth, tasks.fth and
+the firmware itself have. ramdisk.fth maps 4000000 to 4A00000 of it. cores.fth, tasks.fth and
 trap.fth know the place, too.
+
+Behind the browser is the memory for JavaScript: machine code made from scripts, which calls our words, then their objects. The
+other 6 MB up to 5000000 are not enough, and what follows is the firmware's. But the MMU can show other memory at those addresses, which we
+never use: phone/web/scripts.fth puts the 32 MB from physical 2E000000 to 5000000. So PHYS is wrong there, and no device may be told such
+an address. Pages without scripts do not touch it.
 
 ## Native code
 

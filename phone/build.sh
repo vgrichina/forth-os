@@ -23,7 +23,7 @@ node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.f
   '\ PART rails' rpm.fth  '\ PART storage' emmc.fth ext4.fth files.fth \
   '\ PART sound' $sound mix64.fth  '\ PART mic' $mic \
   '\ PART gpu NATIVE-ON' gpu.fth  '\ PART sensors NATIVE-ON' sensors.fth  '\ PART motor NATIVE-ON' buzz.fth \
-  '\ PART cores NATIVE-ON' heat.fth cores.fth smp.fth \
+  '\ PART cores NATIVE-ON' heat.fth cores.fth smp.fth  '\ PART inside NATIVE-ON' inside.fth \
   '\ PART disk' $G/clock.fth ramdisk.fth $G/fat.fth  '\ PART store NATIVE-ON LATEST @' $G/sha.fth store.fth  '\ PART commander' nctap.fth  '\ PART start' $G/show.fth
 (dd if=../build/bootvm64 bs=4096 conv=sync 2>/dev/null; cat $G/forth.img) > $G/forth.bin
 cd ..
@@ -36,7 +36,8 @@ put new phone/new/*.fth
 put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth forth/time.fth web/gzip.fth web/url.fth web/http.fth
 node tools/roots.js build/nc/roots.bin                     # whom the browser trusts
 put web web/html.fth web/text.fth web/crypto.fth web/crypto64.fth web/random.fth web/x509.fth web/tls.fth web/page.fth web/png.fth web/jpeg.fth web/gif.fth web/vp8.fth web/webp.fth web/svg.fth web/kinds.fth web/pictures.fth web/start.htm build/nc/roots.bin \
-  web/gl.fth web/letters.fth web/css.fth web/rules.fth web/classes.fth web/layout.fth web/grid.fth web/places.fth web/get.fth web/paint.fth web/paint64.fth web/view.fth web/tiles.fth phone/web/*.fth
+  web/gl.fth web/letters.fth web/css.fth web/rules.fth web/classes.fth web/layout.fth web/grid.fth web/places.fth web/get.fth web/change.fth web/paint.fth web/paint64.fth web/canvas64.fth web/path2d.fth web/canvas2d.fth web/view.fth web/tiles.fth phone/web/*.fth \
+  web/js64.fth web/jsheap.fth web/jsnum.fth web/jsval.fth web/jslex.fth web/jsparse.fth web/jsrun.fth web/jscoro.fth web/jsgen.fth web/jslib.fth web/jspre.fth web/jshost.fth web/jsmath.fth web/jstext.fth web/jsbytes.fth web/jsjson.fth web/jsdate.fth web/jsasync.fth web/jsmaps.fth web/jsproxy.fth web/jsuni.fth web/jsregexp.fth web/jsuri.fth web/js.fth web/jsmods.fth web/domjs.fth web/dom.fth web/domcanvas.fth web/domnet.fth web/todo.htm web/pairs.htm web/balls.htm
 put sys web/models.fth web/models.txt
 put bt phone/bt/*.fth forth/bt.fth
 put games phone/games/*.fth disk/games/snake.fth disk/games/rogue.fth disk/games/cogward.fth disk/games/coggfx.fth disk/games/embers.fth

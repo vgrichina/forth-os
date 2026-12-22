@@ -21,7 +21,7 @@
 VARIABLE SMEM
 : SMEM-ON ( -- ok? )
   FE805FF0 PHYS DUP @ 49494953 = 0= IF DROP 0 EXIT THEN  8 + @
-  DUP 15 RSHIFT 8 * 1FF000 + >R  DUP 701 OR R@ !  600000 R> 4 + !  DSB
+  DUP 15 RSHIFT 8 * 1FF000 + >R  DUP F01 OR R@ !  600000 R> 4 + !  DSB
   PHYS SMEM ! -1 ;
 : SMEM-ITEM ( n -- a u ) \ a table of: taken, offset, size, another base or 0
   10 * D0 + SMEM @ + >R

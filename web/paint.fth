@@ -156,7 +156,8 @@ VARIABLE MUCH   VARIABLE ROW1   VARIABLE ROW2   VARIABLE DEEPER   VARIABLE LEFT1
 : ITS-SHAPE ( record -- ) DUP 14 + @ 8 RSHIFT FF AND FF XOR ALPHA# !  1C + @ 0 SHAPE! ;
 : PICTURE   ( record -- ) \ or its gray place
   DUP ITS-SHAPE  R-W @ 1- FFFF U< R-H @ 1- FFFF U< AND IF DUP 18 + @ 'PIXELS @ EXECUTE ?DUP IF >R ROT 14 + @ 3 AND R> SWAP PIXELS-ON EXIT THEN THEN
-  DROP  EEEEEE INK! R-X @ R-Y @ R-W @ R-H @ FILL-AREA  BBBBBB INK! 1 FRAME ;
+  14 + @ 8 AND IF EXIT THEN                                    \ a canvas on which nothing was drawn
+  EEEEEE INK! R-X @ R-Y @ R-W @ R-H @ FILL-AREA  BBBBBB INK! 1 FRAME ;
 CREATE ALL-OF 14 ALLOT             \ TO AT-X AT-Y ALL-W ALL-H as PAINT-TO was given them
 : AREA>     ( a -- ) TO @ OVER !  AT-X @ OVER 4 + !  AT-Y @ OVER 8 + !  ALL-W @ OVER C + !  ALL-H @ SWAP 10 + ! ;
 : >AREA     ( a -- ) DUP @ TO !  DUP 4 + @ AT-X !  DUP 8 + @ AT-Y !  DUP C + @ ALL-W !  10 + @ ALL-H ! ;

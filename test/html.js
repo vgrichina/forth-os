@@ -4,6 +4,7 @@
 //   html.js one x86|arm file.html ..            the trees of pages
 // build/web has what we compare with; it is fetched once and never goes into git:
 //   parse5 from npm, without its scripts, and the tests of html5lib, which now live in Web Platform Tests.
+require('./ends');
 const { spawn, execFileSync } = require('child_process'), fs = require('fs');
 process.chdir(__dirname + '/..');
 const WEB = 'build/web', DAT = WEB + '/dat/';

@@ -1,6 +1,6 @@
 \ jsjs.fth: what the JavaScript engine needs from the VM in JavaScript, see JS.md. js64.fth and js86.fth have the same words.
 \ J.f and J.i are one double and its two cells; J.F is all memory as doubles, for values, which lie on multiples of 8.
-HEX
+HEX  NATIVE-ON
 100 BUFFER JCTX                    \ 0 countdown, 4 end of the JS stack, 8 EPOCH, C end of Forth's return stack, 40 slow words
 : SLOW!   ( xt n -- ) 4 * JCTX + 40 + ! ;
 CODE SETUP J.f = new Float64Array(1); J.i = new Int32Array(J.f.buffer); J.sp = 0; J.fp = 0;
@@ -46,8 +46,9 @@ CODE RP@ -- r ;                        \ as before, but one that the stitcher ca
 CODE RP+ n -- { r+=n; } ;
 : JIN      ( -- ) -20 RP+ ;            \ JavaScript's own stack cannot be measured: each call of a script takes 32 bytes of ours,
 : JOUT     ( -- ) 20 RP+ ;             \ that is where it ends
-: IN-ROOM  ( from to -- ) 2DROP ;      \ js86.fth needs these two
-: OUT-ROOM ( -- ) ;
+VARIABLE OLD-LO   VARIABLE OLD-SPAN  \ as in js86.fth
+: IN-ROOM  ( from to -- ) DP-LO @ OLD-LO !  DP-SPAN @ OLD-SPAN !  OVER - DP-SPAN !  DP-LO ! ;
+: OUT-ROOM ( -- ) OLD-LO @ DP-LO !  OLD-SPAN @ DP-SPAN ! ;
 
 320 CONSTANT NEST#                 \ how deep source may be nested: the host's stack is what ends
 : FP-ON ;

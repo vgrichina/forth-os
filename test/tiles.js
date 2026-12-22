@@ -5,6 +5,7 @@
 //   tiles.js page           web-os/sys/gpu.fth in headless Chrome: WebGL's pixels against PAINT-TO's. Run web-os/build.sh first
 //   tiles.js view           a real page there, with the loop of view.fth, keys and fingers: WebGL against the canvas mode
 // Without arguments: js, arm and page; x86 takes minutes
+require('./ends');
 const { spawn, execFileSync } = require('child_process'), fs = require('fs');
 process.chdir(__dirname + '/..');
 const T = 'build/tiles'; fs.mkdirSync(T, { recursive: true });
