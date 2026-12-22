@@ -95,8 +95,8 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 
 \ --- lists of numbers from a script: an array of them, or a typed array of floats; what is no number is 0 ---
 401 CONSTANT MOST-LIST   CREATE FLOATS MOST-LIST 4 * ALLOT
-: >BOX      ( .. n -- ) BEGIN ?DUP WHILE 1- TUCK 4 * FLOATS + ! REPEAT ;                   \ no script may run between the two
-: BOX>      ( n -- .. ) 0 BEGIN 2DUP > WHILE DUP >R 4 * FLOATS + @ SWAP R> 1+ REPEAT 2DROP ;
+: >NUMS     ( .. n -- ) BEGIN ?DUP WHILE 1- TUCK 4 * FLOATS + ! REPEAT ;                   \ no script may run between the two
+: NUMS>     ( n -- .. ) 0 BEGIN 2DUP > WHILE DUP >R 4 * FLOATS + @ SWAP R> 1+ REPEAT 2DROP ;
 : I-ARGS    ( from n -- .. ) OVER + SWAP BEGIN 2DUP > WHILE DUP I-ARG ROT ROT 1+ REPEAT 2DROP ;
 : LISTED    ( v -- o n ) \ 0 0: no array
   %OBJ = IF DUP ARRAY? IF DUP LENGTH EXIT THEN THEN DROP 0 0 ;
@@ -134,19 +134,21 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 : STYLE>V   ( s class -- v ) SWAP ?DUP IF SWAP @ HOST ELSE DROP S" no room for it" JS-RANGEERROR THEN ;
 : C-LINEAR 4 ON-2D K-LINEAR C-GRADIENT STYLE>V ;   4 M: createLinearGradient
 : C-RADIAL 6 NEEDS 2 ~ARG ?SIZE 5 ~ARG ?SIZE 6 ON-2D K-RADIAL C-GRADIENT STYLE>V ;   6 M: createRadialGradient
+: K-SEEN    ( k -- a w h | 0 ) DUP K-PIXELS ROT DROP DUP 0= IF 2DROP DROP 0 THEN ;
 : A-SOURCE  ( v -- a w h | 0 ) \ the pixels of a canvas or of a picture in the page
-  C-NODE CLASS-AT HOST? 0= IF S" this is no picture" JS-TYPEERROR THEN  'PIXELS @ EXECUTE ;
+  C-NODE CLASS-AT HOST? 0= IF S" this is no picture" JS-TYPEERROR THEN  \ a handle; 'PIXELS wants the number of the tree that is laid out
+  DUP 0 CANVAS-I ?DUP IF NIP 4 + @ K-SEEN EXIT THEN  LAID-AT DUP 0< IF DROP 0 EXIT THEN  'PIXELS @ EXECUTE ;
 : C-PATTERNED 2 I-ARG 0 F-ARG DROP >R 0 ARG A-SOURCE ?DUP 0= IF R> DROP NULL EXIT THEN THIS-2D R> K-PATTERN C-PATTERN STYLE>V ;   3 M: _pattern
 : C-DRAW \ (picture, 8 numbers): from x y w h to x y w h
-  9 NEEDS 9 ~ARGS 8 >BOX DROP  0 ARG A-SOURCE ?DUP 0= IF UNDEF EXIT THEN  THIS-2D 8 BOX> K-DRAW UNDEF ;   9 M: _draw
+  9 NEEDS 9 ~ARGS 8 >NUMS DROP  0 ARG A-SOURCE ?DUP 0= IF UNDEF EXIT THEN  THIS-2D 8 NUMS> K-DRAW UNDEF ;   9 M: _draw
 : DATA-AT   ( v n -- a ) \ room for n bytes in a typed array of a script
   >R BYTES-OF DUP IF DROP R@ < IF DROP 0 THEN THEN DUP 0= IF S" too few bytes" JS-RANGEERROR THEN R> DROP ;
 : PIXELS#   ( w h -- n ) 2DUP 2000 U< SWAP 2000 U< AND 0= IF S" too large" JS-RANGEERROR THEN * 4 * ;
 VARIABLE DATA-A
 : C-GET \ (bytes, x, y, w, h)
-  1 4 I-ARGS  2DUP PIXELS# 0 ARG ROT DATA-AT DATA-A !  THIS-2D 4 >BOX  DATA-A @ 4 BOX> K-GET UNDEF ;   5 M: _get
+  1 4 I-ARGS  2DUP PIXELS# 0 ARG ROT DATA-AT DATA-A !  THIS-2D 4 >NUMS  DATA-A @ 4 NUMS> K-GET UNDEF ;   5 M: _get
 : C-PUT \ (bytes, w, h, x, y, dx, dy, dw, dh)
-  1 8 I-ARGS  8 >BOX FLOATS @ FLOATS 4 + @ PIXELS# 0 ARG ROT DATA-AT DATA-A !  THIS-2D  DATA-A @ 8 BOX> K-PUT UNDEF ;   9 M: _put
+  1 8 I-ARGS  8 >NUMS FLOATS @ FLOATS 4 + @ PIXELS# 0 ARG ROT DATA-AT DATA-A !  THIS-2D  DATA-A @ 8 NUMS> K-PUT UNDEF ;   9 M: _put
 
 LIB: GRADIENT-LIB
 : C-STOP \ (offset, color)
@@ -158,7 +160,9 @@ LIB: PATTERN-LIB
 \ --- the element <canvas> ---
 : CANVAS-OF ( node -- k | 0 ) 0 CANVAS-I DUP IF 4 + @ THEN ;
 VARIABLE PIXELS-WAS
-: CANVAS-PIXELS ( node -- a w h | 0 ) DUP CANVAS-OF ?DUP IF NIP DUP K-PIXELS ROT DROP DUP 0= IF 2DROP DROP 0 THEN ELSE PIXELS-WAS @ EXECUTE THEN ;
+: LAID-CANVAS ( n -- k | 0 ) \ the painter numbers the nodes of the tree that is laid out, we keep handles: LAID-AT of change.fth
+  CANVASES #CANVASES @ FOR 2DUP @ LAID-AT = IF NIP 4 + @ R> DROP EXIT THEN 8 + NEXT 2DROP 0 ;
+: CANVAS-PIXELS ( n -- a w h | 0 ) DUP LAID-CANVAS ?DUP IF NIP K-SEEN ELSE PIXELS-WAS @ EXECUTE THEN ;
 : NEW-CANVAS ( node -- v ) \ null if there is no room
   #CANVASES @ MOST-CANVASES = IF DROP NULL EXIT THEN  0 0 K-MAKE DUP 0= IF 2DROP NULL EXIT THEN
   #CANVASES @ 8 * CANVASES + 2DUP 4 + ! ROT SWAP !  1 #CANVASES +!  C-2D @ HOST ;

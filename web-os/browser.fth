@@ -67,8 +67,10 @@ INCLUDE /web/js.fth
 INCLUDE /web/jsmods.fth
 INCLUDE /web/domjs.fth
 INCLUDE /web/dom.fth
+INCLUDE /web/domout.fth
 INCLUDE /web/domcanvas.fth
 INCLUDE /web/domgl.fth
+INCLUDE /web/domapi.fth
 HEX 8000000 JS-AT !  2000000 JS-ROOM !        \ memory for scripts, 32 MB where Quake has its data
 3400000 CANVAS-AT !  C00000 CANVAS-ROOM !  -1 WEBGL-ROOM !  DECIMAL         \ and for what they draw, below the disk
 : BROWSE-ON ( a u -- ) OPEN-TYPED DROP BROWSE-FB ;       \ S" /web/start.htm" BROWSE-ON

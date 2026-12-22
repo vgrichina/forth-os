@@ -1,0 +1,120 @@
+#!/usr/bin/env node
+// A page behind the wall: web/pageinside.fth on the board of the emulator. Run ./build.sh first. TCG=1: on a Cortex-A53.
+// Each page of test/layout is laid out and painted outside, and in a copy of the page mould, which gives it back in tiles:
+// the size and every pixel of 360 x 720 have to be the same.
+const fs = require('fs'), { spawn } = require('child_process'); process.chdir(__dirname + '/..');
+const { font } = require('./layout.js'), sleep = ms => new Promise(r => setTimeout(r, ms));
+const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t)) - 1, hex = n => '0' + (n >>> 0).toString(16).toUpperCase();
+const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri js jsmods'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
+const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
+const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);  // what a box has
+const DOM = 'domjs dom'.split(' ').map(file);
+const OWNNET = add(fs.readFileSync('web/ownnet.fth')), NETSTUB = add("HEX VARIABLE 'HOP-OK?  VARIABLE 'DIAL-OK?  VARIABLE 'LINK-OK?  VARIABLE TCP-IP  VARIABLE ROOM-AT  VARIABLE ROOM#  VARIABLE WHY#  VARIABLE HTTP-CODE  : REGION ROOM# ! ROOM-AT ! ;  VARIABLE 'STUB-GET  : GET 'STUB-GET @ EXECUTE ;  : PAGE-URL S\" https://example.org/end\" ;");
+const JSIN = add(fs.readFileSync('web/jsinside.fth')), PAGEIN = add(fs.readFileSync('web/pageinside.fth'));
+const FONT = add(font(c => c === 32 || c === 160 ? 300 : 300 + c * 7 % 4 * 100)), MONO = add(font(() => 600));
+const STUB = add('HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;  : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\nVARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : PARENT -1 THROW ;  : LOOKUP -1 THROW ;  : FOUND -1 THROW ;  : INCLUDED -1 THROW ;  CREATE VGA FA0 ALLOT  : CRTC 2DROP ;\nVARIABLE POS  VARIABLE ATTR  : AT 50 * + POS ! ;  : PUT DROP ;  : BLANKS 2DROP ;\nCREATE FONT 1000 ALLOT  FONT 1000 ERASE\n');
+const names = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')).sort();
+const PAGES = names.map(f => add(fs.readFileSync('test/layout/' + f)));
+const lines = [], say = (l, want, what) => lines.push([l, want, what]);
+say(': T ( i -- a u ) 8 * AT.. + DUP @ AT.. + SWAP 4 + @ ;  : FILE# T ;  : RESOLVE ;  : FETCH ;', '');
+say(`VARIABLE X ${hex(STUB)} T EVALUATE HEX ${hex(URL)} T EVALUATE HEX ${hex(JSIN)} T EVALUATE`, '');
+say(`${hex(NETSTUB)} T EVALUATE ${hex(OWNNET)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
+say(`: TEXT1> ( box -- ) X ! ${ENGINE.slice(0, 12).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
+say(`: TEXT> ( box -- ) TEXT1> ${ENGINE.slice(12).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' TEXT> 'ENGINE-TEXT !`, '');
+say(`: WEB1> ( box -- ) DUP X ! NO-DISK ${hex(URL)} T X @ GIVE ${hex(HTML)} T X @ GIVE ${INWEB.slice(0, 6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
+say(`: WEB> ( box -- ) WEB1> ${INWEB.slice(6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' WEB> 'PAGE-TEXT !`, '');
+say(`: DOM> ( box -- ) X ! ${DOM.map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' DOM> 'DOM-TEXT !`, '');
+say(': TIMED ( xt -- ) TICKS >R EXECUTE TICKS R> - HZ F4240 / / DECIMAL . HEX ." us" ;', '');
+say(": MADE PAGE-MOULD BOX? . ; ' MADE TIMED", /^-1 \d+ us$/, 'the page mould: html .. paint64 and the engine, loaded and opened inside');
+say(`${hex(FONT)} T 0 FONT-INSIDE . ${hex(MONO)} T 2 FONT-INSIDE .`, '-1 -1', 'two fonts go into the mould');
+say("VARIABLE PB  : COPY PAGE-BOX PB ! ; ' COPY TIMED  PB @ KILL-INSIDE", /^\d+ us$/, 'a copy of it');
+// outside: the same files as in a box, where the browser's are on the phone; the same fonts
+say('2D00000 DP !', ''); for (const i of [STUB, ...WEB]) say(`${hex(i)} FILE# EVALUATE HEX`, '');
+say(`${hex(FONT)} FILE# 0 FONT+ . ${hex(MONO)} FILE# 2 FONT+ .`, '-1 -1');
+const DEFS = add(`HEX
+3400000 CONSTANT OURS  3600000 CONSTANT THEIRS  VARIABLE TX  VARIABLE TY  VARIABLE TOK  : TW ( -- w ) 168 TX @ - 78 MIN ;  : TH ( -- h ) 2D0 TY @ - 64 MIN ;
+: TILES ( -- ok? ) -1 TOK !  0 TY ! BEGIN TY @ 2D0 < WHILE  0 TX ! BEGIN TX @ 168 < WHILE  TX @ TY @ TW TH  TY @ 5A0 * TX @ 4 * + THEIRS +  5A0 PB @ TILE> TOK @ AND TOK !  78 TX +! REPEAT  64 TY +! REPEAT  TOK @ ;
+: DIFF ( -- n ) 0 3F480 FOR R@ 1- 4 * DUP OURS + @ SWAP THEIRS + @ = 0= - NEXT ;  : INK ( -- n ) 0 3F480 FOR R@ 1- 4 * OURS + @ FFFFFFFF = 0= - NEXT ;  : US ( t -- ) TICKS SWAP - HZ F4240 / / DECIMAL . HEX ;
+: ONE ( i -- ) THEIRS FD200 ERASE  DUP FILE# PARSE 1 ZOOM ! 168 LAYOUT  OURS 5A0 168 2D0 0 0 PAINT-TO  PAGE-W PAGE-H ROT  PAGE-BOX PB !  TICKS >R  FILE# 1 168 PB @ SHOW-INSIDE ." shown " .  R> US  TICKS >R TILES ." tiles " .  R> US  PB @ PAGE-SIZE ROT = ." same height " .  = ." same width " .  ." ink " INK DECIMAL . HEX ." differ " DIFF .  PB @ KILL-INSIDE ;
+`);
+say(`${hex(DEFS)} FILE# EVALUATE`, '');
+PAGES.forEach((p, i) => say(`${hex(p)} ONE`, /^shown -1 \d+ tiles -1 \d+ same height -1 same width -1 ink \d+ differ 0$/, names[i]));
+const R = add('console.log(Math.random() + 1); 1 + 1');
+say(`VARIABLE P1  VARIABLE P2  PAGE-BOX P1 !  PAGE-BOX P2 !  ${hex(R)} FILE# P1 @ SCRIPT> . ${hex(R)} FILE# P2 @ SCRIPT> .  P1 @ KILL-INSIDE  P2 @ KILL-INSIDE`, /^1\.\d+\s+2\s*-1\s+1\.\d+\s+2\s*-1$/, 'a script in each of two pages: what it prints comes out, Math.random differs', s => { const r = s.match(/1\.\d+/g); return r && r[0] !== r[1]; });
+const DPAGE = add('<!doctype html><title>Boxed</title><p id=a>one</p><script>console.log("script", document.title); document.getElementById("a").textContent = "two"; addEventListener("keydown", e => console.log("key", e.key)); document.getElementById("a").addEventListener("click", e => e.target.textContent = "tapped"); setTimeout(() => console.log("later"), 0)</script>');
+const DQ = add('document.getElementById("a").textContent + " " + document.querySelectorAll("p").length + " " + innerWidth');
+say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
+say(`14 14 5 P1 @ INPUT> . 3 P1 @ PAGE-WANTS 0= .  78 0 6 P1 @ INPUT> . 0 P1 @ PAGE-WANTS . 1 P1 @ PAGE-WANTS . 2 P1 @ PAGE-WANTS . 3 P1 @ PAGE-WANTS .`, /^-1 0\s+key x\s+-1 -1 0 78 [1-9]\d*$/, 'INPUT: a tap and a key go into the page; the key it did not stop comes back');
+say(`4 P1 @ PAGE-WANTS . 5 P1 @ PAGE-WANTS . 6 P1 @ PAGE-WANTS . 7 P1 @ PAGE-WANTS .  0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .  P1 @ KILL-INSIDE`, /^-1 -1 0 0\s+-1\s+tapped 1 360\s*-1$/, 'INPUT: a tap and a key go into the page; the key it did not stop, and what else it wants, come back');
+// step 3: what a page may ask of the world is judged outside, against the address WE noted for it
+const NETPAGE = add('<!doctype html><body style="margin:0"><a href="/b?x=1&amp;y=2">first</a><br><a href="http://192.168.0.1/">second</a><script>console.log("awake")</script>');
+const ASKS = [['next.html', 'location.href = "next.html"'], ['home', 'location.href = "http://127.0.0.1:8080/"'], ['again', 'location.reload()'],
+  ['get', 'fetch("data.txt").then(r => r.text()).then(t => console.log("got", t), e => console.log("no", e.name))'],
+  ['home-get', 'fetch("http://192.168.1.1/x").then(r => console.log("got", r.status), e => console.log("refused", e.name))'],
+  ['other-get', 'fetch("https://other.example/x").then(r => r.text()).then(t => console.log("read", t), e => console.log("unread", e.name))']].map(([n, t]) => [n, add(t + '; 0')]);
+const A = Object.fromEntries(ASKS);
+say(`VARIABLE P3  : J ( a u -- ) P3 @ JUDGED NIP 0= 0= . ;  VARIABLE FU  VARIABLE FN  : FAKE-GET ( url u -- a u code end u ) FN ! FU ! ." asked " FU @ FN @ TYPE SPACE S" hello" C8 FU @ FN @ ;  ' FAKE-GET 'BOX-GET !`, '');
+say(`PAGE-BOX P3 !  S" file:///etc/x" P3 @ PAGE-ADDRESS! .  S" b" J  S" https://example.org/a/" P3 @ PAGE-ADDRESS! .  S" b" J  S" https://other.example/" J  S" http://172.32.0.1/" J  S" http://8.8.8.8/" J`, '0 0 -1 -1 -1 -1 -1', 'a page box knows no origin until we give it one; then links of the web are whole');
+say(`S" http://192.168.1.1/" J  S" http://10.0.0.1/" J  S" http://127.0.0.1/" J  S" http://0x7f.1/" J  S" http://2130706433/" J  S" http://172.20.1.1/" J  S" http://169.254.169.254/" J  S" http://100.64.0.1/" J  S" http://0.0.0.0/" J  S" http://224.0.0.1/" J`, '0 0 0 0 0 0 0 0 0 0', 'the own network by number is refused, in any way of writing it');
+say(`S" http://%31%32%37.0.0.1/" J  S" http://127.1/" J  S" http://0177.0.0.1/" J  S" http://user@10.0.0.1/" J  S" http:\\\\10.0.0.1\\x" J  S" http://10.0.0.1:80/" J  S" //10.0.0.1/x" J  S" HTTP://192.168.0.1./" J`, '0 0 0 0 0 0 0 0', 'odd spellings of the own network are refused, too');
+say(`S" http://localhost../" J  S" http://disk../" J  S" http://127.0.0.1../" J  S" http://127.0x00000000000000001/" J  S" http://10.0x00000000000000001/" J  S" http://../" J  S" http://.a.b/" J`, '0 0 0 0 0 0 0', 'empty names between dots, and numbers too long for their kind, are refused');
+say(`S" http://localhost/" J  S" http://a.localhost./" J  S" http://router.local/" J  S" http://nas.lan/" J  S" http://x.home.arpa/" J  S" http://printer/" J`, '0 0 0 0 0 0', 'names that lead home are refused');
+say(`S" http://198.18.0.1/" J  S" http://198.19.255.1/" J  S" http://192.0.0.8/" J  S" http://198.20.0.1/" J  S" http://192.0.1.1/" J`, '0 0 0 -1 -1', 'benchmark nets and 192.0.0/24 are the own network, their neighbours are not');
+say(`S" http://fritz.box/" J  S" http://nas.home/" J  S" http://pc.localdomain/" J  S" http://example.box.com/" J`, '0 0 0 -1', 'routers\' names: .box, .home, .localdomain');
+say(`S" http://disk/" J  S" http://here/" J  S" http://[::1]/" J  S" file:///etc/passwd" J  S" javascript:alert(1)" J  S" ftp://example.org/" J  0 0 J`, '0 0 0 0 0 0 0', 'our disk, IPv6, other schemes and nothing are refused');
+say(`VARIABLE P4  PAGE-BOX P4 !  S" http://192.168.1.1/" P4 @ PAGE-ADDRESS! .  S" http://192.168.1.1/x" P4 @ JUDGED TYPE  S" http://10.0.0.2/" P4 @ JUDGED TYPE  P4 @ KILL-INSIDE  PAGE-BOX P4 !  S" http://10.0.0.1/" P4 @ JUDGED NIP .  P4 @ KILL-INSIDE`, '-1 http://192.168.1.1/xhttp://10.0.0.2/0', 'a page of the own network may ask it; the next box in its place knows no address');
+say(`${hex(NETPAGE)} FILE# 1 168 P3 @ SHOW-INSIDE . P3 @ WAKE-PAGE . 0 0 0 P3 @ INPUT> .  14 8 P3 @ LINK> TYPE SPACE  14 1C P3 @ LINK> . . 14 100 P3 @ LINK> . .`, /^-1 -1\s+awake\s+-1 https:\/\/example\.org\/b\?x=1&y=2 0 0 0 0$/, 'LINK: the link under a finger, whole against our address; one into the home is refused');
+say(`${hex(A['next.html'])} FILE# P3 @ SCRIPT> . P3 @ GO> . TYPE  ${hex(A.home)} FILE# P3 @ SCRIPT> . P3 @ GO> . . .  ${hex(A.again)} FILE# P3 @ SCRIPT> . P3 @ GO> . . .  P3 @ GO> . . .`, /^0\s+-1 1 https:\/\/example\.org\/a\/next\.html0\s+-1 -1 0 0 0\s+-1 2 0 0 -1 0 0$/, 'GO: where a script sends the page, judged; into the home it does not go; without a tap it adds nothing to Back');
+say('14 8 5 P3 @ INPUT> . P3 @ GO> . TYPE  P3 @ GO> . . .', /^-1 0 https:\/\/example\.org\/b\?x=1&y=2-1 0 0$/, 'GO: a tap on a link is another page');
+say(': END ( a u -- ) DUP GET-END# ! GET-END SWAP MOVE  P3 @ MAY-READ? . ;', '');
+say(`1 GET-HOW !  S" https://EXAMPLE.org/x" END  S" example.org:443" END  S" http://example.org/" END  S" https://example.org:444/" END  S" https://example.org.evil/" END  2 GET-HOW !  S" https://other.example/" END`, '-1 0 0 0 0 -1', 'a fetch may read only what ends at its own origin; a script runs from anywhere');
+say(`${hex(A.get)} FILE# P3 @ SCRIPT> . P3 @ GET> .`, /^0\s+-1 asked https:\/\/example\.org\/a\/data\.txt\s+got hello\s*-1$/, 'GET: a fetch of its own origin goes out with the address we made, and comes back');
+say(`: HOMEWARD ( url u -- a u code end u ) 2DROP S" secret" C8 S" http://192.168.1.1/admin" ;  ' HOMEWARD 'BOX-GET !  ${hex(A.get)} FILE# P3 @ SCRIPT> . P3 @ GET> .  ' FAKE-GET 'BOX-GET !`, /^0\s+-1\s+no TypeError\s*-1$/, 'GET: what a redirect into the home answers does not go in');
+say(`${hex(A['home-get'])} FILE# P3 @ SCRIPT> . P3 @ GET> .  ${hex(A['other-get'])} FILE# P3 @ SCRIPT> . P3 @ GET> .  P3 @ GET> .  P3 @ KILL-INSIDE`, /^0\s+-1\s+refused TypeError\s*-1 0\s+-1 asked https:\/\/other\.example\/x\s+unread TypeError\s*-1 -1$/, 'GET: into the home nothing goes out; what another origin answers a fetch does not go in');
+// the second review: two tasks at the ports, a slow page, a dead handle, seeds
+say('VARIABLE P2  PAGE-BOX P1 !  PAGE-BOX P2 !  S" : TILE-IN 1F4 MS -1 420003C ! ;" P1 @ GIVE  S" HEX : F 4000 FOR ABABABAB R@ 1- 4 * 4201000 + ! NEXT ; F" P2 @ GIVE', '');
+say('CREATE SMALL 10 ALLOT  CREATE GUARD 4000 ALLOT  GUARD 4000 ERASE  SMALL 10 ERASE  VARIABLE GO-ON  0 GO-ON !  VARIABLE RACED  5 RACED !', '');
+say(': CLEAN? ( -- f ) -1 1000 FOR R@ 1- 4 * GUARD + @ 0= AND NEXT ;  : RACER BEGIN PAUSE GO-ON @ UNTIL  0 0 0 0 SMALL 10 P2 @ TILE> RACED ! ;  : PAUSES 64 FOR PAUSE NEXT ;', '');
+say("' RACER S\" racer\" RUN-TASK 0= .  -1 GO-ON !  0 0 40 40 3000000 100 P1 @ TILE> .  PAUSES  RACED @ . CLEAN? .  P1 @ KILL-INSIDE  P2 @ KILL-INSIDE", '0 -1 0 -1', 'one port at a time: a second task\'s refused tile waits, and writes nothing of the first one\'s');
+const SLOW = add('<!doctype html><p>x</p><script>setTimeout(() => { const t = Date.now(); while (Date.now() - t < 200); console.log("done"); setTimeout(() => { for (;;); }, 300) }, 0)</script>');
+say(`PAGE-BOX P1 !  ${hex(SLOW)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE .  VARIABLE MOST  0 MOST !  : I3 ( -- ) TICKS 14 PAGE-HURRY ! 0 0 0 P1 @ INPUT> DROP  TICKS SWAP - MOST @ MAX MOST ! ;`, '-1 -1');
+say(': UNTIL-OK ( -- f ) 32 FOR 14 PAGE-HURRY ! 0 0 0 P1 @ INPUT> IF R> EXIT THEN NEXT 0 ;  : I3S ( -- ) TICKS HZ 3 * + BEGIN I3 DUP TICKS - 0< UNTIL DROP ;', '');
+say('I3 MOST @ HZ 3E8 / / 40 < . 0 P1 @ PAGE-WANTS .  UNTIL-OK 0= 0= .  7D0 P1 @ LIMIT-INSIDE  I3S  MOST @ HZ 3E8 / / 40 < . P1 @ I-STATE @ .  0 0 0 P1 @ INPUT> .  P1 @ KILL-INSIDE', /^-1 -1\s+done\s+-1 -1 3 0$/, 'a page busy for seconds: each port gives up after its time (here 20 ms), the box goes on in the next, and dies at its limit');
+say('PAGE-BOX P1 !  P1 @ KILL-INSIDE  CREATE TMP 10 ALLOT  P-ASKED TMP 4 P1 @ BOX> .  TMP P-ASKED 4 P1 @ >BOX .  0 0 0 P1 @ INPUT> .  P1 @ ITS-ADDRESS NIP .', '0 0 0 0', 'the handle of a dead box reaches nothing');
+say('A-SEED A-SEED SWAP 41C64E6D * - TICKS - ABS 100000 > .', '-1', 'a seed is not the last one times a number and the clock');
+say(': FAKE-HTTP ( url u -- a u ) TYPE SPACE  S" http://127.0.0.1/" \'HOP-OK? @ EXECUTE .  7F000001 \'DIAL-OK? @ EXECUTE .  C0A80101 \'DIAL-OK? @ EXECUTE .  5DB8D822 \'DIAL-OK? @ EXECUTE .  S" https://example.org/z" \'HOP-OK? @ EXECUTE .  S" hi" ;', '');
+say("' FAKE-HTTP 'STUB-GET !", '');
+say("S\" https://example.org/\" 0 OUT-GET TYPE SPACE . TYPE SPACE  'HOP-OK? @ . 'DIAL-OK? @ .  S\" http://10.0.0.1/\" 0 OUT-GET . 2DROP 2DROP  S\" http://10.0.0.1/\" -1 OUT-GET 2DROP . 2DROP", 'https://example.org/ 0 0 0 -1 -1 https://example.org/end 0 hi 0 0 0 http://10.0.0.1/ -1 -1 -1 -1 -1 0', 'going out for a page: a redirect or an address of the home is refused, unless the page is of the home; the hooks are put back');
+say('PAGE-BOX P1 !  S" : INPUT-IN 1B 4200018 ! -1 420003C ! ;" P1 @ GIVE  0 0 0 P1 @ INPUT> . 2 P1 @ PAGE-WANTS .  78 0 6 P1 @ INPUT> . 2 P1 @ PAGE-WANTS .  P1 @ KILL-INSIDE', '-1 0 -1 78', 'a box cannot make up a key: only the one we gave it comes back');
+say('PAGE-BOX P1 !  S" : PAGE-IN -5 4200010 ! 7FFFFFFF 4200014 ! REPLIED ;  : TILE-IN -1 4200000 ! 0 420003C ! ;" P1 @ GIVE', '');
+say(`${hex(PAGES[0])} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ PAGE-SIZE . .  0 0 10 10 THEIRS 40 P1 @ TILE> .`, '-1 100000 0 0', 'a box that lies: its size is cut to what may be, a tile it does not paint is not taken');
+say('0 0 0 10 THEIRS 40 P1 @ TILE> . 0 0 4001 1 THEIRS 40 P1 @ TILE> . 0 0 400 400 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 0 0 1', 'sizes of tiles that are not asked for: 0 wide, too wide, more than a tile has');
+say('S" : TILE-IN BEGIN AGAIN ;" P1 @ GIVE  3E8 P1 @ LIMIT-INSIDE  0 0 10 10 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 3', 'a box that does not answer dies, and the prompt is ours');
+say('P1 @ KILL-INSIDE', '');
+say('THE-PAGE-MOULD @ KILL-INSIDE .INSIDE', /^1  mould/, 'all boxes are gone but the mould of all');
+
+let failed = 0, good = 0;
+const head = Buffer.alloc(8 * texts.length); let at = head.length;
+const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt32LE(t.length, 8 * i + 4); const b = Buffer.concat([t, Buffer.alloc(4 + (-t.length & 3))]); at += b.length; return b; });
+(async () => {
+  fs.writeFileSync('build/pageinside.bin', Buffer.concat([head, ...body]));
+  const cpu = process.env.TCG || process.platform !== 'darwin' || process.arch !== 'arm64' ? ['-cpu', 'cortex-a53'] : ['-cpu', 'host', '-accel', 'hvf'];
+  const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', '512', ...cpu, '-kernel', 'build/virt.img', '-device', 'loader,file=build/pageinside.bin,addr=0x50000000,force-raw=on', '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
+  q.on('exit', (c, sig) => { console.log('FAIL the emulator ended:', c, sig); process.exit(1); });
+  process.on('exit', () => q.kill('SIGKILL')); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
+  let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
+  while (!got.includes('\n')) await sleep(5); await sleep(300);
+  for (const [l, want, what, also] of [['HEX 50000000 PHYS CONSTANT AT..', ''], ...lines]) {
+    for (const part of l.split('\n')) {
+      got = ''; q.stdin.write(part + '\r'); const max = process.env.TCG ? 300000 : 60000, t = Date.now();
+      while (!/ ok\r\n$/.test(got) && Date.now() - t < max) { await sleep(2); if (/\?( line \S+ )?\r\n$|fault.*\r\n$/.test(got)) { await sleep(200); if (!/ ok\r\n$/.test(got)) break; } }
+      if (Date.now() - t >= max) got += '[no end]';
+    }
+    const s = got.replace(l.split('\n').pop(), '').replace(/\r/g, '').replace(/ ok\n$/, '').trim();
+    if (want === undefined) { console.log('    ', what + ':', s); continue; }
+    const ok = (typeof want === 'string' ? s === want : want.test(s)) && (!also || also(s));
+    if (!ok || what) { console.log(ok ? 'ok  ' : 'FAIL', what || l.slice(0, 100), ok ? s.replace(/^-1 /, '').replace(/^shown -1 /, '') : '-> ' + JSON.stringify(s.slice(-400))); failed += !ok; good += ok; }
+    if (!ok && !what) process.exit(1);
+  }
+  console.log(good, 'good,', failed ? failed + ' failed' : 'none failed'); process.exit(failed ? 1 : 0);
+})();

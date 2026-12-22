@@ -1,0 +1,106 @@
+\ boxview.fth: the scripts of a page of the network run only in a box of pageinside.fth, and view.fth shows it. With
+\ SCRIPTS 2 such a page is laid out and painted here first, as if it had no scripts; meanwhile a task makes its box. Then
+\ the box paints it, in strips or tiles through TILE>, and fingers, keys and scrolling go in through INPUT>. No port call
+\ takes more of the viewer's turn than FRAME-MS: what a box has not painted in time is white, and is painted again once
+\ it answers. The address bar, Back and Close are ours, and work while a box hangs; when it dies we paint the page again.
+\ Not yet: pictures in a box, the keyboard of the glass for its fields, a page that keeps a finger, another zoom.
+\ After domout.fth, pageinside.fth and view.fth (tiles.fth, if it is there).
+HEX  NATIVE-OFF
+VARIABLE VIEW-BOX   0 VIEW-BOX !      \ the box that paints the page on the glass; 0: we do
+VARIABLE ON-DOC   VARIABLE ON-ZOOM     \ DOC# of that page, and ZOOM: at another we paint it
+VARIABLE BOX-FOR   -1 BOX-FOR !       \ DOC# of the page that the task BOX-MAKER makes a box for; -1: none
+VARIABLE NEW-BOX    0 NEW-BOX !       \ what it made, and for which DOC#
+VARIABLE NEW-DOC
+VARIABLE MAKER#     0 MAKER# !
+VARIABLE FRAME-MS   10 FRAME-MS !     \ 16 ms
+VARIABLE BOX-LATE   0 BOX-LATE !      \ something was not painted in time
+VARIABLE BOX-TOLD-Y   VARIABLE BOX-TURN-AT   VARIABLE BOX-EDITS   VARIABLE BOX-HAS   VARIABLE BOX-WANT#   VARIABLE GOT-AT
+VARIABLE OUR-W   VARIABLE OUR-H       \ the size of the page as we laid it out
+: QUICK     ( -- ) FRAME-MS @ PAGE-HURRY ! ;
+: BOXED?    ( -- f ) VIEW-BOX @ 0= 0=  DOC# @ ON-DOC @ = AND  ZOOM @ ON-ZOOM @ = AND ;
+
+\ --- its pixels: as PAINT-TO, in pieces as large as TILE# ---
+: WHITE     ( a line w h -- ) DUP 1 < IF 2DROP 2DROP EXIT THEN
+  FOR >R OVER R@ FOR -1 OVER ! 4 + NEXT DROP  SWAP OVER + SWAP  R> NEXT 2DROP DROP ;
+VARIABLE B-A   VARIABLE B-LINE   VARIABLE B-W   VARIABLE B-X   VARIABLE B-Y   VARIABLE BOX-PAINTING   0 BOX-PAINTING !
+: BOX-STRIP ( n -- ) \ n lines of the page at B-X B-Y, to B-A
+  BOX-LATE @ 0= IF  DUP >R B-X @ B-Y @ B-W @ R> B-A @ B-LINE @  QUICK VIEW-BOX @ TILE> 0= IF -1 BOX-LATE ! THEN THEN
+  BOX-LATE @ IF  >R B-A @ B-LINE @ B-W @ R> WHITE ELSE DROP THEN ;
+: (BOX-PAINT) ( a line w h x y -- )
+  B-Y ! B-X ! >R B-W ! B-LINE ! B-A ! R>
+  BEGIN DUP 0 > WHILE  TILE# B-W @ 4 * / 1 MAX OVER MIN  DUP BOX-STRIP  DUP B-Y +!  DUP B-LINE @ * B-A +!  - REPEAT DROP ;
+: BOX-PAINT ( a line w h x y -- ) \ in 'PAINT-TO while a box paints. One at a time: another, in a PAUSE of it, is white
+  BOXED? 0= IF PAINT-TO EXIT THEN
+  BOX-PAINTING @ IF 2DROP WHITE -1 BOX-LATE ! EXIT THEN
+  -1 BOX-PAINTING !  ['] (BOX-PAINT) CATCH  0 BOX-PAINTING !  THROW ;
+: ALL-ANEW  ( -- ) 0 PAGE-H 'REDRAW @ EXECUTE  -1 MORE ! ;
+
+\ --- on and off ---
+: BOX-SIZE-IN ( -- ) VIEW-BOX @ PAGE-SIZE  DUP IF PAGE-END ! WIDEST ! KEEP-IN ELSE 2DROP THEN ;
+: BOX-ON    ( box -- )
+  VIEW-BOX !  DOC# @ ON-DOC !  ZOOM @ ON-ZOOM !  PAGE-W OUR-W !  PAGE-H OUR-H !  -1 BOX-TOLD-Y !  0 BOX-EDITS !  0 BOX-LATE !  0 BOX-HAS !
+  0 BOX-WANT# !  0 GOT-AT !  TICKS BOX-TURN-AT !  ['] BOX-PAINT 'PAINT-TO !  0 #STUCK !  BOX-SIZE-IN  ALL-ANEW ;
+: BOX-OFF   ( -- ) \ its page is gone, or the viewer
+  -1 BOX-FOR !  NEW-BOX @ ?DUP IF 0 NEW-BOX ! KILL-INSIDE THEN
+  VIEW-BOX @ ?DUP IF 0 VIEW-BOX !  KILL-INSIDE  ['] PAINT-TO 'PAINT-TO ! THEN ;
+: BOX-GONE  ( -- ) \ it died, or hangs for good: we paint the page we laid out
+  DOC# @ ON-DOC @ =  BOX-OFF  IF OUR-W @ WIDEST !  OUR-H @ PAGE-END !  KEEP-IN  1 PAGE# +!  ALL-ANEW THEN ;
+
+\ --- the task that makes one: the mould once, a copy, the page's address and text, its scripts awake, the glass ---
+VARIABLE M-DOC   VARIABLE M-BOX   VARIABLE NO-MOULD   0 NO-MOULD !     \ it could not be made: no more tries
+: STILL?    ( -- f ) M-DOC @ BOX-FOR @ =  M-DOC @ DOC# @ = AND ;
+: MAKE-ONE  ( -- )
+  0 M-BOX !  BOX-FOR @ M-DOC !  NO-MOULD @ IF 0 ELSE PAGE-MOULD DUP 0= NO-MOULD ! THEN  IF PAGE-BOX ELSE 0 THEN  DUP M-BOX !  DUP IF DROP
+    STILL? IF PAGE-ADDRESS M-BOX @ PAGE-ADDRESS! ELSE 0 THEN
+    STILL? AND IF 3 PAGE'S @ 4 PAGE'S @ ZOOM @ GLASS-W USUAL / M-BOX @ SHOW-INSIDE ELSE 0 THEN
+    STILL? AND IF M-BOX @ WAKE-PAGE ELSE 0 THEN
+    STILL? AND IF GLASS-W USUAL / WINDOW-H 8 M-BOX @ INPUT> ELSE 0 THEN
+    STILL? AND THEN
+  IF NEW-BOX @ ?DUP IF KILL-INSIDE THEN  M-DOC @ NEW-DOC !  M-BOX @ NEW-BOX !  -1 BOX-FOR ! EXIT THEN
+  M-BOX @ ?DUP IF KILL-INSIDE THEN  M-DOC @ BOX-FOR @ = IF -1 BOX-FOR ! THEN ;
+: BOX-MAKER ( -- ) BEGIN BOX-FOR @ -1 = 0= WHILE ['] MAKE-ONE CATCH IF M-BOX @ ?DUP IF KILL-INSIDE THEN  -1 BOX-FOR !  -1 NO-MOULD ! THEN REPEAT ;
+: BOX-WANTED? ( -- f ) \ SCRIPTS 2, a page of the network, and it has scripts
+  SCRIPTS @ 2 = JS-ROOM @ 0= 0= AND  THE-PAGE @ NO-PAGE = 0= AND  DUP IF DROP PAGE-ADDRESS OWN-DISK? 0= THEN  DUP IF DROP HAS-SCRIPTS? THEN ;
+VARIABLE BOX-DOC   -1 BOX-DOC !
+: ?BOX-PAGE ( -- ) \ another page: its box, if it is to have one
+  DOC# @ BOX-DOC SAME! IF EXIT THEN  BOX-OFF  BOX-WANTED? 0= IF EXIT THEN
+  DOC# @ BOX-FOR !  MAKER# @ TASK? 0= IF ['] BOX-MAKER S" box maker" RUN-TASK MAKER# ! THEN ;
+
+\ --- its turn: what we tell it, and what it wants ---
+: BOX-INPUT ( x y what -- ok? ) QUICK VIEW-BOX @ INPUT> DUP IF 1 BOX-WANT# +! THEN ;
+: BOX-GO    ( -- ) \ where it sends the page, as GO> has judged it; as domout's GO-THERE
+  QUICK VIEW-BOX @ GO>  DUP 3 = IF DROP 2DROP STEP-BACK EXIT THEN  0< OVER 0= OR IF 2DROP EXIT THEN
+  URL-PARSE DUP 0= IF 2DROP EXIT THEN  2DUP OWN-DISK? IF 2DROP EXIT THEN  NO-LOADER ['] OPEN-URL OPEN-WITH ;
+VARIABLE GETTER
+: BOX-GETS  ( -- ) GETTER @ GET> DROP ;
+: GOT       ( -- ) BOX-WANT# @ GOT-AT ! ;
+: ?BOX-GET  ( -- ) \ a request: a task asks, as LOADER#; then it waits for a new turn of the box
+  LOADER# @ IF EXIT THEN  BOX-WANT# @ GOT-AT @ = IF EXIT THEN  6 VIEW-BOX @ PAGE-WANTS 1 = 0= IF EXIT THEN
+  VIEW-BOX @ GETTER !  ['] GOT 'LOADED !  ['] BOX-GETS S" box request" RUN-TASK DUP LOADER# !  0= IF GOT THEN ;
+: BOX-WANTS-DO ( -- )
+  BOX-SIZE-IN
+  0 VIEW-BOX @ PAGE-WANTS DUP 0< IF DROP ELSE VIEW-Y ! 0 SPEED ! KEEP-IN  VIEW-Y @ BOX-TOLD-Y ! THEN
+  3 VIEW-BOX @ PAGE-WANTS BOX-EDITS SAME! 0= BOX-LATE @ OR IF 0 BOX-LATE !  ALL-ANEW THEN
+  5 VIEW-BOX @ PAGE-WANTS 0< 0= IF BOX-GO EXIT THEN  ?BOX-GET ;
+: BOX-TURN  ( -- ) \ when we scrolled, or 32 ms went by
+  VIEW-BOX @ I-STATE @ 1 > IF BOX-GONE EXIT THEN
+  VIEW-Y @ BOX-TOLD-Y @ = IF  TICKS BOX-TURN-AT @ - HZ 20 / U< IF EXIT THEN  0 0 0
+  ELSE VIEW-Y @ BOX-TOLD-Y !  0 VIEW-Y @ 7 THEN
+  TICKS BOX-TURN-AT !  BOX-INPUT IF BOX-WANTS-DO ELSE -1 BOX-TOLD-Y ! THEN ;
+: ?NEW-BOX  ( -- ) NEW-BOX @ ?DUP 0= IF EXIT THEN  0 NEW-BOX !  NEW-DOC @ DOC# @ = VIEW-BOX @ 0= AND IF BOX-ON ELSE KILL-INSIDE THEN ;
+
+\ --- fingers and keys: to the box while it paints, else as before ---
+VARIABLE WAS-FINGER   'FINGER @ WAS-FINGER !     VARIABLE WAS-KEPT   'KEPT @ WAS-KEPT !
+VARIABLE WAS-TAPPED   'TAPPED @ WAS-TAPPED !     VARIABLE WAS-KEYED  'KEYED @ WAS-KEYED !
+VARIABLE WAS-TURN     'DOM-TURN @ WAS-TURN !     VARIABLE WAS-END    'DOM-END @ WAS-END !
+: B-FINGER  ( kind -- ) \ 1 comes, 2 moves, 3 goes, 4 the page moves instead
+  BOXED? 0= IF WAS-FINGER @ EXECUTE EXIT THEN
+  DUP 1 = IF 1 XY SEEN-H < BOX-HAS ! THEN  BOX-HAS @ 0= IF DROP EXIT THEN
+  DUP 2 > IF 0 BOX-HAS !  FX @ ZOOM @ /  FY @ ZOOM @ / ELSE CSS-XY THEN ROT BOX-INPUT DROP ;
+: B-KEPT    ( -- n ) BOXED? IF 0 ELSE WAS-KEPT @ EXECUTE THEN ;
+: B-TAPPED  ( x y -- f ) BOXED? 0= IF WAS-TAPPED @ EXECUTE EXIT THEN  ZOOM @ / SWAP ZOOM @ / SWAP 5 BOX-INPUT ;    \ else our links
+: B-KEYED   ( c -- f ) BOXED? 0= IF WAS-KEYED @ EXECUTE EXIT THEN  DUP 0 6 BOX-INPUT IF 2 VIEW-BOX @ PAGE-WANTS = 0= ELSE DROP 0 THEN ;
+: B-TURN    ( -- ) WAS-TURN @ EXECUTE  ?BOX-PAGE  ?NEW-BOX  BOXED? IF BOX-TURN THEN ;
+: B-END     ( -- ) BOX-OFF  -1 BOX-DOC !  WAS-END @ EXECUTE ;
+' B-FINGER 'FINGER !   ' B-KEPT 'KEPT !   ' B-TAPPED 'TAPPED !   ' B-KEYED 'KEYED !   ' B-TURN 'DOM-TURN !   ' B-END 'DOM-END !
+DECIMAL

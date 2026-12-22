@@ -119,8 +119,9 @@ VARIABLE PAINTED                   \ ticks it took to paint
 : RING-AT   ( y -- a ) R-H @ MOD RING-LINE * RING + ;
 : ROW-AT    ( row of the glass -- a ) DUP R-H @ < IF VIEW-Y @ + RING-AT ELSE RING-LINE * RING + THEN ;
 VARIABLE DOWN-BY   0 DOWN-BY !     \ so far down is what is painted there
+VARIABLE 'PAINT-TO  ' PAINT-TO 'PAINT-TO !     \ ( a line w h x y -- ) who paints the page: we, or its box (boxview.fth)
 : ROWS-ON   ( y h -- ) \ not across the end of the ring
-  OVER RING-AT ROT ROT >R >R  RING-LINE GLASS-W R> R> SWAP VIEW-X @ SWAP DOWN-BY @ - PAINT-TO ;
+  OVER RING-AT ROT ROT >R >R  RING-LINE GLASS-W R> R> SWAP VIEW-X @ SWAP DOWN-BY @ - 'PAINT-TO @ EXECUTE ;
 : STRIP-ON  ( y h -- )
   OVER R-H @ MOD R-H @ SWAP - 2DUP > IF                           ( y h first )
     >R OVER R@ ROWS-ON  R@ - SWAP R> + SWAP ELSE DROP THEN  ?DUP IF ROWS-ON ELSE DROP THEN ;
@@ -137,7 +138,7 @@ CREATE COVERED 40 8 * ALLOT   VARIABLE #COVERED   0 #COVERED !                  
   OVER + R-END @ MIN SWAP R-TOP @ MAX  2DUP > IF SWAP OVER - STRIP-ON ELSE 2DROP THEN ;
 : UNCOVER   ( -- ) \ the page is there again
   #COVERED @ FOR R@ 1- 8 * COVERED + DUP @ SWAP 4 + @ RING-ANEW NEXT  0 #COVERED ! ;
-: ?STAYS    ( -- ) PAINT-END @ 0= IF 0 #STUCK ! THEN ;              \ the page is over: what stayed on the glass is, too
+: ?STAYS    ( -- ) PAINT-END @ 0=  'PAINT-TO @ ['] PAINT-TO = 0= OR IF 0 #STUCK ! THEN ;    \ the page is over, or a box paints it: what stayed on the glass is, too
 : COVER     ( -- )
   ?STAYS  VIEW-Y @ EYE-Y !  SEEN-H EYE-H !
   0 BEGIN DUP #STUCK @ < WHILE  DUP 8 * COVERED + >R 1+                                 ( i ; its place )

@@ -27,10 +27,10 @@ const hasCanvas = fs.existsSync('web/domcanvas.fth') && fs.existsSync('web/canva
 function sources(c) { // [name, text]
   const web = (...l) => l.map(f => [f, src(`web/${f}.fth`)]), engine = (...l) => l.map(f => [f, 'NATIVE-ON\n' + src(`web/${f}.fth`)]);
   return [['pre', PRE + (c.asm === 'js86' ? CLOCK : '')], ...web('gzip', 'url'), ['net', src('test/dom/net.fth')], ...web(...'http html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view'.split(' ')),
-    ...engine(c.asm, 'jsheap', 'jsnum', ...c.ops ? ['jsops'] : [], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'js', 'jsmods'), ...web('domjs', 'dom', 'domnet', 'domapi'), ...hasCanvas ? web(...c.paint, 'path2d', 'canvas2d', 'domcanvas') : []];
+    ...engine(c.asm, 'jsheap', 'jsnum', ...c.ops ? ['jsops'] : [], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'js', 'jsmods'), ...web('domjs', 'dom', 'domout', 'domnet', 'domapi'), ...hasCanvas ? web(...c.paint, 'path2d', 'canvas2d', 'domcanvas') : []];
 }
 const KEYS = { Enter: 13, Backspace: 8, Escape: 27 };
-const loop = (pages, files, slow) => `HEX 4800000 JS-AT !  2600000 JS-ROOM !  2 SCRIPTS !${hasCanvas ? '  7800000 CANVAS-AT !  800000 CANVAS-ROOM !' : ''}
+const loop = (pages, files, slow) => `HEX 4800000 JS-AT !  2600000 JS-ROOM !  3 SCRIPTS !${hasCanvas ? '  7800000 CANVAS-AT !  800000 CANVAS-ROOM !' : ''}
 ${files.map(([n, a, l]) => `S" ${n}" DATA ${hex(a)} + ${hex(l)} SERVED`).join('\n')}
 : K CR ." [" .S ." ] " ;
 \\ a form's POST, as the outside would do it (see messages.txt): $.post(url, how, body, type) and a 'GET that sends it
