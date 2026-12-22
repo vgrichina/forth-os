@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<title>textured</title>
+<style>html, body { margin: 0; height: 100% } canvas { width: 100%; height: 100%; display: block }</style>
+<canvas id=gl></canvas>
+<script>
+// as the tutorials have it: a crate with a texture drawn by a 2d canvas, indices, a mat4 of one's own, resize by devicePixelRatio
+"use strict";
+const canvas = document.querySelector("#gl"), gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+const mat4 = {
+  perspective(fovy, aspect, near, far) { const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far); return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]; },
+  multiply(a, b) { const o = new Array(16); for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
+  translation(x, y, z) { return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]; },
+  xRotation(a) { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]; },
+  yRotation(a) { const c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]; } };
+function resizeCanvasToDisplaySize(c) { const dpr = window.devicePixelRatio || 1, w = Math.floor(c.clientWidth * dpr), h = Math.floor(c.clientHeight * dpr);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; return true; } return false; }
+function createShader(gl, type, source) { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s);
+  if (gl.getShaderParameter(s, gl.COMPILE_STATUS)) return s; console.log("FAIL " + gl.getShaderInfoLog(s)); gl.deleteShader(s); }
+function createProgram(gl, vs, fs) { const p = gl.createProgram(); gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+  if (gl.getProgramParameter(p, gl.LINK_STATUS)) return p; console.log("FAIL " + gl.getProgramInfoLog(p)); gl.deleteProgram(p); }
+const program = createProgram(gl, createShader(gl, gl.VERTEX_SHADER, `
+  attribute vec4 a_position; attribute vec2 a_texcoord; uniform mat4 u_matrix; varying vec2 v_texcoord;
+  void main() { gl_Position = u_matrix * a_position; v_texcoord = a_texcoord; }`), createShader(gl, gl.FRAGMENT_SHADER, `
+  precision mediump float; varying vec2 v_texcoord; uniform sampler2D u_texture;
+  void main() { gl_FragColor = texture2D(u_texture, v_texcoord); }`));
+const positionLocation = gl.getAttribLocation(program, "a_position"), texcoordLocation = gl.getAttribLocation(program, "a_texcoord");
+const matrixLocation = gl.getUniformLocation(program, "u_matrix"), textureLocation = gl.getUniformLocation(program, "u_texture");
+const P = [], T = [], I = [];
+[[0, 1, 2], [0, 2, 1], [1, 2, 0]].forEach(([a, b, n]) => [1, -1].forEach(s => { const at = P.length / 3;
+  for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const q = []; q[a] = (u * 2 - 1) * s; q[b] = v * 2 - 1; q[n] = s; P.push(...q); T.push(u, v); }
+  I.push(at, at + 1, at + 2, at, at + 2, at + 3); }));
+const positionBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(P), gl.STATIC_DRAW);
+const texcoordBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, texcoordBuffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(T), gl.STATIC_DRAW);
+const indexBuffer = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW);
+// the texture: a 1x1 blue pixel until the canvas is drawn, as people do for pictures that load
+const texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 255, 255]));
+const art = document.createElement("canvas"); art.width = art.height = 64; const g = art.getContext("2d");
+g.fillStyle = "#c08040"; g.fillRect(0, 0, 64, 64); g.strokeStyle = "#603010"; g.lineWidth = 6; g.strokeRect(3, 3, 58, 58); g.beginPath(); g.moveTo(0, 0); g.lineTo(64, 64); g.stroke();
+gl.bindTexture(gl.TEXTURE_2D, texture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, art); gl.generateMipmap(gl.TEXTURE_2D);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+let then = 0, rx = .4, ry = .7, frames = 0;
+function drawScene(now) {
+  now *= 0.001; const dt = now - then; then = now; rx += dt * 0.4; ry += dt * 0.7;
+  resizeCanvasToDisplaySize(gl.canvas); gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+  gl.enable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.clearColor(0.1, 0.1, 0.2, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(program);
+  gl.enableVertexAttribArray(positionLocation); gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer); gl.vertexAttribPointer(positionLocation, 3, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(texcoordLocation); gl.bindBuffer(gl.ARRAY_BUFFER, texcoordBuffer); gl.vertexAttribPointer(texcoordLocation, 2, gl.FLOAT, false, 0, 0);
+  let m = mat4.perspective(1, gl.canvas.clientWidth / gl.canvas.clientHeight, 1, 2000);
+  m = mat4.multiply(m, mat4.translation(0, 0, -5)); m = mat4.multiply(m, mat4.xRotation(rx)); m = mat4.multiply(m, mat4.yRotation(ry));
+  gl.uniformMatrix4fv(matrixLocation, false, m); gl.uniform1i(textureLocation, 0);
+  gl.drawElements(gl.TRIANGLES, I.length, gl.UNSIGNED_SHORT, 0);
+  if (++frames === 10) { const d = new Uint8Array(4); gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d);
+    console.log((d[0] > 80 && d[2] < 120 ? "ok" : "FAIL") + " the crate in the middle: " + d.join() + " error " + gl.getError()); console.log("done"); }
+  requestAnimationFrame(drawScene); }
+requestAnimationFrame(drawScene);
+</script>

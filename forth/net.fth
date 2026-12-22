@@ -226,9 +226,11 @@ VARIABLE DOTS
     ELSE 30 - DUP A U< 0= IF R> 2DROP 2DROP DROP 0 EXIT THEN  SWAP >R SWAP A * +
       DUP FF > IF R> 2DROP R> 2DROP 0 EXIT THEN R> THEN NEXT
   DROP SWAP 8 LSHIFT OR DOTS @ 3 = AND ;
+: ANY-IP   ( ip -- f ) DROP -1 ;
+VARIABLE 'DIAL-OK?   ' ANY-IP 'DIAL-OK? !        \ ( ip -- f ) asked before each connection, see web/ownnet.fth
 : TCP-DIAL ( name n port -- ok? )
   >R 2DUP DOTTED ?DUP IF NIP NIP ELSE RESOLVE THEN
-  DUP IF R> TCP-OPEN ELSE R> DROP THEN ;
+  DUP IF DUP 'DIAL-OK? @ EXECUTE 0= IF DROP 0 THEN THEN  DUP IF R> TCP-OPEN ELSE R> DROP THEN ;
 
 \ --- all that comes in ---
 : IP-IN    ( a n -- )
