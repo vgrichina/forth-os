@@ -132,7 +132,9 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   1 OVER IN-PART +!  DUP KIND-OF 1 = OVER 10 + @ 0= AND IF DROP EXIT THEN  DUP NODE-AT NOTE-OF 6 + W@ CLIP >R                ( rec ; clip )
   DUP NODE-AT NOTE-OF 4 + W@ LAYER 10 + @ ?DUP IF  STUCK  R> DROP                       ( rec stuck )
     ?SOLID  OVER Y-OF OVER 4 + @ MIN OVER 4 + !  SWAP REC-END OVER 8 + @ MAX SWAP 8 + ! EXIT THEN
-  DUP FLOW-END @ < IF -1 ELSE DUP REC-END R@ C + @ MIN PAGE-END @ MAX PAGE-END !  DUP X-OF WINDOW-W < THEN
+  DUP FLOW-END @ < IF -1 ELSE
+    DUP REC-END R@ C + @ MIN DUP WINDOW-H > IF PAGE-END @ MAX PAGE-END ! ELSE DROP THEN    \ out of flow adds only scrolling beyond the window
+    DUP X-OF WINDOW-W < THEN
   IF DUP X-OF SWAP W-OF + R@ 8 + @ MIN WIDEST @ MAX WIDEST ! ELSE DROP THEN  R> DROP ;
 : PLACE-FOR ( to part -- to' ) DUP @ 14 * >R  2DUP ! DROP R> + ;
 : IN-TURN  ( to i -- to' ) \ its box, what is below, its own, what is above

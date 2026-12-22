@@ -187,6 +187,7 @@ S" /web/i.htm" GET PARSE SHEETS 168 LAYOUT 0 80 PAINT-LIST KINDS #LINKED @ . CR
 S" <p>at <i>the" PARSE S" i" SELECT EACH .TEXT CR DECIMAL 100 LAYOUT .LINES  SHEETS 100 LAYOUT PAGE-H . CR
 0 0 PARSE 100 LAYOUT .BOXES 0 10 PAINT-LIST . DROP CR
 0 LAYOUT -5 LAYOUT 99999999 LAYOUT PAGE-W . CR
+S" <style>p::after{content:'';display:block}</style><p>x</p>" PARSE 168 LAYOUT #NODES @ 1- DUP TAG-OF T span = . DUP PLACE-OF . TEXT-OF NIP . ." SOURCELESS" CR
 ." DEPTH " SP@ WAS @ = . ." #END" CR BYE`, disk());
     let got = s.split('#GO\n')[1]?.split('#END')[0] || s.slice(-500);
     fs.writeFileSync(`${DIR}/words-${cpu}`, got);
@@ -285,6 +286,7 @@ the
 3 body 8 8 84 0 
 1 
 8192 
+-1 0 0 SOURCELESS
 DEPTH 0 `;
 
 // --- broken pages: no fault, no hang, nothing written past the end, the stack as before ---

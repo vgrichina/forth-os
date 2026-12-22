@@ -780,7 +780,7 @@ VARIABLE FIRST-AT
 
 \ --- asking the tree ---
 : TEXT-AT  ( place flags -- a u ) \ the text of a text, as it is in the page
-  DUP 60 AND IF DROP DUP 4 + SWAP @ EXIT THEN  OVER SWAP
+  OVER 0= IF 2DROP 0 0 EXIT THEN  DUP 60 AND IF DROP DUP 4 + SWAP @ EXIT THEN  OVER SWAP
   DUP 4 AND IF DROP S" ]]>" TO-STRING ELSE 2 AND IF PAST-WHITE ELSE 1+ 3C TO-CHAR THEN THEN OVER - ;
 : TEXT-OF  ( n -- a u ) DUP PLACE-OF SWAP FLAGS-OF TEXT-AT ;
 : FOR-TEXT ( n xt -- ) >R DUP TEXT-OF ROT FLAGS-OF 1 AND R> DECODED ;   \ xt for each character
