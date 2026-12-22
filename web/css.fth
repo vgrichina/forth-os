@@ -9,7 +9,8 @@ S" : TUCK SWAP OVER ;" S" TUCK" ?NEW   S" : 2SWAP ROT >R ROT R> ;" S" 2SWAP" ?NE
 NATIVE-ON
 VARIABLE ZOOM   1 ZOOM !           \ pixels of the glass for one of CSS
 VARIABLE VW     168 VW !           \ width of the window in CSS pixels
-: VH       ( -- n ) VW @ 10 * 9 / ;
+CREATE WINDOW-SHAPE 9 , 10 ,         \ of the window, wide and high: 16:9 as the tests give Chrome; view.fth sets the glass's
+: VH       ( -- n ) VW @ WINDOW-SHAPE 4 + @ * WINDOW-SHAPE @ / ;   \ height of the window in CSS pixels
 : W!       ( n a -- ) DUP >R @ -10000 AND SWAP FFFF AND OR R> ! ;
 : U*/      ( u u d -- u ) \ rounded
   >R UM* SWAP R@ 1 RSHIFT + DUP R@ 1 RSHIFT U< IF SWAP 1+ ELSE SWAP THEN R> UM/MOD NIP ;

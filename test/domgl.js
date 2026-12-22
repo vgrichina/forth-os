@@ -82,7 +82,7 @@ async function arm() {
     ['mdn', M + 'index.html', 10, '', { 'demo.js': tries(['init-buffers', 'draw-scene', 'webgl-demo'].map(n => src(M + n + '.js').replace(/^(import|export) .*$/gm, '')).join('\n')), ...mdn },
       h => cdn(h).replace('<script src="webgl-demo.js" type="module">', '<script src="demo.js" defer>')],
     ['mdn-modules', M + 'index.html', 10, '', { 'webgl-demo.js': src(M + 'webgl-demo.js'), 'init-buffers.js': src(M + 'init-buffers.js'), 'draw-scene.js': src(M + 'draw-scene.js'), ...mdn }, cdn],
-    ['toy', 'test/domgl/classic-toy.htm', 4, small], ['crate', 'test/domgl/classic-textured.htm', 8, sized(300, 300)], ['sparks', 'web/sparks.htm', 12, sized(360, 400)],
+    ['toy', 'test/domgl/classic-toy.htm', 4, small], ['crate', 'test/domgl/classic-textured.htm', 8, ''], ['sparks', 'web/sparks.htm', 12, ''],
     ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
     .filter(p => only.length ? only.includes(p[0]) : !['mdn', 'mdn-modules'].includes(p[0])).map(([name, f, k, more, files, fix = h => h]) => ({ name, files, html: tries(fix(src(f))).replace(/<script\b/, more + look(k) + '$&') }));
   // the image: as test/dom.js makes it for arm, and the WebGL of the phone with glslcpu.fth for the GPU, first, as gl.fth on the phone (html.fth

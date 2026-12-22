@@ -63,6 +63,7 @@ CREATE GOAL 40 ALLOT   VARIABLE GOAL#                              \ the start o
 : HINT!     ( kilobytes seconds -- ) \ Loading 12 KB, 3 s: http://...
   0 HINT# !  S" Loading " +HINTS  SWAP ?DUP IF +HINT-N S"  KB, " +HINTS THEN  ?DUP IF +HINT-N S"  s: " +HINTS THEN  GOAL GOAL# @ +HINTS ;
 90 CONSTANT BUTTONS-H   48 CONSTANT NOTICE-H   78 CONSTANT FIELD-H   80 CONSTANT KEY-H
+GLASS-W WINDOW-SHAPE !  GLASS-H BUTTONS-H - WINDOW-SHAPE 4 + !      \ vh: the window without the buttons, as innerHeight
 FIELD-H KEY-H 5 * + CONSTANT BAR-MOST
 : BAR-H     ( -- n ) TYPING @ IF BAR-MOST ELSE BUTTONS-H NOTICE @ IF NOTICE-H + THEN THEN ;
 : CHANGED-BAR ( -- ) 1 BAR# +! ;
