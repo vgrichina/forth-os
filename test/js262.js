@@ -2,12 +2,14 @@
 // The JavaScript engine of web/js*.fth on all three machines: scripts go in, what they print must be what node prints.
 //   test/js262.js [js] [arm] [x86] [what..]      without a machine: all three
 //     own        our own scripts, below (this is what it does if nothing is named)
+//     lib        those that try the built-in library
 //     DIR        a folder with name.js and name.expected, or with cases of test262 (its harness folder beside or above it).
 //                We have none here: test262 is large and has its own licence. If it is missing, we say so
 //     host       objects, functions and values that Forth words give to scripts (web/jshost.fth)
 //     damage=N   N damaged scripts: none may fault, or write outside of the engine's memory
 //     stress=N   collect garbage at each safe point, or at every N-th, and spoil what is free
 //     only=TEXT  only cases with this in their name     v    show each that fails
+process.env.TZ = 'UTC'; process.on('unhandledRejection', () => {});
 const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
 const args = process.argv.slice(2), opt = (n, d) => { const a = args.find(a => a.startsWith(n + '=')); return a ? a.slice(n.length + 1) : d; };
@@ -19,7 +21,7 @@ const CPU = {
   x86: { files: 'x86 lang text pc console guard room stitch86 stitch ide', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
   arm: { files: 'arm64 lang virt console trap stitch64 stitch', data: 0x44000000, qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', '-cpu', 'host', '-accel', 'hvf'] },
   js: { data: 0x4000000 } };
-const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jsgen', 'jslib', 'jspre', 'jshost', 'js'].map(f => `web/${f}.fth`);
+const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'js', 'jsmods'].map(f => `web/${f}.fth`);
 // Boots a system with the engine, runs these words, and gives lines of its output to `line`
 function boot(cpu, words, data, line, quiet = +opt("quiet", 20) * 1000) {
   const c = CPU[cpu], dir = `build/js262-${cpu}`; fs.mkdirSync(dir, { recursive: true });
@@ -62,8 +64,17 @@ const HOSTWORDS = `VARIABLE NODE   VARIABLE ELEM   VARIABLE #GONE   VARIABLE COL
 : H-TEXT ( -- v ) 0 ARG V>TEXT TEXT>V ;
 : H-FLOAT ( -- v ) 0 ARG V>FLOAT INT>V ;
 : H-FLOATED ( -- v ) 0 ARG V>FLOAT FLOAT>V ;
+: SAID ( v -- ) V>TEXT TYPE CR ;
+: LOST ( p v -- ) 4 EMIT ." lost " SAID 2DROP ;
+: THREW ( v -- ) 4 EMIT ." threw " SAID ;
+: H-LOADED ( -- v ) 1 ARG V>TEXT 0 ARG V>INT JS-LOADED UNDEF ;
+: H-NOTLOADED ( -- v ) 1 ARG V>TEXT 0 ARG V>INT JS-NOT-LOADED UNDEF ;
+: H-MODULE ( -- v ) 0 ARG V>TEXT 1 ARG V>TEXT JS-MODULE DROP JS> ;
+: T-FETCH ( url n -- ) DUP >R >R >R >R S" fetchModule" JS-GLOBAL PROPERTY@ >JS UNDEF >JS R> R> >JS R> INT>V >JS 2 JS-CALL
+  IF JDROP R> DROP ELSE JS> 2DROP S" fetchModule threw" R> JS-NOT-LOADED THEN ;
 : HOST-THINGS ( -- )
-  0 #GONE ! 0 COLOR ! UPS 4000 ERASE  0 ELEM !  ['] FIRST-LIVES 'HOST-ROOTS !
+  ['] T-FETCH 'JS-FETCH !  S" loaded" 2 ['] H-LOADED JS-GLOBAL METHOD  S" notLoaded" 2 ['] H-NOTLOADED JS-GLOBAL METHOD  S" runModule" 2 ['] H-MODULE JS-GLOBAL METHOD
+  ['] LOST 'JS-REJECTED !  ['] THREW 'JS-THREW !  0 #GONE ! 0 COLOR ! UPS 4000 ERASE  0 ELEM !  ['] FIRST-LIVES 'HOST-ROOTS !
   0 S" Node" HOST-CLASS NODE !  ['] MORE-NODES ['] ONE-GONE NODE @ CLASS-LIFE  ['] AT@ ['] AT! NODE @ HOST-INDEX
   S" id" ['] H-ID 0 NODE @ CLASS-PROTO ACCESSOR  S" up" ['] H-UP ['] H-UP! NODE @ CLASS-PROTO ACCESSOR
   NODE @ S" Elem" HOST-CLASS ELEM !  S" twice" 0 ['] H-TWICE ELEM @ CLASS-PROTO METHOD
@@ -85,13 +96,27 @@ const HOSTWORDS = `VARIABLE NODE   VARIABLE ELEM   VARIABLE #GONE   VARIABLE COL
   ['float(1.5).toString()+"|"+floated(0.1)+"|"+floated(1e300)+"|"+floated("2.5")', '= 1069547520|0.10000000149011612|Infinity|2.5'],
   ['class B extends Elem{constructor(){super()}};new B', '! TypeError'], ['function A(){return node(9)};A.prototype=Elem.prototype;class B extends A{x=5;hi(){return this.id+this.x}};Object.setPrototypeOf(node(9),B.prototype);new B().hi()', '= 14'],
   ['Object.keys(node(3)).length', '= 0'], ['let n=node(3);n.a=1;n.b=2;let r="";for(let k in n)r+=k+",";r', '= a,b,twice,id,up,'],
-].map(([src, end], i) => ({ name: 'host ' + i, src, want: { out: [], end } }));
+  ['Object.setPrototypeOf(globalThis,node(4));let r=[];for(let i=0;i<3;i++){node(4).color=i;r.push(color,globalThis.color)}for(let i=0;i<2;i++)color=9;r.push(color,node(4).color);r.join()', '= 0,0,1,1,2,2,9,2'],
+  ['Promise.reject(1);Promise.reject(2).catch(()=>{});const p=Promise.reject(3);queueMicrotask(()=>p.catch(()=>{}));Promise.resolve().then(()=>{throw Error("e")});(async()=>{await 0;throw 6})();queueMicrotask(()=>{throw 5});0', '= 0', 'threw 5,lost 1,lost Error: e,lost 6'],
+  ['/^(a|a)+$/.test("a".repeat(60)+"b")', '! the script was stopped'], ['Promise.resolve().then(()=>{for(;;);});1', '= 1', 'threw the script was stopped'],
+  ["files={\"/a.js\":\"export let x=1;export function inc(){x++}export default 7;export const k=x+1\",\"/b.js\":\"import d,{x,inc as up,k} from './a.js';up();print(x,d,k);up();print(x)\"};fetchModule=(u,n)=>loaded(n,files[u]);runModule('import \"/b.js\";print(\"main\")',\"/m.js\").then(()=>print(\"done\"));0","= 0",null,["2 7 2","3","main","done"]],
+  ["files={\"/a.js\":\"import {b} from './b.js';export function a(){return 'a'+b()}export let late=1\",\"/b.js\":\"import * as A from './a.js';export function b(){return 'b'}export function c(){return A.a()+Object.keys(A)+A[Symbol.toStringTag]}export * from './c.js';export * as C from './c.js'\",\"/c.js\":\"export const z=26,default_=1;export default 5\"};fetchModule=(u,n)=>queueMicrotask(()=>loaded(n,files[u]));runModule('import {c,z,C} from \"./b.js\";print(c(),z,C.default,Object.keys(C))',\"/m.js\");0","= 0",null,["aba,lateModule 26 5 default,default_,z"]],
+  ["files={\"/d/a.js\":\"export default function(){return import.meta.url+typeof this}export const n=(class{}).name;print(import.meta.resolve('../x.js'),import.meta.resolve('./y/../z.js'))\"};fetchModule=(u,n)=>loaded(n,files[u]);runModule('import f,{n} from \"./d/a.js\";print(f(),f.name,this,typeof x,n===\"\")',\"/m.js\");0","= 0",null,["/x.js /d/z.js","/d/a.jsundefined default undefined undefined true"]],
+  ["files={\"/a.js\":\"export let v=0;await null;v=1\",\"/bad.js\":\"export {nope} from './a.js'\",\"/thr.js\":\"throw new RangeError('x')\"};fetchModule=(u,n)=>u in files?loaded(n,files[u]):notLoaded(n,\"404\");const say=x=>e=>print(x,e.name);runModule('import {v} from \"./a.js\";print(\"v\",v)',\"/m.js\");runModule('import \"./bad.js\"',\"/m2.js\").catch(say(2));runModule('import \"./none.js\"',\"/m3.js\").catch(say(3));runModule('let x=;',\"/m4.js\").catch(say(4));runModule('import \"./thr.js\"',\"/m5.js\").catch(say(5));runModule('import \"./thr.js\"',\"/m6.js\").catch(say(6));import(\"/a.js\").then(m=>print(\"dyn\",m.v,Object.isFrozen(m),Object.isExtensible(m)));import(\"nope\").catch(say(7));0","= 0",null,null],
+  ["files={\"/a.js\":\"export const one=1;export let two=()=>one+1;let hid=5;export{hid as five,hid as 'a b'};export class K{static k=3}\"};fetchModule=(u,n)=>loaded(n,files[u]);import(\"/a.js\").then(m=>{print(m.one,m.two(),m.five,m[\"a b\"],m.K.k,JSON.stringify(Object.getOwnPropertyDescriptor(m,\"one\")));try{m.one=2}catch(e){print(e.name)}});0","= 0",null,null],
+  ["typeof import.meta","! SyntaxError"],["export let x=1","! SyntaxError"],["import(\"/x.js\").catch(e=>print(e.name));0","= 0",null,["TypeError"]],
+  ["files={\"/a.js\":\"import {x} from './a.js';export let y=x;export {y as x}\"};fetchModule=(u,n)=>loaded(n,files[u]);import(\"/a.js\").catch(e=>print(e.name));0","= 0",null,["ReferenceError"]],
+  ["files={\"/a.js\":\"export var w;export function f(){return w}w=4;import {z} from './b.js';export {z}\",\"/b.js\":\"import {f} from './a.js';export let z=f();\"};fetchModule=(u,n)=>loaded(n,files[u]);import(\"/a.js\").then(m=>print(m.f(),m.z),e=>print(e.name));0","= 0",null,["4 undefined"]],
+  ['/*big*/let a=0;' + 'a+=1;'.repeat(12000) + 'function g(){return a}g()', '= 12000'], ['/*big*/(function(){var a=0;' + 'if(a>=0)a+=1;\n'.repeat(9000) + 'return a})()', '= 9000'],
+  ['/*big*/async function*f(){let a=0;' + 'a+=await 1;yield a;'.repeat(1000) + '}let s=0;(async()=>{for await(const x of f())s+=x;print(s)})();0', '= 0', undefined, ['500500']],
+].map(([src, end, lost, out], i) => ({ name: 'host ' + i, src, lost, want: out === null ? null : { out: out || [], end } }));
 // The data: how many, the number of the first, then for each its length and text. The last cell of each: 0
-const WORDS = `40000 CONSTANT GAP   VARIABLE MEM   2000000 CONSTANT MEM#
+const WORDS = `40000 CONSTANT GAP   VARIABLE MEM   2000000 CONSTANT MEM#   VARIABLE ROOM-NOW
 : SUM ( a n -- n ) 2 RSHIFT 0 SWAP FOR OVER @ XOR DUP 5 LSHIFT + SWAP 4 + SWAP NEXT NIP ;
-: OUTSIDE ( -- n ) MEM @ GAP - GAP SUM MEM @ MEM# + GAP SUM XOR HERE GAP SUM XOR ;
-: CASE1 ( n a u -- ) ROT 1 EMIT . CR  MEM @ MEM# JS-OPEN  STRESSED STRESS !  1388 JS-LIMIT
-  HOST-THINGS HERE >R OUTSIDE >R  JS-RUN 2 EMIT IF JS> ." = " ELSE JS> ." ! " THEN JS-SAY CR
+: OUTSIDE ( -- n ) MEM @ GAP - GAP SUM MEM @ ROOM-NOW @ + GAP SUM XOR HERE GAP SUM XOR ;
+: CASE1 ( n a u -- ) OVER 1+ C@ 2A = 2PICK 2 + C@ 62 = AND IF MEM# 1 LSHIFT ELSE MEM# THEN ROOM-NOW !   \\ /*big*/ ones get twice the room
+  ROT 1 EMIT . CR  MEM @ ROOM-NOW @ JS-OPEN  STRESSED STRESS !  1388 JS-LIMIT
+  HOST-THINGS HERE >R OUTSIDE >R  JS-RUN JS-JOBS 2 EMIT IF JS> ." = " ELSE JS> ." ! " THEN JS-SAY CR
   OUTSIDE R> = 0= IF 3 EMIT ." outside!" CR THEN  HERE R> = 0= IF 3 EMIT ." HERE!" CR THEN ;
 : CASE ( n a u -- ) >R >R 5A5A5A SWAP R> R> CASE1 5A5A5A = 0= IF 3 EMIT ." stack!" CR THEN ;
 : CASES ( -- ) DATA 4 + @ DATA @ 0 BEGIN 2DUP > WHILE DUP 2 LSHIFT DATA + 8 + @ DATA + 3PICK 2PICK + SWAP DUP 4 + SWAP @ >R >R >R 2DUP R> R> R> CASE 2DROP 1+ REPEAT ;
@@ -107,6 +132,7 @@ async function run(cpu, cases) { // -> of each: { out, end } or { dead }
     const out = await boot(cpu, `${stress.toString(16)} CONSTANT STRESSED\n` + HOSTWORDS + WORDS.replace(': CASE1', `DATA 800000 + MEM !\n: CASE1`) + 'CASES', data, s => {
       if (s[0] === '\x01') { cur = res[base + parseInt(s.slice(1), 16) - base] = { out: [] }; from = Math.max(from, parseInt(s.slice(1), 16)); return; }
       if (!cur) return;
+      if (s[0] === '\x04') { (cur.lost ||= []).push(s.slice(1)); return; }
       if (s.includes('\x02')) { const i = s.indexOf('\x02'); if (i) cur.out.push(s.slice(0, i)); cur.end = s.slice(i + 1); } else if (s[0] === '\x03') cur.bad = s.slice(1); else if (cur.end !== undefined && !cur.bad) cur.end += '\n' + s; else cur.out.push(s);
     });
     if (!cur) throw Error(cpu + ' did not start:\n' + out.slice(-600));
@@ -114,19 +140,23 @@ async function run(cpu, cases) { // -> of each: { out, end } or { dead }
   }
   return res;
 }
+const realm = print => { const c = vm.createContext({}, { microtaskMode: 'afterEvaluate' }); // print has to be of the same realm, or V8 puts its jobs elsewhere
+  vm.runInContext('(p=>{globalThis.print=(...a)=>{p(...a)};globalThis.console={log:print};globalThis.queueMicrotask=function queueMicrotask(f){if(typeof f!="function")throw new TypeError;Promise.resolve().then(f)}})', c)(print); return c; };
 const node = src => { // what node says
   const out = [], show = x => typeof x === 'symbol' ? x.toString() : String(x), print = (...a) => { out.push(...a.map(show).join(' ').split('\n')); }; let end;
-  try { end = '= ' + (x => typeof x === 'object' || typeof x === 'function' ? x === null ? 'null' : '[' + typeof x + ']' : show(x))(vm.runInNewContext(src, { print, console: { log: print } }, { timeout: 5000 })); } catch (e) { end = '! ' + (e && e.name && e.message !== undefined ? e.name : show(e)); }
+  try { end = '= ' + (x => typeof x === 'object' || typeof x === 'function' ? x === null ? 'null' : '[' + typeof x + ']' : show(x))(vm.runInContext(src, realm(print), { timeout: 5000 })); } catch (e) { end = '! ' + (e && e.name && e.message !== undefined ? e.name : show(e)); }
   return { out: out.map(s => s.replace(/[^\0-\x7f]/g, '?')), end: end.replace(/[^\0-\x7f]/g, '?') };
 };
-const OWN = require('./js262-own.js');
-module.exports = { boot, run, node, OWN };
+const OWN = require('./js262-own.js'), LIB = require('./js262-lib.js'), ANY = [...OWN, ...LIB];
+module.exports = { boot, run, node, OWN, LIB };
 if (require.main === module) (async () => {
   let failed = 0; const say = (cpu, what, good, of, bad) => { console.log(good === of ? 'ok  ' : 'FAIL', cpu, what + ':', good, 'of', of); failed |= good !== of;
     for (const b of bad.slice(0, verbose ? 1e9 : 5)) console.log('   ', b); };
   const sets = [];
-  if (!dirs.length && !damage && !args.includes('host') || args.includes('own')) sets.push({ name: 'own', cases: OWN.map((src, i) => ({ name: `own ${i}`, src, want: node(src) })) });
-  if (args.includes('host') || !dirs.length && !damage && !args.includes('own')) sets.push({ name: 'host', cases: HOSTS });
+  const none = !dirs.length && !damage && !['own', 'lib', 'host'].some(x => args.includes(x)), some = (name, list) => sets.push({ name, cases: list.map((src, i) => ({ name: `${name} ${i}`, src, want: node(src) })) });
+  if (none || args.includes('own')) some('own', OWN);
+  if (none || args.includes('lib')) some('lib', LIB);
+  if (none || args.includes('host')) sets.push({ name: 'host', cases: HOSTS });
   for (const d of dirs) {
     if (!fs.existsSync(d)) { console.log('no folder', d + ': its cases were not run'); failed = 1; continue; }
     const all = [], walk = p => { for (const n of fs.readdirSync(p).sort()) { const f = path.join(p, n); if (fs.statSync(f).isDirectory()) n[0] === '.' || n === 'harness' || walk(f); else if (/\.js$/.test(n) && !/_FIXTURE/.test(n)) all.push(f); } }; walk(d);
@@ -147,8 +177,8 @@ if (require.main === module) (async () => {
   for (const s of sets) { s.cases = s.cases.filter(c => c.name.includes(only)); for (const cpu of cpus) {
     const r = await run(cpu, s.cases.map(c => c.src)), bad = [];
     s.cases.forEach((c, i) => { const g = r[i], head = s => s.replace(/^! (\w+): [^]*/, '! $1'); let why;
-      if (g.dead) why = 'dead: ' + JSON.stringify(g.dead); else if (g.bad) why = g.bad;
-      else if (/nested too deep|this function is too long/.test(g.end) && c.src.length > 2000 && c.want.end !== null) {}     // node's limit is another one
+      if (g.dead) why = 'dead: ' + JSON.stringify(g.dead); else if (g.bad) why = g.bad; else if (c.lost && c.lost !== (g.lost || []).join()) why = g.lost + ', not ' + c.lost;
+      else if (/nested too deep|this function is too long/.test(g.end) && c.src.length > 2000 && !c.src.startsWith('/*big*/') && c.want.end !== null) {}     // node's limit is another one
       else if (c.want) { const end = head(g.end).replace(/^= (\[object .*|function[^]*|class[^]*|[^]*=>[^]*)$/, '= [thing]'), want = (c.want.end || '').replace(/^= \[(object|function)\]$/, '= [thing]');
         if (g.out.join('\n') !== c.want.out.join('\n')) { const k = c.want.out.findIndex((l, i) => l !== g.out[i]); why = `line ${k < 0 ? c.want.out.length : k}: ${JSON.stringify(g.out[k < 0 ? c.want.out.length : k])}, not ${JSON.stringify(c.want.out[k])}` + (g.end[0] === '!' ? ' ' + g.end : ''); }
         else if (c.want.end === null ? 0 : end !== want && end !== '= [thing]' && want !== '= [thing]') why = `${g.end}, not ${c.want.end}`; }
@@ -157,7 +187,7 @@ if (require.main === module) (async () => {
     say(cpu, s.name + (stress ? ' stress' : ''), s.cases.length - bad.length, s.cases.length, bad);
   } }
   if (damage) { let seed = +opt('seed', 7); const rnd = n => (seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (seed >>> 5) % n), pick = a => a[rnd(a.length)];
-    const hurt = () => { let s = pick(OWN); for (let k = 1 + rnd(4); k--;) { const a = rnd(s.length + 1), b = Math.min(s.length, a + rnd(12)), t = pick(OWN), c = rnd(t.length + 1);
+    const hurt = () => { let s = pick(ANY); for (let k = 1 + rnd(4); k--;) { const a = rnd(s.length + 1), b = Math.min(s.length, a + rnd(12)), t = pick(ANY), c = rnd(t.length + 1);
       s = [() => s.slice(0, a) + s.slice(b), () => s.slice(0, a) + t.slice(c, c + rnd(60)) + s.slice(b), () => s.slice(0, a), () => s.slice(0, a) + pick(['(', '{', '[', '`', '"', '/', ')', '}', ']', '=>', '...', '\\', '\0', '\uffff', '1e999', '-1', 'null', 'this', 'super', 'return ', ';']) + s.slice(b), () => s.slice(0, a) + s.slice(a, b).repeat(2 + rnd(30)) + s.slice(b)][rnd(5)](); } return s; };
     const list = Array.from({ length: damage }, hurt);
     let first; for (const cpu of cpus) { const r = await run(cpu, list), bad = r.flatMap((g, i) => g.dead || g.bad ? [`${g.bad || JSON.stringify(g.dead.slice(-160))} from ${JSON.stringify(list[i]).slice(0, 2000)}`] : []); say(cpu, 'damaged scripts that do no damage', damage - bad.length, damage, bad);
