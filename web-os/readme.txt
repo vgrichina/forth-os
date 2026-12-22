@@ -8,6 +8,7 @@ forth-os commander, in a web page
   F10       hide the panels: a Forth prompt. Ctrl-O brings the panels back
 
 Ctrl-C stops any running program and returns to the prompt. Esc leaves most programs.
+guide.fth shows how the system works, in nine chapters, each with a demo.
 
 Type any Forth at the prompt below the panels, or behind F10:
 

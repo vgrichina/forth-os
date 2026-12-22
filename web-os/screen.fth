@@ -75,7 +75,7 @@ CODE FLUSH  J.flush = () => { if (J.out) tell(`process.stdout.write(${JSON.strin
 CODE DEVICE  -- e { let e = 0; const n = at(0x10B004); J.flush();
   if (n === at(0x10B000)) Atomics.wait(J.cells ||= new Int32Array(mem), 0x10B000 / 4, n, 1);
   else { e = D.getUint16(0x10B800 + (n & 1023) * 2, true); put(0x10B004, n + 1); } } ;
-: BYE      S" if (node) process.exit(); else box.terminate()" TELL BEGIN AGAIN ;
+: BYE      S" if (node) process.stdout.write(String(), () => process.exit()); else box.terminate()" TELL BEGIN AGAIN ;   \ on a Mac a pipe takes its time: all of it out first
 
 \ --- time ---
 CODE TICKS  -- performance.now()*1000 ;          \ microseconds, rising

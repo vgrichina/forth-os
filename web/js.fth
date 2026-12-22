@@ -6,7 +6,8 @@ VARIABLE RUNS                      \ how many JS-RUN and JS-CALL are open
 VARIABLE LIMIT                     \ ms for each from outside
 : MARK-CODE ( -- ) \ names in the lists of the parser and code generator, see jsparse.fth
   LIST0 @ BEGIN DUP LIST> @ U< WHILE DUP @ DUP 1 AND IF DROP ELSE -10 AND ?MARK THEN 4 + REPEAT DROP
-  ARGS-V MARK-V REST-V MARK-V ;
+  ARGS-V MARK-V REST-V MARK-V
+  PARSE-MARK @ IF ARENA @ ARENA> @ MARK-STACK LEX LEX 40 + MARK-STACK THEN ;
 : NEW-SYMBOL ( a u -- s ) A>S 8 %SYMBOL ALLOC TUCK 4 + ! ;
 : SET-SYMBOLS ( -- )
   S" Symbol.iterator" NEW-SYMBOL $ITERATOR !  S" Symbol.toPrimitive" NEW-SYMBOL $TOPRIMITIVE !
@@ -35,7 +36,7 @@ VARIABLE LIMIT                     \ ms for each from outside
 VARIABLE INSIDE?   0 INSIDE? !     \ 1: this runs in forth/inside.fth, where the CPU's own registers are not ours
 : JS-OPEN ( a n -- )
   0 #HC !  INSIDE? @ 0= IF FP-ON THEN  JCTX CTX!  DUP >R OPEN-HEAP R> AREAS OPEN-PAGES  SET-TENS SET-SLOW  0 STOP-IT !  0 MS-LEFT !  0 RUNS !  0 STRESS !  RP@ RP-ROOM @ - JCTX C + !
-  ['] RAISE 'JS-ERROR !  ['] FULL 'NO-MEMORY !  1 JCTX !  1 JCTX 8 + !  TICKS T-LAST !  SET-CORE SET-LIB PRELUDES ;
+  ['] RAISE 'JS-ERROR !  ['] FULL 'NO-MEMORY !  1 JCTX !  1 JCTX 8 + !  TICKS T-LAST !  0 PARSE-MARK ! SP@ SP-FROM ! RP@ RP-FROM ! SET-CORE SET-LIB PRELUDES ;
 
 \ --- running ---
 : END-RUN ( n sp fp -- f ) \ what CATCH said

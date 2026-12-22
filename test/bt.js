@@ -3,6 +3,7 @@
 // the byte that comes and the packet that goes; the chip itself is below. All devices here are invented.
 // The emulator has no timer interrupt, so the fake calls TICK, as the phone does, 18 times a second.
 const { phone, computer, sleep } = require('./phone.js'), fs = require('fs'); process.chdir(__dirname + '/..');
+const { sum, frame } = require('../tools/port.js');
 let failed = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'bt', what); failed |= !ok; return ok; };
 const FAKE = `1234 CONSTANT MARK
 : IN-BT ( a u -- xt ) LATEST @ >R 1 4 * 40 + DISK + @ LATEST ! -1 SEEN ! FIND R> LATEST ! -1 SEEN ! 4 + @ ;
@@ -37,11 +38,17 @@ const OWN = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66];           // the chip's own ad
   const report = (kind, n, data, dbm) => [kind, 1, ...addr(n), data.length, ...data, dbm & 255], adv = (...r) => event(0x3E, 2, r.length, ...r.flat());
   const line = re => screen().split('\n').find(l => re.test(l)) || '', rows = () => screen().split('\n').slice(2).filter(l => / -\d\d /.test(l));
   // send.js itself, with our computer in place of the serial port
-  const send = async (name, data) => { const tmp = 'build/bt-sent.tmp'; fs.writeFileSync(tmp, data); let out = '', seen = 0, kept = '', chain = Promise.resolve(), end; const done = new Promise(r => end = r); let quit = false;
-    const fake = { ...fs, openSync: () => 7, closeSync() { }, writeSync: (fd, d, i = 0, n) => { if (quit) return; const b = typeof d === 'string' ? Buffer.from(d) : Buffer.from(d.subarray(i, i + n)); chain = chain.then(() => { kept += c.heard().slice(seen); seen = 0; return c.type(b); }); },
-      readSync: (fd, b) => { const s = kept + c.heard().slice(seen); kept = ''; seen = c.heard().length; return b.write(s, 'latin1'); } };
-    new Function('require', 'process', 'console', fs.readFileSync('tools/send.js', 'utf8'))(() => fake, { argv: ['', '', `${tmp}=${name}`], exit: n => { quit = true; end(n); } }, { log: (...a) => out += a.join(' ') });
-    const code = await done; await chain; fs.rmSync(tmp); return { ok: code === 0, out: out.slice(0, 300) }; };
+  const send = async (name, data) => { let out = '', seen = c.heard().length, chain = Promise.resolve(), code; const done = {};
+    const write = b => { chain = chain.then(() => c.feed(b)); chain.catch(() => {}); return chain; };
+    const fake = { readFileSync: () => data, writeSync: (fd, b, i, n) => { write(b.subarray(i, i + n)); return n; } };
+    const port = { take: async () => {}, sum, sleep, open: () => ({ fd: 7,
+      heard: () => { const s = c.heard().slice(seen); seen += s.length; return s; }, line: s => write(Buffer.from(frame(s), 'latin1')) }) };
+    const source = fs.readFileSync('tools/send.js', 'utf8').replace('(async () => {', 'return (async () => {');
+    try { await new Function('require', 'process', 'console', source)(n => {
+      if (n === 'fs') return fake; if (n === './port.js') return port; throw Error(n);
+    }, { argv: ['', '', `fake=${name}`], exit: n => { code = n; throw done; } }, { log: (...a) => out += a.join(' ') }); }
+    catch (e) { if (e !== done) throw e; }
+    await chain; return { ok: code === 0, out: out.slice(0, 300) }; };
   try {
     for (let i = 0; i < 5 && !await c.running(); i++); await c.event(0x101); await c.event(0x201);
     await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
@@ -53,7 +60,7 @@ const OWN = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66];           // the chip's own ad
     const big = Buffer.from(Array.from({ length: 1000 }, (_, i) => 32 + i * 7 % 90));
     const crowd = setInterval(() => { if (on) adv(report(0, 77, field(1, 6), -70)); }, 15);
     const r = await send('/cam.fth', big.subarray(0, 122)); check(r.ok, 'a file is sent while it runs: ' + r.out); clearInterval(crowd);
-    if (process.argv[2] === 'send') return;
+    if (process.argv[2] === 'send') { process.exitCode = failed; return; }
     for (const n of [1000, 4097]) { const r = await send('/big.fth', Buffer.from(Array.from({ length: n }, (_, i) => 32 + i * 7 % 90))); check(r.ok, r.out); }
     check(on && /devices; the/.test(screen()) && !/GETF/.test(screen()), 'and the page goes on');
     const order = log.map(l => l[0]), first = me;
@@ -87,7 +94,8 @@ const OWN = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66];           // the chip's own ad
     const keep = setInterval(() => adv(report(0, 2, [], -70)), 500);
     for (let i = 0; i < 160; i++) adv(report(0, 60 + i, field(9, 'No ' + i), -40 - i / 3 | 0)); await until(() => /^128 /.test(screen())); await sleep(3000);
     check(/^128 devices; .*; the 22 strongest\. A tap ends it *\n/.test(screen()) && rows().length === 22 && / -40/.test(rows()[0]), 'more than fit');
-    await say("DECIMAL 4000 S\" BLE-OLD\" IN-BT EXECUTE !"); 
+    const age = await say("DECIMAL 4000 S\" BLE-OLD\" IN-BT EXECUTE ! S\" BLE-OLD\" IN-BT EXECUTE @ .");
+    check(/4000 +ok/.test(age), 'sets the time to age: ' + age.trim());
     check(await until(() => /^1 devices;/.test(screen()), 8000) && /Belt number two/.test(screen()) && rows().length === 1, 'what is silent disappears') || console.log(screen()); clearInterval(keep);
     // the end, and a new start
     check(/7 .*ok/.test(await say('3 4 + .')) && !/Belt|Made-up|Loud|No \d|device/.test(c.heard()), 'nothing of it went over USB');
