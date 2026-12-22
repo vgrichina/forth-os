@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// web/boxview.fth on the emulated phone: with 2 SCRIPTS ! a page of the network runs its scripts only in a box, which
+// paints it; a tap, a key and scrolling go in; a box that hangs keeps neither Back nor the prompt. Pictures: build/canvas-test/phone-box*.ppm
+const fs = require('fs'); process.chdir(__dirname + '/..');
+const { phone, say, sleep, until, failed } = require('./canvas.js'), D = 'build/canvas-test';
+const page = s => '<!DOCTYPE html><title>Box</title><body style="margin:0;background:#fffbe8"><p id=a>words</p><div style="height:3000px"></div><script>' + s + '</script>';
+const PAGES = {
+  box1: page('document.body.style.background = "#ff0000"; addEventListener("click", () => document.body.style.background = "#0000ff");'
+    + ' addEventListener("keydown", e => { if (e.key === "x") document.body.style.background = "#00ff00" }); addEventListener("scroll", () => document.title = "at " + scrollY)'),
+  box2: page('document.body.style.background = "#ff0000"; setTimeout(() => { for (;;); }, 1000)'),
+  none: page('').replace('<script></script>', '') };
+(async () => { for (const [n, s] of Object.entries(PAGES)) fs.writeFileSync(`${D}/${n}.htm`, s);
+  await phone(Object.keys(PAGES).map(n => `web/=${D}/${n}.htm`), async ({ line, word, still, tap, down, shot, px, to }) => {
+    await line('HEX DISK 48 + @ LATEST ! -1 SEEN !');
+    const boxed = async (ms = 60000) => until(async () => { await sleep(200); return !['0', undefined].includes(await word('VIEW-BOX @ U.')); }, ms);
+    const color = async () => px(await still(), 1000, 1000);
+    await to('http://qnet.test/web/box1.htm'); say(await word('VIEW-BOX @ U. AWAKE @ U.') === '0 0' && await color() === '255,251,232', 'box: with 1 SCRIPTS ! a page of the network has no box and runs nothing');
+    await line('2 SCRIPTS !'); let t = Date.now(); await to('http://qnet.test/web/box1.htm');
+    const has = await boxed(); say(has, 'box: with 2 SCRIPTS ! it has one, after', Date.now() - t, 'ms'); if (!has) console.log(await line('BOX-FOR @ . MAKER# @ . NO-MOULD @ . THE-PAGE-MOULD @ . BOX-DOC @ . DOC# @ . NEW-BOX @ . HAS-SCRIPTS? . SCRIPTS @ . JS-ROOM @ . .INSIDE')); if (!has) for (const s of (process.env.DIAG || "' PAGE-MOULD CATCH . . .INSIDE").split('|')) console.log(await line(s, 120000)); let c = await color(); shot('box-red', await still());
+    say(c === '255,0,0' && await word('AWAKE @ U.') === '0', 'box: its script ran there, not here, and the box paints the page', c);
+    await tap(500, 1000); c = await color(); say(c === '0,0,255', 'box: a tap goes in', c);
+    await line('78 DO-KEY'); c = await color(); say(c === '0,255,0', 'box: a key goes in', c);
+    for (let y = 1300; y >= 500; y -= 100) { down(500, y); await sleep(30); } await sleep(100); down(); await still(); await sleep(300);
+    const y = parseInt(await word('VIEW-Y @ U.'), 16), said = await line('S" console.log(document.title, scrollY)" VIEW-BOX @ SCRIPT> .'), at = said.match(/at (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)/) || [];
+    const went = y > 0 && Math.abs(at[2] - y / 3) < 1; say(went, 'box: scrolling goes in', y, at[0]); if (!went) console.log(said, await line('BOX-TOLD-Y @ . BOX-WANT# @ . ZOOM @ . VIEW-Y @ .')); c = await color(); say(c === '0,255,0', 'box: and the box paints it there', c);
+    await to('http://qnet.test/web/none.htm'); say(await word('VIEW-BOX @ U. AWAKE @ U.') === '0 0', 'box: a page without scripts has none, and the last one is gone');
+    await to('http://qnet.test/web/box2.htm'); say(await boxed(), 'box: a page that will hang'); await sleep(1500); shot('box-hangs', await still());
+    t = Date.now(); const doc = await word('DOC# @ U.'); say(/5$/.test(await word('DECIMAL 2 3 + . HEX') || ''), 'box: it hangs, the prompt answers in', Date.now() - t, 'ms');
+    t = Date.now(); await tap(108, 1860); const back = await until(async () => { await sleep(50); return await word('DOC# @ U.') !== doc; }, 5000);
+    say(back, 'box: it hangs, Back works in', Date.now() - t, 'ms'); await still(); c = await color();
+    say(await word('VIEW-BOX @ U.') === '0' && c === '255,251,232', 'box: and the page before is ours again', c);
+    await line('3 SCRIPTS !'); await to('http://qnet.test/web/box1.htm'); c = await color();
+    say(c === '255,0,0' && await word('VIEW-BOX @ U.') === '0' && await word('AWAKE @ U.') !== '0', 'box: 3 SCRIPTS ! runs it here, as 2 did before', c); await line('1 SCRIPTS !');
+  }).catch(e => say(false, 'phone', e.stack)); process.exit(failed()); })();

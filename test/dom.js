@@ -30,7 +30,7 @@ function sources(c) { // [name, text]
     ...engine(c.asm, 'jsheap', 'jsnum', ...c.ops ? ['jsops'] : [], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'js', 'jsmods'), ...web('domjs', 'dom', 'domout', 'domnet'), ...hasCanvas ? web(...c.paint, 'path2d', 'canvas2d', 'domcanvas') : []];
 }
 const KEYS = { Enter: 13, Backspace: 8, Escape: 27 };
-const loop = (pages, files, slow) => `HEX 4800000 JS-AT !  2600000 JS-ROOM !  2 SCRIPTS !${hasCanvas ? '  7800000 CANVAS-AT !  800000 CANVAS-ROOM !' : ''}
+const loop = (pages, files, slow) => `HEX 4800000 JS-AT !  2600000 JS-ROOM !  3 SCRIPTS !${hasCanvas ? '  7800000 CANVAS-AT !  800000 CANVAS-ROOM !' : ''}
 ${files.map(([n, a, l]) => `S" ${n}" DATA ${hex(a)} + ${hex(l)} SERVED`).join('\n')}
 : K CR ." [" .S ." ] " ;
 : SAID ( a u -- ) 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !

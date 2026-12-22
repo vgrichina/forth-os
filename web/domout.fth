@@ -90,7 +90,8 @@ VARIABLE 'ASK-WEB   0 'ASK-WEB !   \ ( url u -- a u ) of domnet.fth: a request w
 
 \ --- a page begins, and is over ---
 VARIABLE SEEN-DOC  0 SEEN-DOC !    \ DOC# of the page that we have looked at
-: MAY-RUN? ( -- f ) JS-ROOM @ 0= IF 0 EXIT THEN  SCRIPTS @ DUP 1 = IF DROP PAGE-ADDRESS OWN-DISK? ELSE 2 = THEN ;
+: MAY-RUN? ( -- f ) \ here: those of our disk with 1 or 2, all with 3. With 2 a page of the network has a box, see boxview.fth
+  JS-ROOM @ 0= IF 0 EXIT THEN  SCRIPTS @ DUP 3 = IF DROP -1 EXIT THEN  IF PAGE-ADDRESS OWN-DISK? ELSE 0 THEN ;
 : SLEEPS   ( -- ) \ all that the scripts had is over
   AWAKE @ 0= IF EXIT THEN  0 AWAKE !  REQ @ 2 = LOADER# @ AND IF NO-LOADER THEN  RESET-ALL KEYS-OFF  JS-CLOSE D-OFF ;
 : WAKES    ( -- )

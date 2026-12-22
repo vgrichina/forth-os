@@ -46,5 +46,5 @@ const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#
       const f = async () => +await ask("frames"); await ask("globalThis.frames = 0, (function f() { frames++; requestAnimationFrame(f); })()"); const t0 = Date.now(), f0 = await f(); await sleep(3000); const f1 = await f(); console.log("     here:", ((f1 - f0) * 1000 / (Date.now() - t0)).toFixed(0), "pictures a second with", t); console.log("     " + (await line(".CONSOLE")).replace(/\s+/g, " ")); }
     // the network
     await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,251,232' && await word('AWAKE @ U.') === '0', 'scripts: a page of the network runs none', px(b, 1000, 1000));
-    await line('2 SCRIPTS !'); await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,0,0', 'scripts: with 2 SCRIPTS ! it would', px(b, 1000, 1000)); await line('1 SCRIPTS !');
+    await line('3 SCRIPTS !'); await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,0,0', 'scripts: with 3 SCRIPTS ! it would, here', px(b, 1000, 1000)); await line('1 SCRIPTS !');
   }).catch(e => say(false, 'phone', e.stack)); process.exit(failed()); })();

@@ -44,7 +44,7 @@ say(': PETS S" PET" FIND ?DUP IF 4 + @ EXECUTE THEN ;', '');
 if (!phone) say(': RESOLVE ; : FETCH ;', '');
 if (process.env.OLD_IMAGE) say(': AWAIT-INSIDE ( box -- state ) BEGIN 4 OVER RUN-INSIDE DUP 0= WHILE DROP PAUSE REPEAT NIP ;', '');      // an image before it
 say(`VARIABLE X ${hex(LOADER)} T EVALUATE`, '');
-say(`: TEXT> ( box -- ) X ! C FOR PETS C R@ - T X @ GIVE NEXT ; ' TEXT> 'ENGINE-TEXT !`, '');
+say(`: TEXT> ( box -- ) X ! ${hex(ENGINE.length)} FOR PETS ${hex(ENGINE.length)} R@ - T X @ GIVE NEXT ; ' TEXT> 'ENGINE-TEXT !`, '');
 say(': TIMED ( xt -- ) TICKS >R EXECUTE TICKS R> - HZ F4240 / / DECIMAL . HEX ." us" ;', '');
 say(': ENGINE. ENGINE-INSIDE BOX? . ;', '');
 say(": ONE ( i ms -- ) PETS SCRIPT-BOX X ! X @ LIMIT-INSIDE T X @ RUN-SCRIPT .\" state \" . X @ KILL-INSIDE ;", '');
@@ -113,7 +113,7 @@ if (wants('speed')) (() => {
   for (const n of names) say(`7E PARSE ${run(n, '2740000')}~ FAST`, undefined, 'inside');
   say('X @ KILL-INSIDE LATEST @ HERE VARIABLE OLD-HERE OLD-HERE ! VARIABLE OLD-LATEST OLD-LATEST !', '');
   if (phone) return;                    // the phone has no free place for a second engine outside; see CANVAS's times
-  say('2D00000 DP ! : ALL C FOR PETS C R@ - T EVALUATE NEXT ; ALL', '');
+  say(`2D00000 DP ! : ALL ${hex(ENGINE.length)} FOR PETS ${hex(ENGINE.length)} R@ - T EVALUATE NEXT ; ALL`, '');
   say(`HEX ${hex(W)} T EVALUATE 4800000 T-MEM ! ${hex(B)} T DROP CONSTANT DATA`, '');
   for (const n of names) say(`PETS ${run(n, 'DATA')}`, undefined, 'outside');
 })();

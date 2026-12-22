@@ -2,7 +2,8 @@
 \ After change.fth, the engine (js.fth and its files) and domjs.fth, which is the larger part, in JavaScript; then domout.fth.
 \ This half knows the page and the engine only: it may lie behind the wall of forth/inside.fth (ISOLATION.md). domout.fth has
 \ the rest, which knows the glass, fingers and keys, the address and the network.
-\   SCRIPTS                 0: no script runs, 1: only those of pages on our own disk (so it begins), 2: all.   2 SCRIPTS !
+\   SCRIPTS                 0: no script runs, 1: only those of pages on our own disk (so it begins), 2: those of the
+\                           network too, but only in a box (boxview.fth; without it none), 3: all here, for tests.   2 SCRIPTS !
 \   .CONSOLE                what the scripts have said, and their errors
 \ A script never sees an address. A node is a host object with a handle of change.fth, and all words here look at what they get.
 \ The engine runs in the main program, not in a task (it needs a deep return stack); the viewer has its turn in each PAUSE, see

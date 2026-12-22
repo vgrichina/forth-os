@@ -95,8 +95,8 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 
 \ --- lists of numbers from a script: an array of them, or a typed array of floats; what is no number is 0 ---
 401 CONSTANT MOST-LIST   CREATE FLOATS MOST-LIST 4 * ALLOT
-: >BOX      ( .. n -- ) BEGIN ?DUP WHILE 1- TUCK 4 * FLOATS + ! REPEAT ;                   \ no script may run between the two
-: BOX>      ( n -- .. ) 0 BEGIN 2DUP > WHILE DUP >R 4 * FLOATS + @ SWAP R> 1+ REPEAT 2DROP ;
+: >NUMS     ( .. n -- ) BEGIN ?DUP WHILE 1- TUCK 4 * FLOATS + ! REPEAT ;                   \ no script may run between the two
+: NUMS>     ( n -- .. ) 0 BEGIN 2DUP > WHILE DUP >R 4 * FLOATS + @ SWAP R> 1+ REPEAT 2DROP ;
 : I-ARGS    ( from n -- .. ) OVER + SWAP BEGIN 2DUP > WHILE DUP I-ARG ROT ROT 1+ REPEAT 2DROP ;
 : LISTED    ( v -- o n ) \ 0 0: no array
   %OBJ = IF DUP ARRAY? IF DUP LENGTH EXIT THEN THEN DROP 0 0 ;
@@ -138,15 +138,15 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
   C-NODE CLASS-AT HOST? 0= IF S" this is no picture" JS-TYPEERROR THEN  'PIXELS @ EXECUTE ;
 : C-PATTERNED 2 I-ARG 0 F-ARG DROP >R 0 ARG A-SOURCE ?DUP 0= IF R> DROP NULL EXIT THEN THIS-2D R> K-PATTERN C-PATTERN STYLE>V ;   3 M: _pattern
 : C-DRAW \ (picture, 8 numbers): from x y w h to x y w h
-  9 NEEDS 9 ~ARGS 8 >BOX DROP  0 ARG A-SOURCE ?DUP 0= IF UNDEF EXIT THEN  THIS-2D 8 BOX> K-DRAW UNDEF ;   9 M: _draw
+  9 NEEDS 9 ~ARGS 8 >NUMS DROP  0 ARG A-SOURCE ?DUP 0= IF UNDEF EXIT THEN  THIS-2D 8 NUMS> K-DRAW UNDEF ;   9 M: _draw
 : DATA-AT   ( v n -- a ) \ room for n bytes in a typed array of a script
   >R BYTES-OF DUP IF DROP R@ < IF DROP 0 THEN THEN DUP 0= IF S" too few bytes" JS-RANGEERROR THEN R> DROP ;
 : PIXELS#   ( w h -- n ) 2DUP 2000 U< SWAP 2000 U< AND 0= IF S" too large" JS-RANGEERROR THEN * 4 * ;
 VARIABLE DATA-A
 : C-GET \ (bytes, x, y, w, h)
-  1 4 I-ARGS  2DUP PIXELS# 0 ARG ROT DATA-AT DATA-A !  THIS-2D 4 >BOX  DATA-A @ 4 BOX> K-GET UNDEF ;   5 M: _get
+  1 4 I-ARGS  2DUP PIXELS# 0 ARG ROT DATA-AT DATA-A !  THIS-2D 4 >NUMS  DATA-A @ 4 NUMS> K-GET UNDEF ;   5 M: _get
 : C-PUT \ (bytes, w, h, x, y, dx, dy, dw, dh)
-  1 8 I-ARGS  8 >BOX FLOATS @ FLOATS 4 + @ PIXELS# 0 ARG ROT DATA-AT DATA-A !  THIS-2D  DATA-A @ 8 BOX> K-PUT UNDEF ;   9 M: _put
+  1 8 I-ARGS  8 >NUMS FLOATS @ FLOATS 4 + @ PIXELS# 0 ARG ROT DATA-AT DATA-A !  THIS-2D  DATA-A @ 8 NUMS> K-PUT UNDEF ;   9 M: _put
 
 LIB: GRADIENT-LIB
 : C-STOP \ (offset, color)
