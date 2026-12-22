@@ -141,7 +141,7 @@ const expand = $.expand = (t, m, s, at, groups, names) => { // $1, $& and the ot
     else if (c === "<" && names !== undefined) { const e = t.indexOf(">", from); if (e < 0) r += "$<"; else { const g = names[sub(t, from, e)]; if (g !== undefined) r += String(g); from = e + 1; } }
     else { r += "$"; from = i + 1; } }
   return r + t.slice(from); };
-const replace = (s, x, y, all) => { s = String(s); x = String(x); const f = typeof y === "function"; if (!f) y = String(y);
+const replace = (s, x, y, all) => { s = `${s}`; x = `${x}`; const f = typeof y === "function"; if (!f) y = `${y}`;
   const n = x.length; let i = find(s, x, 0), from = 0, r = ""; if (i < 0) return s;
   do { r += sub(s, from, i) + (f ? String($call(y, undefined, x, i, s)) : expand(y, x, s, i, [])); from = i + n; if (!all) break; i = i + (n || 1) > s.length ? -1 : find(s, x, i + (n || 1)); } while (i >= 0);
   return r + s.slice(from); };
@@ -162,7 +162,7 @@ $.collate = (a, b, numeric, base) => { // letters first, then accents, then smal
     if (x !== y) { const p = x.toLowerCase(), q = y.toLowerCase(); if (p !== q) return rank(p) < rank(q) ? -1 : 1; size = size || (x === p ? -1 : 1); }
     i++; j++; } };
 methods(S, {
-  split(x, n) { here(this, "split"); const f = via(x, Symbol.split); if (f) return $call(f, x, this, n); const s = String(this); n = n === undefined ? 4294967295 : n >>> 0; const t = String(x);
+  split(x, n) { here(this, "split"); const f = via(x, Symbol.split); if (f) return $call(f, x, this, n); const s = `${this}`; n = n === undefined ? 4294967295 : n >>> 0; const t = `${x}`;
     return n === 0 ? [] : x === undefined ? [s] : pieces(s, t, n > 0x7fffffff ? 0x7fffffff : n); },
   replace(x, y) { here(this, "replace"); const f = via(x, Symbol.replace); return f ? $call(f, x, this, y) : replace(this, x, y, false); },
   replaceAll(x, y) { here(this, "replaceAll"); if ($.isPattern(x) && !String(x.flags).includes("g")) throw new TypeError("replaceAll must be called with a global RegExp");

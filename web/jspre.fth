@@ -35,6 +35,7 @@ const fits = (old, d) => { const at = old[0]; if (at & 4) return true; // may th
   return !d.acc && ((at & 1) !== 0 || !(d.w || d.has && !same(d.v, old[1]))); };
 const apply = (o, k, d) => {
   if (isProxy(o)) return $.proxyDefine(o, k, descFrom(d));
+  if (k === "length" && d.has && isArray(o)) { const n = +d.v; if (n >>> 0 !== n) throw new RangeError("Invalid array length"); }   // before any TypeError
   const old = own(o, k);
   if (!old) {
     if (fixed(o) || isArray(o) && !(own(o, "length")[0] & 1) && typeof k === "string" && String(+k) === k && +k >= o.length) return false;

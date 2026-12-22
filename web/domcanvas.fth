@@ -100,7 +100,8 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 : I-ARGS    ( from n -- .. ) OVER + SWAP BEGIN 2DUP > WHILE DUP I-ARG ROT ROT 1+ REPEAT 2DROP ;
 : LISTED    ( v -- o n ) \ 0 0: no array
   %OBJ = IF DUP ARRAY? IF DUP LENGTH EXIT THEN THEN DROP 0 0 ;
-: ITEM~     ( o i -- ~ ) 8 * SWAP ELEMS + V@ DUP NUMBER? IF V>F F>32 ELSE 2DROP 0 THEN ;
+: ITEM~     ( o i -- ~ ) \ the elements are after the block's two cells; past them, or no number: 0
+  OVER ELEMS 4 + @ OVER U> IF 8 * SWAP ELEMS + 8 + V@ DUP NUMBER? IF V>F F>32 EXIT THEN THEN 2DROP 0 ;
 : >FLOATS   ( v -- a n ) LISTED MOST-LIST MIN DUP >R FOR DUP R@ 1- ITEM~ R@ 1- 4 * FLOATS + ! NEXT DROP FLOATS R> ;
 : C-DASH 0 ARG >FLOATS THIS-2D DUP 1D < IF K-DASH ELSE 2DROP THEN UNDEF ;   1 M: _setDash
 : C-DASHES THIS-2D K-DASHES# @ DUP FOR DUP R@ - 4 * K-DASHES + @ FLOAT>V >JS NEXT JARRAY JS> ;   0 M: getLineDash
@@ -108,7 +109,7 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 \ a Path2D is a list: a number for the word, then its numbers
 : PATH-STEP ( o i -- o i' ) \ no script runs here, whatever is in it
   2DUP ITEM~ ~>N >R 1+
-  8 FOR 2DUP 8 R@ - + 2PICK LENGTH OVER > IF 2PICK SWAP ITEM~ ELSE DROP 0 THEN 8 R@ - 4 * FLOATS + ! NEXT
+  8 FOR 2DUP 8 R@ - + ITEM~ 8 R@ - 4 * FLOATS + ! NEXT             \ ITEM~ gives 0 past the end
   FLOATS DUP @ SWAP 4 + @  R@ 0 = IF K-MOVE 2 ELSE R@ 1 = IF K-LINE 2 ELSE
     FLOATS 8 + @ FLOATS C + @  R@ 2 = IF K-QUAD 4 ELSE R@ 3 = IF K-RECT 4 ELSE
     FLOATS 10 + @  R@ 4 = IF FLOATS 14 + @ K-ARC 6 ELSE R@ 5 = IF K-ARCTO 5 ELSE
@@ -120,7 +121,7 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 : C-PATH-FILL THIS-2D 1 F-ARG >R 0 ARG ASIDE-WITH R> K-FILL K-BACK UNDEF ;   2 M: _fillPath
 : C-PATH-CLIP THIS-2D 1 F-ARG >R 0 ARG ASIDE-WITH R> K-CLIP K-BACK UNDEF ;   2 M: _clipPath
 : C-PATH-STROKE THIS-2D 0 ARG ASIDE-WITH K-STROKE K-BACK UNDEF ;   1 M: _strokePath
-: C-PATH-IN 1 ~ARG 2 ~ARG 3 F-ARG THIS-2D >R >R >R 0 ARG ASIDE-WITH R> R> R> ROT ROT SWAP ROT K-IN-PATH? >R K-BACK R> BOOL>V ;   4 M: _pathIn
+: C-PATH-IN 1 ~ARG 2 ~ARG 3 F-ARG THIS-2D >R >R >R 0 ARG ASIDE-WITH R> R> R> K-IN-PATH? >R K-BACK R> BOOL>V ;   4 M: _pathIn
 
 \ --- text ---
 400 CONSTANT MOST-LETTERS   CREATE LETTERS16 MOST-LETTERS 2* ALLOT
@@ -134,7 +135,7 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 : STYLE>V   ( s class -- v ) SWAP ?DUP IF SWAP @ HOST ELSE DROP S" no room for it" JS-RANGEERROR THEN ;
 : C-LINEAR 4 ON-2D K-LINEAR C-GRADIENT STYLE>V ;   4 M: createLinearGradient
 : C-RADIAL 6 NEEDS 2 ~ARG ?SIZE 5 ~ARG ?SIZE 6 ON-2D K-RADIAL C-GRADIENT STYLE>V ;   6 M: createRadialGradient
-: K-SEEN    ( k -- a w h | 0 ) DUP K-PIXELS ROT DROP DUP 0= IF 2DROP DROP 0 THEN ;
+: K-SEEN    ( k -- a w h | 0 ) K-PIXELS DUP 0= IF 2DROP DROP 0 THEN ;
 : A-SOURCE  ( v -- a w h | 0 ) \ the pixels of a canvas or of a picture in the page
   C-NODE CLASS-AT HOST? 0= IF S" this is no picture" JS-TYPEERROR THEN  \ a handle; 'PIXELS wants the number of the tree that is laid out
   DUP 0 CANVAS-I ?DUP IF NIP 4 + @ K-SEEN EXIT THEN  LAID-AT DUP 0< IF DROP 0 EXIT THEN  'PIXELS @ EXECUTE ;

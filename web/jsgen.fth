@@ -17,10 +17,11 @@ VARIABLE RELOCS                    \ list: offsets of the cells that are offsets
 : UNLESS  ( -- off ) ['] 0BRANCH E, AT-OFF 0 OFF, ;        \ if the flag is 0
 : LANDS   ( off -- ) AT-OFF SWAP W0 @ + ! ;
 : BEGIN-CELLS ( -- ) ALIGN HERE LATEST @ , 0 , 0 C, ALIGN HERE OVER 4 + ! LATEST !  HERE W0 !  LIST RELOCS ! ;
+VARIABLE 'TRANSLATE   0 'TRANSLATE !   \ jsarm.fth: makes the code itself
 : END-CELLS ( -- xt )
   AT-OFF 10 * 400 + CODE-END @ HERE - > IF S" too much code" JS-RANGEERROR THEN
   RELOCS @ @ BEGIN DUP WHILE W0 @ OVER @ W0 @ + +! NEXT-ONE REPEAT DROP
-  SEMIS EXECUTE  LATEST @ 4 + @  DUP @ 5 = 0= IF S" this function is too long" JS-RANGEERROR THEN ;
+  'TRANSLATE @ ?DUP IF EXECUTE ELSE SEMIS EXECUTE THEN  LATEST @ 4 + @  DUP @ 5 = 0= IF S" this function is too long" JS-RANGEERROR THEN ;
 \ --- functions that stop and go on (jscoro.fth): each of their words begins with a look at G-STATE ---
 VARIABLE STATES                    \ list: 0 a place to go on, 4 where that is in this word, 8 the last of them there
 VARIABLE STATE>                    \ the last one of the function
@@ -43,20 +44,27 @@ VARIABLE NESTING                   \ in how many try bodies we are
 
 \ --- the frame: 0 the function, 1 this, arguments, the caller's frame, then our places: variables, loops, results ---
 VARIABLE SLOT>   VARIABLE SLOT#    \ the next place, and how many there were at most
-VARIABLE DEPTH   VARIABLE DEPTH#   \ values in between
+VARIABLE V-DEPTH   VARIABLE DEPTH#   \ values in between (not DEPTH: Forth has one)
 VARIABLE CUR-ENV                   \ the place with the innermost environment, or -1: that of the function
 VARIABLE CUR-DESC                  \ what is in it: see DESCRIBE
 VARIABLE CTX                       \ what break, continue and return have to pass
 VARIABLE RESULT                    \ the place for the value of return, while something is passed
 VARIABLE CHAIN                     \ jumps to the end of a?.b
 : NEW-SLOT ( -- n ) SLOT> @ 1 SLOT> +!  SLOT> @ SLOT# @ MAX SLOT# ! ;
-: DEEP    ( n -- ) DEPTH ! DEPTH @ DEPTH# @ MAX DEPTH# ! ;
+: DEEP    ( n -- ) V-DEPTH ! V-DEPTH @ DEPTH# @ MAX DEPTH# ! ;
 : FN-PARAMS ( -- n ) FN-INFO @ ;
 
 \ --- variables. An environment has those that functions inside use, its description their names:
 \ how many * 2 + 1, the description of the one outside + 1, then name + 2 may be too early, + 4 const, + 8 own name ---
 : GLOBAL-VAR? ( var -- f ) DUP 18 + @ 8 + @ 5 = SWAP 8 + @ V-SPECIAL = 0= AND ;
-: ENV-CODE ( -- ) CUR-ENV @ 0< IF ~ FP@ ~ @ 18 ~N ELSE ~ FP@ CUR-ENV @ 8 * ~N THEN ~ + ~ @ ;
+: MYENV   ( -- env ) FP@ @ 18 + @ ;                        \ the one our function was made in
+: OURENV  ( slot -- env ) 8 * FP@ + @ ;                    \ one that it made itself
+: OUTER   ( level -- env ) MYENV SWAP FOR 4 + @ NEXT ;
+: JFREE@  ( offset level -- ) OUTER + V@ >JS ;             \ push a variable from outside
+: JFREE!  ( offset level -- ) OUTER + JS> ROT V! ;         \ value ->
+: JVAR@   ( offset slot -- ) OURENV + V@ >JS ;             \ the same for one that a function inside uses, too
+: JVAR!   ( offset slot -- ) OURENV + JS> ROT V! ;
+: ENV-CODE ( -- ) CUR-ENV @ 0< IF ~ MYENV ELSE CUR-ENV @ ~N ~ OURENV THEN ;
 : FREE,   ( x -- ) LIST> @ DUP 4 + LIST-END @ U> IF S" too much code" JS-RANGEERROR THEN ! 4 LIST> +! ;
 : VAR-MARKS ( var -- n )
   DUP 8 + @ DUP LEXICAL? 2 AND OVER V-CONST = 4 AND OR SWAP V-SELF = 8 AND OR
@@ -73,11 +81,13 @@ VARIABLE CHAIN                     \ jumps to the end of a?.b
   DUP IF
     2DUP DESCRIBE  ENV-CODE DUP ~N ~ JNEWENV  NEW-SLOT DUP CUR-ENV ! DUP ~N ~ LOCAL!  2PICK 14 + !
   THEN 2DROP ;
-: ENV-VAR ( n -- ) 8 * 8 + ~N ~ + ;                        \ environment -> address of its variable
-: VAR-ADDR ( var -- ) DUP C + @ 20 AND IF 10 + @ ~N EXIT THEN  DUP 18 + @ 14 + @ ~ FP@ 8 * ~N ~ + ~ @  10 + @ ENV-VAR ;                  \ of one that is captured
-: CAPTURED? ( var -- f ) C + @ 21 AND ;                    \ 20: a cell of a module, see jsmods.fth
-: VAR@,   ( var -- ) DUP CAPTURED? IF VAR-ADDR ~ JCONST ELSE 10 + @ ~N ~ LOCAL@ THEN ;
-: VAR!,   ( var -- ) DUP CAPTURED? IF ~ JS> VAR-ADDR ~ V! ELSE 10 + @ ~N ~ LOCAL! THEN ;        \ value ->
+: ENV-VAR ( n -- ) 8 * 8 + ~N ;                            \ where it is in its environment
+: VAR-ADDR ( var -- ) DUP 10 + @ ENV-VAR  18 + @ 14 + @ ~N ;                                    \ of one that is captured
+: JCELL@  ( a -- ) V@ >JS ;           \ a cell of a module changes: not JCONST, which jsarm.fth reads once when it compiles
+: CELL-VAR? ( var -- f ) C + @ 20 AND ;                      \ a cell of a module, see jsmods.fth: its address is at 10
+: CAPTURED? ( var -- f ) C + @ 21 AND ;
+: VAR@,   ( var -- ) DUP CELL-VAR? IF 10 + @ ~N ~ JCELL@ EXIT THEN  DUP CAPTURED? IF VAR-ADDR ~ JVAR@ ELSE 10 + @ ~N ~ LOCAL@ THEN ;
+: VAR!,   ( var -- ) DUP CELL-VAR? IF ~ JS> 10 + @ ~N ~ V! EXIT THEN  DUP CAPTURED? IF VAR-ADDR ~ JVAR! ELSE 10 + @ ~N ~ LOCAL! THEN ;   \ value ->
 : EARLY-HOLES ( scope -- ) \ those that may be used too early start with a hole
   4 + @ BEGIN DUP WHILE
     DUP C + @ DUP 3 AND 0<> SWAP 20 AND 0= AND OVER 8 + @ LEXICAL? AND OVER GLOBAL-VAR? 0= AND IF ~ JHOLE DUP VAR!, THEN @ REPEAT DROP ;
@@ -90,7 +100,8 @@ VARIABLE FV-NAME
   FV-NAME !  0 FN-INFO 1C + @ BEGIN DUP WHILE             ( level desc )
     DUP IN-DESC IF 2SWAP DROP ROT ROT -1 EXIT THEN  4 + @ 1- SWAP 1+ SWAP REPEAT 2DROP
   FV-NAME @ MODULE-CELL IF -1 ROT ROT -1 ELSE 0 THEN ;    \ level -1: i is the address of a cell
-: FREE-ADDR ( level i -- ) OVER 0< IF NIP ~N EXIT THEN  ~ FP@ ~ @ 18 ~N ~ + ~ @  SWAP FOR 4 ~N ~ + ~ @ NEXT ENV-VAR ;
+: FREE@,  ( level i -- ) OVER 0< IF NIP ~N ~ JCELL@ ELSE ENV-VAR ~N ~ JFREE@ THEN ;   \ level -1: i is the address of a cell
+: FREE!,  ( level i -- ) OVER 0< IF NIP ~ JS> ~N ~ V! ELSE ENV-VAR ~N ~ JFREE! THEN ;  \ value -> ; a cell is no part of the heap
 : KEY,    ( name -- ) KEEP-NAME ~N ;                          \ it stays as a constant
 : NEW-IC, ( name -- ) S>KEY NEW-IC ~N ;
 VARIABLE UNCHECKED   0 UNCHECKED !   \ super() writes this for the first time
@@ -100,7 +111,7 @@ VARIABLE UNCHECKED   0 UNCHECKED !   \ super() writes this for the first time
     DUP GLOBAL-VAR? IF DROP .A NEW-IC, ~ JGLOBAL@ EXIT THEN
     VAR@,  DUP .D IF .A ['] JHOLE? HOLE, ELSE DROP THEN EXIT THEN
   .A DUP $UNDEFINED @ = IF DROP ~ JUNDEF EXIT THEN
-  FREE-VAR IF >R FREE-ADDR ~ JCONST  R> 2 AND IF FV-NAME @ FN-INFO NEED-FLAGS 2 AND 0= IF FV-NAME @ ['] JHOLE? HOLE, THEN THEN EXIT THEN
+  FREE-VAR IF >R FREE@,  R> 2 AND IF FV-NAME @ FN-INFO NEED-FLAGS 2 AND 0= IF FV-NAME @ ['] JHOLE? HOLE, THEN THEN EXIT THEN
   FV-NAME @ NEW-IC, ~ JGLOBAL@ ;
 : SELF-SET, ( -- ) IN-STRICT? IF ~ JCONST-ERROR ELSE ~ JDROP THEN ;         \ f = 1 inside of function f
 : ID!,    ( node -- ) \ value ->
@@ -112,16 +123,16 @@ VARIABLE UNCHECKED   0 UNCHECKED !   \ super() writes this for the first time
     OVER .D UNCHECKED @ 0= AND IF DUP VAR@, OVER .A ['] JHOLE!? HOLE, THEN  VAR!, DROP EXIT THEN
   .A FREE-VAR IF                                          ( level i marks )
     DUP 4 AND IF DROP 2DROP ~ JCONST-ERROR EXIT THEN  DUP 8 AND IF DROP 2DROP SELF-SET, EXIT THEN
-    2 AND UNCHECKED @ 0= AND IF FV-NAME @ FN-INFO NEED-FLAGS 2 AND 0= IF 2DUP FREE-ADDR ~ JCONST FV-NAME @ ['] JHOLE!? HOLE, THEN THEN
-    ~ JS> FREE-ADDR ~ V! EXIT THEN
+    2 AND UNCHECKED @ 0= AND IF FV-NAME @ FN-INFO NEED-FLAGS 2 AND 0= IF 2DUP FREE@, FV-NAME @ ['] JHOLE!? HOLE, THEN THEN
+    FREE!, EXIT THEN
   FV-NAME @ NEW-IC, ~ JGLOBAL! ~ JDROP ;
 
 \ --- expressions: each leaves one value on the JS stack ---
 CREATE GENS 40 4 * ALLOT           \ ( node -- ) for each kind of node
 : GEN     ( what -- ) LATEST @ 4 + @ SWAP 4 * GENS + ! ;   \ the last word is for this
 : RAW-EXPR ( node -- ) DUP @ 4 * GENS + @ EXECUTE ;
-: EXPR    ( node -- ) DEEPER DEPTH @ >R RAW-EXPR R> 1+ DEEP HIGHER ;
-: DROPPED ( -- ) -1 DEPTH +! ;                             \ a value less
+: EXPR    ( node -- ) DEEPER V-DEPTH @ >R RAW-EXPR R> 1+ DEEP HIGHER ;
+: DROPPED ( -- ) -1 V-DEPTH +! ;                             \ a value less
 VARIABLE 'EFFECT   : EFFECT ( node -- ) 'EFFECT @ EXECUTE ;                 \ nobody needs its value
 VARIABLE 'COND     : COND   ( node -- ) 'COND @ EXECUTE DROPPED ;           \ a flag on Forth's stack instead
 : CONST,V ( v -- ) \ push it
@@ -129,25 +140,43 @@ VARIABLE 'COND     : COND   ( node -- ) 'COND @ EXECUTE DROPPED ;           \ a 
 : G-NUM   4 + V@ CONST,V ;   N-NUM GEN   : G-CONST G-NUM ; N-CONST GEN
 : G-STR   .A S>V CONST,V ;   N-STR GEN
 : G-ID    ID@, ;   N-ID GEN
-: ITEMS   ( list -- ) BEGIN DUP WHILE EACH ?DUP IF EXPR ELSE ~ JHOLE DEPTH @ 1+ DEEP THEN NEXT-ONE REPEAT DROP ;
+: ITEMS   ( list -- ) BEGIN DUP WHILE EACH ?DUP IF EXPR ELSE ~ JHOLE V-DEPTH @ 1+ DEEP THEN NEXT-ONE REPEAT DROP ;
 : SPREADS? ( list -- f ) BEGIN DUP WHILE EACH ?DUP IF @ N-SPREAD = IF DROP -1 EXIT THEN THEN NEXT-ONE REPEAT ;
 : LENGTH-OF ( list -- n ) 0 SWAP BEGIN DUP WHILE SWAP 1+ SWAP NEXT-ONE REPEAT DROP ;
 VARIABLE 'APPENDS   VARIABLE 'PROPS
 : ARRAY,  ( list -- ) \ the first ones together, the others one by one
   0 SWAP BEGIN DUP IF OVER 20 < ELSE 0 THEN DUP IF DROP EACH ?DUP IF @ N-SPREAD = 0= ELSE -1 THEN THEN WHILE            ( n list )
-    EACH ?DUP IF EXPR ELSE ~ JHOLE DEPTH @ 1+ DEEP THEN  SWAP 1+ SWAP NEXT-ONE REPEAT
-  SWAP DUP ~N ~ JARRAY  NEGATE 1+ DEPTH +!  'APPENDS @ EXECUTE ;
+    EACH ?DUP IF EXPR ELSE ~ JHOLE V-DEPTH @ 1+ DEEP THEN  SWAP 1+ SWAP NEXT-ONE REPEAT
+  SWAP DUP ~N ~ JARRAY  NEGATE 1+ V-DEPTH +!  'APPENDS @ EXECUTE ;
 : REST?   ( list list xt -- list 0 | -1 ) \ a word long already: the rest of a literal goes to a word of its own. A script may have one of 100 KB
   AT-OFF 10000 U> CORO? 0= AND IF INNER DROP E, DROP -1 ELSE 2DROP 0 THEN ;
 : APPENDS ( list -- ) \ array -> array
   BEGIN DUP WHILE  DUP 'APPENDS @ REST? IF EXIT THEN  EACH ?DUP 0= IF ~ JHOLE ~ JAPPEND ELSE
     DUP @ N-SPREAD = IF .A EXPR ~ JSPREAD ELSE EXPR ~ JAPPEND THEN DROPPED THEN NEXT-ONE REPEAT DROP ;   ' APPENDS 'APPENDS !
-: G-ARR   .A ARRAY, ;   N-ARR GEN
 : FUNC,   ( info -- ) \ the function made from it here
   CUR-DESC @ OVER 1C + !  ~N ENV-CODE ~ JFUNC ;
 : G-FUNC  .A FUNC, ;   N-FUNC GEN
 : PLAIN-KEY? ( node -- f ) \ a name, and no index
   DUP @ N-STR = IF .A S>KEY INDEX? 0= ELSE DROP 0 THEN ;
+\ A literal of 16 constants or more is data: made once as a blueprint, each time copied (CLONE). Code would be 20 times longer
+: LEAVES  ( node -- n ) \ how many constants; -1: something else is in it
+  DUP @ DUP N-NUM = OVER N-STR = OR SWAP N-CONST = OR IF DROP 1 EXIT THEN
+  DUP @ N-NOT = IF .A @ N-NUM = IF 1 ELSE -1 THEN EXIT THEN
+  DUP @ N-ARR = IF .A 0 SWAP BEGIN DUP WHILE EACH          ( n list item|0 )
+      DUP IF DUP @ N-SPREAD = IF DROP 0 THEN THEN  ?DUP 0= IF 2DROP -1 EXIT THEN
+      RECURSE DUP 0< IF NIP NIP EXIT THEN  ROT + SWAP NEXT-ONE REPEAT DROP EXIT THEN
+  DUP @ N-OBJ = IF .A 0 SWAP BEGIN DUP WHILE EACH          ( n list prop )
+      DUP .C 22F AND IF DROP 2DROP -1 EXIT THEN  DUP .A PLAIN-KEY? 0= IF DROP 2DROP -1 EXIT THEN
+      DUP .A .A $PROTO @ SAME-TEXT? IF DROP 2DROP -1 EXIT THEN
+      .B RECURSE DUP 0< IF NIP NIP EXIT THEN  ROT + SWAP NEXT-ONE REPEAT DROP EXIT THEN
+  DROP -1 ;
+: BUILD   ( node -- v )
+  DUP @ N-NUM = OVER @ N-CONST = OR IF 4 + V@ EXIT THEN  DUP @ N-STR = IF .A S>V EXIT THEN
+  DUP @ N-NOT = IF .A 4 + V@ TRUTH 0= 0= 1+ %BOOL EXIT THEN
+  DUP @ N-ARR = IF .A 0 NEW-ARRAY >R BEGIN DUP WHILE EACH RECURSE R@ APPEND NEXT-ONE REPEAT DROP R> O>V EXIT THEN
+  .A NEW-OBJECT >R BEGIN DUP WHILE EACH DUP .B RECURSE ROT .A .A S>KEY %WEC R@ DEFINE NEXT-ONE REPEAT DROP R> O>V ;
+: DATA?   ( node -- node f ) DUP LEAVES 10 < 0= ;
+: G-ARR   DATA? IF BUILD CONST,V ~ JCLONE ELSE .A ARRAY, THEN ;   N-ARR GEN
 : METHOD, ( node -- ) EXPR ~ JHOME ;                       \ object -> object function
 : NAMED,  ( prop -- prop ) \ object key function -> the same. If the key was not known when this was read, the function gets its name now
   DUP .B ?DUP IF UNNAMED? IF DUP .C ACC? ~N ~ JNAMED THEN THEN ;
@@ -158,13 +187,13 @@ VARIABLE 'APPENDS   VARIABLE 'PROPS
     DUP .C %METH AND IF
       DUP .B METHOD,  DUP .A EXPR ~ JSWAP  NAMED, .C ACC? ?DUP IF %E %C OR ~N ~N ~ JDEFACC ELSE %WEC ~N ~ JDEF THEN DROPPED DROPPED ELSE
     DUP .A @ N-STR = IF DUP .A .A $PROTO @ SAME-TEXT? ELSE 0 THEN IF .B EXPR ~ JPROTO DROPPED ELSE
-    DUP .A PLAIN-KEY? IF ~ JDUP DEPTH @ 1+ DEEP DUP .B EXPR .A .A S>KEY OWN-IC 1 OVER 18 + ! ~N ~ JSET ~ JDROP DROPPED DROPPED ELSE
+    DUP .A PLAIN-KEY? IF ~ JDUP V-DEPTH @ 1+ DEEP DUP .B EXPR .A .A S>KEY OWN-IC 1 OVER 18 + ! ~N ~ JSET ~ JDROP DROPPED DROPPED ELSE
       DUP .A EXPR DUP .C %COMPUTED AND IF ~ JKEY THEN DUP .B EXPR NAMED, DROP %WEC ~N ~ JDEF DROPPED DROPPED
     THEN THEN THEN THEN NEXT-ONE REPEAT DROP ;   ' PROPS 'PROPS !
-: G-OBJ   .A DUP LENGTH-OF ~N ~ JOBJECT  DEPTH @ 1+ DEEP  PROPS ;   N-OBJ GEN
+: G-OBJ   DATA? IF BUILD CONST,V ~ JCLONE EXIT THEN  .A DUP LENGTH-OF ~N ~ JOBJECT  V-DEPTH @ 1+ DEEP  PROPS ;   N-OBJ GEN
 : G-TPL   ( node -- ) \ texts and values, one after the other
   DUP .A SWAP .B  0 >R BEGIN                              ( texts exprs )
-    SWAP EACH S>V CONST,V DEPTH @ 1+ DEEP  NEXT-ONE NEXT-ONE SWAP  R> 1+ >R  DUP WHILE EACH EXPR NEXT-ONE R> 1+ >R REPEAT 2DROP
+    SWAP EACH S>V CONST,V V-DEPTH @ 1+ DEEP  NEXT-ONE NEXT-ONE SWAP  R> 1+ >R  DUP WHILE EACH EXPR NEXT-ONE R> 1+ >R REPEAT 2DROP
   R> DUP 1 = IF DROP ELSE ~N ~ JCONCAT THEN ;   N-TPL GEN
 : G-SPREAD S" ... is not expected here" SYNTAX ;   N-SPREAD GEN
 : G-REGEX DUP .A S>V CONST,V .B S>V CONST,V ~ JREGEXP ;   N-REGEX GEN
@@ -185,10 +214,10 @@ VARIABLE 'APPENDS   VARIABLE 'PROPS
 NAME: $CALL $call
 : G-CALL  \ in jspre.fth $call(f, this, ..) is just that
   SCRIPT @ @ @ 2000000 AND IF DUP .A @ N-ID = IF DUP .A .A $CALL @ = IF .B DUP ITEMS LENGTH-OF 2 - ~N ~ JCALL EXIT THEN THEN THEN
-  DEPTH @ >R  DUP .A CALLEE R@ 2 + DEEP  DUP ?END2  .B ARGS, IF ~N ~ JCALL ELSE ~ JAPPLY THEN R> DROP ;   N-CALL GEN
-: G-NEW   DEPTH @ >R  DUP .A EXPR ~ JUNDEF R@ 2 + DEEP  .B ARGS, IF ~N ~ JNEW ELSE ~ JNEWA THEN R> DROP ;   N-NEW GEN
+  V-DEPTH @ >R  DUP .A CALLEE R@ 2 + DEEP  DUP ?END2  .B ARGS, IF ~N ~ JCALL ELSE ~ JAPPLY THEN R> DROP ;   N-CALL GEN
+: G-NEW   V-DEPTH @ >R  DUP .A EXPR ~ JUNDEF R@ 2 + DEEP  .B ARGS, IF ~N ~ JNEW ELSE ~ JNEWA THEN R> DROP ;   N-NEW GEN
 : G-SUPERCALL \ a arguments b this c the constructor and new.target
-  DUP .C .A EXPR ~ JPARENT ~ JUNDEF DEPTH @ 1+ DEEP
+  DUP .C .A EXPR ~ JPARENT ~ JUNDEF V-DEPTH @ 1+ DEEP
   DUP .A ARGS, IF OVER .C .B EXPR ~N ~ JSUPER ELSE DUP .C .B EXPR ~ JSUPERA THEN
   1 UNCHECKED !  DUP .B ID@, ~ JBIND  ~ JDUP DUP .B ID!,  0 UNCHECKED !  .C .A EXPR ~ JFIELDS ;   N-SUPERCALL GEN
 VARIABLE TP-A   VARIABLE TP-R   NAME: $RAW raw
@@ -196,7 +225,7 @@ VARIABLE TP-A   VARIABLE TP-R   NAME: $RAW raw
   0 NEW-ARRAY TP-A !  0 NEW-ARRAY TP-R !
   BEGIN DUP WHILE EACH S>V TP-A @ APPEND NEXT-ONE EACH S>V TP-R @ APPEND NEXT-ONE REPEAT DROP
   TP-R @ O>V TP-A @ $RAW @ 0 PUT  TP-A @ O>V ;
-: G-TAGGED DEPTH @ >R  DUP .A CALLEE R> 2 + DEEP  .B DUP .A TEMPLATE-OF CONST,V DEPTH @ 1+ DEEP
+: G-TAGGED V-DEPTH @ >R  DUP .A CALLEE R> 2 + DEEP  .B DUP .A TEMPLATE-OF CONST,V V-DEPTH @ 1+ DEEP
   .B DUP ITEMS LENGTH-OF 1+ ~N ~ JCALL ;   N-TAGGED GEN
 
 \ --- operators ---
@@ -222,7 +251,21 @@ CREATE CMP-WORDS ' J< , ' J> , ' J<= , ' J>= , ' J=== , ' J== , ' J=== , ' J== ,
 : TEST,   ( kind -- off ) \ of && || ??: the value stays and that is all, or we go on without it
   DUP N-AND = IF DROP ~ JDUP ~ JTRUTH ELSE N-OR = IF ~ JDUP ~ JTRUTH ~ 0= ELSE ~ JNULLISH? THEN THEN UNLESS ~ JDROP DROPPED ;
 : G-LOGIC DUP .A EXPR DUP @ TEST, SWAP .B EXPR LANDS ;   N-AND GEN   : G-OR G-LOGIC ; N-OR GEN   : G-?? G-LOGIC ; N-NULLISH GEN
-: G-COND  DUP .A COND UNLESS >R  DUP .B EXPR DROPPED AHEAD-> R> LANDS  SWAP .C EXPR LANDS ;   N-COND GEN
+\ conditions jump: && || ! need no value then
+VARIABLE 'IF-TRUE
+: JF1     ( node list -- )
+  OVER @ N-NOT = IF SWAP .A SWAP 'IF-TRUE @ EXECUTE EXIT THEN
+  OVER @ N-AND = IF OVER .A OVER RECURSE  SWAP .B SWAP RECURSE EXIT THEN
+  OVER @ N-OR = IF LIST >R  OVER .A R@ 'IF-TRUE @ EXECUTE  SWAP .B SWAP RECURSE  R> LAND-ALL EXIT THEN
+  SWAP COND UNLESS SWAP LIST+ ;
+: IF-FALSE ( node list -- ) DEEPER JF1 HIGHER ;            \ is it false? Then a jump, for LAND-ALL
+: JT1     ( node list -- )
+  OVER @ N-NOT = IF SWAP .A SWAP IF-FALSE EXIT THEN
+  OVER @ N-OR = IF OVER .A OVER RECURSE  SWAP .B SWAP RECURSE EXIT THEN
+  OVER @ N-AND = IF LIST >R  OVER .A R@ IF-FALSE  SWAP .B SWAP RECURSE  R> LAND-ALL EXIT THEN
+  SWAP COND ~ 0= UNLESS SWAP LIST+ ;
+: IF-TRUE ( node list -- ) DEEPER JT1 HIGHER ;   ' IF-TRUE 'IF-TRUE !
+: G-COND  LIST >R  DUP .A R@ IF-FALSE  DUP .B EXPR DROPPED AHEAD-> R> LAND-ALL  SWAP .C EXPR LANDS ;   N-COND GEN
 : G-SEQ   DUP .A EFFECT .B EXPR ;   N-SEQ GEN
 : GOES-OUT ( -- ) \ of all the words of the function, with the value it stops with
   NESTING @ IF 1 ~N ELSE FN-PARAMS 2 + 2* ~N ~ JRET THEN ['] EXIT E, ;
@@ -236,7 +279,7 @@ VARIABLE 'RETURN,                  \ ( -- ) value -> : return
 : G-AWAIT .A EXPR AWAIT, ;   N-AWAIT GEN
 : G-YIELD \ a value b *
   DUP .A ?DUP IF EXPR ELSE ~ JUNDEF THEN  .B 0= IF ASYNC? IF AWAIT, THEN 0 STOP, SENT, EXIT THEN
-  ASYNC? IF ~ JADEL0 ELSE ~ JDEL0 THEN  DEPTH @ 3 + DEEP  AT-OFF >R
+  ASYNC? IF ~ JADEL0 ELSE ~ JDEL0 THEN  V-DEPTH @ 3 + DEEP  AT-OFF >R
   ~ JDEL UNLESS  ASYNC? IF AWAIT, THEN  ~ JDEL?  ~ DUP UNLESS  ~ JNIP ~ JNIP 2 ~N ~ = UNLESS  AHEAD->        ( no-return goes-on ended return )
   3PICK LANDS ~ JNIP ~ JNIP  LANDS 'RETURN, @ EXECUTE  SWAP LANDS ~ DROP  ASYNC? IF ~ JVALUE 0 ELSE 2 THEN STOP, ~ JGOT  R> JUMP  LANDS DROP ;   N-YIELD GEN
 
@@ -252,26 +295,24 @@ VARIABLE 'RETURN,                  \ ( -- ) value -> : return
   @ DUP N-ID = IF DROP EXIT THEN  ~ JNIP N-GET = 0= IF ~ JNIP THEN ;
 : STEP,   ( node -- ) .B 0< IF ~ J-- ELSE ~ J++ THEN ;
 : G-UPD   \ a target b 1 or -1 c before?
-  DUP .A REF,  DUP .A REF@,  DEPTH @ 3 + DEEP  DUP .C IF DUP STEP, .A REF!, EXIT THEN
+  DUP .A REF,  DUP .A REF@,  V-DEPTH @ 3 + DEEP  DUP .C IF DUP STEP, .A REF!, EXIT THEN
   ~ JNUM  DUP .A @ DUP N-ID = IF DROP ~ JDUP DUP STEP, .A ID!, EXIT THEN
   N-GET = IF ~ JSWAP ~ JOVER ELSE ~ JUNROT 2 ~N ~ PICKV THEN  DUP STEP, .A REF!, ~ JDROP ;   N-UPD GEN
 VARIABLE 'TARGET!   : TARGET!, ( node -- ) 'TARGET! @ EXECUTE ;             \ value ->
 : G-ASSIGN \ a target b value c: 0, or a kind of node, and above a binary operator + 1
   DUP .C ?DUP 0= IF
     DUP .A @ DUP N-ARR = SWAP N-OBJ = OR IF DUP .B EXPR ~ JDUP .A TARGET!, ELSE DUP .A REF, DUP .B EXPR .A REF!, THEN EXIT THEN
-  OVER .A REF,  OVER .A REF@, DEPTH @ 1+ DEEP             ( node c )
+  OVER .A REF,  OVER .A REF@, V-DEPTH @ 1+ DEEP             ( node c )
   DUP FF AND IF FF AND TEST, >R  DUP .B EXPR DUP .A REF!,  AHEAD-> R> LANDS SWAP .A UNREF, LANDS
   ELSE 8 RSHIFT 1- OVER .B EXPR BIN, .A REF!, THEN ;   N-ASSIGN GEN
 : EFFECT1 ( node -- )
   DUP @ N-UPD = OVER .A @ N-ID = AND IF DUP .A ID@, DUP STEP, .A ID!, EXIT THEN
-  DUP @ N-ASSIGN = OVER .C 0= AND IF DUP .A @ N-ID = IF DEPTH @ >R DUP .B EXPR R> DEEP .A ID!, EXIT THEN THEN
+  DUP @ N-ASSIGN = OVER .C 0= AND IF DUP .A @ N-ID = IF V-DEPTH @ >R DUP .B EXPR R> DEEP .A ID!, EXIT THEN THEN
   DUP @ N-SEQ = IF DUP .A EFFECT .B EFFECT EXIT THEN
-  DEPTH @ >R EXPR ~ JDROP R> DEEP ;   ' EFFECT1 'EFFECT !
+  V-DEPTH @ >R EXPR ~ JDROP R> DEEP ;   ' EFFECT1 'EFFECT !
 : COND1   ( node -- ) \ DEPTH is one too many afterwards, as if it were a value
-  DUP @ N-CMP = IF CMP, DEPTH @ 1+ DEEP EXIT THEN
+  DUP @ N-CMP = IF CMP, V-DEPTH @ 1+ DEEP EXIT THEN
   DUP @ N-NOT = IF .A RECURSE ~ 0= EXIT THEN
-  DUP @ N-AND = IF DUP .A COND UNLESS >R .B COND AHEAD-> R> LANDS 0 ~N LANDS DEPTH @ 1+ DEEP EXIT THEN
-  DUP @ N-OR = IF DUP .A COND UNLESS >R -1 ~N AHEAD-> R> LANDS SWAP .B COND LANDS DEPTH @ 1+ DEEP EXIT THEN
   EXPR ~ JTRUTH ;   : COND2 DEEPER COND1 HIGHER ;   ' COND2 'COND !
 
 \ --- patterns: value -> ---
@@ -281,16 +322,16 @@ VARIABLE 'TARGET!   : TARGET!, ( node -- ) 'TARGET! @ EXECUTE ;             \ va
       DUP @ N-SPREAD = IF 2PICK ~N ~ JITREST .A TARGET!, ELSE 2PICK ~N ~ JITEM TARGET!, THEN THEN NEXT-ONE REPEAT DROP
   ~N ~ JCLOSE  SLOT> ! ;
 : OBJ-TARGET ( node -- ) \ the value stays on the JS stack below; for a rest all other keys go behind it
-  ~ JCHECKOBJ  DEPTH @ 1+ DEEP  .A DUP BEGIN DUP WHILE EACH                 ( first list prop )
+  ~ JCHECKOBJ  V-DEPTH @ 1+ DEEP  .A DUP BEGIN DUP WHILE EACH                 ( first list prop )
     DUP .C %SPREAD AND IF
-      ~ JDUP  2PICK BEGIN 2DUP @ = 0= WHILE EACH .A EXPR NEXT-ONE REPEAT DROP  2PICK LENGTH-OF 1- ~N ~ JOBJREST  DEPTH @ 1+ DEEP
+      ~ JDUP  2PICK BEGIN 2DUP @ = 0= WHILE EACH .A EXPR NEXT-ONE REPEAT DROP  2PICK LENGTH-OF 1- ~N ~ JOBJREST  V-DEPTH @ 1+ DEEP
     ELSE DUP .A PLAIN-KEY? OVER .C %COMPUTED AND 0= AND IF ~ JDUP DUP .A .A NEW-IC, ~ JGET ELSE ~ JDUP DUP .A EXPR ~ JAT THEN
-      DEPTH @ 1+ DEEP THEN
+      V-DEPTH @ 1+ DEEP THEN
     .B TARGET!, NEXT-ONE REPEAT 2DROP  ~ JDROP DROPPED ;
 : TARGET1 ( node -- )
   DUP @ N-ID = IF ID!, EXIT THEN  DUP @ N-ARR = IF ARR-TARGET EXIT THEN  DUP @ N-OBJ = IF OBJ-TARGET EXIT THEN
   DUP @ N-ASSIGN = IF ~ JUNDEF? UNLESS  ~ JDROP OVER .B EXPR DROPPED  LANDS .A TARGET!, EXIT THEN
-  DEPTH @ >R DUP REF,  DUP @ N-GET = IF ~ JSWAP ELSE ~ JROT THEN  REF!, ~ JDROP R> DEEP ;
+  V-DEPTH @ >R DUP REF,  DUP @ N-GET = IF ~ JSWAP ELSE ~ JROT THEN  REF!, ~ JDROP R> DEEP ;
 : TARGET2 DEEPER TARGET1 HIGHER ;   ' TARGET2 'TARGET! !
 
 \ --- statements ---
@@ -339,36 +380,36 @@ VARIABLE WO-T   VARIABLE WO-W
 : S-BLOCK DUP .A SWAP .E ['] STATS SCOPED ;   N-BLOCK GEN
 : S-VARS  .A BEGIN DUP WHILE EACH                         ( list decl )
     DUP .B IF DUP .B EXPR .A TARGET!, DROPPED ELSE DUP .C V-LET = IF ~ JUNDEF .A TARGET!, ELSE DROP THEN THEN NEXT-ONE REPEAT DROP ;   N-VARS GEN
-: S-IF    DUP .A COND UNLESS >R  DUP .B STAT  .C ?DUP IF AHEAD-> R> LANDS >R STAT THEN R> LANDS ;   N-IF GEN
+: S-IF    LIST >R  DUP .A R@ IF-FALSE  DUP .B STAT  .C ?DUP IF AHEAD-> R> LAND-ALL >R STAT R> LANDS ELSE R> LAND-ALL THEN ;   N-IF GEN
 : ENDS    ( -- ) CTX @ 8 + LAND-ALL CLOSE-CTX ;            \ those who break arrive here
 : GOES-ON ( -- ) CTX @ 10 + LAND-ALL ;
 : LOOP-CTX ( -- ) 1 OPEN-CTX DROP ;
-: S-WHILE LOOP-CTX  AT-OFF >R ~ JSAFE DUP .A COND UNLESS >R  .B STAT GOES-ON  R> R> JUMP LANDS ENDS ;   N-WHILE GEN
-: S-DO    LOOP-CTX  AT-OFF >R ~ JSAFE DUP .A STAT GOES-ON  .B COND ~ 0= ['] 0BRANCH E, R> OFF, ENDS ;   N-DO GEN
+: S-WHILE LOOP-CTX  AT-OFF >R ~ JSAFE  LIST >R DUP .A R@ IF-FALSE  .B STAT GOES-ON  R> R> JUMP LAND-ALL ENDS ;   N-WHILE GEN
+: S-DO    LOOP-CTX  AT-OFF >R ~ JSAFE DUP .A STAT GOES-ON  LIST TUCK SWAP .B SWAP IF-FALSE  R> JUMP LAND-ALL ENDS ;   N-DO GEN
 : FOR-CODE ( node -- )
-  LOOP-CTX  DUP .A ?DUP IF STAT THEN  AT-OFF >R ~ JSAFE  DUP .B ?DUP IF COND UNLESS ELSE -1 THEN >R                            ( node )
+  LOOP-CTX  DUP .A ?DUP IF STAT THEN  AT-OFF >R ~ JSAFE  LIST >R  DUP .B ?DUP IF R@ IF-FALSE THEN                               ( node )
   DUP .D STAT GOES-ON  DUP .E 14 + @ ?DUP IF DUP ~N ~ LOCAL@ ~ JCOPYENV ~N ~ LOCAL! THEN  .C ?DUP IF EFFECT THEN
-  R> R> JUMP  DUP 0< IF DROP ELSE LANDS THEN  ENDS ;
+  R> R> JUMP LAND-ALL  ENDS ;
 : S-FOR   DUP .E ['] FOR-CODE SCOPED ;   N-FOR GEN
 : EACH-BODY ( node -- ) \ value -> : it goes to the variable, and one time round
   DUP .A DUP @ N-DECL = IF .A THEN TARGET!, DROPPED .C STAT ;
 : ANY-RESULT ( -- was ) RESULT @ DUP 0< IF NEW-SLOT RESULT ! THEN ;         \ return may need a place for its value
 : EACH-CODE ( node xt -- ) \ xt makes the start: what it runs over ->
   SLOT> @ >R ANY-RESULT >R  >R  LOOP-CTX NEW-SLOT NEW-SLOT DROP             ( node slot )
-  OVER .B EXPR DROPPED  R> EXECUTE  AT-OFF >R ~ JSAFE  DUP ~N ~ JNEXT UNLESS >R DROP  DEPTH @ 1+ DEEP
+  OVER .B EXPR DROPPED  R> EXECUTE  AT-OFF >R ~ JSAFE  DUP ~N ~ JNEXT UNLESS >R DROP  V-DEPTH @ 1+ DEEP
   DUP .E ['] EACH-BODY SCOPED  GOES-ON R> R> JUMP LANDS ENDS  R> RESULT ! R> SLOT> ! ;
 : OF-START ( slot -- slot ) DUP 1+ CTX @ 1C + !  DUP ~N ~ JITER ;   : IN-START ~ JKEYS DUP ~N ~ JLIST ;
 : AWAIT-CODE ( node -- ) \ for await
   SLOT> @ >R ANY-RESULT >R  LOOP-CTX NEW-SLOT NEW-SLOT NEW-SLOT 2DROP       ( node slot )
   OVER .B EXPR DROPPED  DUP 1+ NEGATE CTX @ 1C + !  DUP ~N ~ JAITER  AT-OFF >R ~ JSAFE
-  DUP ~N ~ JANEXT AWAIT, DUP ~N ~ JADONE UNLESS >R DROP  DEPTH @ 1+ DEEP
+  DUP ~N ~ JANEXT AWAIT, DUP ~N ~ JADONE UNLESS >R DROP  V-DEPTH @ 1+ DEEP
   DUP .E ['] EACH-BODY SCOPED  GOES-ON R> R> JUMP LANDS ENDS  R> RESULT ! R> SLOT> ! ;
 : S-FOROF DUP .D IF AWAIT-CODE ELSE ['] OF-START EACH-CODE THEN ;   N-FOROF GEN
 : S-FORIN ['] IN-START EACH-CODE ;   N-FORIN GEN
 : S-LABEL 2 OPEN-CTX OVER .A SWAP 18 + !  .B STAT ENDS ;   N-LABEL GEN
 : SWITCH-CODE ( node -- ) \ first all questions, then all answers. d: of the switch, where its value is; of a case, the jump to it
   3 OPEN-CTX DROP  DUP .B BEGIN DUP WHILE EACH            ( node cases case )
-    DUP .A ?DUP IF 3PICK .D ~N ~ LOCAL@ DEPTH @ 1+ DEEP EXPR ~ J=== DROPPED DROPPED UNLESS AHEAD-> 2PICK D! DROP LANDS THEN DROP NEXT-ONE REPEAT DROP
+    DUP .A ?DUP IF 3PICK .D ~N ~ LOCAL@ V-DEPTH @ 1+ DEEP EXPR ~ J=== DROPPED DROPPED UNLESS AHEAD-> 2PICK D! DROP LANDS THEN DROP NEXT-ONE REPEAT DROP
   AHEAD-> OVER .B BEGIN DUP WHILE EACH .A 0= IF           ( node jump cases )
     OVER 0< IF S" more than one default" SYNTAX THEN  SWAP OVER @ D! DROP -1 SWAP THEN NEXT-ONE REPEAT DROP
   DUP 0< IF DROP ELSE CTX @ 8 + LIST+ THEN
@@ -397,17 +438,17 @@ VARIABLE WO-T   VARIABLE WO-W
   R> RESULT ! R> SLOT> ! ;   N-TRY GEN
 
 \ --- classes ---
-: MEMBER-KEY ( prop -- ) DUP .A ?DUP IF EXPR .C %COMPUTED AND IF ~ JKEY THEN ELSE DROP ~ JHOLE DEPTH @ 1+ DEEP THEN ;
+: MEMBER-KEY ( prop -- ) DUP .A ?DUP IF EXPR .C %COMPUTED AND IF ~ JKEY THEN ELSE DROP ~ JHOLE V-DEPTH @ 1+ DEEP THEN ;
 : FIELD,  ( prop -- ) \ object -> object key function
-  DUP .B ?DUP IF METHOD, ELSE ~ JUNDEF DEPTH @ 1+ DEEP THEN  MEMBER-KEY ~ JSWAP ;
+  DUP .B ?DUP IF METHOD, ELSE ~ JUNDEF V-DEPTH @ 1+ DEEP THEN  MEMBER-KEY ~ JSWAP ;
 : STATIC? ( prop -- f ) .C DUP %STATIC AND SWAP %FIELD %BLOCK OR AND 0<> AND ;
 : MEMBER, ( prop -- ) \ constructor prototype -> the same
   DUP .C %FIELD AND IF FIELD, ~ JFIELD ELSE
     DUP .C %STATIC AND >R  R@ IF ~ JSWAP THEN
     DUP .B METHOD,  DUP MEMBER-KEY ~ JSWAP  NAMED, .C ACC? ?DUP IF %C ~N ~N ~ JDEFACC ELSE %WC ~N ~ JDEF THEN  R> IF ~ JSWAP THEN THEN ;
 : CLASS-CODE ( node -- )
-  DUP .B ?DUP IF EXPR ELSE ~ JHOLE DEPTH @ 1+ DEEP THEN   \ the parent
-  DUP .D CUR-DESC @ OVER 1C + ! ~N ENV-CODE ~ JCLASS  DEPTH @ DUP 1+ DEEP >R
+  DUP .B ?DUP IF EXPR ELSE ~ JHOLE V-DEPTH @ 1+ DEEP THEN   \ the parent
+  DUP .D CUR-DESC @ OVER 1C + ! ~N ENV-CODE ~ JCLASS  V-DEPTH @ DUP 1+ DEEP >R
   DUP .C BEGIN DUP WHILE EACH DUP STATIC? IF DROP ELSE MEMBER, THEN R@ 1+ DEEP NEXT-ONE REPEAT DROP
   DUP .E 4 + @ ?DUP IF ~ JOVER VAR!, THEN
   .C BEGIN DUP WHILE EACH DUP STATIC? IF ~ JSWAP FIELD, ~ JSTATIC ~ JSWAP ELSE DROP THEN R@ 1+ DEEP NEXT-ONE REPEAT DROP
@@ -457,7 +498,7 @@ VARIABLE WO-T   VARIABLE WO-W
   FN-FLAGS %DERIVED AND IF $THIS @ FN @ 8 + @ RESOLVE DROP THEN
   PLAIN-PARAMS IF DUP ~N ~ JREST THEN  FN-INFO !          \ here how many it got is on Forth's stack
   FN-KIND 5 = FN-FLAGS %DERIVED AND AND IF 0 ~N ~ JREST THEN  $ARGUMENTS @ USES? IF ~ JARGS THEN
-  FN-INFO ~N ~ JENTER  FN-PARAMS 3 + DUP SLOT> ! SLOT# !  0 DEPTH ! 0 DEPTH# !  -1 CUR-ENV !  FN-INFO 1C + @ CUR-DESC !  0 CTX !  CORO? IF NEW-SLOT DROP THEN
+  FN-INFO ~N ~ JENTER  FN-PARAMS 3 + DUP SLOT> ! SLOT# !  0 V-DEPTH ! 0 DEPTH# !  -1 CUR-ENV !  FN-INFO 1C + @ CUR-DESC !  0 CTX !  CORO? IF NEW-SLOT DROP THEN
   FN-KIND 5 = FN-FLAGS %DERIVED AND AND IF DERIVED-DEFAULT 0 ~N FN-PARAMS DROP ~ DROP 4 ~N ~ JRET EXIT THEN
   FN-KIND 4 = IF NEW-SLOT ELSE -1 THEN RESULT !
   FN-FLAGS %STRICT %ARROW OR AND 0= $THIS @ USES? AND IF ~ JTHIS THEN
@@ -471,6 +512,8 @@ VARIABLE CODE-LATEST               \ our words are not among those that Forth fi
   OUT-ROOM  DUP 0= IF HERE CODE> ! LATEST @ CODE-LATEST ! THEN  R> STATE ! R> LATEST ! R> DP !
   THROW  SWAP 18 + ! ;
 \ (its first word is in 'FIRST, see NEW-INFO)
+VARIABLE EXAMPLE   VARIABLE EXAMPLE#   \ the arguments of the first call: jsarm.fth may look at them. EXAMPLE# is 0 but
+\ in that call, also when COMPILE fails, so it never counts arguments of an older stack
 : COMPILE-FIRST ( n -- ) \ the word of a function that was never called
   DUP 2 + 8 * JSP@ SWAP - @                               ( n f )
-  DUP INFO DUP 18 + @ 'FIRST @ = IF DUP COMPILE THEN  18 + @ SWAP 10 + !  JCALL ;   ' COMPILE-FIRST 'FIRST !
+  DUP INFO DUP 18 + @ 'FIRST @ = IF 2PICK DUP EXAMPLE# ! 8 * JSP@ SWAP - EXAMPLE !  DUP ['] COMPILE CATCH  0 EXAMPLE# !  THROW THEN  18 + @ SWAP 10 + !  JCALL ;   ' COMPILE-FIRST 'FIRST !

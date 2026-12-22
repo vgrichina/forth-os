@@ -18,7 +18,7 @@ VARIABLE ARGS-V  0 ,   VARIABLE REST-V  0 ,               \ made before the fram
 : JREST   ( n from -- n ) 2DUP - 0 MAX DUP NEW-ARRAY >R IF 2DUP R@ TAKE-ARGS THEN DROP  R> O>V REST-V V! ;
 ROOT ARRAY-VALUES                  \ the built-in function that makes an array's iterator
 : JARGS   ( n -- n )
-  NEW-OBJECT >R  DUP IF DUP 0 R@ TAKE-ARGS THEN  DUP %INT R@ $LENGTH @ %WC PUT
+  NEW-OBJECT 4000000 OVER FLAG! >R  DUP IF DUP 0 R@ TAKE-ARGS THEN  DUP %INT R@ $LENGTH @ %WC PUT
   ARRAY-VALUES @ O>V R@ $ITERATOR @ %WC PUT  R> O>V ARGS-V V! ;
 : JARGSV  ( -- ) ARGS-V V@ >JS ;   : JRESTV ( -- ) REST-V V@ >JS ;
 : ARGS-OF ( -- n ) \ array -> its elements, as arguments
@@ -50,7 +50,7 @@ ROOT ARRAY-VALUES                  \ the built-in function that makes an array's
 : SET-PROTO ( proto|0 o -- ) \ the caller has looked whether it may
   DUP SHAPE PROTO @ 2PICK = IF 2DROP EXIT THEN
   OVER BEGIN DUP WHILE 2DUP = IF S" Cyclic __proto__ value" JS-TYPEERROR THEN SHAPE PROTO @ REPEAT DROP
-  OVER IF OVER MAKE-PROTO THEN  BUMP DUP OF-ITS-OWN SHAPE PROTO ! ;
+  OVER IF OVER MAKE-PROTO THEN  BUMP DUP OF-ITS-OWN SHAPE PROTO HP! ;
 : JPROTO  ( -- ) \ object value -> object: { __proto__: value }
   JS> DUP %OBJ = IF DROP TOP @ SET-PROTO ELSE NULL V= IF 0 TOP @ SET-PROTO THEN THEN ;
 
@@ -106,6 +106,16 @@ VARIABLE KN-O   VARIABLE KN-P   VARIABLE KN-K
   TOP V@ NULLISH? IF JDROP EXIT THEN  D PROXIED DROP  TOP V@ >OBJECT O>V TOP V!  TOP @ 7 OWN-KEYS O>V >JS  0 BEGIN DUP TOP @ LENGTH < WHILE
     DUP 8 * TOP @ ELEMS + 8 + V@ >JS  2 PICKV JOVER JAT   ( i ; object source keys key value )
     JS> TOP>KEY %WEC JSP@ 18 - @ DEFINE  1+ REPEAT DROP J2DROP ;
+: ITEM@   ( i o -- v ) ELEMS SWAP 8 * + 8 + V@ ;               \ of an array without holes
+: CLONE   ( v -- v' ) \ a new copy of a literal of constants, as jsgen's BUILD made it: arrays and plain objects of data
+  DUP %OBJ = 0= IF EXIT THEN DROP
+  DUP C@ %ARRAY = IF 0 NEW-ARRAY >R
+    0 BEGIN 2DUP SWAP LENGTH < WHILE 2DUP SWAP ITEM@ RECURSE R@ APPEND 1+ REPEAT 2DROP R> O>V EXIT THEN
+  DUP 3 OWN-KEYS NEW-OBJECT >R                            ( o keys )
+  0 BEGIN 2DUP SWAP LENGTH < WHILE
+    2DUP SWAP ITEM@ DROP S>KEY >R  2PICK R@ SWAP OWN 2DROP V@  RECURSE R> %WEC R@ DEFINE 1+ REPEAT
+  2DROP DROP R> O>V ;
+: JCLONE  ( -- ) TOP V@ CLONE TOP V! ;                     \ blueprint -> a new one
 : JOBJREST ( n -- ) \ object n keys -> a new object with all but these
   NEW-OBJECT O>V >JS  DUP 1+ PICKV JCOPYPROPS  JS> DROP SWAP              ( new n )
   FOR TOP>KEY OVER REMOVE DROP NEXT  O>V TOP V! ;
