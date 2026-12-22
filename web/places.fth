@@ -69,9 +69,8 @@ VARIABLE LAST-NODE                 \ STY and LETTERS-OF are for this one
 
 \ --- the order of painting. Each box with a position is a layer, and lies by z-index in the layer around that has one ---
 400 CONSTANT LAYERS#   40 CONSTANT STUCK#
-VARIABLE LAYERS   VARIABLE #LAYERS \ 28 bytes: 0 node, 4 z, 8 the next one in the same, C the first one in it, 10 stuck,
-: LAYER    ( i -- a ) 28 * LAYERS @ + ;                  \ 14 records of its box and 18 of the rest: how many, then where to, 1C how deep
-                                                     \ 20 nearest opacity group; 24 its parent group and alpha in bits 10..17
+VARIABLE LAYERS   VARIABLE #LAYERS \ 20 bytes: 0 node, 4 z, 8 the next one in the same, C the first one in it, 10 stuck,
+: LAYER    ( i -- a ) 20 * LAYERS @ + ;                  \ 14 records of its box and 18 of the rest: how many, then where to, 1C how deep
 VARIABLE CLIPS    VARIABLE #CLIPS  \ 14 bytes: x y x y, what is outside is not to be seen; 0: all is; 10 radius and corners
 : CLIP     ( i -- a ) 14 * CLIPS @ + ;
 VARIABLE STUCKS   VARIABLE #STUCK  \ 18 bytes: what stays on the glass: 0: 0 at the top, 1 at the bottom, 2 sticky; 4 its first line and
@@ -82,16 +81,14 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   STUCK DUP @ 0= IF DROP EYE-Y @ EXIT THEN  DUP @ 1 = IF DROP EYE-Y @ EYE-H @ ?DUP IF + WINDOW-H - THEN EXIT THEN
   DUP C + @ EYE-Y @ + 0 MAX SWAP 10 + @ MIN ;
 : NEW-LAYER ( n z -- i )
-  #LAYERS @ LAYER >R  R@ 28 ERASE  R@ 4 + !  R@ !  8 LEVEL @ LAYER 10 + @ R@ 10 + !
-  8 LEVEL @ LAYER 20 + @ DUP R@ 20 + !
-  .OPAQUE S@ FF < IF .OPAQUE S@ 10 LSHIFT OR R@ 24 + ! #LAYERS @ R@ 20 + ! ELSE DROP THEN
+  #LAYERS @ LAYER >R  R@ 20 ERASE  R@ 4 + !  R@ !  8 LEVEL @ LAYER 10 + @ R@ 10 + !
   14 LEVEL @ LAYER DUP 1C + @ 1+ R@ 1C + !  C +
   BEGIN DUP @ DUP IF LAYER DUP 4 + @ R@ 4 + @ > IF DROP 0 ELSE 8 + THEN THEN DUP WHILE NIP REPEAT DROP
   DUP @ R> 8 + !  #LAYERS @ DUP ROT !  1 #LAYERS +! ;
 : NEW-STUCK ( far most kind -- ) \ for the layer 8 LEVEL
   1 #STUCK +!  #STUCK @ DUP 8 LEVEL @ LAYER 10 + !  STUCK >R  R@ ! R@ 10 + ! R@ C + !  0 R@ 14 + !  7FFFFFFF R@ 4 + !  NOWHERE R> 8 + ! ;
 : ?SOLID   ( rec stuck -- rec stuck )
-  OVER KIND-OF OVER 14 + @ OR 0= IF  OVER NODE-AT DUP STYLE-OF DUP .BACK + @ FF000000 AND 0=  OVER .OPAQUE + C@ FF = AND  SWAP .CORNERS + C@ 0= AND  SWAP DUP NOTE-OF 4 + W@ LAYER DUP 20 + @ 0= >R @ = AND R> AND IF
+  OVER KIND-OF OVER 14 + @ OR 0= IF  OVER NODE-AT DUP STYLE-OF DUP .BACK + @ FF000000 AND 0=  OVER .OPAQUE + C@ FF = AND  SWAP .CORNERS + C@ 0= AND  SWAP DUP NOTE-OF 4 + W@ LAYER @ = AND IF
     OVER 8 + @ OVER 14 + ! THEN THEN ;
 : ?STUCK   ( rec -- )
   #STUCK @ STUCK# < 0= IF DROP EXIT THEN
@@ -116,9 +113,9 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   DUP TAG-OF 3 > IF  DUP STYLE-AT                        \ 1C: 1 if in something with an overflow
     .PLACE S@ DUP 2 = IF 10 LEVEL @ C LEVEL ! THEN 3 = IF 0 C LEVEL ! THEN
     C LEVEL @ OVER NOTE-OF 6 + W!
-    HOLDS? .OPAQUE S@ FF < OR IF #LAYERS @ LAYERS# < IF
+    HOLDS? IF #LAYERS @ LAYERS# < IF
       DUP .ZED SW@ DUP IF 8000 - THEN NEW-LAYER 8 LEVEL !  DUP NOTE-OF @ ?DUP IF ?STUCK THEN
-      .ZED SW@ .PLACE S@ 2 > OR SHIFTS? OR .OPAQUE S@ FF < OR  8 LEVEL @ LAYER 1C + @ 20 < AND IF 8 LEVEL @ 14 LEVEL ! THEN THEN THEN
+      .ZED SW@ .PLACE S@ 2 > OR SHIFTS? OR  8 LEVEL @ LAYER 1C + @ 20 < AND IF 8 LEVEL @ 14 LEVEL ! THEN THEN THEN
     8 LEVEL @ OVER NOTE-OF 4 + W!
     DUP NOTE-OF @ ?DUP IF  OVER 18 LEVEL !
       .HOW S@ 44 AND .SHOW S@ DUP @INLINE = 0= SWAP @TD = 0= AND AND IF C LEVEL @ NEW-CLIP C LEVEL ! ELSE DROP THEN THEN
@@ -140,7 +137,7 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   BEGIN DUP IF DUP LAYER 4 + @ 0< ELSE 0 THEN WHILE DUP >R RECURSE R> LAYER 8 + @ REPEAT
   SWAP R> 18 + PLACE-FOR SWAP  BEGIN DUP WHILE DUP >R RECURSE R> LAYER 8 + @ REPEAT DROP ;
 : SORTED   ( -- ) \ the records, as they are painted
-  TAKE-NOTES  LAYERS# 28 * BORROW DUP LAYERS ! 28 ERASE  1 #LAYERS !  LAYERS# 14 * BORROW CLIPS !  1 #CLIPS !
+  TAKE-NOTES  LAYERS# 20 * BORROW DUP LAYERS ! 20 ERASE  1 #LAYERS !  LAYERS# 14 * BORROW CLIPS !  1 #CLIPS !
   STUCK# 18 * BORROW STUCKS !  0 #STUCK !  -8000 0 CLIP !  -40000000 0 CLIP 4 + !  10000 0 CLIP 8 + !  3FFFFFFF 0 CLIP C + !  0 0 CLIP 10 + !
   BOXES @ LAID> @ BOXES-IN  ['] LAYER-IT FOR-NODES
   LAID> @ BOXES @ BEGIN 2DUP > WHILE BREATH DUP COUNT-IT 14 + REPEAT 2DROP
@@ -149,10 +146,10 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   LAID> @ BOXES @ ROT CELLS> ;
 \ --- the page ---
 40 CONSTANT CHUNK                  \ records at most; of each chunk of them we keep 14 bytes: where it begins and ends in memory and
-VARIABLE CHUNKS   VARIABLE #CHUNKS \ on the page, its clip (10 bits), stuck (7), opacity group (10)
+VARIABLE CHUNKS   VARIABLE #CHUNKS \ on the page, its clip (2) and the number of what is stuck (2)
 VARIABLE TOPMOST   VARIABLE LOWEST
-: CUT-KEY  ( rec -- n ) \ clip, stuck and opacity group
-  NOTES @ IF NODE-AT NOTE-OF 4 + DUP 2 + W@ SWAP W@ LAYER DUP 10 + @ A LSHIFT SWAP 20 + @ 11 LSHIFT OR OR ELSE DROP 0 THEN ;
+: CUT-KEY  ( rec -- n ) \ clip and stuck
+  NOTES @ IF NODE-AT NOTE-OF 4 + DUP 2 + W@ SWAP W@ LAYER 10 + @ 10 LSHIFT OR ELSE DROP 0 THEN ;
 : A-CHUNK  ( from most -- to )
   BREATH  OVER CUT-KEY >R  OVER L, 0 L,  7FFFFFFF TOPMOST !  NOWHERE LOWEST !
   BEGIN 2DUP < WHILE SWAP
@@ -163,8 +160,7 @@ VARIABLE TOPMOST   VARIABLE LOWEST
 : INDEX    ( -- )
   0 #CHUNKS !  LAID> @ DUP CHUNKS !  BOXES @ BEGIN 2DUP > WHILE
     2DUP CHUNK 14 * + MIN  14 ROOM? A-CHUNK REPEAT 2DROP  LAID> @ CHUNKS @ - 14 / #CHUNKS !
-  NOTES @ IF #LAYERS @ 4 * ROOM? #LAYERS @ FOR #LAYERS @ R@ - LAYER 24 + @ L, NEXT
-    #CLIPS @ 14 * DUP #STUCK @ 18 * DUP >R + ROOM?  CLIPS @ LAID> @ ROT  OVER CLIPS ! DUP LAID> +! CELLS>
+  NOTES @ IF  #CLIPS @ 14 * DUP #STUCK @ 18 * DUP >R + ROOM?  CLIPS @ LAID> @ ROT  OVER CLIPS ! DUP LAID> +! CELLS>
     STUCKS @ LAID> @ R>  OVER STUCKS ! DUP LAID> +! CELLS> THEN ;
 : LAY-OUT  ( -- ) -1 LAST-NODE !  SORT? @ IF SORTED THEN INDEX ;
 VARIABLE LAYOUTS                   \ goes up with each
@@ -208,7 +204,7 @@ VARIABLE BEST-Y
     DUP TAG-OF T a = IF 2DUP NEXT-OF < IF DUP S" href" ATTR-OF IF 2DROP NIP EXIT THEN THEN THEN 1- REPEAT 2DROP 0 ;
 VARIABLE TAP-X   VARIABLE TAP-Y   VARIABLE FOUND         \ -1: nothing, 0: something that is no link, or the link
 : IN-CLIP? ( key -- f ) \ is what lies there to be seen?
-  3FF AND ?DUP 0= IF -1 EXIT THEN  CLIP >R
+  FFFF AND ?DUP 0= IF -1 EXIT THEN  CLIP >R
   TAP-X @ R@ @ < TAP-X @ R@ 8 + @ < 0= OR  TAP-Y @ R@ 4 + @ < OR  TAP-Y @ R> C + @ < 0= OR 0= ;
 : LOOK-AT  ( rec -- ) \ is it there, over what was found before?
   TAP-Y @ OVER Y-OF < IF DROP EXIT THEN  TAP-X @ OVER X-OF - OVER W-OF U< 0= IF DROP EXIT THEN
@@ -217,7 +213,7 @@ VARIABLE TAP-X   VARIABLE TAP-Y   VARIABLE FOUND         \ -1: nothing, 0: somet
   DUP NODE-AT LINK-OF ?DUP IF FOUND ! DROP EXIT THEN  KIND-OF 1 AND 0= .BACK STY @ + @ FE000000 U< .IMAGE SW@ OR 0= 0= AND IF 0 FOUND ! THEN ;
 : LOOK-IN  ( stuck -- ) \ 0: in the page
   >R  #CHUNKS @ CHUNKS @ BEGIN OVER WHILE                                              ( n chunk ; stuck )
-    DUP 10 + @ DUP A RSHIFT 7F AND R@ = SWAP IN-CLIP? AND  OVER 8 + @ TAP-Y @ > 0= AND  OVER C + @ TAP-Y @ > AND IF
+    DUP 10 + @ DUP 10 RSHIFT R@ = SWAP IN-CLIP? AND  OVER 8 + @ TAP-Y @ > 0= AND  OVER C + @ TAP-Y @ > AND IF
       DUP 4 + @ OVER @ BEGIN 2DUP > WHILE DUP LOOK-AT 14 + REPEAT 2DROP THEN
     14 + SWAP 1- SWAP REPEAT 2DROP R> DROP ;
 : LINK-AT-XY ( x y -- node | 0 )
@@ -232,7 +228,7 @@ VARIABLE FIRST-Y   VARIABLE LAST-Y
 : OUT,     ( x y w h color kind -- )
   20 PAINT> +!  20 ROOM?  20 LAID> +!  1 #PAINT +!  0 O!  14 O!  10 O!  C O!  8 O!  4 O!  0 18 O!  0 1C O! ;
 : A-COLOR? ( color -- f ) FE000000 U< ;
-: MUCH-OF  ( color -- color' ) \ with the color.s own alpha
+: MUCH-OF  ( color -- color' ) \ with the opacity of the box
   DUP THROUGH DUP 0= IF 2DROP FF000000 ELSE FF XOR 18 LSHIFT SWAP FFFFFF AND OR THEN ;
 : ON-GROUND ( color -- color' ) \ as it looks over what is behind the letters
   DUP THROUGH DUP FF = IF DROP EXIT THEN  DUP 0= IF 2DROP FE000000 EXIT THEN  SWAP FFFFFF AND .GROUND STY @ + @ ROT BLENDED ;
@@ -270,9 +266,9 @@ VARIABLE PW   VARIABLE PH          \ how large that picture is to be
 : BEHIND,  ( node -- ) \ the picture or gradient of the box
   .IMAGE SW@ 0= IF DROP EXIT THEN  BW @ BH @ ROUND-OF >R
   A-GRADIENT ?DUP IF NIP  BX @ BY @ BW @ BH @ 0 6 OUT, 18 O! ELSE
-    BX @ BY @ BW @ BH @ 4 3 OUT,  80000000 OR DUP 18 O!  HOW-LARGE  R@ 1C O!
+    BX @ BY @ BW @ BH @ .OPAQUE S@ FF XOR 8 LSHIFT 4 OR 3 OUT,  80000000 OR DUP 18 O!  HOW-LARGE  R@ 1C O!
     BX @ BW @ PW @ - .BACK-X SW@ LIES-AT +  BY @ BH @ PH @ - .BACK-Y SW@ LIES-AT +  PW @ PH @  .PICTURED S@ 4 AND 0 OUT,  R> DROP EXIT THEN
-  R> 1C O! ;
+  R> 1C O!  .OPAQUE S@ FF XOR 8 LSHIFT 14 O! ;
 : PAINT-BOX ( rec -- )
   DUP X-OF BX ! DUP Y-OF BY ! DUP W-OF BW ! DUP H-OF BH !  SHADOW,
   DUP NODE-AT PAPER @ = IF
@@ -281,7 +277,7 @@ VARIABLE PW   VARIABLE PH          \ how large that picture is to be
   0 BORDER-W 1 BORDER-W OR 2 BORDER-W OR 3 BORDER-W OR IF EDGES-OF THEN
   DUP KIND-OF 2 = IF
     BX @ 3 RIM +  BY @ 0 RIM +  BW @ 3 RIM - 1 RIM - 0 MAX  BH @ 0 RIM - 2 RIM - 0 MAX  2DUP ROUND-OF >R
-    .HOW S@ 4 RSHIFT 3 AND 3 OUT,  R> 0 RIM LESS-ROUND 1C O!
+    .HOW S@ 4 RSHIFT 3 AND  .OPAQUE S@ FF XOR 8 LSHIFT OR 3 OUT,  R> 0 RIM LESS-ROUND 1C O!
     NODE-AT DUP 18 O!  TAG-OF T canvas = IF PAINT> @ 14 + DUP @ 8 OR SWAP ! THEN ELSE DROP THEN ;
 VARIABLE LET>   VARIABLE LETS      \ where the next letter goes, and the first
 : FOR-LETTERS ( n -- ) 2* 7 + -4 AND BORROW DUP LET> ! LETS ! ;
@@ -322,35 +318,23 @@ CREATE ROMANS 3E8 , 6D , 384 , 6D63 , 1F4 , 64 , 190 , 6463 , 64 , 63 , 5A , 637
 : PAPER-COLOR ( -- color ) PAPER @ 0< IF FFFFFF ELSE PAPER @ STYLE-OF .GROUND + @ THEN ;
 VARIABLE NOW-CUT
 : CUT-TO   ( key -- f ) \ the next ones are cut to that. Is something left?
-  3FF AND  DUP NOW-CUT @ = IF DROP -1 EXIT THEN  DUP NOW-CUT !
+  FFFF AND  DUP NOW-CUT @ = IF DROP -1 EXIT THEN  DUP NOW-CUT !
   DUP 0= IF DROP -8000 -40000000 20000 7FFFFFFF 0 5 OUT, -1 EXIT THEN
   CLIP >R  R@ @  R@ 4 + @  R@ 8 + @ R@ @ - 0 MAX  R@ C + @ R@ 4 + @ - 0 MAX             ( x y w h )
   2DUP 0= SWAP 0= OR IF 2DROP 2DROP R> DROP  -1 NOW-CUT ! 0 ELSE 0 5 OUT,
     R> 10 + @ DUP FFFF AND DUP 1 41 WITHIN  ROOF @ LAID> @ - 80000 > AND IF DUP * 10 * BORROW 1C O!  18 O! ELSE 2DROP THEN -1 THEN ;
-\ Opacity groups follow stacking contexts; the array after the chunks holds parent and alpha.
-VARIABLE FADE-NOW
-: FADE-INFO ( i -- a ) 4 * CHUNKS @ + #CHUNKS @ 14 * + ;
-: FADE-PARENT ( i -- i' ) FADE-INFO W@ ;
-: IN-FADE? ( child parent -- f ) >R BEGIN DUP R@ = IF DROP R> DROP -1 EXIT THEN DUP WHILE FADE-PARENT REPEAT DROP R> DROP 0 ;
-: FADE-OPEN ( i -- ) DUP FADE-NOW @ = IF DROP EXIT THEN DUP FADE-PARENT RECURSE
-  DUP FADE-NOW ! FADE-INFO @ 10 RSHIFT >R 0 0 0 0 R> 8 OUT, ;
-: FADE-TO ( i -- ) DUP FADE-NOW @ = IF DROP EXIT THEN
-  BEGIN DUP FADE-NOW @ IN-FADE? 0= WHILE 0 0 0 0 0 9 OUT, FADE-NOW @ FADE-PARENT FADE-NOW ! REPEAT
-  FADE-OPEN -1 NOW-CUT ! ;
 : PAINT-ALL ( -- )
-  OVER# @ 0= IF 0 FIRST-Y @ PAGE-W LAST-Y @ FIRST-Y @ - PAPER-COLOR 1 OUT, THEN  0 NOW-CUT !  0 FADE-NOW !
+  OVER# @ 0= IF 0 FIRST-Y @ PAGE-W LAST-Y @ FIRST-Y @ - PAPER-COLOR 1 OUT, THEN  0 NOW-CUT !
   #CHUNKS @ CHUNKS @ BEGIN OVER WHILE                                                  ( n chunk )
-    DUP 8 + @ LAST-Y @ <  OVER C + @ FIRST-Y @ > AND  OVER 10 + @ A RSHIFT 7F AND OVER# @ = AND IF
-      DUP 10 + @ DUP 11 RSHIFT FADE-TO CUT-TO IF DUP 4 + @ OVER @ BEGIN 2DUP > WHILE DUP PAINT-REC 14 + REPEAT 2DROP THEN THEN
-    14 + SWAP 1- SWAP REPEAT 2DROP  0 FADE-TO ;
+    DUP 8 + @ LAST-Y @ <  OVER C + @ FIRST-Y @ > AND  OVER 12 + W@ OVER# @ = AND IF
+      DUP 10 + @ CUT-TO IF DUP 4 + @ OVER @ BEGIN 2DUP > WHILE DUP PAINT-REC 14 + REPEAT 2DROP THEN THEN
+    14 + SWAP 1- SWAP REPEAT 2DROP ;
 CREATE BLANK-PAGE 20 ALLOT
 : PAINT-LIST ( y h -- a n ) \ only white, if this tree is not laid out
   PAINT-END @ 0= IF BLANK-PAGE LAID> !  BLANK-PAGE 20 - PAINT> !  0 #PAINT !  BLANK-PAGE 40 + ROOF !
     >R >R 0 R> 4000 R> FFFFFF 1 OUT,  BLANK-PAGE #PAINT @ EXIT THEN
   OVER + LAST-Y !  FIRST-Y !  LISTS @ DUP LAID> ! 20 - PAINT> !  0 #PAINT !  PAINT-END @ ROOF !  -1 LAST-NODE !
-  ['] PAINT-ALL CATCH DUP FULL = 0= AND THROW
-  LISTS @ #PAINT @ FOR DUP C@ 8 = IF LAID> @ OVER 18 + ! ROOF @ LAID> @ - 0 MAX OVER 1C + ! THEN 20 + NEXT DROP
-  LISTS @ #PAINT @ ;
+  ['] PAINT-ALL CATCH DUP FULL = 0= AND THROW  LISTS @ #PAINT @ ;
 : STUCK-AT ( i -- y h ) \ where it is on the page now. To paint it take STUCK-BY from y, and put its number into OVER#
   DUP STUCK >R  R@ 4 + @  R@ 8 + @  R> @ 2 < IF WINDOW-H MIN SWAP 0 MAX SWAP THEN  OVER - 0 MAX  ROT STUCK-BY ROT + SWAP ;
 VARIABLE B-X   VARIABLE B-Y   VARIABLE B-H

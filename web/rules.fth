@@ -461,7 +461,7 @@ VARIABLE #STYLES   VARIABLE STYLES-TOP   VARIABLE ALIKES   \ they grow downward;
 : INHERITED ( -- ) INITIAL .SHOW + STY @ .SHOW + /STYLE .SHOW - CELLS>  ABOVE @ STY @ .SHOW CELLS>  ABOVE @ .GROUND + @ STY @ .GROUND + ! ;
 : AS-BLOCK ( -- ) .SHOW S@ DUP C = IF DROP B ELSE DUP D = IF DROP 5 ELSE DUP 2 4 WITHIN OVER 6 9 WITHIN OR IF DROP 1 THEN THEN THEN STY @ .SHOW + C! ;
 : OUT?     ( -- f ) .PLACE S@ 2 4 WITHIN ;           \ absolute or fixed: not in the flow
-: THROUGH  ( color -- alpha ) 18 RSHIFT DUP FE < IF FF SWAP - ELSE DROP 0 THEN ;       \ how much of it one sees
+: THROUGH  ( color -- alpha ) 18 RSHIFT DUP FE < IF FF SWAP - .OPAQUE S@ FF U*/ ELSE DROP 0 THEN ;       \ how much of it one sees
 : A-GRADIENT ( -- a | 0 ) .IMAGE SW@ DUP IF LONG DUP @ 1 = AND THEN ;
 : MID-STOP ( a -- color ) DUP 8 + @ 2 / 8 * + 10 + @ ;
 : UNDER,   ( color -- ) DUP FE000000 U< 0= IF DROP EXIT THEN  DUP FFFFFF AND STY @ .GROUND + @ ROT THROUGH BLENDED STY @ .GROUND + ! ;        \ the ground gets this color
@@ -470,18 +470,18 @@ VARIABLE REACH                     \ how far shadows go out of their boxes at mo
 : ITS-REACH ( -- n ) 0 SHADE-AT ABS 1 SHADE-AT ABS MAX 2 SHADE-AT 0 MAX + 3 SHADE-AT 0 MAX + 200 MIN ;
 : GROUNDS  ( -- )
   .SHADOW SW@ IF ITS-REACH REACH @ MAX REACH ! THEN
+  .OPAQUE S@ DUP 1A < IF DROP FF THEN  ABOVE @ .OPAQUE + C@ FF U*/ STY @ .OPAQUE + C!           \ what fades in by a program is just there
   .PICTURED S@ 10 AND IF  0 STY @ .PICTURED + C!  FF000000 STY @ .BACK + @                    \ letters filled with a gradient: with its middle
       A-GRADIENT ?DUP IF NIP MID-STOP 0 .IMAGE SW! THEN  DUP FE000000 U< IF STY @ .INK + ! STY @ .BACK + ! ELSE 2DROP  .INK STY @ + @ FE000000 AND FE000000 = IF ABOVE @ @ STY @ .INK + ! THEN THEN THEN
   STY @ .BACK + @ UNDER,  A-GRADIENT ?DUP IF MID-STOP UNDER, THEN ;
 : FINISH   ( -- )
-  .SHOW S@ FF = IF @BLOCK STY @ .SHOW + C! .FLEX S@ 20 OR STY @ .FLEX + C! THEN  \ flow-root
   .SHOW S@ E - DUP 2 U< IF @FLEX + STY @ .SHOW + C!  .FLEX S@ 10 AND 8 OR STY @ .FLEX + C! ELSE DROP THEN           \ a grid
   OUT? IF .SHOW S@ DUP @INLINE = OVER @INLINE-BLOCK = OR SWAP B > OR 4 AND STY @ .CLEAR + C!  0 STY @ .FLOAT + C! THEN
   .HOW S@ DUP 80 AND IF 2 OR THEN  DEPTH# @ REC @ TAG-OF IN{ html body } IF 39 AND THEN STY @ .HOW + C!       \ that of the page is for the window
   .FLOAT S@ OUT? OR ABOVE @ .SHOW + C@ B D WITHIN OR DEPTH# @ 1 = OR IF AS-BLOCK THEN
 
   OUT? IF \ what is only for screen readers, or put away to be shown by a program
-    .WIDE SW@ 4000 ZOOM @ + 1+ < .HIGH SW@ 4000 ZOOM @ + 1+ < AND  .HIDDEN S@ OR IF 0 STY @ .SHOW + C! THEN THEN  GROUNDS ;
+    .WIDE SW@ 4000 ZOOM @ + 1+ < .HIGH SW@ 4000 ZOOM @ + 1+ < AND  .OPAQUE S@ 0= OR  .HIDDEN S@ OR IF 0 STY @ .SHOW + C! THEN THEN  GROUNDS ;
 
 \ --- many elements look alike and lie in others that do. SHARES: 400 records of 20: 0 a sum of LOOKS# and of KIN of the element
 \ around it, 4 that KIN, 8 its own, C the style, 10 BY-PLACE, 14 the node there, 18 where in MADE its own begin, 1C how many (2),
@@ -539,7 +539,7 @@ CREATE SHEET-LIST 200 ALLOT   VARIABLE #SHEETS
 : BLANK-NODE? ( n -- f ) TEXT-OF FOR COUNT WHITE? 0= IF R> 2DROP 0 EXIT THEN NEXT DROP -1 ;
 : OF-TEXT  ( n -- i ) \ the style of the element around it; straight in a flex box a text is a block of its own
   DEPTH# @ REC DUP 30 + ABOVE !  ABOVE @ .SHOW + C@ B D WITHIN IF OVER TAG-OF T #text = ELSE 0 THEN IF OVER BLANK-NODE? 0= ELSE 0 THEN
-  IF DROP  DEPTH# @ 1+ REC 30 + STY !  INHERITED  @BLOCK STY @ .SHOW + C!  DROP STY @ NUMBER-OF
+  IF DROP  DEPTH# @ 1+ REC 30 + STY !  INHERITED  ABOVE @ .OPAQUE + C@ STY @ .OPAQUE + C!  @BLOCK STY @ .SHOW + C!  DROP STY @ NUMBER-OF
   ELSE @ NODE 2 + W@ NIP THEN ;
 \ --- ::before and ::after: two nodes of the tree with flag 40, an element and its text. They go in when all have a style ---
 VARIABLE M-SIDE

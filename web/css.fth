@@ -295,7 +295,7 @@ NATIVE-ON
 17 CONSTANT .HOW                   \ 1 border-box, 2 overflow is not visible, 4 what is outside is cut off at the sides, 40 above and below,
                                    \ 80 as 2, for overflow-y; 8 its background is an icon by mask-image, 10 object-fit: cover, 20 contain
 18 CONSTANT .RISE                  \ vertical-align: 0 baseline, 1 sub, 2 super, 3 top, 4 middle, 5 bottom
-19 CONSTANT .FLEX                  \ 1 column, 2 wrap, 4 the other way round, 8 it is a grid, 10 filled column by column, 20 flow-root
+19 CONSTANT .FLEX                  \ 1 column, 2 wrap, 4 the other way round, 8 it is a grid, 10 filled column by column
 1A CONSTANT .SPREAD                \ justify-content: 0 start, 1 center, 2 end, 3 between, 4 around, 5 evenly
 1B CONSTANT .CROSS                 \ align-items: 0 stretch, 1 center, 2 start, 3 end
 1C CONSTANT .BACK
@@ -589,7 +589,7 @@ P: padding-top LENGTH-OF 28 ;             P: padding-right LENGTH-OF 2A ;       
 P: margin-top LENGTH-OF 20 ;              P: margin-right LENGTH-OF 22 ;          P: margin-bottom LENGTH-OF 24 ;       P: margin-left LENGTH-OF 26 ;
 P: padding SIDES 28 ;                  P: margin SIDES 20 ;
 P: display KEYED 14 none0 block1 inline2 inline-block3 list-item4 table5 table-row-group6 table-header-group6 table-footer-group6 table-row7
-  table-cell8 table-caption9 table-column0 table-column-group0 flexB inline-flexC gridE flow-rootG contents2 inline-tableD inline-gridF ;
+  table-cell8 table-caption9 table-column0 table-column-group0 flexB inline-flexC gridE flow-root1 contents2 inline-tableD inline-gridF ;
 ALIGN
 NATIVE-ON
 : PROPERTY ( a u -- entry | 0 )

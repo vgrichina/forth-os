@@ -56,7 +56,7 @@ VARIABLE 'PICTURE                  \ ( node -- w h ) of the picture itself in pi
 : GIVEN?   ( prop -- f ) SW@ FFFE < ;
 : SHIFTS?  ( -- f ) .MOVE STY @ + @ 40004000 = 0= ;
 VARIABLE SORT?                     \ the order of painting is not that of the page, or something is cut off
-: ?SORT    ( -- ) .PLACE S@ .HOW S@ 44 AND OR SHIFTS? OR .OPAQUE S@ FF < OR IF -1 SORT? ! THEN ;
+: ?SORT    ( -- ) .PLACE S@ .HOW S@ 44 AND OR SHIFTS? OR IF -1 SORT? ! THEN ;
 : BORDER-W ( side -- n ) .BORDER + S@ DUP 80 AND IF 7F AND ELSE DROP 0 THEN ;     \ 0 top, 1 right, 2 bottom, 3 left
 : PADDED   ( side -- n ) DUP BORDER-W SWAP 2* .PADDING + LEN 0 MAX + ;            \ with the border
 : PADS-X   ( -- n ) 1 PADDED 3 PADDED + ;
@@ -396,10 +396,8 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
 : AUTO?    ( side -- f ) 2* .MARGIN + SW@ AUTO = ;
 : BLOCK-X  ( w -- x )
   CW @ SWAP - MARGINS-X - 0 MAX                                                        ( free )
-  3 AUTO? IF 1 AUTO? IF 2 / THEN ELSE 1 AUTO? IF DROP 0 ELSE
-    HOST-NODE @ STYLE-OF .ALIGN + C@ 3 = IF 2 / ELSE CROSSED DUP 1 = IF DROP 2 / ELSE 3 = 0= IF DROP 0 THEN THEN THEN THEN THEN  CX @ + 3 MARGIN + ;
+  3 AUTO? IF 1 AUTO? IF 2 / THEN ELSE  1 AUTO? 0= HOST-NODE @ STYLE-OF .ALIGN + C@ 3 = AND IF 2 / ELSE CROSSED DUP 1 = IF DROP 2 / ELSE 3 = 0= IF DROP 0 THEN THEN THEN THEN  CX @ + 3 MARGIN + ;
 : BESIDE-FLOATS ( x w fixed? -- x w ) \ a box with its own inside goes beside floats if it can, else below
-  #WAITS @ WAIT0 @ > IF SETTLE THEN
   #FLOATS @ FLOATS0 @ = IF DROP EXIT THEN  SETTLE
   IF BEGIN Y @ RIGHT-AT Y @ LEFT-AT - OVER <  Y @ NEXT-FLOAT-END Y @ > AND WHILE Y @ NEXT-FLOAT-END Y ! REPEAT
     SWAP Y @ LEFT-AT MAX SWAP
@@ -407,7 +405,7 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
 : CLEAR-TO ( sides -- )
   ?DUP IF #WAITS @ WAIT0 @ > IF SETTLE THEN  HERE-Y SWAP FLOATS-END DUP HERE-Y > IF SETTLE Y ! ELSE DROP THEN THEN ;
 : ITS-OWN? ( -- f ) \ do floats and margins of what is in it stay in it? Of STY
-  .SHOW S@ DUP 5 = OVER B = OR OVER D = OR SWAP C = OR .HOW S@ 2 AND OR .FLEX S@ 20 AND OR HOST-NODE @ 0= OR  HOST-NODE @ DISPLAY-OF B D WITHIN OR ;
+  .SHOW S@ DUP 5 = OVER B = OR OVER D = OR SWAP C = OR .HOW S@ 2 AND OR HOST-NODE @ 0= OR  HOST-NODE @ DISPLAY-OF B D WITHIN OR ;
 : IN-CELL? ( -- f ) QUIRKS @ HOST-NODE @ TAG-OF IN{ td th } AND ;
 : FIRST?   ( n -- f ) HOST-NODE @ BEGIN 1+ 2DUP > WHILE DUP TAG-OF DUP 3 > SWAP T #text = IF DROP DUP BLANK-NODE? 0= THEN IF 2DROP 0 EXIT THEN REPEAT 2DROP -1 ;
 : BLOCK    ( n -- )
@@ -613,12 +611,11 @@ VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CRO
       DUP 4 BORROW !  1 #KIDS +!  DUP STYLE-OF .ORDER + C@ 80 = 0= IF >R >R 1+ R> R> THEN THEN NEXT-OF REPEAT 2DROP
   IF BY-ORDER THEN ;
 : ITEM-LEAST ( n least -- n least ) \ it may get smaller than its width, but not than what is in it
-  OVER STYLE-AT .MIN-WIDE GIVEN? IF DROP .MIN-WIDE LEN OUTSIDE EXIT THEN
-  .WIDE FIXED? IF OVER REPLACED? 0= IF DROP DUP MEASURE-IN DROP CLAMPED THEN THEN ;
+  OVER STYLE-AT .WIDE FIXED? IF OVER REPLACED? 0= IF DROP DUP MEASURE-IN DROP CLAMPED THEN THEN ;
 : ITEM,    ( n -- )
   20 BORROW >R  DUP R@ !  DUP MEASURE ROT ROT ITEM-LEAST R@ 8 + !                              ( most n )
   STYLE-AT  .BASIS GIVEN? IF DROP .BASIS LEN OUTSIDE ELSE .WIDE GIVEN? IF DROP .WIDE LEN OUTSIDE THEN THEN CLAMPED
-  FITTED @ IF CW @ MARGINS-X - MIN THEN  R@ 8 + @ .HOW S@ 2 AND .MIN-WIDE GIVEN? 0= AND IF DROP 0 THEN OVER MIN MARGINS-X + R@ 8 + !  DUP R@ 1C + !  MARGINS-X + R@ 4 + !
+  FITTED @ IF CW @ MARGINS-X - MIN THEN  R@ 8 + @ .HOW S@ 2 AND IF DROP 0 THEN OVER MIN MARGINS-X + R@ 8 + !  DUP R@ 1C + !  MARGINS-X + R@ 4 + !
   .GROW S@ R@ C + !  .SHRINK S@ R@ 10 + !  0 R@ 14 + !  0 R> 18 + !  1 #ITEMS +! ;
 : ITEMS,   ( -- ) ROOF @ ITEMS !  0 #ITEMS !  0 BEGIN DUP #KIDS @ < WHILE DUP KID DUP ITEM? IF ITEM, ELSE ?HOLDER THEN 1+ REPEAT DROP ;
 : EACH-ITEM ( xt -- ) \ xt ( item -- )
@@ -639,20 +636,17 @@ VARIABLE FLEX-X   VARIABLE LH   VARIABLE AIR   VARIABLE #AUTO   VARIABLE BOX-CRO
 : LAY-ITEMS ( -- ) I2 @ I1 @ 2DUP BEGIN 2DUP > WHILE DUP ITEM LAY-ITEM 1+ REPEAT 2DROP I1 ! I2 ! ;
 : TALLEST  ( item -- ) 18 + @ LH @ MAX LH ! ;
 : AUTOS    ( item -- ) @ STYLE-AT 3 AUTO? 1 AUTO? + NEGATE #AUTO +! ;
-VARIABLE AUTO-USED   VARIABLE AUTO-DONE
-: AUTO-SPACE ( -- n ) \ cumulative shares rounded to pixels, so no free space is lost
-  1 AUTO-USED +! FREE-W @ 0 MAX AUTO-USED @ #AUTO @ SCALE DUP AUTO-DONE @ - SWAP AUTO-DONE ! ;
 : SPREAD   ( -- ) \ where the first goes and how much is between them
-  FREE-W @ 0 MAX  0 AIR !  0 AUTO-USED ! 0 AUTO-DONE !  #AUTO @ IF DROP 0 ELSE
+  FREE-W @ 0 MAX  0 AIR !  #AUTO @ IF #AUTO @ / #AUTO ! 0 ELSE
   .SPREAD S@  .FLEX S@ 4 AND IF DUP 3 < IF 2 SWAP - THEN THEN  DUP 1 = IF DROP 2 / ELSE  DUP 2 = IF DROP ELSE  DUP 0= IF NIP ELSE
     I2 @ I1 @ -  OVER 3 = IF NIP 1- 1 MAX / AIR ! 0 ELSE  SWAP 4 = IF / DUP AIR ! 2 / ELSE 1+ / DUP AIR ! THEN THEN THEN THEN THEN THEN
   CX @ + FLEX-X ! ;
 : PLACE-ITEM ( item -- )
-  >R  R@ @ STYLE-AT  3 AUTO? IF AUTO-SPACE FLEX-X +! THEN
+  >R  R@ @ STYLE-AT  3 AUTO? IF #AUTO @ FLEX-X +! THEN
   LH @ R@ 18 + @ -  .SELF S@ ?DUP IF 1- ELSE BOX-CROSS @ THEN  DUP 0= IF .HIGH SW@ AUTO = R@ @ PICTURE? 0= AND IF OVER R@ 14 + @ C + +! THEN THEN        ( slack cross )
   DUP 1 = IF DROP 2 / ELSE 3 = 0= IF DROP 0 THEN THEN  Y @ + 0 MARGIN + >R
   R> R@ 14 + @ DUP END-OF ROT FLEX-X @ 3 MARGIN + SWAP MOVED
-  1 AUTO? IF AUTO-SPACE FLEX-X +! THEN  R> 4 + @ FGAP @ + AIR @ + FLEX-X +! ;
+  1 AUTO? IF #AUTO @ FLEX-X +! THEN  R> 4 + @ FGAP @ + AIR @ + FLEX-X +! ;
 : FLEX-LINE ( i j -- )
   I2 ! I1 !  FLEXED LAY-ITEMS FREE-NOW  0 #AUTO !  ['] AUTOS EACH-ITEM  0 LH !  ['] TALLEST EACH-ITEM
   HOST-NODE @ STYLE-AT  .CROSS S@ BOX-CROSS !  I1 @ 0= I2 @ #ITEMS @ = AND IF 2C FR@ PADS-Y - LH @ MAX LH ! THEN
