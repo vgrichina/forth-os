@@ -70,7 +70,7 @@ const lose = gl.getExtension("WEBGL_lose_context"); let lost = 0;
 c.addEventListener("webglcontextlost", e => { lost++; e.preventDefault(); t(() => e instanceof WebGLContextEvent && gl.isContextLost(), "the event that it is lost"); lose.restoreContext(); });
 c.addEventListener("webglcontextrestored", () => { t(() => !gl.isContextLost() && gl.getError() === 0 && gl.getParameter(gl.ARRAY_BUFFER_BINDING) === null, "back again, empty"); t(() => lost === 1, "lost once"); console.log("done"); });
 lose.loseContext(); t(() => gl.isContextLost() && gl.getError() === gl.CONTEXT_LOST_WEBGL && gl.getError() === 0, "lost: CONTEXT_LOST_WEBGL once");
-t(() => gl.getParameter(gl.VIEWPORT) === null, "lost: no parameter"); t(() => gl.getContextAttributes() === null, "lost: no attributes"); t(() => { const b = gl.createBuffer(); return b === null || !gl.isBuffer(b); }, "lost: no buffer that works");
+t(() => gl.getParameter(gl.VIEWPORT) === null, "lost: no parameter"); t(() => gl.getContextAttributes() === null, "lost: no attributes"); t(() => gl.createBuffer() === null, "lost: no new buffer");
 } catch (e) { console.log("FAIL threw after " + last + ": " + e.message); }
 </script>
 <script>

@@ -15,7 +15,7 @@ VARIABLE C-GL   VARIABLE C-LOC   CREATE C-OBJECTS 7 4 * ALLOT        \ classes: 
 VARIABLE EVENTS   VARIABLE TYPED  \ kept: functions of GL-JS
 
 \ --- contexts: 0 node, 4 c of webgl.fth or 0 once it is lost, 8 flags, C canvas of canvas2d.fth or 0, 10 state: 1 the
-\ script was told that it is lost, 2 it may come back; 14 age, 18 w, 1C h ---
+\ script was told that it is lost, 2 it may come back, 4 getError said so; 14 age, 18 w, 1C h ---
 20 CONSTANT MOST-GL   CREATE GLS MOST-GL 20 * ALLOT   VARIABLE AGE   0 AGE !
 : ENTRY     ( n -- e ) 20 * GLS + ;          : ENTRY# ( e -- n ) GLS - 5 RSHIFT ;
 : THIS-E    ( -- e ) C-GL @ THIS-HOST ENTRY ;
@@ -50,10 +50,8 @@ VARIABLE EVENTS   VARIABLE TYPED  \ kept: functions of GL-JS
   DUP 7A = IF DROP Z-ARG EXIT THEN  DUP 78 = IF DROP T-ARG EXIT THEN  DUP 6C = IF DROP L-ARG EXIT THEN    \ or null
   DUP 70 = IF DROP 4 O-ARG EXIT THEN  DUP 73 = IF DROP 3 O-ARG EXIT THEN  DUP 2E = IF 2DROP EXIT THEN  30 - H-ARG ;
 
-\ --- lists and bytes. A Float32Array or Int32Array is read where it is. Until JavaScript has typed arrays, GL-JS makes
-\ arrays that stand in for them; they are copied ---
+\ --- lists and bytes: a Float32Array or Int32Array is read where it is; a plain array of numbers is copied ---
 1000 CONSTANT MOST-U   CREATE UB MOST-U 4 * ALLOT                          \ numbers for uniforms
-40000 CONSTANT MOST-COPY   CREATE COPIED MOST-COPY ALLOT
 : ELEM@     ( o i -- v ) OVER ELEMS 4 + @ OVER U> IF 8 * SWAP ELEMS + 8 + V@ ELSE 2DROP UNDEF THEN ;
 : ARRAY-V?  ( v -- o -1 | 0 ) %OBJ = IF DUP ARRAY? IF -1 EXIT THEN THEN DROP 0 ;
 VARIABLE L-INT
@@ -61,23 +59,7 @@ VARIABLE L-INT
 : LIST      ( i int? -- a n ) \ a list of numbers, n cells: floats, or whole if int?
   L-INT !  ARG 2DUP BYTES-OF ?DUP IF L-INT @ IF 6 ELSE 8 THEN = IF 2SWAP 2DROP 2 RSHIFT EXIT THEN 2DROP THEN
   ARRAY-V? 0= IF WRONG THEN  DUP LENGTH MOST-U MIN DUP >R FOR DUP R@ 1- ITEM# R@ 1- 4 * UB + ! NEXT DROP UB R> ;
-CREATE K-KEY 2 C, 1 C, 6B C, ALIGN                                          \ "\x01k": the kind of one that stands in
-CREATE SIZES 0 C, 1 C, 1 C, 1 C, 2 C, 2 C, 4 C, 4 C, 4 C, 8 C, 1 C, ALIGN
-VARIABLE B-KIND
-: STAND-IN  ( v -- kind | 0 ) K-KEY COUNT 2SWAP PROPERTY@ DUP %INT = IF DROP ELSE 2DROP 0 THEN  DUP 1- 9 U< 0= IF DROP 0 THEN ;
-: ONE!      ( v a kind -- ) \ as a typed array of that kind keeps it; what is no number is 0
-  >R >R  DUP NUMBER? 0= IF 2DROP 0 %INT THEN  R> R>
-  DUP 9 = IF DROP >R V>F R@ 4 + ! R> ! EXIT THEN  DUP 8 = IF DROP >R V>FLOAT R> ! EXIT THEN
-  DUP 3 = IF DROP >R V>INT 0 MAX FF MIN R> C! EXIT THEN  >R >R W>N R> R>  DUP 3 < IF DROP C! EXIT THEN  6 < IF W! ELSE ! THEN ;
-: BUF       ( v -- a u kind | 0 ) \ the bytes of a typed array, or of one that stands in
-  2DUP BYTES-OF ?DUP IF >R 2SWAP 2DROP R> EXIT THEN
-  2DUP ARRAY-V? 0= IF 2DROP 0 EXIT THEN DROP  2DUP STAND-IN ?DUP 0= IF 2DROP 0 EXIT THEN  B-KIND !  ARRAY-V? DROP
-  DUP LENGTH DUP MOST-COPY U> SWAP B-KIND @ SIZES + C@ * DUP MOST-COPY > ROT OR IF S" too large for an array that stands in for a typed array" JS-RANGEERROR THEN
-  OVER LENGTH FOR OVER R@ 1- ELEM@  R@ 1- B-KIND @ SIZES + C@ * COPIED +  B-KIND @ ONE! NEXT  NIP COPIED SWAP B-KIND @ ;
-: BACK      ( o kind -- ) \ COPIED into the array that stands in, kinds 2 3 5
-  B-KIND !
-  DUP LENGTH OVER ELEMS 4 + @ MIN FOR R@ 1- B-KIND @ SIZES + C@ * COPIED +  B-KIND @ 4 < IF C@ ELSE DUP C@ SWAP 1+ C@ 8 LSHIFT OR THEN
-    %INT 2PICK ELEMS R@ 1- 8 * + 8 + V! NEXT DROP ;
+: BUF       ( v -- a u kind | 0 ) BYTES-OF ;                             \ the bytes of a typed array
 
 \ --- what the script gets ---
 400 CONSTANT MOST-ANS   CREATE ANS MOST-ANS ALLOT   VARIABLE ANS-K   VARIABLE ANS-N
@@ -95,7 +77,8 @@ VARIABLE B-KIND
   TYPED? IF 2 JS-CALL 0= IF JTHROW THEN THEN JS> ;
 : RESULT    ( .. c -- v ) \ - nothing, n whole, ? boolean, k answer, s text, 1 to 6 a new object
   DUP 2D = IF DROP UNDEF EXIT THEN  DUP 6E = IF DROP INT>V EXIT THEN  DUP 3F = IF DROP BOOL>V EXIT THEN
-  DUP 6B = IF DROP ANSWER>V EXIT THEN  DUP 73 = IF DROP TEXT>V EXIT THEN  30 - CLASS# OVER IF HOST ELSE 2DROP NULL THEN ;
+  DUP 6B = IF DROP ANSWER>V EXIT THEN  DUP 73 = IF DROP TEXT>V EXIT THEN
+  30 - CLASS# OVER WG-LOST? 0= AND IF HOST ELSE 2DROP NULL THEN ;                \ none from a lost context
 CREATE ORPHANS 100 8 * ALLOT   VARIABLE #ORPHANS                            \ those that were bound when they were let go
 : LET-GO    ( h kind -- ) 2DUP WG-LET-GO IF 2DROP EXIT THEN  #ORPHANS @ 100 = IF 2DROP EXIT THEN  #ORPHANS @ 8 * ORPHANS + TUCK 4 + ! !  1 #ORPHANS +! ;
 : RETRY     ( -- ) \ unless a script has got it back
@@ -143,7 +126,7 @@ GL: disable i - WG-DISABLE   GL: disableVertexAttribArray i - WG-DISABLEARRAY   
 GL: enable i - WG-ENABLE   GL: enableVertexAttribArray i - WG-ENABLEARRAY   GL: finish - - WG-FINISH   GL: flush - - WG-FLUSH
 GL: framebufferRenderbuffer iii6 - WG-FRAMEBUFFERRENDERBUFFER   GL: framebufferTexture2D iii2i - WG-FRAMEBUFFERTEXTURE2D
 GL: frontFace i - WG-FRONTFACE   GL: generateMipmap i - WG-GENERATEMIPMAP   GL: getAttachedShaders p k WG-ATTACHED
-GL: getAttribLocation px n WG-ATTRIBLOCATION   GL: getBufferParameter ii k WG-BUFFER?   GL: getError - n WG-GETERROR
+GL: getAttribLocation px n WG-ATTRIBLOCATION   GL: getBufferParameter ii k WG-BUFFER?
 GL: getFramebufferAttachmentParameter iii k WG-ATTACHMENT?   GL: getProgramParameter pi k WG-PROGRAM?
 GL: getProgramInfoLog p s WG-PROGRAMLOG   GL: getRenderbufferParameter ii k WG-RENDERBUFFER?   GL: getShaderParameter si k WG-SHADER?
 GL: getShaderInfoLog s s WG-SHADERLOG   GL: getShaderSource s s WG-SOURCE?   GL: getTexParameter ii k WG-TEXPARAMETER?
@@ -198,7 +181,7 @@ GL: _lose - - WG-LOSE   GL: _extensions - s WG-EXTENSIONS
 : GL-TEXIMAGE 9 NEEDS 0 8 W-ARGS 8 OVER PIX-ARG PIXELS? IF WG-TEXIMAGE2D ELSE 2DROP 2DROP 2DROP 2DROP 2DROP THEN UNDEF ;   9 M: _texImage
 : GL-TEXSUB 9 NEEDS 0 8 W-ARGS 8 OVER PIX-ARG PIXELS? IF WG-TEXSUBIMAGE2D ELSE 2DROP 2DROP 2DROP 2DROP 2DROP THEN UNDEF ;   9 M: _texSubImage
 : GL-READ 7 NEEDS 0 6 W-ARGS 6 OVER PIX-ARG PIXELS? IF
-    OVER COPIED = >R WG-READPIXELS R> IF 6 ARG ARRAY-V? IF B-KIND @ BACK THEN THEN ELSE 2DROP 2DROP 2DROP 2DROP THEN UNDEF ;   7 M: readPixels
+    WG-READPIXELS ELSE 2DROP 2DROP 2DROP 2DROP THEN UNDEF ;   7 M: readPixels
 : SOURCE    ( i -- a w h premul? ) \ argument i: a canvas or picture of the page; or the bytes of ImageData, w h behind them
   DUP ARG C-NODE CLASS-AT HOST? IF DROP ARG A-SOURCE DUP 0= IF 0 0 THEN -1 EXIT THEN
   DUP 1+ Z-ARG OVER 2 + Z-ARG 2DUP PIXELS# >R ROT ARG BUF ?DUP 0= IF WRONG THEN DROP R> < IF S" too few bytes" JS-RANGEERROR THEN ROT ROT 0 ;
@@ -216,6 +199,8 @@ GL: _lose - - WG-LOSE   GL: _extensions - s WG-EXTENSIONS
   OVER 4 + !  0 OVER 10 + !  1 AGE +! AGE @ OVER 14 + !  DUP K-AGAIN  @ CANVAS-NEW -1 ;
 : GL-RESTORE 0 F-ARG THIS-E SWAP IF RENEW ELSE MAY-RENEW THEN BOOL>V ;   1 M: _restore         \ (now?)
 : GL-LOST?  THIS-GL WG-LOST? BOOL>V ;   0 M: isContextLost
+: GL-ERROR  THIS-E DUP 4 + @ IF THIS-GL WG-GETERROR DUP 9242 = IF OVER 10 + DUP @ 4 OR SWAP ! THEN NIP INT>V EXIT THEN
+  10 + DUP @ 4 AND IF DROP 0 ELSE DUP @ 4 OR SWAP ! 9242 THEN INT>V ;   0 M: getError
 : GL-WIDE   THIS-GL WG-SIZE? DROP INT>V ;   G: drawingBufferWidth
 : GL-HIGH   THIS-GL WG-SIZE? NIP INT>V ;   G: drawingBufferHeight
 
@@ -236,27 +221,6 @@ TEXT{ GL-JS
 (function ($, proto) { "use strict";
 const G = globalThis, O = Object, C = proto.constructor, own = {}; for (const k of O.getOwnPropertyNames(proto)) if (k[0] === "_") { own[k.slice(1)] = proto[k]; delete proto[k]; }
 const def = (o, k, value) => O.defineProperty(o, k, { value, enumerable: true }), lost = proto.isContextLost;
-if (!Math.sin) { // until JavaScript has them: what pages with WebGL take from Math, by series after the range is made small
-  const M = Math, P = 3.141592653589793, L2 = 0.6931471805599453, put = (k, v) => k in M || O.defineProperty(M, k, { value: v, writable: typeof v === "function", configurable: typeof v === "function" });
-  const series = (x, y, n, a) => { let s = 0; for (let k = n; k >= a; k -= 2) s = 1 / k + y * s; return s; }; // 1/a + y/(a+2) + ..
-  const quad = x => { const k = M.round(x / (P / 2)), r = x - k * 1.5707963267948966 - k * 6.123233995736766e-17, y = r * r;
-    let s = r, c = 1, t = r, u = 1; for (let i = 1; i < 12; i++) { t *= -y / ((2 * i) * (2 * i + 1)); u *= -y / ((2 * i - 1) * (2 * i)); s += t; c += u; }
-    return [s, c, (k % 4 + 4) % 4]; };
-  const sin = x => { if (x - x !== 0) return NaN; const [s, c, q] = quad(x); return [s, c, -s, -c][q]; }, cos = x => { if (x - x !== 0) return NaN; const [s, c, q] = quad(x); return [c, -s, -c, s][q]; };
-  const atan = x => { if (x !== x) return x; if (M.abs(x) > 1) return (x > 0 ? P / 2 : -P / 2) - atan(1 / x);
-    if (M.abs(x) > 0.41421356) return (x > 0 ? P / 4 : -P / 4) + atan((x - M.sign(x)) / (1 + M.abs(x))); return x * series(x, -x * x, 41, 1) ; };
-  const exp = x => { if (x !== x || x === Infinity) return x; if (x === -Infinity) return 0; if (x > 710) return Infinity; if (x < -746) return 0;
-    const k = M.round(x / L2), r = x - k * L2; let s = 1, t = 1; for (let i = 1; i < 16; i++) { t *= r / i; s += t; } return k > 1000 ? s * M.pow(2, 1000) * M.pow(2, k - 1000) : k < -1000 ? s * M.pow(2, -1000) * M.pow(2, k + 1000) : s * M.pow(2, k); };
-  const log = x => { if (x !== x || x < 0) return NaN; if (x === 0) return -Infinity; if (x === Infinity) return x;
-    let k = 0; while (x > 1.5) { x /= 2; k++; } while (x < 0.75) { x *= 2; k--; } const z = (x - 1) / (x + 1); return k * L2 + 2 * z * series(z, z * z, 31, 1); };
-  put("PI", P); put("E", 2.718281828459045); put("LN2", L2); put("LN10", 2.302585092994046); put("LOG2E", 1.4426950408889634); put("LOG10E", 0.4342944819032518); put("SQRT2", 1.4142135623730951); put("SQRT1_2", 0.7071067811865476);
-  put("sin", sin); put("cos", cos); put("tan", x => sin(x) / cos(x)); put("atan", atan); put("exp", exp); put("log", log);
-  put("atan2", (y, x) => x > 0 ? atan(y / x) : x < 0 ? atan(y / x) + (y < 0 || 1 / y < 0 ? -P : P) : y !== y || x !== x ? NaN : y > 0 ? P / 2 : y < 0 ? -P / 2 : 1 / x < 0 ? (1 / y < 0 ? -P : P) : y);
-  put("asin", x => M.abs(x) > 1 ? NaN : atan(x / M.sqrt(1 - x * x))); put("acos", x => M.abs(x) > 1 ? NaN : P / 2 - atan(x / M.sqrt(1 - x * x)));
-  put("hypot", (...a) => { let s = 0; for (const v of a) s += v * v; return M.sqrt(s); }); put("log2", x => log(x) / L2); put("log10", x => log(x) / 2.302585092994046);
-  put("log1p", x => log(1 + x)); put("expm1", x => exp(x) - 1); put("cbrt", x => x === 0 || x - x !== 0 ? x : M.sign(x) * exp(log(M.abs(x)) / 3));
-  put("sinh", x => (exp(x) - exp(-x)) / 2); put("cosh", x => (exp(x) + exp(-x)) / 2); put("tanh", x => x > 20 ? 1 : x < -20 ? -1 : (exp(2 * x) - 1) / (exp(2 * x) + 1));
-}
 // The constants of WebGL 1, from its IDL: name=value in hex, or one more than the one before
 let n = 0; for (const w of `DEPTH_BUFFER_BIT=100 STENCIL_BUFFER_BIT=400 COLOR_BUFFER_BIT=4000 POINTS=0 LINES LINE_LOOP LINE_STRIP TRIANGLES TRIANGLE_STRIP TRIANGLE_FAN
   ZERO=0 ONE SRC_COLOR=300 ONE_MINUS_SRC_COLOR SRC_ALPHA ONE_MINUS_SRC_ALPHA DST_ALPHA ONE_MINUS_DST_ALPHA DST_COLOR ONE_MINUS_DST_COLOR SRC_ALPHA_SATURATE
@@ -291,12 +255,6 @@ let n = 0; for (const w of `DEPTH_BUFFER_BIT=100 STENCIL_BUFFER_BIT=400 COLOR_BU
   UNPACK_FLIP_Y_WEBGL=9240 UNPACK_PREMULTIPLY_ALPHA_WEBGL CONTEXT_LOST_WEBGL UNPACK_COLORSPACE_CONVERSION_WEBGL BROWSER_DEFAULT_WEBGL`.split("\n").join(" ").split(" ")) if (w) {
   const [k, v] = w.split("="); n = v === undefined ? n + 1 : parseInt(v, 16); def(proto, k, n); def(C, k, n); }
 for (let i = 0; i < 32; i++) { def(proto, "TEXTURE" + i, 0x84C0 + i); def(C, "TEXTURE" + i, 0x84C0 + i); }
-if (!G.Float32Array) "Int8 Uint8 Uint8Clamped Int16 Uint16 Int32 Uint32 Float32 Float64".split(" ").forEach((t, i) => { // until JavaScript has typed arrays: arrays that stand in for them
-  const size = [1, 1, 1, 2, 2, 4, 4, 4, 8][i], P = O.create(Array.prototype), T = function (a = 0) { if (!new.target) throw new TypeError("Constructor requires 'new'"); if (G.ArrayBuffer && a instanceof G.ArrayBuffer && a.a?.["\x01k"] === i + 1) return a.a;
-    const b = typeof a === "number" ? new Array(a).fill(0) : Array.from(a.a ?? a, Number); O.setPrototypeOf(b, P); return b; };
-  O.defineProperty(P, "\x01k", { value: i + 1 }); O.defineProperties(P, { constructor: { value: T }, BYTES_PER_ELEMENT: { value: size }, byteOffset: { value: 0 }, byteLength: { get() { return this.length * size; } },
-    buffer: { get() { const b = new G.ArrayBuffer(0); b.a = this; return b; } }, subarray: { value(a = 0, b = this.length) { return new T(this.slice(a, b)); } }, set: { value(s, at = 0) { for (let j = 0; j < s.length; j++) this[at + j] = +s[j]; } } });
-  T.prototype = P; T.BYTES_PER_ELEMENT = size; G[t + "Array"] = T; if (G.ArrayBuffer) G.ArrayBuffer.isView = v => v != null && v["\x01k"] > 0; });
 const key = {}, illegal = k => { if (k !== key) throw new TypeError("Illegal constructor"); };
 class WebGLActiveInfo { #a; constructor(k, a) { illegal(k); this.#a = a; } get name() { return this.#a[0]; } get size() { return this.#a[1]; } get type() { return this.#a[2]; } }
 class WebGLShaderPrecisionFormat { #a; constructor(k, a) { illegal(k); this.#a = a; } get rangeMin() { return this.#a[0]; } get rangeMax() { return this.#a[1]; } get precision() { return this.#a[2]; } }

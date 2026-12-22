@@ -160,7 +160,7 @@ CREATE GO-URL URL-ROOM ALLOT   VARIABLE GO-URL#
 : X-ADDRESS PAGE-ADDRESS TEXT>V ;   0 M: address
 : X-GO     0 T-ARG DUP URL-ROOM > IF 2DROP S" too long an address" JS-RANGEERROR THEN  DUP GO-URL# ! GO-URL SWAP MOVE  1 I-ARG GO-HOW ! UNDEF ;   2 M: go
 : X-EVAL   0 T-ARG JS-RUN 0= IF JTHROW THEN JS> ;   1 M: eval
-S" MORE-IN" MAYBE CONSTANT 'MORE                           \ jsmore.fth, as long as the engine's library is not whole
+0 CONSTANT 'MORE        \ jsmore.fth is gone; MORE-IN would now find jpeg.fth's word of that name
 S" JS-JOBS" MAYBE CONSTANT 'JOBS
 : JOBS     ( -- ) 'JOBS ?DUP IF EXECUTE THEN ;
 : X-JOBS   JOBS UNDEF ;   0 M: jobs
