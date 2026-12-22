@@ -6,17 +6,17 @@ const fs = require('fs'), { spawn } = require('child_process'); process.chdir(__
 const { font } = require('./layout.js'), sleep = ms => new Promise(r => setTimeout(r, ms));
 const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t)) - 1, hex = n => '0' + (n >>> 0).toString(16).toUpperCase();
 const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jsgen jslib jspre jshost js'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
-const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'html letters css rules classes layout grid places paint paint64'.split(' ').map(file);
+const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
 const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);  // what a box has
 const DOM = 'jsmore domjs dom'.split(' ').map(file);
 const JSIN = add(fs.readFileSync('web/jsinside.fth')), PAGEIN = add(fs.readFileSync('web/pageinside.fth'));
 const FONT = add(font(c => c === 32 || c === 160 ? 300 : 300 + c * 7 % 4 * 100)), MONO = add(font(() => 600));
-const STUB = add('HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\nCREATE FONT 1000 ALLOT  FONT 1000 ERASE\n');
+const STUB = add('HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;  : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\nVARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : PARENT -1 THROW ;  : LOOKUP -1 THROW ;  : FOUND -1 THROW ;  : INCLUDED -1 THROW ;  CREATE VGA FA0 ALLOT  : CRTC 2DROP ;\nVARIABLE POS  VARIABLE ATTR  : AT 50 * + POS ! ;  : PUT DROP ;  : BLANKS 2DROP ;\nCREATE FONT 1000 ALLOT  FONT 1000 ERASE\n');
 const names = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')).sort();
 const PAGES = names.map(f => add(fs.readFileSync('test/layout/' + f)));
 const lines = [], say = (l, want, what) => lines.push([l, want, what]);
 say(': T ( i -- a u ) 8 * AT.. + DUP @ AT.. + SWAP 4 + @ ;  : FILE# T ;  : RESOLVE ;  : FETCH ;', '');
-say(`VARIABLE X ${hex(JSIN)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
+say(`VARIABLE X ${hex(STUB)} T EVALUATE HEX ${hex(URL)} T EVALUATE HEX ${hex(JSIN)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
 say(`: TEXT> ( box -- ) X ! ${ENGINE.map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' TEXT> 'ENGINE-TEXT !`, '');
 say(`: WEB1> ( box -- ) DUP X ! NO-DISK ${hex(URL)} T X @ GIVE ${hex(HTML)} T X @ GIVE ${INWEB.slice(0, 6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
 say(`: WEB> ( box -- ) WEB1> ${INWEB.slice(6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' WEB> 'PAGE-TEXT !`, '');
@@ -25,14 +25,14 @@ say(': TIMED ( xt -- ) TICKS >R EXECUTE TICKS R> - HZ F4240 / / DECIMAL . HEX ."
 say(": MADE PAGE-MOULD BOX? . ; ' MADE TIMED", /^-1 \d+ us$/, 'the page mould: html .. paint64 and the engine, loaded and opened inside');
 say(`${hex(FONT)} T 0 FONT-INSIDE . ${hex(MONO)} T 2 FONT-INSIDE .`, '-1 -1', 'two fonts go into the mould');
 say("VARIABLE PB  : COPY PAGE-BOX PB ! ; ' COPY TIMED  PB @ KILL-INSIDE", /^\d+ us$/, 'a copy of it');
-// outside: the same files, where the browser's are on the phone; the same fonts
+// outside: the same files as in a box, where the browser's are on the phone; the same fonts
 say('2D00000 DP !', ''); for (const i of [STUB, ...WEB]) say(`${hex(i)} FILE# EVALUATE HEX`, '');
 say(`${hex(FONT)} FILE# 0 FONT+ . ${hex(MONO)} FILE# 2 FONT+ .`, '-1 -1');
 const DEFS = add(`HEX
 3400000 CONSTANT OURS  3600000 CONSTANT THEIRS  VARIABLE TX  VARIABLE TY  VARIABLE TOK  : TW ( -- w ) 168 TX @ - 78 MIN ;  : TH ( -- h ) 2D0 TY @ - 64 MIN ;
 : TILES ( -- ok? ) -1 TOK !  0 TY ! BEGIN TY @ 2D0 < WHILE  0 TX ! BEGIN TX @ 168 < WHILE  TX @ TY @ TW TH  TY @ 5A0 * TX @ 4 * + THEIRS +  5A0 PB @ TILE> TOK @ AND TOK !  78 TX +! REPEAT  64 TY +! REPEAT  TOK @ ;
 : DIFF ( -- n ) 0 3F480 FOR R@ 1- 4 * DUP OURS + @ SWAP THEIRS + @ = 0= - NEXT ;  : INK ( -- n ) 0 3F480 FOR R@ 1- 4 * OURS + @ FFFFFFFF = 0= - NEXT ;  : US ( t -- ) TICKS SWAP - HZ F4240 / / DECIMAL . HEX ;
-: ONE ( i -- ) THEIRS FD200 ERASE  DUP FILE# PARSE 1 ZOOM ! 168 LAYOUT  OURS 5A0 168 2D0 0 0 PAINT-TO  PAGE-W PAGE-H ROT  PAGE-BOX PB !  TICKS >R  FILE# 1 168 PB @ SHOW-PAGE ." shown " .  R> US  TICKS >R TILES ." tiles " .  R> US  PAGE-SIZE ROT = ." same height " .  = ." same width " .  ." ink " INK DECIMAL . HEX ." differ " DIFF .  PB @ KILL-INSIDE ;
+: ONE ( i -- ) THEIRS FD200 ERASE  DUP FILE# PARSE 1 ZOOM ! 168 LAYOUT  OURS 5A0 168 2D0 0 0 PAINT-TO  PAGE-W PAGE-H ROT  PAGE-BOX PB !  TICKS >R  FILE# 1 168 PB @ SHOW-INSIDE ." shown " .  R> US  TICKS >R TILES ." tiles " .  R> US  PAGE-SIZE ROT = ." same height " .  = ." same width " .  ." ink " INK DECIMAL . HEX ." differ " DIFF .  PB @ KILL-INSIDE ;
 `);
 say(`${hex(DEFS)} FILE# EVALUATE`, '');
 PAGES.forEach((p, i) => say(`${hex(p)} ONE`, /^shown -1 \d+ tiles -1 \d+ same height -1 same width -1 ink \d+ differ 0$/, names[i]));
@@ -40,10 +40,27 @@ const R = add('console.log(Math.random() + 1); 1 + 1');
 say(`VARIABLE P1  VARIABLE P2  PAGE-BOX P1 !  PAGE-BOX P2 !  ${hex(R)} FILE# P1 @ SCRIPT> . ${hex(R)} FILE# P2 @ SCRIPT> .  P1 @ KILL-INSIDE  P2 @ KILL-INSIDE`, /^1\.\d+\s+2\s*-1\s+1\.\d+\s+2\s*-1$/, 'a script in each of two pages: what it prints comes out, Math.random differs', s => { const r = s.match(/1\.\d+/g); return r && r[0] !== r[1]; });
 const DPAGE = add('<!doctype html><title>Boxed</title><p id=a>one</p><script>console.log("script", document.title); document.getElementById("a").textContent = "two"; addEventListener("keydown", e => console.log("key", e.key)); document.getElementById("a").addEventListener("click", e => e.target.textContent = "tapped"); setTimeout(() => console.log("later"), 0)</script>');
 const DQ = add('document.getElementById("a").textContent + " " + document.querySelectorAll("p").length + " " + innerWidth');
-say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-PAGE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
+say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
 say(`14 14 5 P1 @ INPUT> . 3 PAGE-WANTS 0= .  78 0 6 P1 @ INPUT> . 0 PAGE-WANTS . 1 PAGE-WANTS . 2 PAGE-WANTS . 3 PAGE-WANTS . 4 PAGE-WANTS . 5 PAGE-WANTS . 6 PAGE-WANTS . 7 PAGE-WANTS .  0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .  P1 @ KILL-INSIDE`, /^-1 0\s+key x\s+-1 -1 0 78 [1-9]\d* -1 -1 0 0\s+-1\s+tapped 1 360\s*-1$/, 'INPUT: a tap and a key go into the page; the key it did not stop, and what else it wants, come back');
+// step 3: what a page may ask of the world is judged outside, against the address WE noted for it
+const NETPAGE = add('<!doctype html><body style="margin:0"><a href="/b?x=1&amp;y=2">first</a><br><a href="http://192.168.0.1/">second</a><script>console.log("awake")</script>');
+const ASKS = [['next.html', 'location.href = "next.html"'], ['home', 'location.href = "http://127.0.0.1:8080/"'], ['again', 'location.reload()'],
+  ['get', 'fetch("data.txt").then(r => r.text()).then(t => console.log("got", t), e => console.log("no", e.name))'],
+  ['home-get', 'fetch("http://192.168.1.1/x").then(r => console.log("got", r.status), e => console.log("refused", e.name))'],
+  ['other-get', 'fetch("https://other.example/x").then(r => r.text()).then(t => console.log("read", t), e => console.log("unread", e.name))']].map(([n, t]) => [n, add(t + '; 0')]);
+const A = Object.fromEntries(ASKS);
+say(`VARIABLE P3  : J ( a u -- ) P3 @ JUDGED NIP 0= 0= . ;  VARIABLE FU  VARIABLE FN  : FAKE-GET ( url u -- a u code end u ) FN ! FU ! ." asked " FU @ FN @ TYPE SPACE S" hello" C8 FU @ FN @ ;  ' FAKE-GET 'BOX-GET !`, '');
+say(`PAGE-BOX P3 !  S" file:///etc/x" P3 @ PAGE-ADDRESS! .  S" b" J  S" https://example.org/a/" P3 @ PAGE-ADDRESS! .  S" b" J  S" https://other.example/" J  S" http://172.32.0.1/" J  S" http://8.8.8.8/" J`, '0 0 -1 -1 -1 -1 -1', 'a page box knows no origin until we give it one; then links of the web are whole');
+say(`S" http://192.168.1.1/" J  S" http://10.0.0.1/" J  S" http://127.0.0.1/" J  S" http://0x7f.1/" J  S" http://2130706433/" J  S" http://172.20.1.1/" J  S" http://169.254.169.254/" J  S" http://100.64.0.1/" J  S" http://0.0.0.0/" J  S" http://224.0.0.1/" J`, '0 0 0 0 0 0 0 0 0 0', 'the own network by number is refused, in any way of writing it');
+say(`S" http://localhost/" J  S" http://a.localhost./" J  S" http://router.local/" J  S" http://nas.lan/" J  S" http://x.home.arpa/" J  S" http://printer/" J`, '0 0 0 0 0 0', 'names that lead home are refused');
+say(`S" http://disk/" J  S" http://here/" J  S" http://[::1]/" J  S" file:///etc/passwd" J  S" javascript:alert(1)" J  S" ftp://example.org/" J  0 0 J`, '0 0 0 0 0 0 0', 'our disk, IPv6, other schemes and nothing are refused');
+say(`VARIABLE P4  PAGE-BOX P4 !  S" http://192.168.1.1/" P4 @ PAGE-ADDRESS! .  S" http://192.168.1.1/x" P4 @ JUDGED TYPE  S" http://10.0.0.2/" P4 @ JUDGED TYPE  P4 @ KILL-INSIDE`, '-1 http://192.168.1.1/xhttp://10.0.0.2/', 'a page of the own network may ask it');
+say(`${hex(NETPAGE)} FILE# 1 168 P3 @ SHOW-INSIDE . P3 @ WAKE-PAGE . 0 0 0 P3 @ INPUT> .  14 8 P3 @ LINK> TYPE SPACE  14 1C P3 @ LINK> . . 14 100 P3 @ LINK> . .`, /^-1 -1\s+awake\s+-1 https:\/\/example\.org\/b\?x=1&y=2 0 0 0 0$/, 'LINK: the link under a finger, whole against our address; one into the home is refused');
+say(`${hex(A['next.html'])} FILE# P3 @ SCRIPT> . P3 @ GO> . TYPE  ${hex(A.home)} FILE# P3 @ SCRIPT> . P3 @ GO> . . .  ${hex(A.again)} FILE# P3 @ SCRIPT> . P3 @ GO> . . .  P3 @ GO> . . .`, /^0\s+-1 0 https:\/\/example\.org\/a\/next\.html0\s+-1 -1 0 0 0\s+-1 2 0 0 -1 0 0$/, 'GO: where a script sends the page, judged; into the home it does not go');
+say(`${hex(A.get)} FILE# P3 @ SCRIPT> . P3 @ GET> .`, /^0\s+-1 asked https:\/\/example\.org\/a\/data\.txt\s+got hello\s*-1$/, 'GET: a fetch of its own origin goes out with the address we made, and comes back');
+say(`${hex(A['home-get'])} FILE# P3 @ SCRIPT> . P3 @ GET> .  ${hex(A['other-get'])} FILE# P3 @ SCRIPT> . P3 @ GET> .  P3 @ GET> .  P3 @ KILL-INSIDE`, /^0\s+-1\s+refused TypeError\s*-1 0\s+-1 asked https:\/\/other\.example\/x\s+unread TypeError\s*-1 -1$/, 'GET: into the home nothing goes out; what another origin answers a fetch does not go in');
 say('PAGE-BOX P1 !  S" : PAGE-IN -5 4200010 ! 7FFFFFFF 4200014 ! REPLIED ;  : TILE-IN -1 4200000 ! 0 420003C ! ;" P1 @ GIVE', '');
-say(`${hex(PAGES[0])} FILE# 1 168 P1 @ SHOW-PAGE . PAGE-SIZE . .  0 0 10 10 THEIRS 40 P1 @ TILE> .`, '-1 100000 0 0', 'a box that lies: its size is cut to what may be, a tile it does not paint is not taken');
+say(`${hex(PAGES[0])} FILE# 1 168 P1 @ SHOW-INSIDE . PAGE-SIZE . .  0 0 10 10 THEIRS 40 P1 @ TILE> .`, '-1 100000 0 0', 'a box that lies: its size is cut to what may be, a tile it does not paint is not taken');
 say('0 0 0 10 THEIRS 40 P1 @ TILE> . 0 0 4001 1 THEIRS 40 P1 @ TILE> . 0 0 400 400 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 0 0 1', 'sizes of tiles that are not asked for: 0 wide, too wide, more than a tile has');
 say('S" : TILE-IN BEGIN AGAIN ;" P1 @ GIVE  3E8 P1 @ LIMIT-INSIDE  0 0 10 10 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 3', 'a box that does not answer dies, and the prompt is ours');
 say('P1 @ KILL-INSIDE', '');

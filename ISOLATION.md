@@ -216,13 +216,20 @@ calls of dom.fth would become a port to review, and 10000 calls a frame would co
 4. The review of these ports by somebody else, and a page with an engine full of holes (test/jsinside.js has it) that tries each port.
 
 **Built so far** (web/pageinside.fth, test/pageinside.js): the mould of a page, `html` to `paint64` and the engine in one box, its places moved
-up (WEB-AT 1800000, letters 3000000), 1.5 s on the emulator's board; a copy for each page, 0.14 ms. Fonts go into the mould, the page's text into the copy.
-Three words of the box answer in 40 bytes at 3200000, which we copy out before we look at them: FONT-IN, PAGE-IN (width and height, clamped by us) and
-TILE-IN, which paints a rectangle whose size we chose to 3201000, at most 1 MB; we copy it row by row to where we want it. All 15 pages of test/layout:
+up (WEB-AT 2800000, letters 4000000, the page's text at 2600000 below the tree, as change.fth wants), 1.5 s on the emulator's board; a copy for each page, 0.14 ms. Fonts go into the mould, the page's text into the copy.
+Words of the box answer in 40 bytes at 4200000, which we copy out before we look at them: FONT-IN, PAGE-IN (width and height, clamped by us) and
+TILE-IN, which paints a rectangle whose size we chose to 4201000, at most 1 MB; we copy it row by row to where we want it. All 15 pages of test/layout:
 same size and not one pixel different from PAINT-TO outside. SCRIPT> runs a script in the page; what it prints is LOG, the way of SAYS
 (control characters out, its name before each line, PAGE-SAYS bytes at most). Each copy gets a seed of its own for Math.random (RANDOM), from
 the hardware if crypto.fth has it. A copy may take 15 s for one thing, then it dies. A box that lies about its size, paints nothing, or hangs
-is in the test. Not yet: `dom` and INPUT, `tiles.fth` asking the box, the phone.
+is in the test.
+The DOM is cut in two: web/dom.fth (page and engine) goes into the box with `url` `text` `get` `change` `jsmore` `domjs`; web/domout.fth (glass,
+fingers, keys, fields, address, network) stays outside. WAKE-PAGE begins the scripts; INPUT> gives a finger, tap, key, scrolling, resize or time, and
+a turn; PAGE-WANTS reads what the page wants, clamped. PAGE-ADDRESS! is the page's address as WE know it; the box is told it, but GO>, LINK> and GET>
+judge what it says against ours: http and https only, the own network (by number in any spelling, and names without a dot, localhost, .local, .lan,
+.home.arpa, .internal) only for a page that comes from there; a fetch reads only its own origin's answers, a script may load from anywhere; a GET
+goes out through 'BOX-GET, which must ask OWN-IP? of what the name server answers. Pictures' sizes (REQ-HOW 3), methods but GET, lines and bodies:
+refused for now. Not yet: `tiles.fth` and the viewer asking the box, the name-server check, the phone.
 
 After 4 the switch `SCRIPTS` may be 2 for pages in a box, and only for these. WebGL (I5b) comes after that, then cookies (I5c). Pages without scripts may stay as they are
 at first, but the reason to move them is the same: their HTML, CSS and pictures are read by code with all rights today.
