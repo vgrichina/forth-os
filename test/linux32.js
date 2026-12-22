@@ -21,6 +21,8 @@ for (const [x,y] of [[3,2],[3,4],[26,24],[8,29],[2,29],[14,29],[77,24]]) {
   event(3,57,-1); event(0,0,0);
 }
 fs.writeFileSync('build/overlay/events', Buffer.concat(events));
+const kui = require('./kui-fixture');
+fs.writeFileSync('build/overlay/ui-events', kui.events);
 fs.copyFileSync('build/linux32', 'build/overlay/forth');
 fs.writeFileSync('build/overlay/init', `#!/bin/sh
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -92,6 +94,25 @@ FAKE 2 LOPEN 1248 FB-MAP
 : PIC PAGE 65 PUT FRAME ;
 PIC 4321 . BYE
 END
+/forth <<'END'
+DESK INCLUDE /sys/kui.fth
+CREATE UIFB S" /fb" S, 0 C,
+CREATE UIEV S" /ui-events" S, 0 C,
+UIFB 2 LOPEN 1248 FB-MAP UIEV 0 LOPEN TOUCH-FD !
+CREATE UILOG S" /updates" S, 0 C,
+UILOG 1 LOPEN RECORD-FD ! ' RECORD SEND !
+: UI-PAINTED UI-PIX FB @ - >R FB-FD @ EV PTR 1 0 R> 0 180 SYSCALL 1 = 0= IF S" UI fb read" ERROR THEN EV C@ ;
+VARIABLE UI-TESTS VARIABLE UI-TEST-COUNT
+: UI-BEFORE UI-COUNT @ UI-TEST-COUNT ! ;
+: UI-ONCE UI-COUNT @ >R UI-POLL UI-FLUSH UI-COUNT @ R> - 1 > IF S" UI double refresh" ERROR THEN ;
+: UI-BURST UI-COUNT @ >R UI-PUMP UI-COUNT @ R> - 1 > IF S" UI double refresh" ERROR THEN ;
+: UI-UPDATED UI-COUNT @ UI-TEST-COUNT @ - SWAP 1+ 1 SWAP WITHIN ;
+: UI-TEST 1 UI-TESTS +! 0= IF UI-TESTS @ . S" UI test" ERROR THEN SP@ S0 = 0= IF UI-TESTS @ . S" UI stack" ERROR THEN ;
+${kui.lines.join('\n')}
+UI-TESTS @ . ." KUI tests passed" CR
+UI-COUNT @ . UI-MS @ . UI-TOTAL @ . ." updates, last ms, total ms" CR
+BYE
+END
 /forth </dev/null
 before=$(stty -g)
 /forth </dev/console &
@@ -128,13 +149,14 @@ run('sh', ['-ec', `cd build
 (cd overlay && find . | cpio -o -H newc 2>/dev/null | gzip -1) > extra.gz
 cat initramfs-lts extra.gz > linux.gz`]);
 const log = 'build/linux32.log', fd = fs.openSync(log,'w');
-run(process.env.TURN_SH || '../forth-os-arm/build/live/small.sh',
+run(process.env.TURN_SH || (process.env.TURN ? 'env' : '../forth-os-arm/build/live/small.sh'),
   'timeout 65 qemu-system-arm -M virt -cpu max -m 256 -nographic -nic none -no-reboot -kernel build/vmlinuz-lts -initrd build/linux.gz -append'.split(' ')
   .concat('console=ttyAMA0 rdinit=/init quiet'), {stdio:['ignore',fd,fd]});
 const s = fs.readFileSync(log,'latin1');
-for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>', '1000 0 ', 'abcdef6  ok', '-1 ', 'CPU fault', '77 ', '^C', 'RAW','RESTORED', 'crash restored', 'stall restored', 'DONE', '4321 ', 'lipc com.lab126.appmgrd start app://test.App', 'lipc com.lab126.powerd preventScreenSaver 0', 'xstate T', 'xafter S'])
+for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>', '1000 0 ', 'abcdef6  ok', '-1 ', 'CPU fault', '77 ', '^C', 'RAW','RESTORED', 'crash restored', 'stall restored', 'DONE', '4321 ', 'lipc com.lab126.appmgrd start app://test.App', 'lipc com.lab126.powerd preventScreenSaver 0', 'xstate T', 'xafter S', kui.count + ' KUI tests passed'])
   if (!s.includes(ok)) throw Error('missing ' + ok + ' in ' + log);
 if (s.includes('fb write')) throw Error('fb write in ' + log);
+if (/UI (test|stack|double refresh|fb read) \?/.test(s)) throw Error('KUI assertion in ' + log);
 
 // Independently stretch the public-domain glyphs and compare all bytes,
 // including margins, row padding, the inverted cursor and blank keyboard.

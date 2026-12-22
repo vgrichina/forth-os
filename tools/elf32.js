@@ -19,8 +19,8 @@ part('fat', read('forth/fat').split('\\ --- a system saved')[0]);
 part('write', read('disk/sys/write').replace(/\\ mov edx,ebx[^]*?RELEASE ;/, ''));
 part('nc', read('disk/sys/nc').replace('BD K? IF', 'BE K? IF EDITOR @ TRY THEN  BD K? IF')
   .replace('R@ 8 =', 'R@ 7 9 WITHIN'));
-run('node', ['tools/ramfat.js','build/ldisk','/dev/null','disk/hello.fth','disk/readme.txt',
-  ...['build/write','disk/sys/cp','build/nc','build/tap','forth/edit'].map(f => 'sys/=' + f + '.fth')]);
+run('node', ['tools/ramfat.js','build/ldisk','/dev/null','disk/hello.fth','disk/readme.txt','disk/ui.fth',
+  ...['build/write','disk/sys/cp','build/nc','build/tap','forth/edit','disk/sys/kui'].map(f => 'sys/=' + f + '.fth')]);
 const disk = fs.readFileSync('build/ldisk');
 run('node', ['tools/cross.js', 'build/linux.img',
   ...'core boot a32user lang linux32 text font lglass console paper keycaps evdev ldisk fat desk lstart'.split(' ')
