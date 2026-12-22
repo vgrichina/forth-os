@@ -84,7 +84,7 @@ NATIVE-OFF 2D00000 DP !
   const sources = [['pre', PRE],
     ['gpusoft', soft[0]], ...web('glsl64', 'glslpre', 'glsl', 'glsla4', 'glslgpu', 'webgl', 'glslcpu'), ['gpusoft2', soft[1]], ['alone', 'GLSL-ALONE'],
     ...web('gzip', 'url'), ['net', src('test/dom/net.fth')], ...web(...'http html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view'.split(' ')),
-    ...engine('js64', 'jsheap', 'jsnum', 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'js', 'jsmods'),
+    ...engine('js64', 'jsheap', 'jsnum', 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'js', 'jsmods'),
     ...web('domjs', 'dom', 'domnet', 'paint64', 'canvas64', 'path2d', 'canvas2d', 'domcanvas', 'domgl')];
   const blobs = []; let at = 0; const lay = b => { const a = at; blobs.push(b, Buffer.alloc(8 - b.length % 8)); at += b.length + 8 - b.length % 8; return [a, b.length]; };
   const files = [...entries(PAGES)].map(([n, e]) => [n, ...lay(bytes(e))]);
