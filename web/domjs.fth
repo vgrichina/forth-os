@@ -200,7 +200,7 @@ const live = (make, Kind = HTMLCollection) => { // looks again if the tree has c
 const opened = new Set(), whole = (n, make) => { if (!opened.size) return make(); const back = []; for (const t of opened) if ($.name(t) && n.contains(t)) { back.push(t); for (const c of kids(t[CONTENT])) $.put(c, t, null); } try { return make(); } finally { for (const t of back.reverse()) for (const c of kids(t)) $.put(c, t[CONTENT], null); } };
 const html = (n, self) => whole(n, () => $.html(n, self));
 const kept = (n, key, make) => { let v = n[key]; if (!v) set(n, key, v = make()); return v; };
-const found = (root, sel, many) => { const r = $.find(root, String(sel), many); if (r === undefined) fail("SyntaxError", "'" + sel + "' is not a valid selector."); return r; };
+const found = (root, sel, many) => { if ($.marks) $.marks(sel); const r = $.find(root, String(sel), many); if (r === undefined) fail("SyntaxError", "'" + sel + "' is not a valid selector."); return r; };
 const isFragment = n => n.nodeType === 11;
 const place = (parent, n, before, quiet) => {
   const was = n.parentNode, there = n.isConnected; if (before === n) before = n.nextSibling;
@@ -325,7 +325,7 @@ gets(P("Element"), {
   getAttributeNS(ns, k) { return this.getAttribute(k); }, setAttributeNS(ns, k, v) { setAttr(this, k, v); }, removeAttributeNS(ns, k) { noAttr(this, k); }, hasAttributeNS(ns, k) { return this.hasAttribute(k); },
   getAttributeNode(k) { return this.hasAttribute(k) ? new Attr(this, low(k)) : null; }, setAttributeNode(a) { setAttr(this, a.name, a.value); a.ownerElement = this; return null; },
   get attributes() { const a = this.getAttributeNames().map(k => new Attr(this, k)); for (const x of a) if (!(x.name in a)) set(a, x.name, x); set(a, "getNamedItem", k => a.find(x => x.name === low(k)) || null); set(a, "item", i => a[i] || null); return a; },
-  matches(s) { const r = $.fits(this, String(s)); if (r === undefined) fail("SyntaxError", "'" + s + "' is not a valid selector."); return r; }, webkitMatchesSelector(s) { return this.matches(s); },
+  matches(s) { if ($.marks) $.marks(s); const r = $.fits(this, String(s)); if (r === undefined) fail("SyntaxError", "'" + s + "' is not a valid selector."); return r; }, webkitMatchesSelector(s) { return this.matches(s); },
   closest(s) { let n = this; while (n && n.nodeType === 1) { if (n.matches(s)) return n; n = n.parentNode; } return null; },
   getBoundingClientRect() { const [x, y, w, h] = boxOf(this); return new DOMRect(x, y - G.scrollY, w, h); }, getClientRects() { return $.box(this) ? [this.getBoundingClientRect()] : []; }, checkVisibility() { return !!$.box(this); },
   get clientWidth() { return isBody(this) ? G.innerWidth : Math.round(boxOf(this)[2] - border(this, "left") - border(this, "right")); }, get clientHeight() { return this === doc.documentElement ? G.innerHeight : Math.round(boxOf(this)[3] - border(this, "top") - border(this, "bottom")); },
@@ -456,6 +456,14 @@ const states = n => { // -> the flags, all false if it does not take part
     if (kind && t !== "range" && v !== "") { const x = kind.read(v), [lo, hi] = bounds(n), st = stepOf(n); s.rangeUnderflow = x < lo; s.rangeOverflow = x > hi; if (st) { const q = (x - baseOf(n)) / st; s.stepMismatch = Math.abs(q - Math.round(q)) > 1e-9; } } }
   s.valid = !STATES.some(k => k !== "valid" && s[k]); return s; };
 const shown = (n, x) => { const k = kindOf(n); if (typeOf(n) === "date") { const d = new Date(x); return (d.getUTCMonth() + 1) + "/" + d.getUTCDate() + "/" + d.getUTCFullYear(); } return typeOf(n) === "number" || typeOf(n) === "range" ? String(fit(x)) : k.write(x); };
+const marked = new Map(); let marking = 0;
+const remark = () => { marking = 0; if (!$.mark) return; const seen = new Set(), bad = new Set();
+  for (const n of found(doc, "input,select,textarea,button", true)) { const w = checks(n), i = w ? states(n).valid ? 0 : 1 : -1; seen.add(n); if (marked.get(n) !== i) { marked.set(n, i); $.mark(n, i); }
+    if (i === 1) for (let p = n.parentElement; p; p = p.parentElement) if (p.localName === "fieldset") bad.add(p); if (i === 1 && formOf(n)) bad.add(formOf(n)); }
+  for (const n of found(doc, "form,fieldset", true)) { const i = bad.has(n) ? 1 : 0; seen.add(n); if (marked.get(n) !== i) { marked.set(n, i); $.mark(n, i); } }
+  for (const n of marked.keys()) if (!seen.has(n)) marked.delete(n); };
+const touched = () => { if (!marking++) soon(remark); };
+$.marks = sel => { if (/valid/.test(sel)) remark(); };
 const message = n => { if (!checks(n)) return ""; const s = states(n), t = typeOf(n), v = n.value, k = kindOf(n);
   if (s.customError) return n[VAL + "e"];
   if (s.valueMissing) return t === "checkbox" ? "Please check this box if you want to proceed." : t === "radio" ? "Please select one of these options." : n.localName === "select" ? "Please select an item in the list." : t === "file" ? "Please select a file." : "Please fill out this field.";
@@ -474,7 +482,7 @@ class ValidityState { constructor() { throw new TypeError("Illegal constructor")
 for (const k of STATES) get(ValidityState.prototype, k, function () { return states(this["\x01n"])[k]; });
 const unfit = l => l.filter(n => n.willValidate && !n.validity.valid), warn = l => l.filter(n => fire(n, "invalid", "Event", { cancelable: true }));   // -> those whose invalid nobody prevented
 const report1 = l => { const b = unfit(l), t = warn(b); if (t.length) focus(t[0]); return !b.length; };
-const valid = { get validity() { const v = O.create(ValidityState.prototype); set(v, "\x01n", this); return v; }, get validationMessage() { return message(this); }, get willValidate() { return checks(this); }, setCustomValidity(s) { set(this, VAL + "e", String(s)); },
+const valid = { get validity() { const v = O.create(ValidityState.prototype); set(v, "\x01n", this); return v; }, get validationMessage() { return message(this); }, get willValidate() { return checks(this); }, setCustomValidity(s) { set(this, VAL + "e", String(s)); touched(); },
   checkValidity() { const b = unfit([this]); warn(b); return !b.length; }, reportValidity() { return report1([this]); },
   get form() { return formOf(this); }, get labels() { return fixed([...this.id ? found(doc, 'label[for="' + CSS.escape(this.id) + '"]', true) : [], ...this.closest("label") ? [this.closest("label")] : []]); } };
 for (const k of ["Input", "Select", "TextArea", "Button", "FieldSet"]) gets(P("HTML" + k + "Element"), valid);
@@ -486,7 +494,7 @@ const picks = { get selectionStart() { return selects(this) ? caret(this)[0] : n
   get selectionDirection() { return selects(this) ? "none" : null; }, setSelectionRange(a, b) { noPick(this); set(this, VAL + "s", a); set(this, VAL + "f", b); }, select() { if (selects(this)) this.setSelectionRange(0, this.value.length); },
   setRangeText(s, a = this.selectionStart, b = this.selectionEnd) { noPick(this); const v = this.value; this.value = v.slice(0, a) + s + v.slice(b); } };
 gets(P("HTMLInputElement"), picks); gets(P("HTMLTextAreaElement"), picks);
-const setValue = (n, s) => { set(n, VAL, s); n[VAL + "s"] = n[VAL + "f"] = undefined; $.show(n, s); };
+const setValue = (n, s) => { touched(); set(n, VAL, s); n[VAL + "s"] = n[VAL + "f"] = undefined; $.show(n, s); };
 const noNumber = n => { if (!kindOf(n)) fail("InvalidStateError", "This input element does not accept a number."); }, noDate = n => { if (!kindOf(n) || !words("date month week time").includes(typeOf(n))) fail("InvalidStateError", "This input element does not support Date values."); };
 gets(P("HTMLInputElement"), { get type() { const t = low($.attr(this, "type") || "text"); return TYPES.includes(t) ? t : "text"; }, set type(v) { setAttr(this, "type", v); },
   get value() { if (valueMode(this)) return clean(this, this[VAL] ?? $.attr(this, "value") ?? ""); return $.attr(this, "value") ?? (isBox(this) ? "on" : ""); },
@@ -514,7 +522,7 @@ gets(P("HTMLSelectElement"), { get type() { return this.multiple ? "select-multi
   get value() { const o = optionsOf(this)[this.selectedIndex]; return o ? o.value : ""; }, set value(v) { v = String(v); this.selectedIndex = optionsOf(this).findIndex(o => o.value === v); }, add(o, before = null) { put(this, o, typeof before === "number" ? optionsOf(this)[before] || null : before); }, item(i) { return optionsOf(this)[i] || null; }, [Symbol.iterator]() { return optionsOf(this)[Symbol.iterator](); } });
 gets(P("HTMLOptionElement"), { get text() { return words(this.textContent).join(" "); }, set text(s) { this.textContent = s; }, get value() { return $.attr(this, "value") ?? this.text; }, set value(v) { setAttr(this, "value", v); }, get label() { return $.attr(this, "label") ?? this.text; }, get index() { const s = selectOf(this); return s ? optionsOf(s).indexOf(this) : 0; }, get form() { return formOf(this); },
   get selected() { const s = selectOf(this); return s ? s.multiple ? this[CHECK] ?? this.defaultSelected : optionsOf(s)[s.selectedIndex] === this : !!this[CHECK]; }, set selected(v) { const s = selectOf(this); if (s && !s.multiple) s.selectedIndex = v ? this.index : 0; else set(this, CHECK, !!v); } });
-const check1 = (n, v) => { if (v && typeOf(n) === "radio" && n.name) for (const o of found(formOf(n) || n.getRootNode(), 'input[type=radio][name="' + CSS.escape(n.name) + '"]', true)) if (o !== n && o.checked) { set(o, CHECK, false); $.check(o, false); } set(n, CHECK, v); $.check(n, v); };
+const check1 = (n, v) => { if (v && typeOf(n) === "radio" && n.name) for (const o of found(formOf(n) || n.getRootNode(), 'input[type=radio][name="' + CSS.escape(n.name) + '"]', true)) if (o !== n && o.checked) { set(o, CHECK, false); $.check(o, false); } set(n, CHECK, v); $.check(n, v); touched(); };
 class HTMLFormControlsCollection extends HTMLCollection { namedItem(k) { const l = []; for (let i = 0; i < this.length; i++) if (this[i].id === k || this[i].getAttribute("name") === k) l.push(this[i]); return l.length > 1 ? O.setPrototypeOf(l, RadioNodeList.prototype) : l[0] || null; } }
 class RadioNodeList extends NodeList { get value() { const c = [...this].find(n => isBox(n) && typeOf(n) === "radio" && n.checked); return c ? c.value : ""; } set value(v) { const c = [...this].find(n => isBox(n) && typeOf(n) === "radio" && n.value === String(v)); if (c) c.checked = true; } }
 all({ HTMLFormControlsCollection, RadioNodeList });
@@ -522,7 +530,7 @@ gets(P("HTMLFormElement"), { get elements() { return kept(this, KIDS + "f", () =
   get method() { return oneOf($.attr(this, "method") || "", "get post dialog"); }, set method(v) { setAttr(this, "method", v); }, get enctype() { return oneOf($.attr(this, "enctype") || "", ENCODINGS); }, set enctype(v) { setAttr(this, "enctype", v); }, get encoding() { return this.enctype; }, set encoding(v) { setAttr(this, "enctype", v); },
   submit() { submitForm(this, null, true); }, requestSubmit(by = null) { if (by !== null && by !== undefined) { if (!isSubmit(by)) throw new TypeError("Failed to execute 'requestSubmit' on 'HTMLFormElement': The specified element is not a submit button."); if (formOf(by) !== this) fail("NotFoundError", "Failed to execute 'requestSubmit' on 'HTMLFormElement': The specified element is not owned by this form element."); } submitForm(this, by || null, false); },
   checkValidity() { const b = unfit(fields(this)); warn(b); return !b.length; }, reportValidity() { return report1(fields(this)); },
-  reset() { if (!fire(this, "reset", "Event", { bubbles: true, cancelable: true })) return; for (const n of fields(this)) { delete n[VAL + "u"]; if (isBox(n)) { delete n[CHECK]; $.check(n, n.checked); } else if (n.localName === "select") { for (const o of optionsOf(n)) delete o[CHECK]; $.show(n, optionsOf(n)[n.selectedIndex]?.text || ""); } else if (n[VAL] !== undefined) { delete n[VAL]; setValue(n, n.value); delete n[VAL]; } } },
+  reset() { if (!fire(this, "reset", "Event", { bubbles: true, cancelable: true })) return; touched(); for (const n of fields(this)) { delete n[VAL + "u"]; if (isBox(n)) { delete n[CHECK]; $.check(n, n.checked); } else if (n.localName === "select") { for (const o of optionsOf(n)) delete o[CHECK]; $.show(n, optionsOf(n)[n.selectedIndex]?.text || ""); } else if (n[VAL] !== undefined) { delete n[VAL]; setValue(n, n.value); delete n[VAL]; } } },
   [Symbol.iterator]() { return fields(this)[Symbol.iterator](); } });
 // --- what a form sends: its entries, then a body ---
 const building = new WeakSet(), sending = new WeakSet();
@@ -653,7 +661,7 @@ const step = () => $.step();                                             // dom.
 const next = () => { // runs one; each is a turn of its own, so that the page stays alive between them
   if (waiting.length) { const w = waiting[0]; if (w.src && !w.r) return; waiting.shift(); w.src ? outcome(w.n, w.r) : runScript(w.n, w.n.textContent); return step(); }
   if (state === "loading") { state = "interactive"; fire(doc, "readystatechange"); waiting.push(...deferred.splice(0)); return step(); }
-  if (!told2) { told2 = true; fire(doc, "DOMContentLoaded", "Event", { bubbles: true }); return step(); }
+  if (!told2) { told2 = true; touched(); fire(doc, "DOMContentLoaded", "Event", { bubbles: true }); return step(); }
   if (state === "interactive" && !pending && !pictures) { state = "complete"; fire(doc, "readystatechange"); fire(G, "load", "Event", {}, doc); fire(G, "pageshow", "PageTransitionEvent"); if (location.hash) $.aim(location.hash.slice(1)); } };
 let pictures = 0;                                                        // that a script asked for with new Image or src=
 const loadAttr = (n, name) => { if ((name === "width" || name === "height") && n.localName === "canvas") { for (const k in contexts) contexts[k](1, n); return; } if (name === "src" && n instanceof G.HTMLImageElement) { set(n, RAN, 1); const url = absolute($.attr(n, "src")); pictures++; ask("GET", url || "", "", "", 3); answers.set(asked, r => { pictures--; if (url !== absolute($.attr(n, "src"))) return step(); set(n, RAN, r.w ? { w: r.w, h: r.h } : 0); fire(n, r.w ? "load" : "error"); step(); }); } else if (name === "src" && fresh.has(n) && n.isConnected) runFresh(); };

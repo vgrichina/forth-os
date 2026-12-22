@@ -60,7 +60,7 @@ VARIABLE 'SIMPLE
       DUP 6 = IF DROP 6 S8, NTH 40 WEIGHT# +! ELSE ANY-OF 0= IF 0 EXIT THEN THEN PAST-CLOSE -1 EXIT THEN
   2DUP S" first-of-type2 last-of-type3 only-of-type4" MAPPED IF ROT ROT 2DROP  40 WEIGHT# +!
     DUP 4 = IF DROP 2 0 1 OF-TYPE 3 THEN 0 1 OF-TYPE -1 EXIT THEN
-  S" link1 any-link1 root2 first-child3 last-child4 only-child5 empty6 checked7 disabled8 enabled9 focusA focus-visibleA" MAPPED DUP IF SWAP 5 S8, S8, 40 WEIGHT# +! THEN ;
+  S" link1 any-link1 root2 first-child3 last-child4 only-child5 empty6 checked7 disabled8 enabled9 focusA focus-visibleA invalidB validC requiredD optionalE placeholder-shownF" MAPPED DUP IF SWAP 5 S8, S8, 40 WEIGHT# +! THEN ;
 : SIMPLE   ( -- f ) \ false if we do not know it
   SB> @ SBUF - 500 > IF 0 EXIT THEN  P@
   DUP 2E = IF DROP P+ A-NAME DUP IF SWAP DUP K-CLASS ! DUP NAMES 3 S8, S32, 40 WEIGHT# +! THEN EXIT THEN
@@ -268,11 +268,22 @@ VARIABLE BY-PLACE                  \ the deepest node for which it counted where
 : HAS-ATTR? ( n name u -- f ) ATTR-OF DUP IF NIP NIP THEN ;
 \ html.fth reads names that begin with = and change.fth leaves them out: they are what a program or a finger did to a field
 : CHECKED? ( n -- f ) DUP S" =c" ATTR-OF IF IF C@ 31 = ELSE DROP 0 THEN NIP ELSE S" checked" HAS-ATTR? THEN ;
+\ =i is 1 on what JS found invalid, 0 on what it found valid; none if it does not take part (see the forms of domjs.fth)
+: VALID?   ( n f -- f ) SWAP S" =i" ATTR-OF IF IF C@ 31 = ELSE DROP 0 THEN = ELSE DROP 0 THEN ;
+: FIELD?   ( n -- f ) TAG-OF IN{ input select textarea } ;
+: NEEDED?  ( n -- f ) \ :required; the other fields and buttons are :optional
+  DUP FIELD? 0= IF DROP 0 EXIT THEN  DUP S" required" HAS-ATTR? 0= IF DROP 0 EXIT THEN
+  S" type" ATTR-OF IF S" hidden1 range1 color1 image1 submit1 reset1 button1" MAPPED IF DROP 0 ELSE -1 THEN ELSE -1 THEN ;
+: SHOWN?   ( n -- f ) \ is its placeholder shown?
+  DUP FIELD? 0= IF DROP 0 EXIT THEN  DUP S" placeholder" HAS-ATTR? 0= IF DROP 0 EXIT THEN
+  DUP S" =v" ATTR-OF IF NIP NIP 0= EXIT THEN  S" value" ATTR-OF IF NIP 0= ELSE -1 THEN ;
 : PSEUDO?  ( rec depth code -- f )
   DUP 1 = IF 2DROP @ DUP TAG-OF IN{ a area } IF S" href" HAS-ATTR? ELSE DROP 0 THEN EXIT THEN
   DUP 2 = IF DROP NIP 1 = EXIT THEN  DUP 3 = IF 2DROP 18 + @ 1 = EXIT THEN  DUP 4 = IF DROP LAST? EXIT THEN
   DUP 5 = IF DROP OVER 18 + @ 1 = >R LAST? R> AND EXIT THEN  NIP SWAP @ SWAP
   DUP 6 = IF DROP DUP NEXT-OF 1- = EXIT THEN  DUP 7 = IF DROP CHECKED? EXIT THEN  DUP A = IF DROP S" =f" HAS-ATTR? EXIT THEN
+  DUP B = IF DROP -1 VALID? EXIT THEN  DUP C = IF DROP 0 VALID? EXIT THEN  DUP F = IF DROP SHOWN? EXIT THEN
+  DUP D = IF DROP NEEDED? EXIT THEN  DUP E = IF DROP DUP TAG-OF IN{ input select textarea button } SWAP NEEDED? 0= AND EXIT THEN
   >R S" disabled" HAS-ATTR? R> 9 = XOR ;
 : ATTR-FITS? ( sel n -- f ) OVER 1+ COUNT ATTR-OF IF ROT VALUE-FITS? ELSE DROP 0 THEN ;
 VARIABLE M-REC   VARIABLE M-DEPTH   VARIABLE ITS-KIND?
@@ -582,7 +593,7 @@ VARIABLE OLD-NODES   VARIABLE M>   VARIABLE OPENED   VARIABLE #OPENED   \ of C b
       DEPTH# @ 1 = IF .SIZE SW@ ROOT-SIZE ! THEN  SHARED @ IF DROP DUP MAKE-TOO ELSE OVER SWAP MAKE THEN
       DUP UNSEEN? .SHOW S@ 0= OR DEPTH# @ DEEPEST > OR IF NEXT-OF -1 DEPTH# +! ELSE 1+ THEN THEN REPEAT DROP ;
 : ALWAYS-NAMED ( -- ) \ ATTR, sees those, and :checked and the like
-  S" width height bgcolor align valign color size border cellpadding cellspacing nowrap type text clear leftmargin topmargin checked disabled =c =f "
+  S" width height bgcolor align valign color size border cellpadding cellspacing nowrap type text clear leftmargin topmargin checked disabled required placeholder =c =f =i "
   OVER + SWAP BEGIN 2DUP > WHILE DUP BEGIN COUNT 20 = UNTIL SWAP  OVER OVER - 1- LOW-HASH AS-ATTR NAMES REPEAT 2DROP ;
 : STYLES   ( -- )
   TREE-END LAID> !  WEB-END -4 AND ROOF !  OLD-TREE  TREE-END LAID> !  WEB-END -4 AND ROOF !  FIND-SHEETS

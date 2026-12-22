@@ -258,6 +258,10 @@ VARIABLE API-FN   0 API-FN !           \ kept: this page's module fetcher, (url,
   API-FN @ 0= IF 2DROP 2DROP UNDEF EXIT THEN
   >R >R >R >R  API-FN @ KEPT >JS JUNDEF 1 INT>V >JS R> R> >JS R> R> >JS 3 JS-CALL IF JS> ELSE JS> 2DROP UNDEF THEN ;
 VARIABLE API-WAS
+\ (node, 1 invalid | 0 valid | -1 neither): the =i that :invalid and :valid of rules.fth see
+S" ATTR-SET" MAYBE CONSTANT 'ATTR-SET   S" D-ATTR-" MAYBE CONSTANT 'ATTR-
+DOM-LIB LIB !
+: X-MARK  'ATTR- IF 0 N-ARG 1 I-ARG DUP 0< IF DROP S" =i" 'ATTR- EXECUTE ELSE IF S" 1" ELSE S" 0" THEN ROT S" =i" 'ATTR-SET EXECUTE DROP THEN TOUCHED THEN UNDEF ;   2 M: mark
 : API-BEGINS ( -- ) \ with a page that has scripts
   API-WAS @ EXECUTE  0 API-FN !  ['] API-FETCH 'JS-FETCH !  ['] API-RESOLVE 'JS-RESOLVE !
   API-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT 0= IF COMPLAINED EXIT THEN
