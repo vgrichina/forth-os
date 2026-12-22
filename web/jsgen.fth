@@ -33,7 +33,7 @@ VARIABLE NESTING                   \ in how many try bodies we are
 : STATE?, ( entry -- ) \ is G-STATE one of these?
   ~ G-STATE ~ @ DUP @ OVER 8 + @ = IF @ ~N ~ = ELSE DUP @ ~N 8 + @ 1+ ~N ~ WITHIN THEN ;
 : TABLE,  ( off -- ) \ behind the end of the word: from here to the right place. A try body is entered again before it jumps itself
-  CORO? 0= IF DROP EXIT THEN  LANDS  NESTING @ 0= IF ~ DROP THEN
+  CORO? 0= IF DROP EXIT THEN  LANDS  NESTING @ 0= IF ~ DROP ~ JIN THEN
   STATES @ @ BEGIN DUP WHILE EACH DUP STATE?, UNLESS SWAP 4 + @ JUMP LANDS NEXT-ONE REPEAT DROP
   ~ JLOST NESTING @ IF 1 ~N THEN ;
 : INNER   ( node xt -- xt' states ) \ a word in the middle of another one: xt makes its cells. Ours move behind it
@@ -247,7 +247,7 @@ CREATE CMP-WORDS ' J< , ' J> , ' J<= , ' J>= , ' J=== , ' J== , ' J=== , ' J== ,
 : G-DELETE
   .A  DUP @ N-GET = IF DUP .A EXPR .B S>V CONST,V ~ JDELETE EXIT THEN
   DUP @ N-AT = IF DUP .A EXPR .B EXPR ~ JDELETE EXIT THEN
-  DUP @ N-ID = IF IN-STRICT? IF S" Delete of an unqualified identifier in strict mode." SYNTAX THEN DROP 0 ELSE EFFECT -1 THEN ~N ~ JBOOL ;   N-DELETE GEN
+  DUP UNQUALIFIED? IF DROP 0 ELSE EFFECT -1 THEN ~N ~ JBOOL ;   N-DELETE GEN
 : TEST,   ( kind -- off ) \ of && || ??: the value stays and that is all, or we go on without it
   DUP N-AND = IF DROP ~ JDUP ~ JTRUTH ELSE N-OR = IF ~ JDUP ~ JTRUTH ~ 0= ELSE ~ JNULLISH? THEN THEN UNLESS ~ JDROP DROPPED ;
 : G-LOGIC DUP .A EXPR DUP @ TEST, SWAP .B EXPR LANDS ;   N-AND GEN   : G-OR G-LOGIC ; N-OR GEN   : G-?? G-LOGIC ; N-NULLISH GEN

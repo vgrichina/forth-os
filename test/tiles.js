@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // What tiles.fth needs of layout.fth, paint.fth and view.fth. Pixel x y of the page: y * 800 + x, and the zoom on top
 const PAGE = `HEX NATIVE-ON
 VARIABLE ZOOM 3 ZOOM !  VARIABLE VIEW-X 0 VIEW-X !  VARIABLE VIEW-Y 0 VIEW-Y !  VARIABLE SCALE 10000 SCALE !
-VARIABLE MORE  VARIABLE PAGE# 0 PAGE# !  VARIABLE BAR# 0 BAR# !  VARIABLE LONG 4E20 LONG !  VARIABLE WIDE 438 WIDE !  VARIABLE SALT 0 SALT !
+VARIABLE MORE  VARIABLE PAGE# 0 PAGE# !  VARIABLE DOC# 0 DOC# !  VARIABLE BAR# 0 BAR# !  VARIABLE LONG 4E20 LONG !  VARIABLE WIDE 438 WIDE !  VARIABLE SALT 0 SALT !
 : PAGE-H LONG @ ;  : PAGE-W WIDE @ ;  VARIABLE BAR-HIGH 0 BAR-HIGH !  : BAR-H BAR-HIGH @ ;
 VARIABLE PX  VARIABLE PLINE  VARIABLE PW  VARIABLE ASKED 0 ASKED !
 : PAINT-TO ( a line w h x y -- ) 1 ASKED +!  SWAP PX ! 800 * PX @ + ZOOM @ 1C LSHIFT + SALT @ + PX !  >R PW ! PLINE ! R>
@@ -110,8 +110,11 @@ VARIABLE SEED 1 SEED !  : RANDOM ( n -- m ) SEED @ 41C64E6D * 3039 + DUP SEED ! 
   0 OFF ! 10000 SCALE ! 3 ZOOM ! 438 WIDE ! 4E20 LONG ! 400 GO GOOD? S" back to the first zoom" SAY CR
   \\ news
   1000000 SALT ! 400 780 REPAINT SHOW-TILES  CHECK HOLES @ 0= WRONG @ 0= 0= AND S" a strip changes: no holes" SAY SETTLE GOOD? S" then all new" SAY CR
-  2000000 SALT ! 1 PAGE# +! SHOW-TILES CHECK HOLES @ 0= 0= S" another page: the old one is gone" SAY SETTLE GOOD? S" the new one is there" SAY CR
-  12C LONG ! 1 PAGE# +! ASKED @ 0 GO GOOD? S" a short page" SAY ASKED @ SWAP - DUP 18 = S" only what is seen" SAY .N CR
+  \\ laid out anew, as when a script ticks a box: before, all tiles went at once and the glass blinked for some pictures
+  1800000 SALT ! 1 PAGE# +! ASKED @ SHOW-TILES ASKED @ SWAP - CHECK HOLES @ 0= WRONG @ 0= AND OVER 18 = AND S" the same page laid out anew: the old tiles stay until all on the glass are new in one picture" SAY .N ." tiles" CR
+  SETTLE GOOD? S" then the rest" SAY CR
+  2000000 SALT ! 1 DOC# +! 1 PAGE# +! SHOW-TILES CHECK HOLES @ 0= 0= S" another page: the old one is gone" SAY SETTLE GOOD? S" the new one is there" SAY CR
+  12C LONG ! 1 DOC# +! 1 PAGE# +! ASKED @ 0 GO GOOD? S" a short page" SAY ASKED @ SWAP - DUP 18 = S" only what is seen" SAY .N CR
   1 STEP ! 80 BAR-HIGH ! 1 PAGE# +! 4E20 LONG ! GPU-OPEN DROP POOL 777 GO GOOD? S" above the bar" SAY
     0 80 FOR SHOWN-AT 780 R@ - 10E0 * + 438 FOR DUP @ R@ - IF SWAP 1+ SWAP THEN 4 + NEXT DROP NEXT 0= S" the bar" SAY
     1 BAR# +! SHOW-TILES SHOWN-AT 780 1- 10E0 * + @ 1000438 = S" another bar" SAY

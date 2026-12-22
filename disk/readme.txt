@@ -8,7 +8,8 @@ forth-os commander
   Ctrl-O    hide the panels: a Forth REPL, with all earlier output
             (F10 does the same; Ctrl-O brings the panels back)
 
-Ctrl-C stops any running program and returns to the prompt.
+Ctrl-C stops any running program and returns to the prompt. guide.fth shows
+how the system works, in nine chapters, each with a demo.
 
 Type any Forth at the prompt below the panels, or in the REPL:
 

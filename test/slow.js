@@ -3,9 +3,13 @@
 // instructions after another and counts 2 ns for each, so all times here are of that clock, not the Mac's.
 // Looks for the longest time without a PET of the watchdog, which bites after 8 s, and whether short taps count.
 // slow.js [image [program...]]   image.bin and image.rd, instead of build/nc-fake
+// SLOW_WALL_MS overrides the wall time after a program starts (ray: 15 min, others: 50 min).
+// No PET progress for 2 min ends the wait too.
 const cp = require('child_process'), spawn = cp.spawn; process.env.TCG = 1;
 cp.spawn = (c, a, o) => spawn(c, ['-smp', '4', '-icount', 'shift=1,sleep=on', ...a], { ...o, timeout: 10800000 });
 const image = process.argv[2] || 'build/nc-fake', only = process.argv.slice(3);
+const WALL_LIMIT = process.env.SLOW_WALL_MS === undefined ? undefined : Number(process.env.SLOW_WALL_MS), STALL_LIMIT = 120000;
+if (WALL_LIMIT !== undefined && (!Number.isFinite(WALL_LIMIT) || WALL_LIMIT <= 0)) throw Error('SLOW_WALL_MS must be a positive finite number');
 const { phone, computer, sleep, until } = require('./phone.js');
 const FIRE = [1200, 500], STICK = [300, 400], MIDDLE = [900, 540], ESC = [1850, 100], LIMIT = 2000;
 // a tap: where, for how many ms, how many ms after the one before; the last one leaves
@@ -27,7 +31,7 @@ const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'slow', what); f
   try {
     await until(() => c.running(), 60000); await c.event(0x101); await c.event(0x201);
     await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
-    if (!check(await until(panels, 150000), 'the commander starts')) return; await sleep(1500);
+    if (!check(await until(panels, 150000), 'the commander starts')) { process.exitCode = failed; return; } await sleep(1500);
     await does("HEX 401 1FE000 ! 600000 1FE004 ! DSB 8000000 PHYS ' GICD 4 + ! 8010000 PHYS ' GICC 4 + ! 1B ' VTIMER 4 + ! INTERRUPTS");
     // the touch chip answers in 3 ms, with a finger as PLAN says: 3 times when, how long, x, y
     await does('CREATE PLAN 30 ALLOT VARIABLE SEEN# VARIABLE T0 PLAN 30 ERASE : GO TICKS T0 ! 0 SEEN# ! 3 FOR T0 @ R@ 1- 10 * PLAN + +! NEXT ;');
@@ -53,12 +57,23 @@ const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'slow', what); f
       await say(`GO TYPE-IN INCLUDE ${file}.fth`);
       if (!check(await until(() => !panels() && !key(), 300000), file + ' starts')) break; const last = taps[taps.length - 1];
       // a program that computes answers late; more than 3 s after the last tap is too late
-      await until(async () => { await sleep(100); alone = (/1 : (\d+) ms/.exec(screen()) || [, alone])[1]; return key() || now() > end + 3000; }, 3000000); const left = key() || panels(), reached = Math.round(now());
+      const started = Date.now(); let nextReport = started + 15000, lastProgress = started, previous = now(), stalled = false;
+      await until(async () => {
+        await sleep(100); alone = (/1 : (\d+) ms/.exec(screen()) || [, alone])[1];
+        const wall = Date.now(), reached = now();
+        if (reached > previous) { previous = reached; lastProgress = wall; }
+        if (wall >= nextReport) {
+          console.log(`     ${file}: ${Math.round(reached)} of ${end + 3000} ms in ${Math.round((wall - started) / 1000)} real s, seen ${p.get(cell['SEEN#'])} times`);
+          nextReport = wall + 15000;
+        }
+        stalled = wall - lastProgress >= STALL_LIMIT;
+        return key() || panels() || reached > end + 3000 || stalled;
+      }, WALL_LIMIT ?? (file === 'new/ray' ? 900000 : 3000000)); const left = key() || panels(), reached = Math.round(now());
       if (left && reached < end) { check(false, `${file}: left after ${reached} ms, before the tap`); console.log(screen()); }
       const big = Math.round(p.get(cell.BIG) / hz * 1000), seen = p.get(cell['SEEN#']);
       if (file === 'new/cores') console.log('     new/cores by one core:', alone, 'ms; 2000 on the phone');
       // a busy Mac may not get as far as the tap: that says nothing about the program
-      if (!left && reached < end + 3000) { check(false, `${file}: NOT TESTED, only ${reached} of ${end + 3000} ms done`); break; }
+      if (!left && reached < end + 3000) { check(false, `${file}: NOT TESTED, only ${reached} of ${end + 3000} ms done in ${Math.round((Date.now() - started) / 1000)} real s (${stalled ? 'no PET progress for 120 s' : 'wall time limit'})`); break; }
       else if (seen === 0) { check(false, `${file}: the finger was never looked at, in ${reached} ms`); console.log(screen()); }
       else check(left, `${file}: a tap of ${last[1]} ms at ${last[0]} leaves it, after ${end} ms; seen ${seen} times; left at ${reached} ms; longest without a look ${Math.round(p.get(cell.GAP) / hz * 1000)} ms, at ${Math.round(p.get(cell.GAPAT) / hz * 1000)}`);
       check(big < LIMIT, `${file}: at most ${big} ms between two PETs`);
