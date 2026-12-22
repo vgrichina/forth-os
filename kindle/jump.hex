@@ -1,0 +1,54 @@
+F10C01C0 # cpsid aif
+F57FF04F # dsb sy
+EE114F10 # mrc p15,0,r4,c1,c0,0
+E3C44004 # bic r4,r4,#4
+EE014F10 # mcr p15,0,r4,c1,c0,0
+F57FF06F # isb
+EE303F30 # mrc p15,1,r3,c0,c0,1
+E7E23C53 # ubfx r3,r3,#24,#3
+E1A03083 # lsl r3,r3,#1
+E3A04000 # mov r4,#0
+E1540003 # 1: cmp r4,r3
+2A000018 # bhs 5f
+EE305F30 # mrc p15,1,r5,c0,c0,1
+E08460A4 # add r6,r4,r4,lsr #1
+E1A05635 # lsr r5,r5,r6
+E2055007 # and r5,r5,#7
+E3550002 # cmp r5,#2
+3A000010 # blo 4f
+EE404F10 # mcr p15,2,r4,c0,c0,0
+F57FF06F # isb
+EE305F10 # mrc p15,1,r5,c0,c0,0
+E2056007 # and r6,r5,#7
+E2866004 # add r6,r6,#4
+E7E971D5 # ubfx r7,r5,#3,#10
+E16F8F17 # clz r8,r7
+E7EE96D5 # ubfx r9,r5,#13,#15
+E1A0A007 # 2: mov r10,r7
+E184C619 # 3: orr r12,r4,r9,lsl r6
+E18CC81A # orr r12,r12,r10,lsl r8
+EE07CF5E # mcr p15,0,r12,c7,c14,2
+E25AA001 # subs r10,r10,#1
+5AFFFFFA # bpl 3b
+E2599001 # subs r9,r9,#1
+5AFFFFF7 # bpl 2b
+F57FF04F # dsb sy
+E2844002 # 4: add r4,r4,#2
+EAFFFFE4 # b 1b
+E3A03000 # 5: mov r3,#0
+EE403F10 # mcr p15,2,r3,c0,c0,0
+EE114F10 # mrc p15,0,r4,c1,c0,0
+E3C44A01 # bic r4,r4,#4096
+F57FF04F # dsb sy
+EE014F10 # mcr p15,0,r4,c1,c0,0
+F57FF06F # isb
+EE073F15 # mcr p15,0,r3,c7,c5,0
+EE073FD5 # mcr p15,0,r3,c7,c5,6
+F57FF04F # dsb sy
+F57FF06F # isb
+EE020F10 # mcr p15,0,r0,c2,c0,0
+F57FF06F # isb
+EE083F17 # mcr p15,0,r3,c8,c7,0
+F57FF04F # dsb sy
+F57FF06F # isb
+E12FFF11 # bx r1
