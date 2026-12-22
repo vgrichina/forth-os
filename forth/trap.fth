@@ -57,7 +57,7 @@ CODE OOPS B0FFF7B4 D5385200 D5386001 91442A82 29000440 D5384023 29015443 2902605
   GICC ORIGIN + ['] TIMER 30 + !  HZ 12 / ['] TIMER 34 + !
   ['] DETOUR 4 + ORIGIN + ['] TIMER 38 + !
   ['] OOPS HANDLE-ALL  ['] TIMER 5 HANDLE     \ interrupt, on the stack in use
-  ['] TIMER HERE SYNC  HANDLERS
+  ['] DETOUR DUP 18 + SYNC  HANDLERS        \ HERE may be beyond unmapped pages once the dictionary has moved
   20 FOR -1 GICD 17C + R@ 4 * + ! NEXT      \ off with all the loader used
   0 GICD 400 + VTIMER -4 AND + !  1 VTIMER LSHIFT GICD 100 + !
   1 GICD !  FF GICC 4 + !  1 GICC !
