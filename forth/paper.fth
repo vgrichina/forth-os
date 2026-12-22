@@ -22,8 +22,12 @@ CREATE EIPS-NAME S" /usr/sbin/eips" S, 0 C,
 CREATE FULL-ARG S" -f" S, 0 C,
 CREATE ARGS EIPS-NAME PTR , 0 , FULL-ARG PTR 2 + , 0 ,
 VARIABLE STATUS
+\ Write the page back through the driver before eips: on the Paperwhite 5 a
+\ dd write of fb0 shows after eips -f, pixels left only in our mapping did not.
+: FB-SYNC FB @ IF FB-FD @ FB @ PTR STRIDE @ 670 * DUP >R 0 0 0 B5 SYSCALL
+  R> = 0= IF S" fb write" ERROR THEN THEN ;
 : EIPS    \ eips has no region argument
-  UPDATE 10 + @ 2 = IF FULL-ARG PTR DUP 2 + ELSE FULL-ARG PTR 2 + 0 THEN
+  FB-SYNC UPDATE 10 + @ 2 = IF FULL-ARG PTR DUP 2 + ELSE FULL-ARG PTR 2 + 0 THEN
   ARGS 8 + ! ARGS 4 + !
   0 0 0 2 SYS3 DUP 0< IF DROP S" fork" ERROR THEN
   DUP 0= IF EIPS-NAME PTR ARGS PTR 0 B SYS3 DROP 1 0 0 1 SYS3 DROP THEN
