@@ -96,7 +96,7 @@ VARIABLE WD   VARIABLE WANT   VARIABLE WANT#   VARIABLE HIT
   WD @ WANT @ WANT# @ NOTE-READ ;      \ source.fth notes where words come from
 : EVAL    ( a u -- ) \ evaluate text that may itself be in BUF
   BUF >R DUP BUF> +!  ['] EVALUATE CATCH  R> BUF> ! THROW ;
-: INCLUDED ( a u -- ) RESOLVE FETCH EVAL ;
+: INCLUDED ( a u -- ) ALIVE RESOLVE FETCH EVAL ;     \ ALIVE: a watchdog sees that loading goes on
 : INCLUDE  PARSE-NAME INCLUDED ;
 
 \ --- a system saved by sys/save.fth: an image like this one, up to HERE ---

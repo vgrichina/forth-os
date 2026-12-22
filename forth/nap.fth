@@ -22,7 +22,7 @@ VARIABLE RESTED
   RESTED @ ?DUP IF GPU-TICKING ! DSB  64 FOR GPU-TICKING @ 0< IF 1 MS THEN NEXT THEN ;
 
 : HELD-NOW   ( -- bits ) 810 PMIC@ 0 MAX 3 AND  C208 PMIC@ 1 AND 0= 4 AND OR ;
-: DOZE      WFI PET POLL ;
+: DOZE      WFI PET! POLL ;
 : LET-GO    BEGIN HELD-NOW WHILE DOZE REPEAT ;
 : NAP       ( -- )
   ASKING @  1 ASKING !               \ TICK leaves the buttons to us: power would reset

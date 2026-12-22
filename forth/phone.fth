@@ -26,11 +26,14 @@ NOTE
 \ let go of PS_HOLD, FC4AB000
 \ movz w0,#B000; movk w0,#FC4A,lsl #16; str wzr,[x0]; dsb sy; b .
 CODE DIE 52960000 72BF8940 B900001F D5033F9F 14000000 ;
-: BYE     DIE ;
+VARIABLE 'LAST-WORDS               \ before BYE lets go: watchdog.fth notes why
+: BYE     'LAST-WORDS @ ?DUP IF 0 'LAST-WORDS ! EXECUTE THEN DIE ;
 ' DIE DUP 'ERR !  HANDLE-ALL HANDLERS     \ until there is a console
 
 \ --- time: the counter runs at 19.2 MHz ---
-: PET     1 F9017004 PHYS ! ;      \ the watchdog, in case it is running
+VARIABLE PETTED                    \ TICKS at the last PET, for watchdog.fth's note
+: PET!    1 F9017004 PHYS !  TICKS PETTED ! ;      \ the watchdog, in case it is running
+: PET     PET! ;                     \ watchdog.fth makes this one tell progress from TICK
 : SECONDS 124F800 * ;
 VARIABLE BORN    TICKS BORN !
 

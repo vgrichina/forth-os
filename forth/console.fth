@@ -28,7 +28,9 @@ VARIABLE CTRL
 
 \ --- more programs than one, see tasks.fth ---
 VARIABLE 'PAUSE             \ whoever waits, or computes for long, says PAUSE: then the others have a turn
-: PAUSE   'PAUSE @ ?DUP IF EXECUTE THEN ;
+VARIABLE 'ALIVE             \ what says to a watchdog that the system makes progress: PAUSE, each file INCLUDEd, each word made
+: ALIVE   'ALIVE @ ?DUP IF EXECUTE THEN ;
+: PAUSE   ALIVE  'PAUSE @ ?DUP IF EXECUTE THEN ;
 VARIABLE TASK#              \ who runs; 0: the main program, whose are the keys
 VARIABLE HASTE              \ who runs is to come to an end: nothing is worth waiting for any more
 
@@ -41,6 +43,7 @@ VARIABLE IN>   VARIABLE OUT>
 VARIABLE STALE              \ ticks since the program last asked for input
 VARIABLE ASKING             \ somebody is moving input: another TICK must not
 VARIABLE CTL                \ Ctrl is down, as of the last event read
+VARIABLE 'TOCK              \ more for each TICK, as watchdog.fth's note before a bite
 : BREAK
   IN> @ OUT> !  0 SHIFT ! 0 CTRL !  0 ASKING !
   HANDLER @ IF HOLD @ TASK# @ OR IF 1 LATE ! ELSE 0 LATE ! ." ^C" FAIL THEN THEN ;
@@ -62,7 +65,8 @@ VARIABLE CTL                \ Ctrl is down, as of the last event read
     REPEAT  0 ASKING !
   THEN
   LATE @ IF TASK# @ IF HOLD @ ASKING @ OR 0= HANDLER @ AND IF     \ Ctrl-C is for the main program
-    1 LATE +!  LATE @ A > IF 1 LATE ! ." ^C" FAIL THEN THEN THEN THEN ;    \ which has had no turn for half a second
+    1 LATE +!  LATE @ A > IF 1 LATE ! ." ^C" FAIL THEN THEN THEN THEN    \ which has had no turn for half a second
+  'TOCK @ ?DUP IF EXECUTE THEN ;
 
 : INKEY   ( -- c | 0 )
   EVENT DUP 100 AND IF FF AND ELSE DUP IF SCAN THEN THEN ;

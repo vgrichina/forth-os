@@ -86,7 +86,7 @@ function computer(p) {
   };
   // Finish the transfer waiting at an endpoint; data is what the computer sends
   const finish = async (ep, kind, data) => {
-    if (!await until(() => pending[ep])) throw Error(`no transfer at endpoint ${ep}, kind ${kind}`);
+    if (!await until(() => pending[ep], 120000)) throw Error(`no transfer at endpoint ${ep}, kind ${kind}`);
     const trb = pending[ep], [at, , size, control] = [0, 4, 8, 12].map(i => p.get(trb + i));
     delete pending[ep];
     if ((control >> 4 & 63) !== kind || !(control & 1)) throw Error(`endpoint ${ep}: ${control.toString(16)}, not kind ${kind}`);
