@@ -20,7 +20,8 @@ say(': T ( i -- a u ) 8 * AT.. + DUP @ AT.. + SWAP 4 + @ ;  : FILE# T ;  : RESOL
 say(`VARIABLE X ${hex(STUB)} T EVALUATE HEX ${hex(URL)} T EVALUATE HEX ${hex(JSIN)} T EVALUATE`, '');
 say(`${hex(NETSTUB)} T EVALUATE ${hex(OWNNET)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
 say(`: TEXT1> ( box -- ) X ! ${ENGINE.slice(0, 12).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
-say(`: TEXT> ( box -- ) TEXT1> ${ENGINE.slice(12).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' TEXT> 'ENGINE-TEXT !`, '');
+say(`: TEXT2> ( box -- ) TEXT1> ${ENGINE.slice(12, 24).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');   // a line has room for a dozen
+say(`: TEXT> ( box -- ) TEXT2> ${ENGINE.slice(24).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' TEXT> 'ENGINE-TEXT !`, '');
 say(`: WEB1> ( box -- ) DUP X ! NO-DISK ${hex(URL)} T X @ GIVE ${hex(HTML)} T X @ GIVE ${INWEB.slice(0, 6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
 say(`: WEB> ( box -- ) WEB1> ${INWEB.slice(6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' WEB> 'PAGE-TEXT !`, '');
 say(`: DOM> ( box -- ) X ! ${DOM.map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' DOM> 'DOM-TEXT !`, '');
