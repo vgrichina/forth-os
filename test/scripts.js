@@ -14,7 +14,7 @@ const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#
     // the middle of an element, in pixels of the glass
     const where = async s => { const m = (await ask(`(e => { const r = e.getBoundingClientRect(); return Math.round((r.left + r.width / 2) * 3) + ' ' + Math.round((r.top + r.height / 2) * 3) })(${s})`)).match(/(-?\d+) (-?\d+)/); return m ? [+m[1], +m[2]] : [0, 0]; };
     const press = async s => tap(...await where(s));
-    const asleep = await word('AWAKE @ U.'), start = await word('JS-ROOM @ U.'); say(asleep === '0' && parseInt(start, 16) > 0x2000000, 'scripts: none run in the start page; room for them:', start);
+    const asleep = await word('AWAKE @ U.'), start = await word('JS-ROOM @ U.'); say(asleep === '0' && parseInt(start, 16) >= 0x2000000, 'scripts: none run in the start page; room for them:', start);
     // the link in the start page, found as a finger finds it
     const link = async name => { await line(`: SEEK2 0 BEGIN DUP PAGE-H < WHILE 0 BEGIN DUP 400 < WHILE 2DUP SWAP LINK-AT-XY ?DUP IF NODE-URL S" ${name}" HOLDS? IF . . 7777 . -1 EXIT THEN THEN 20 + REPEAT DROP 10 + REPEAT DROP 0 ;`);
       const m = (await line('SEEK2 DROP')).match(/([0-9A-F]+) ([0-9A-F]+) 7777/); if (!m) return false; const x = parseInt(m[1], 16), y = parseInt(m[2], 16); await line(`${Math.max(0, y - 600).toString(16)} VIEW-Y ! KEEP-IN`); await still(); await tap(x + 4, y + 4 - parseInt(await word('VIEW-Y @ U.'), 16)); return true; };

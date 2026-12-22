@@ -395,7 +395,7 @@ async function beside(cpus) {
 : HASHES ( h a u -- h' ) FOR COUNT ROT SWAP HASH SWAP NEXT DROP ;
 : REC-SUM ( h a -- h' ) >R  R@ 6 FOR DUP @ ROT SWAP HASH SWAP 4 + NEXT DROP
   R@ C@ 2 = IF R@ 18 + @ R@ 1C + @ 2* HASHES ELSE  R@ C@ 5 7 WITHIN 0= IF
-    R@ 18 + @ DUP 0< R@ C@ 3 = AND IF 7FFFFFFF AND LONG DUP @ 2 = IF DUP 4 + @ SWAP 8 + @ HASHES ELSE DROP THEN ELSE HASH THEN  R@ 1C + @ HASH THEN THEN R> DROP ;
+    R@ 18 + @ HASH  R@ 1C + @ HASH THEN THEN R> DROP ;
 : LIST-SUM ( h y n -- h' ) PAINT-LIST FOR DUP >R REC-SUM R> 20 + NEXT DROP ;
 : SUM ( -- h ) 0 PAGE-H HASH PAGE-W HASH  LISTS @ NODES @ - HASH  #CHUNKS @ HASH  #NODES @ HASH  0 1000 LIST-SUM  PAGE-H 2 / 800 LIST-SUM  PAGE-H 400 - 800 LIST-SUM
   8 FOR R@ 9 * R@ 13 * LINK-AT-XY HASH NEXT  #NODES @ 3 / NODE-Y HASH  #NODES @ 1 > IF 1 TEXT-OF HASHES #NODES @ 1- TEXT-OF HASHES THEN
@@ -426,14 +426,14 @@ VARIABLE NEW-SUM
   STOPPED ['] AGAIN BY-TURNS IF TWIN @ 2 = 0= IF OVER-WITH LAY ELSE NO-TWIN THEN THEN OVER-WITH 0 NEW-SUM @ 54 SAME
   -1 STOP-AT !  THE-PAGE @ @ IF BACK SUM IT DUP ['] BACK-BESIDE BY-TURNS OVER-WITH SWAP 42 SAME DROP THEN ;
 VARIABLE DEEP
-: ALL    0 PAGE# ! 168 AS-WIDE ! IT  0 BEGIN DUP ${names.length.toString(16)} < WHILE DUP >R SP@ DEEP ! R@ TRY SP@ DEEP @ = 0= IF ." DEPTH " R@ . CR THEN R> 1+ REPEAT DROP ." DONE " #BAD @ . LOOKS @ . STOPS @ . ALONES @ . CR ;
+: ALL    0 PAGE# ! 168 AS-WIDE ! IT  0 BEGIN DUP ${(names.length + 1).toString(16)} < WHILE DUP >R SP@ DEEP ! R@ TRY SP@ DEEP @ = 0= IF ." DEPTH " R@ . CR THEN R> 1+ REPEAT DROP ." DONE " #BAD @ . LOOKS @ . STOPS @ . ALONES @ . CR ;
 ALL BYE`;
   fs.writeFileSync(DIR + '/zip.fth', 'HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\n');
   fs.writeFileSync(DIR + '/nodisk.fth', 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\n');
   await Promise.all(cpus.map(async cpu => { const t = Date.now();
     const s = await run(cpu, 'beside', [DIR + '/nodisk.fth', DIR + '/zip.fth', ...'url html text letters css rules classes layout grid places get paint'.split(' ').map(f => `web/${f}.fth`)], text, packed(latin), +process.env.LIMIT || 900000);
     const [, wrong, looks, stops, alones] = /DONE (\S+) (\S+) (\S+) (\S+)/.exec(s)?.map(x => parseInt(x, 16)) || [];
-    if (wrong !== 0 || /DEPTH/.test(s)) { bad++; console.log(`${cpu}: FAIL ${s.slice(-600)}`, (s.match(/WRONG \S+ \S+/g) || []).slice(0, 12).map(w => w + ' ' + names[parseInt(w.split(' ')[2], 16)]).join('; ')); }
+    if (wrong !== 0 || /DEPTH/.test(s)) { bad++; console.log(`${cpu}: FAIL ${s.slice(-600)}`, (s.match(/WRONG \S+ \S+/g) || []).slice(0, 12).map(w => w + ' ' + (names[parseInt(w.split(' ')[2], 16) - 1] || 'the sheet')).join('; ')); }
     else console.log(`${cpu}: ${names.length} pages beside another in ${((Date.now() - t) / 1000).toFixed(1)} s, the old one looked at ${looks} times, stopped ${stops}, no room for both ${alones}`); }));
 }
 async function pages(cpus) {

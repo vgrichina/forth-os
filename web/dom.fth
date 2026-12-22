@@ -254,8 +254,17 @@ VARIABLE OLD-PAUSE                    \ PAUSE of the others
   OLD-PAUSE @ ?DUP IF EXECUTE THEN  IN-TURN @ IF EXIT THEN
   DUE? IF 1 IN-TURN !  ['] VIEW-TURN CATCH  0 IN-TURN !  THROW THEN
   WISH @ DUP 0= 0= SWAP 'RESIZE @ = 0= AND LEAVING @ OR IF JS-STOP THEN ;
+\ While the engine makes a word, the dictionary is its room for code. If it pauses then, the others (the viewer, the prompt)
+\ get the dictionary as it was, and the engine gets its own back after
+VARIABLE O-DP   VARIABLE O-LATEST   VARIABLE O-LO   VARIABLE O-SPAN
+: OUTSIDE  ( -- ) DP @ O-DP !  LATEST @ O-LATEST !  DP-LO @ O-LO !  DP-SPAN @ O-SPAN ! ;
+: MAKING?  ( -- f ) HERE CODE0 @ CODE-END @ WITHIN ;
+: BREATH   ( -- )
+  MAKING? 0= IF PAUSE OUTSIDE EXIT THEN
+  DP @ LATEST @ DP-LO @ DP-SPAN @  O-DP @ DP !  O-LATEST @ LATEST !  O-LO @ DP-LO !  O-SPAN @ DP-SPAN !
+  PAUSE  OUTSIDE  DP-SPAN ! DP-LO ! LATEST ! DP !  NATIVE-ON ;
 : WITH-SCRIPT ( .. xt -- .. )
-  SPENT @ JS-LIMIT  'PAUSE @ OLD-PAUSE !  ['] SCRIPTS-TURN 'PAUSE !  -1 BUSY !  CATCH  0 BUSY !  OLD-PAUSE @ 'PAUSE !  THROW ;
+  OUTSIDE  SPENT @ JS-LIMIT  'PAUSE @ OLD-PAUSE !  ['] SCRIPTS-TURN 'PAUSE !  -1 BUSY !  CATCH  0 BUSY !  OLD-PAUSE @ 'PAUSE !  THROW ;
 : COMPLAINED ( -- ) \ what was thrown is on the JS stack
   JS> ERROR>S S" Uncaught " A>S SWAP CONCAT S>TEXT TO-LOG ;
 : PAGE[    ( what -- ) PAGE-FN @ KEPT >JS JUNDEF INT>V >JS ;               \ then its arguments, then
@@ -340,8 +349,8 @@ VARIABLE 'DRAWN     ' NO-DRAWER 'DRAWN !                       \ ( -- ) after th
 : SLEEPS   ( -- ) \ all that the scripts had is over
   AWAKE @ 0= IF EXIT THEN  0 AWAKE !  REQ @ 2 = LOADER# @ AND IF NO-LOADER THEN  RESET-ALL KEYS-OFF  JS-CLOSE D-OFF ;
 : WAKES    ( -- )
-  RESET-ALL  0 LOG# !  D-ON 0= IF S" no room for its scripts" TO-LOG EXIT THEN
-  JS-AT @ JS-ROOM @ NET-ROOM - JS-OPEN  ['] PAUSE 'JS-PAUSE !  -1 AWAKE !
+  OUTSIDE  RESET-ALL  0 LOG# !  D-ON 0= IF S" no room for its scripts" TO-LOG EXIT THEN
+  JS-AT @ JS-ROOM @ NET-ROOM - JS-OPEN  ['] BREATH 'JS-PAUSE !  -1 AWAKE !
   SET-PAGE IF 0 TELL ELSE SLEEPS THEN ;
 : ?NEW-PAGE ( -- ) DOC# @ SEEN-DOC @ = IF EXIT THEN  DOC# @ SEEN-DOC !  SLEEPS  MAY-RUN? IF HAS-SCRIPTS? IF WAKES THEN THEN ;
 

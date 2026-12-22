@@ -5,7 +5,7 @@ HEX
 : MORE-ROOM ( -- ) HERE 2D00000 U< IF 2D00000 DP ! THEN ;   MORE-ROOM     \ where the phone has its large dictionary: 6 MB, no game uses them
 DECIMAL
 INCLUDE /sys/gpu.fth
-HEX NATIVE-ON
+HEX MORE-ROOM NATIVE-ON                                       \ gpu.fth may have gone back to the small dictionary
 : 2SWAP ROT >R ROT R> ;   : BYTES> MOVE ;   : BLANK ERASE ;     \ wpa.fth has them, for gzip.fth
 NATIVE-OFF DECIMAL
 INCLUDE /web/gzip.fth
@@ -47,12 +47,23 @@ INCLUDE /web/jsval.fth
 INCLUDE /web/jslex.fth
 INCLUDE /web/jsparse.fth
 INCLUDE /web/jsrun.fth
+INCLUDE /web/jscoro.fth
 INCLUDE /web/jsgen.fth
 INCLUDE /web/jslib.fth
 INCLUDE /web/jspre.fth
 INCLUDE /web/jshost.fth
+INCLUDE /web/jsmath.fth
+INCLUDE /web/jstext.fth
+INCLUDE /web/jsbytes.fth
+INCLUDE /web/jsjson.fth
+INCLUDE /web/jsdate.fth
+INCLUDE /web/jsasync.fth
+INCLUDE /web/jsmaps.fth
+INCLUDE /web/jsproxy.fth
+INCLUDE /web/jsuni.fth
+INCLUDE /web/jsregexp.fth
 INCLUDE /web/js.fth
-INCLUDE /web/jsmore.fth
+INCLUDE /web/jsmods.fth
 INCLUDE /web/domjs.fth
 INCLUDE /web/dom.fth
 INCLUDE /web/domcanvas.fth

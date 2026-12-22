@@ -128,7 +128,7 @@ While a page is opened the one before stays, and the bar says `Loading 12 KB, 3 
 once, also while the new page is parsed and laid out: that says PAUSE all the time (`BREATH`), and the new page is made behind the old one
 and takes its place when it is whole (`web/get.fth`). If both do not fit into the 16 MB, the old one goes, and only the bar stays. Whatever stops a load
 closes its connection and wipes its keys. `LONGEST` has the longest time, in ticks, that a finger waited for its turn. On the emulated
-phone, on a Mac with other work, 10 to 20 ms for long pages, with a strip of the page to paint in it; between two PAUSEs of the parser, the
+phone, on a Mac with much other work, 8 to 25 ms, once 60, for long pages, with a strip of the page to paint in it; between two PAUSEs of the parser, the
 styles and the layout lie 3 ms at most there (Wikipedia, 240 KB of sheets), on the phone about ten times that, which is not measured. A restart of the Wi-Fi chip, if the
 network is lost, takes seconds without an answer.
 
@@ -217,6 +217,11 @@ A page from the network gets nothing from `http://disk` or this machine, one tha
 
 Not there: modules, workers, WebSocket, shadow DOM, animations, selections, `document.write` after the page has come, cookies, storage that outlives the page,
 more than one finger.
+
+Tests: `node test/dom.js [js|arm|x86] [page ..]` runs small pages of `test/dom/pages.js` in an emulator, with a network of its own
+(`test/dom/server.js`, `test/dom/net.fth`), and compares what they log and the tree at the end with what headless Chrome gave
+(`test/dom/chrome.json`, made by `test/dom/chrome.js`); `test/dom/hostile.js` has pages that loop, flood, nest, and leave while
+they work. What differs for a known reason is in `test/dom/known.json`. `HAND='words'` runs words of your own in place of the pages.
 
 ## Data
 

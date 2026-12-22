@@ -32,7 +32,8 @@ LEX 28 + CONSTANT TOK-ESC          \ a name with \u in it is no keyword; a strin
 : C0      ( -- c ) P @ CHAR ;
 : C1      ( -- c ) P @ 1+ CHAR ;
 : P+      ( n -- ) P +! ;
-: SYNTAX  ( a u -- ) A>S S"  at " S+ P @ %INT DIGITS>S CONCAT 2 THROW-S ;
+VARIABLE SYNTAX-AT   0 SYNTAX-AT !     \ where the next error is: 1 + the place in the script, for jslib.fth's WHERE-FROM
+: SYNTAX  ( a u -- ) A>S P @ 1+ SYNTAX-AT ! 2 THROW-S ;
 : PACKED  ( a u -- n ) 0 SWAP FOR 8 LSHIFT OVER R@ 1- + C@ OR NEXT NIP ;
 : P"      ( -- n ) \ html.fth has another PARSE
   ADV 0 0 BEGIN PEEK DUP 22 = 0= WHILE OVER LSHIFT ROT OR SWAP 8 + ADV REPEAT 2DROP ADV  STATE @ IF [COMPILE] LITERAL THEN ; IMMEDIATE
@@ -149,15 +150,15 @@ VARIABLE TOK#
 \ --- keywords: the atom has its number in bits 16 to 23 ---
 VARIABLE KEYWORDS   0 KEYWORDS !   VARIABLE KW#   0 KW# !
 : KEYWORD: ( "name" "text" -- ) 1 KW# +! KW# @ CONSTANT  HERE KEYWORDS @ , KW# @ , KEYWORDS !  PARSE-NAME DUP C, S, ALIGN ;
-KEYWORD: K-BREAK break           KEYWORD: K-CASE case             KEYWORD: K-CATCH catch           KEYWORD: K-CLASS class
-KEYWORD: K-CONST const           KEYWORD: K-CONTINUE continue     KEYWORD: K-DEBUGGER debugger     KEYWORD: K-DEFAULT default
-KEYWORD: K-DELETE delete         KEYWORD: K-DO do                 KEYWORD: K-ELSE else             KEYWORD: K-EXPORT export
-KEYWORD: K-EXTENDS extends       KEYWORD: K-FINALLY finally       KEYWORD: K-FOR for               KEYWORD: K-FUNCTION function
-KEYWORD: K-IF if                 KEYWORD: K-IMPORT import         KEYWORD: K-IN in                 KEYWORD: K-INSTANCEOF instanceof
-KEYWORD: K-NEW new               KEYWORD: K-RETURN return         KEYWORD: K-SUPER super           KEYWORD: K-SWITCH switch
-KEYWORD: K-THIS this             KEYWORD: K-THROW throw           KEYWORD: K-TRY try               KEYWORD: K-TYPEOF typeof
-KEYWORD: K-VAR var               KEYWORD: K-VOID void             KEYWORD: K-WHILE while           KEYWORD: K-WITH with
-KEYWORD: K-NULL null             KEYWORD: K-TRUE true             KEYWORD: K-FALSE false           KEYWORD: K-ENUM enum
+KEYWORD: JK-BREAK break           KEYWORD: JK-CASE case             KEYWORD: JK-CATCH catch           KEYWORD: JK-CLASS class
+KEYWORD: JK-CONST const           KEYWORD: JK-CONTINUE continue     KEYWORD: JK-DEBUGGER debugger     KEYWORD: JK-DEFAULT default
+KEYWORD: JK-DELETE delete         KEYWORD: JK-DO do                 KEYWORD: JK-ELSE else             KEYWORD: JK-EXPORT export
+KEYWORD: JK-EXTENDS extends       KEYWORD: JK-FINALLY finally       KEYWORD: JK-FOR for               KEYWORD: JK-FUNCTION function
+KEYWORD: JK-IF if                 KEYWORD: JK-IMPORT import         KEYWORD: JK-IN in                 KEYWORD: JK-INSTANCEOF instanceof
+KEYWORD: JK-NEW new               KEYWORD: JK-RETURN return         KEYWORD: JK-SUPER super           KEYWORD: JK-SWITCH switch
+KEYWORD: JK-THIS this             KEYWORD: JK-THROW throw           KEYWORD: JK-TRY try               KEYWORD: JK-TYPEOF typeof
+KEYWORD: JK-VAR var               KEYWORD: JK-VOID void             KEYWORD: JK-WHILE while           KEYWORD: JK-WITH with
+KEYWORD: JK-NULL null             KEYWORD: JK-TRUE true             KEYWORD: JK-FALSE false           KEYWORD: JK-ENUM enum
 ROOT KW-ATOMS                      \ so that they stay
 : SET-KEYWORDS ( -- )
   KW# @ NEW-VALUES KW-ATOMS !  KEYWORDS @ BEGIN ?DUP WHILE
