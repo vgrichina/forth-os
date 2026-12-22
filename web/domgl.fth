@@ -18,6 +18,8 @@ VARIABLE EVENTS   VARIABLE TYPED  \ kept: functions of GL-JS
 \ script was told that it is lost, 2 it may come back, 4 getError said so; 14 age, 18 w, 1C h ---
 20 CONSTANT MOST-GL   CREATE GLS MOST-GL 20 * ALLOT   VARIABLE AGE   0 AGE !
 : ENTRY     ( n -- e ) 20 * GLS + ;          : ENTRY# ( e -- n ) GLS - 5 RSHIFT ;
+CREATE LATE-K MOST-GL 4 * ALLOT   LATE-K MOST-GL 4 * ERASE     \ for each: the canvas's pixels are older than the GPU's frame
+: LATE-K'   ( e -- a ) ENTRY# 4 * LATE-K + ;
 : THIS-E    ( -- e ) C-GL @ THIS-HOST ENTRY ;
 : THIS-GL   ( -- ) THIS-E 4 + @ WG-ON ;
 : NODE-E    ( node -- e | 0 ) MOST-GL FOR R@ 1- ENTRY 2DUP @ = IF NIP R> DROP EXIT THEN DROP NEXT DROP 0 ;
@@ -307,7 +309,7 @@ return (what, n, o) => { // 0: getContext("webgl"), 1: width or height was writt
   ['] SAME-LIFE ['] GONE1 1 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE2 2 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE3 3 CLASS# CLASS-LIFE
   ['] SAME-LIFE ['] GONE4 4 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE5 5 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE6 6 CLASS# CLASS-LIFE ;
 VARIABLE GL-DRAWERS   VARIABLE GL-DRAWN   VARIABLE GL-PIXELS   VARIABLE GL-END
-: FORGET-GL ( -- ) OPEN? @ -1 = IF WG-TIDY THEN  0 OPEN? !  GLS MOST-GL 20 * ERASE  0 #LOCS !  0 #ORPHANS !  0 EVENTS !  0 TYPED ! ;
+: FORGET-GL ( -- ) OPEN? @ -1 = IF WG-TIDY THEN  0 OPEN? !  GLS MOST-GL 20 * ERASE  LATE-K MOST-GL 4 * ERASE  0 #LOCS !  0 #ORPHANS !  0 EVENTS !  0 TYPED ! ;
 : GL-BEGINS ( -- ) \ with a page that has scripts
   GL-DRAWERS @ EXECUTE  FORGET-GL  WEBGL-ROOM @ 0= IF EXIT THEN  GL-CLASSES
   GL-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT 0= IF COMPLAINED EXIT THEN
@@ -317,16 +319,26 @@ VARIABLE GL-DRAWERS   VARIABLE GL-DRAWN   VARIABLE GL-PIXELS   VARIABLE GL-END
   DUP 10 + @ 1 AND IF DROP EXIT THEN  DUP 10 + DUP @ 1 OR SWAP !  DUP 4 + @ ?DUP IF WG-GONE THEN  0 OVER 4 + !
   EVENTS @ 0= IF DROP EXIT THEN  EVENTS @ KEPT >JS JUNDEF  DUP ENTRY# C-GL @ HOST >JS
   1 ['] JS-CALL WITH-SCRIPT IF JS> TRUTH IF DUP 10 + DUP @ 2 OR SWAP ! THEN ELSE COMPLAINED THEN DROP ;
-VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: no copy into the canvas, gltiles.fth draws the frame from the GPU's memory
+\ Each frame is copied into the canvas's pixels, as the page's other pictures, and its lines of the glass are painted again: 4 MB
+\ for a canvas of 1008 x 1008, in 26 ms, and as long again for the tiles. Unless gltiles.fth draws the frame from the GPU's memory
+\ itself (GL-DIRECT and 'DIRECT): then the copy waits until a script wants the pixels, for drawImage, createPattern or texImage2D
+VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: may it be drawn straight
+: NOT-DIRECT ( -- f ) 0 ;   VARIABLE 'DIRECT   ' NOT-DIRECT 'DIRECT !     \ ( -- f ) with the viewer that runs now?
+: DIRECT?   ( -- f ) GL-DIRECT @ IF 'DIRECT @ EXECUTE ELSE 0 THEN ;
+: COPY-BACK ( e -- ) \ the frame into the canvas's pixels
+  0 OVER LATE-K' !  DUP 4 + @ ?DUP 0= IF DROP EXIT THEN  WG-ON
+  DUP C + @ ?DUP IF K-PIXELS * 4 * DUP WG-SIZE? * 4 * = IF 2PICK 4 + @ WG-PIXELS ELSE 2DROP THEN THEN  DROP ;
 : SHOW      ( e -- ) \ what was drawn in this turn
   DUP @ 0= IF DROP EXIT THEN  DUP 4 + @ ?DUP 0= IF TELL-LOST EXIT THEN  WG-ON WG-LOST? IF TELL-LOST EXIT THEN
-  DUP 4 + @ WG-FRAME 0= IF DROP EXIT THEN  GL-DIRECT @ IF DROP -1 MORE ! EXIT THEN
-  DUP C + @ ?DUP IF K-PIXELS * 4 * DUP WG-SIZE? * 4 * = IF 2PICK 4 + @ WG-PIXELS ELSE 2DROP THEN THEN  @ CANVAS-NEW ;
+  DUP 4 + @ WG-FRAME 0= IF DROP EXIT THEN  DIRECT? IF -1 SWAP LATE-K' !  -1 MORE ! EXIT THEN
+  DUP COPY-BACK  @ CANVAS-NEW ;
 : GL-SHOWN  ( -- ) GL-DRAWN @ EXECUTE  OPEN? @ -1 = 0= IF EXIT THEN  MOST-GL FOR R@ 1- ENTRY SHOW NEXT  RETRY ;
 : LAID-E    ( n -- e | 0 ) \ the painter numbers the nodes of the tree that is laid out, the entries keep handles
   MOST-GL FOR R@ 1- ENTRY 2DUP @ LAID-AT = IF NIP R> DROP EXIT THEN DROP NEXT DROP 0 ;
-: GL-PIXELS? ( n -- a w h | 0 )
-  DUP LAID-E ?DUP IF NIP C + @ DUP IF K-PIXELS DUP 0= IF 2DROP DROP 0 THEN THEN EXIT THEN  GL-PIXELS @ EXECUTE ;
+: GL-PIXELS? ( n -- a w h | 0 ) \ for a script copied first if they are behind; the painter gets the last ones, which the frame covers
+  SOURCING @ 0 SOURCING ! SWAP  DUP LAID-E ?DUP 0= IF NIP GL-PIXELS @ EXECUTE EXIT THEN  NIP                ( asked e )
+  SWAP IF DUP LATE-K' @ IF DUP COPY-BACK THEN THEN
+  C + @ DUP IF K-PIXELS DUP 0= IF 2DROP DROP 0 THEN THEN ;
 : GL-ENDS   ( -- ) GL-END @ EXECUTE  FORGET-GL ;
 'DRAWERS @ GL-DRAWERS !   ' GL-BEGINS 'DRAWERS !   'DRAWN @ GL-DRAWN !   ' GL-SHOWN 'DRAWN !
 'PIXELS @ GL-PIXELS !   ' GL-PIXELS? 'PIXELS !   'DOM-END @ GL-END !   ' GL-ENDS 'DOM-END !

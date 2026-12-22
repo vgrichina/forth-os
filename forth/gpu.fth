@@ -312,11 +312,12 @@ VARIABLE KIND  VARIABLE LEVELS  VARIABLE LINE  VARIABLE ACROSS
   SWAP LEVELS ! >R  R@ .PIXELS @  R@ .LINE @ R@ .H @ LEVELS @ SIZED +
   R@ .W @ LEVELS @ RSHIFT 1 MAX  R@ .H @ LEVELS @ RSHIFT 1 MAX
   R> .LINE @ LEVELS @ LINE-OF ;
-\ ( from to bytes -- ) MOVE, but 8 bytes at a time
-\ mov w2,w22; ldp w1,w0,[x23],#8; ldr w22,[x23],#4; add x0,x20,x0; add x1,x20,x1;
-\ 1: subs w2,w2,#8; b.lo 2f; ldr x3,[x0],#8; str x3,[x1],#8; b 1b; 2: adds w2,w2,#8; b.eq 4f;
+\ ( from to bytes -- ) MOVE, but 64 bytes at a time: from the uncached memory of the GPU 3.4 times as fast as 8 at a time
+\ (a picture of 4 MB in 26 ms, not 89; 128 at a time is slower again). Upwards: not where the two overlap, not for device memory
+\ mov w2,w22; ldp w1,w0,[x23],#8; ldr w22,[x23],#4; add x0,x20,x0; add x1,x20,x1; 1: subs w2,w2,#64; b.lo 2f;
+\ ldp q0,q1,[x0]; ldp q2,q3,[x0,#32]; add x0,x0,#64; stp q0,q1,[x1]; stp q2,q3,[x1,#32]; add x1,x1,#64; b 1b; 2: adds w2,w2,#64; b.eq 4f;
 \ 3: ldrb w3,[x0],#1; strb w3,[x1],#1; subs w2,w2,#1; b.ne 3b; 4:
-CODE POUR 2A1603E2 28C102E1 B84046F6 8B000280 8B010281 71002042 54000083 F8408403 F8008423 17FFFFFC 31002042 540000A0 38401403 38001423 71000442 54FFFFA1 ;
+CODE POUR 2A1603E2 28C102E1 B84046F6 8B000280 8B010281 71010042 54000103 AD400400 AD410C02 91010000 AD000420 AD010C22 91010021 17FFFFF8 31010042 540000A0 38401403 38001423 71000442 54FFFFA1 ;
 : PIXELS!   ( from n image -- )
   DUP .KIND @ 1 AND IF 0 ELSE 2 THEN KIND !  LEVEL LINE !  SWAP KIND @ LSHIFT ACROSS !
   FOR 2DUP ACROSS @ POUR  LINE @ + SWAP ACROSS @ + SWAP NEXT 2DROP ;
