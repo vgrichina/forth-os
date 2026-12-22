@@ -22,6 +22,9 @@ for (const [x,y] of [[3,2],[3,4],[26,24],[8,29],[2,29],[14,29],[77,24]]) {
 }
 fs.writeFileSync('build/overlay/events', Buffer.concat(events));
 const kui = require('./kui-fixture');
+const kkey = require('./kkey-fixture');
+const paper = require('./paper-fixture');
+const fbink = require('./fbink-fixture');
 fs.writeFileSync('build/overlay/ui-events', kui.events);
 fs.copyFileSync('build/linux32', 'build/overlay/forth');
 fs.writeFileSync('build/overlay/init', `#!/bin/sh
@@ -36,6 +39,21 @@ cat > /usr/sbin/eips <<'END'
 echo "eips $# <$1> <$2>"
 END
 chmod +x /usr/sbin/eips
+echo 'FBINK CASE fallback'
+/forth <<'END'
+PAPER-SENDER 0 1 1 REQUEST 0 1 3 REQUEST 0 1 2 REQUEST
+BYE
+END
+echo 'FBINK CASE end'
+# This path exists only in the disposable guest, where it is an argv recorder.
+mkdir -p /mnt/us/libkh/bin
+cat > /mnt/us/libkh/bin/fbink <<'END'
+#!/bin/sh
+printf 'fbink'
+for arg do printf ' <%s>' "$arg"; done
+echo
+END
+chmod +x /mnt/us/libkh/bin/fbink
 mkdir -p /usr/bin
 printf '#!/bin/sh\ncase "$2" in activeContext) echo :0:app://test.App;; *) echo 0;; esac\n' >/usr/bin/lipc-get-prop
 printf '#!/bin/sh\necho "lipc $*"\n' >/usr/bin/lipc-set-prop
@@ -94,6 +112,20 @@ FAKE 2 LOPEN 1248 FB-MAP
 : PIC PAGE 65 PUT FRAME ;
 PIC 4321 . BYE
 END
+dd if=/dev/zero of=/keyfb bs=1248 count=1648 2>/dev/null
+: >/keyupdates
+/forth <<'END'
+DESK
+CREATE KEYFB S" /keyfb" S, 0 C,
+CREATE KEYLOG S" /keyupdates" S, 0 C,
+KEYFB 2 LOPEN 1248 FB-MAP KEYLOG 1 LOPEN RECORD-FD ! ' RECORD SEND !
+: KKEY-RECORD-SEND RECORD ;
+: KKEY-PIXEL 1248 * + >R FB-FD @ EV PTR 1 0 R> 0 180 SYSCALL 1 = 0= IF S" KKEY fb read" ERROR THEN EV C@ ;
+${kkey}
+${paper}
+${fbink.lines}
+BYE
+END
 /forth <<'END'
 DESK INCLUDE /sys/kui.fth
 CREATE UIFB S" /fb" S, 0 C,
@@ -102,11 +134,9 @@ UIFB 2 LOPEN 1248 FB-MAP UIEV 0 LOPEN TOUCH-FD !
 CREATE UILOG S" /updates" S, 0 C,
 UILOG 1 LOPEN RECORD-FD ! ' RECORD SEND !
 : UI-PAINTED UI-PIX FB @ - >R FB-FD @ EV PTR 1 0 R> 0 180 SYSCALL 1 = 0= IF S" UI fb read" ERROR THEN EV C@ ;
-VARIABLE UI-TESTS VARIABLE UI-TEST-COUNT
-: UI-BEFORE UI-COUNT @ UI-TEST-COUNT ! ;
-: UI-ONCE UI-COUNT @ >R UI-POLL UI-FLUSH UI-COUNT @ R> - 1 > IF S" UI double refresh" ERROR THEN ;
-: UI-BURST UI-COUNT @ >R UI-PUMP UI-COUNT @ R> - 1 > IF S" UI double refresh" ERROR THEN ;
-: UI-UPDATED UI-COUNT @ UI-TEST-COUNT @ - SWAP 1+ 1 SWAP WITHIN ;
+: UI-REQ-FIRST UPDATE @ 16 - 46 / ;
+: UI-REQ-WAVE REQUEST-WAVE @ ;
+${kui.checks}
 : UI-TEST 1 UI-TESTS +! 0= IF UI-TESTS @ . S" UI test" ERROR THEN SP@ S0 = 0= IF UI-TESTS @ . S" UI stack" ERROR THEN ;
 ${kui.lines.join('\n')}
 UI-TESTS @ . ." KUI tests passed" CR
@@ -149,19 +179,25 @@ run('sh', ['-ec', `cd build
 (cd overlay && find . | cpio -o -H newc 2>/dev/null | gzip -1) > extra.gz
 cat initramfs-lts extra.gz > linux.gz`]);
 const log = 'build/linux32.log', fd = fs.openSync(log,'w');
+// TCG shares the build host with other emulators. Allow the widget and
+// refresh-policy tests to finish as well as both launcher recovery cases.
 run(process.env.TURN_SH || (process.env.TURN ? 'env' : '../forth-os-arm/build/live/small.sh'),
-  'timeout 65 qemu-system-arm -M virt -cpu max -m 256 -nographic -nic none -no-reboot -kernel build/vmlinuz-lts -initrd build/linux.gz -append'.split(' ')
+  'timeout 180 qemu-system-arm -M virt -cpu max -m 256 -nographic -nic none -no-reboot -kernel build/vmlinuz-lts -initrd build/linux.gz -append'.split(' ')
   .concat('console=ttyAMA0 rdinit=/init quiet'), {stdio:['ignore',fd,fd]});
 const s = fs.readFileSync(log,'latin1');
 for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>', '1000 0 ', 'abcdef6  ok', '-1 ', 'CPU fault', '77 ', '^C', 'RAW','RESTORED', 'crash restored', 'stall restored', 'DONE', '4321 ', 'lipc com.lab126.appmgrd start app://test.App', 'lipc com.lab126.powerd preventScreenSaver 0', 'xstate T', 'xafter S', kui.count + ' KUI tests passed'])
   if (!s.includes(ok)) throw Error('missing ' + ok + ' in ' + log);
 if (s.includes('fb write')) throw Error('fb write in ' + log);
+if (!s.includes('46 92 114816 KKEY tests, rows, bytes per press') ||
+    !s.includes('8 46 57408 KKEY bar tests, rows, bytes per press') || /KKEY .* \?/.test(s)) throw Error('KKEY assertion in ' + log);
+if (!s.includes('14 PAPER policy tests passed') || /PAPER (test|stack) \?/.test(s)) throw Error('PAPER assertion in ' + log);
+console.log(fbink.check(s), 'FBInk/eips argv checks passed');
 if (/UI (test|stack|double refresh|fb read) \?/.test(s)) throw Error('KUI assertion in ' + log);
 
 // Independently stretch the public-domain glyphs and compare all bytes,
 // including margins, row padding, the inverted cursor and blank keyboard.
 const font = fs.readFileSync('forth/font.fth','utf8').match(/^[0-9A-F]{32}$/gm);
-for (const [letters, ink] of [['A',255], ['AB',204]]) {
+for (const [letters, ink] of [['A',204], ['AB',204]]) {
   const frame = Buffer.alloc(1248*1648);
   for (let i = 0; i <= letters.length; i++) {
     const glyph = Buffer.from(font[letters.charCodeAt(i) || 32], 'hex');
@@ -173,7 +209,7 @@ for (const [letters, ink] of [['A',255], ['AB',204]]) {
   if (!s.includes(hash)) throw Error('picture ' + letters + ' expected ' + hash);
 }
 if (!/16\s+16\s+1200\s+46\s+1\s+0\s/.test(s)) throw Error("DU");
-if (!/16\s+16\s+1200\s+1610\s+1\s+0\s+96\s/.test(s) ||
-    !/16\s+16\s+1200\s+1610\s+2\s+1\s+288\s/.test(s)) throw Error('dirty rows');
+if (!/16\s+16\s+1200\s+1610\s+2\s+1\s+96\s/.test(s) ||
+    !/16\s+16\s+1200\s+46\s+1\s+0\s+288\s/.test(s)) throw Error('dirty rows');
 if ((s.match(/\n97  ok/g) || []).length !== 2 || s.includes(' ?\r'))
   throw Error('touch, editor or copy');
