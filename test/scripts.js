@@ -4,7 +4,7 @@
 //   test/scripts.js [N=1]
 const fs = require('fs'); process.chdir(__dirname + '/..');
 const { phone, say, sleep, until, failed } = require('./canvas.js'), D = 'build/canvas-test';
-const DEMOS = ['web/todo.htm', 'web/pairs.htm', "web/balls.htm"];
+const DEMOS = ['web/todo.htm', 'web/pairs.htm', "web/balls.htm", "web/cube.htm"];
 // a page of the network: its script must not run. pic.htm is what q.test has in canvas.js
 const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#fffbe8"><p id=a>words</p><script>document.body.style.background = "#ff0000"; document.title = "ran"</script>';
 (async () => { fs.writeFileSync(D + '/net.htm', NET);
@@ -44,6 +44,11 @@ const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#
     { const a = glass(); await sleep(300); const c = glass(); shot("balls", c); const many = () => ask("document.getElementById('count').textContent"); say(!a.equals(c), "balls: they move"); const n = await many(), xy = await where("document.querySelector('canvas')");
       down(...xy); await sleep(1500); const d = glass(); shot("balls-held", d); down(); await sleep(200); t = await many(); say(n === "12 balls" && t === "13 balls", "balls: a finger makes one more", n, t);
       const f = async () => +await ask("frames"); await ask("globalThis.frames = 0, (function f() { frames++; requestAnimationFrame(f); })()"); const t0 = Date.now(), f0 = await f(); await sleep(3000); const f1 = await f(); console.log("     here:", ((f1 - f0) * 1000 / (Date.now() - t0)).toFixed(0), "pictures a second with", t); console.log("     " + (await line(".CONSOLE")).replace(/\s+/g, " ")); }
+    // the cube by WebGL, from the start page: in its middle a face, not the page
+    await tap(108, 1860); await sleep(300); say(await link("cube.htm"), "cube: a link"); await until(async () => { await sleep(100); return await word("AWAKE @ U.") !== "0"; }, 8000); await sleep(1500);
+    { const a = glass(); await sleep(500); const c = glass(); shot("cube", c); t = await ask("document.getElementById('say').textContent"); const m = px(c, 540, 680);
+      if (t === 'This browser has no WebGL.') say(m === '16,24,40', 'cube: no WebGL here (the emulated GPU has none of the memory of its shaders), and the page says so', t);
+      else say(!a.equals(c) && /error 0$/.test(t) && m !== '16,24,40', 'cube: it turns, by WebGL', t, m); console.log('     ' + (await line('.CONSOLE')).replace(/\s+/g, ' ')); }
     // the network
     await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,251,232' && await word('AWAKE @ U.') === '0', 'scripts: a page of the network runs none', px(b, 1000, 1000));
     await line('2 SCRIPTS !'); await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,0,0', 'scripts: with 2 SCRIPTS ! it would', px(b, 1000, 1000)); await line('1 SCRIPTS !');
