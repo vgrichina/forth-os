@@ -38,6 +38,16 @@ const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', 'dog', what); fa
     const gap = await big();
     check(loaded && gap < 7, `the browser's house loads with ${gap.toFixed(2)} s at most without a PET (the dog bites at 8)`);
     await say('TYPE-IN  '); await sleep(2000); const at = 0x40000000 + 0x1FF00000, notes = await num('S" BITE-AT" FIND 0= 0=');
+    // 12 s of MS waits, no PAUSE: as Wi-Fi when it starts. MS ends, so it counts
+    await does("DECIMAL : SLEEPY 0 BIG ! TICKS PREV ! 12 FOR 1000 MS NEXT ;");
+    await c.type("TYPE-IN  SLEEPY\r"); await sleep(1000);
+    await say("1 DROP");   // the REPL answers in the program's EVENT: after SLEEPY
+    check(await big() < 1 && p.get(at) !== 0x45544942, `12 s in MS: ${(await big()).toFixed(2)} s at most without a PET`);
+    // 12 s of output that the computer reads, no PAUSE: as a file that get.js takes
+    await does("DECIMAL : TALKY 0 BIG ! TICKS PREV ! TICKS BEGIN 42 EMIT DUP TICKS SWAP - HZ 12 * U< 0= UNTIL DROP ;");
+    await c.type("TYPE-IN  TALKY\r"); await sleep(1000);
+    await say("1 DROP");
+    check(await big() < 1 && p.get(at) !== 0x45544942, `12 s of output to the computer: ${(await big()).toFixed(2)} s at most without a PET`);
     // busy for 12 s, with PAUSE as the browser's BREATH, while lines come over USB: the phone's resets. 256 events unread and TICK
     // polled no more, so it fed the dog no more either
     await does('DECIMAL : WORK 0 BIG ! TICKS PREV ! TICKS BEGIN PAUSE DUP TICKS SWAP - HZ 12 * U< 0= UNTIL DROP ;');

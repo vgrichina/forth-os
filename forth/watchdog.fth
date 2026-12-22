@@ -7,12 +7,14 @@ HEX
 
 \ --- who feeds it ---
 \ What shows that the system goes on: PAUSE (each wait, each turn of a script, each BREATH of what takes long), a program that
-\ asks for input, each file INCLUDEd, each word made. Not TICK, which polls the buttons and USB also while a program
+\ asks for input, each file INCLUDEd, each word made, each millisecond of MS (a wait that ends, as Wi-Fi has for seconds). Not TICK, which polls the buttons and USB also while a program
 \ hangs: its PET is none. Before, TICK fed the dog until 256 events waited unread, which a busy program and a few typed
 \ lines reach in seconds: then the dog bit 8 s later, in the middle of work. And a true hang without input never bit
 ' PET! 'ALIVE !
 : PET-IF  ( -- ) STALE @ 3 > ASKING @ AND IF EXIT THEN PET! ;      \ asked for input, but not by the program: TICK
 ' PET-IF ' PET  SWAP OVER CORE!  0 SWAP 4 + CORE!                  \ as REPLACE, which comes later
+: WAIT-MS ( n -- ) FOR PET! TICKS BEGIN DUP TICKS SWAP - HZ 0 3E8 UM/MOD NIP U< 0= UNTIL DROP NEXT ;   \ MS: a wait that ends, as Wi-Fi's
+' WAIT-MS ' MS  SWAP OVER CORE!  0 SWAP 4 + CORE!
 
 \ --- last words ---
 \ The phone restarts with no word on the screen in three ways: the dog bites, after 7 s without a PET; BYE, from the power key or
@@ -27,7 +29,8 @@ ORIGIN -200000 AND 1FF00000 + PHYS CONSTANT BITE-AT   45544942 CONSTANT 'BITE'
 CREATE LAST-BITE 200 ALLOT   0 LAST-BITE !
 VARIABLE NOTED   VARIABLE N-AT
 : NOTE-NAME  ( a at -- ) \ of the word that a is in
-  >R  DUP 4000000 U< IF LATEST @ BEGIN 2DUP U< WHILE @ REPEAT NIP 8 + COUNT 3F AND ELSE DROP S" (house)" THEN
+  >R  DUP 4000000 U< IF LATEST @ BEGIN 2DUP U< WHILE @ REPEAT  2DUP - 8000 U< IF NIP 8 + COUNT 3F AND ELSE 2DROP S" ?" THEN
+  ELSE DROP S" (house)" THEN     \ ?: far from any word we know, as in a program of the disk
   1C MIN DUP R@ C! R> 1+ SWAP MOVE ;
 : NOTE-PLACE ( a -- )
   BITE-AT 10 + @ 9 < IF DUP N-AT @ !  N-AT @ 4 + NOTE-NAME  24 N-AT +!  1 BITE-AT 10 + +! ELSE DROP THEN ;

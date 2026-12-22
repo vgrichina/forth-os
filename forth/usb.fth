@@ -152,7 +152,8 @@ VARIABLE PLUGGED   VARIABLE POLLING   VARIABLE RING
     TICKS BEGIN POLL ROOM OVER TICKS SWAP - HZ U< 0= OR UNTIL DROP
   THEN
   ROOM 0= IF 0 OPEN ! 1 SENT> +! THEN
-  SAID> @ FFF AND SAID + C!  1 SAID> +! ;
+  SAID> @ FFF AND SAID + C!  1 SAID> +!
+  SAID> @ FFF AND 0= OPEN @ AND IF PET! THEN ;     \ each 4 KB that the computer reads: progress, as a file of MB is
 : DEVICE  ( -- event | 0 )
   BUTTON POLL  LINKED @ IF 1 STAY ! THEN
   TAKEN @ GOT @ < IF 2 BUF TAKEN @ + C@ 100 +  1 TAKEN +!
