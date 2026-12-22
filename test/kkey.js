@@ -19,7 +19,7 @@ CODE COPY-ROWS p n -- { B.copyWithin(p+0x200000,p,p+n); } ;
 ' KKEY-RECORD-SEND SEND !
 CODE TICKS -- performance.now()|0 ;
 VARIABLE FBINK-MOCK-EXISTS VARIABLE FBINK-MOCK-CHECKS
-CODE FBINK-ACCESS path mode zero nr -- { const end=B.indexOf(0,path); if(String.fromCharCode(...B.slice(path,end))!=='/mnt/us/libkh/bin/fbink'||mode!==1||zero!==0||nr!==33) throw Error('FBInk access'); } ;
+CODE FBINK-ACCESS path mode zero nr -- { const end=B.indexOf(0,path); if(String.fromCharCode(...B.slice(path,end))!=='/mnt/us/libkh/bin/fbink'||mode!==0||zero!==0||nr!==33) throw Error("FBInk access: F_OK expected"); } ;
 : SYS3 FBINK-ACCESS 1 FBINK-MOCK-CHECKS +! FBINK-MOCK-EXISTS @ IF 0 ELSE -2 THEN ;
 CODE PAPER-EXEC name argv -- 0 { const z=a=>String.fromCharCode(...B.slice(a,B.indexOf(0,a))); const args=[]; for(let a=argv;at(a);a+=4) args.push(z(at(a))); if(z(name)!==args.shift()) throw Error('FBInk argv[0]'); const line=z(name).endsWith('/eips') ? 'eips '+args.length+' <'+(args[0]||'')+'> <'+(args[1]||'')+'>' : 'fbink '+args.map(a=>'<'+a+'>').join(' '); J.out=(J.out||'')+line+String.fromCharCode(10); J.flush(); } ;
 : PAPER-ERROR ERROR ;
@@ -53,6 +53,6 @@ if (result.stderr) console.error(result.stderr);
 if(result.error) throw result.error;
 if(result.status || !result.stdout.includes('46 92 114816 KKEY tests, rows, bytes per press') ||
   !result.stdout.includes('8 46 57408 KKEY bar tests, rows, bytes per press') ||
-  !result.stdout.includes('13 PAPER policy tests passed')) throw Error('KKEY failed');
+  !result.stdout.includes('14 PAPER policy tests passed')) throw Error('KKEY failed');
 
 console.log(fbink.check(result.stdout), 'FBInk/eips argv checks passed');

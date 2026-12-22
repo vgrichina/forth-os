@@ -190,7 +190,7 @@ for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>
 if (s.includes('fb write')) throw Error('fb write in ' + log);
 if (!s.includes('46 92 114816 KKEY tests, rows, bytes per press') ||
     !s.includes('8 46 57408 KKEY bar tests, rows, bytes per press') || /KKEY .* \?/.test(s)) throw Error('KKEY assertion in ' + log);
-if (!s.includes('13 PAPER policy tests passed') || /PAPER (test|stack) \?/.test(s)) throw Error('PAPER assertion in ' + log);
+if (!s.includes('14 PAPER policy tests passed') || /PAPER (test|stack) \?/.test(s)) throw Error('PAPER assertion in ' + log);
 console.log(fbink.check(s), 'FBInk/eips argv checks passed');
 if (/UI (test|stack|double refresh|fb read) \?/.test(s)) throw Error('KUI assertion in ' + log);
 
