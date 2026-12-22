@@ -56,7 +56,17 @@ async function web() {
     const bar = await js('(d => [d[0], d[1], d[2]].join())(glass(5, 1915, 1, 1))'); say(bar === '242,242,242', 'web: with the bar', bar);
     await tap(970, 1860); await see('Close', 'ok'); say(await js('face === canvas'), 'web: text screen is back');
     await type(': where hex view-x @ u. view-y @ u. zoom @ u. page-h u. note# @ u. page-address type decimal ;');
-    await type('s" /web/todo.htm" browse-on'); if (await up('todo')) { await still(); const x = () => js(`(() => { const d = glass(85, 480, 40, 50); let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) n++; return n; })()`), t0 = Date.now(); while (await x() > 200 && Date.now() - t0 < 20000) await sleep(100); const was = await x(), ms = Date.now() - t0; await tap(104, 504); const now = await x(); await shot('canvas-todo'); say(was < 200 && now > was + 50, 'web: a page with a script: a tap on a box', was, now, 'after', ms, 'ms'); await tap(970, 1860); }
+    await type('s" /web/todo.htm" browse-on'); if (await up('todo')) {
+      await still();
+      // Wait for the script's first checkbox to be painted, then hold the pointer through a viewer turn.
+      const border = () => js(`(() => { const d = glass(60, 460, 90, 90); let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === 32 && d[i+1] === 96 && d[i+2] === 160) n++; return n; })()`);
+      const x = () => js(`(() => { const d = glass(85, 480, 40, 50); let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) n++; return n; })()`), t0 = Date.now();
+      while ((await border() < 100 || await x() > 200) && Date.now() - t0 < 20000) await sleep(100);
+      const ready = await border() >= 100, was = await x(), ms = Date.now() - t0;
+      await mouse('mousePressed', 105, 507); await sleep(100); await mouse('mouseReleased', 105, 507);
+      for (const end = Date.now() + 8000; await x() <= was + 50 && Date.now() < end;) await sleep(100);
+      const now = await x(); await shot('canvas-todo'); say(ready && was < 200 && now > was + 50, 'web: a page with a script: a tap on a box', was, now, 'after', ms, 'ms'); await tap(970, 1860);
+    }
     await type('s" /web/pix.htm" browse-on'); if (!await up('a page')) return; await still(); const top = await look(); await shot('canvas-page'); say(top[0] > 5000 && top[1] === '255,251,232', 'web: a page with its colors', top.join(' '));
     await drag(1200, 500); const down = await look(); say(down[2] !== top[2], 'web: a finger moves it'); await shot('canvas-moved');
     await keys('home'); await still(); say((await look())[2] === top[2], 'web: Home: the same pixels again');
@@ -74,14 +84,15 @@ async function web() {
     { const got = await js(`${JSON.stringify(PLACES)}.map(([x, y]) => [...glass(x, y, 1, 1)].slice(0, 3).join())`); say(got.join(' ') === PLACES.map(p => p[2]).join(' '), 'web: pictures, and the page laid out for them', got.join(' ')); await shot('canvas-pictures'); await keys('q'); await sleep(200); }
     // the same page by the GPU; a tap on a link to a #part, before and after the window has another size
     const upright = () => js('(r => face !== canvas && r.height > r.width)(face.getBoundingClientRect())');
+    // The page height includes the PC font's whole-cell rounding (3x zoom).
     const s2 = [], part = async () => { await tap(100, 262); await sleep(400); await keys('q'); await sleep(300); await type('where');       // and wait for its answer
-      for (const end = Date.now() + 8000; ; await sleep(50)) { const m = /^(0 [0-9A-F]+ 3 7468) [^]*ok\s*$/.exec((await screen()).split(/where\s+/).at(-1)); if (m || Date.now() > end) { s2.push(m ? m[1] : 'no answer'); break; } } };
+      for (const end = Date.now() + 8000; ; await sleep(50)) { const m = /^(0 [0-9A-F]+ 3 742D) [^]*ok\s*$/.exec((await screen()).split(/where\s+/).at(-1)); if (m || Date.now() > end) { s2.push(m ? m[1] : 'no answer'); break; } } };
     await type('s" /web/pix.htm" browse-on'); await up('canvas'); await still(); await sleep(2500); await part(); await type('0 top-line ! browse-gpu'); await listens(); await sleep(2500); say(await upright(), 'web: the GPU\'s page stands upright'); await shot('canvas-gpu'); await part();
     await type('0 top-line ! browse-gpu'); await listens(); await sleep(1500); await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 640, deviceScaleFactor: 1, mobile: false }); await sleep(500); say(await upright(), 'web: and in another window'); await keys('home'); await sleep(300); await shot('canvas-gpu-small'); await part();
     say(s2.length === 3 && /^0 [1-9A-F]/.test(s2[0]) && s2.every(x => x === s2[0]), 'web: a tap finds its link: by the CPU, by the GPU, in the other window', s2); await send('Emulation.clearDeviceMetricsOverride'); await sleep(300);
     await type('include cube.fth'); say(await (async () => { for (const end = Date.now() + 15000; Date.now() < end; await sleep(100)) if (await js('(r => face !== canvas && r.width > r.height)(face.getBoundingClientRect())')) { await sleep(500); return true; } })(), 'web: a game after it lies on its side as before'); await shot('canvas-cube'); await keys('esc'); await sleep(500); await keys('ctrl-l');
     await type('s" http://localhost:' + port + '/served.html" browse-on'); await up('from the server'); await still(); say((await look())[1] === '232,255,232', 'web: a page of its own server'); await keys('q'); await sleep(200);
-    await type('s" http://example.com/" browse-on'); await up('others'); await still(); await shot('canvas-notice'); await keys('q'); await type('where'); await see('others are not let in, and it says so', '0 0 3 154 30 ');
+    await type('s" http://example.com/" browse-on'); await up('others'); await still(); await shot('canvas-notice'); await keys('q'); await type('where'); await see('others are not let in, and it says so', '0 0 3 155 30 ');
   }); } finally { server.kill(); }
 }
 
