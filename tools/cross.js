@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const [outFile, coreFile, ...bootFiles] = process.argv.slice(2);
 
-const img = Buffer.alloc(0x80000);
+const img = Buffer.alloc(0x100000);
 const xts = new Map();          // name -> opcode or offset
 let here = 64, latest = 0;      // the first 64 bytes are the header
 

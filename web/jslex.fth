@@ -71,7 +71,7 @@ VARIABLE B>
 VARIABLE QA   VARIABLE QU
 : A>ATOM  ( a u -- atom ) \ without a new string if there is one
   QU ! QA !  QA @ QU @ BYTES-HASH  BEGIN ATOMS @ 4 + @ 1- AND  DUP 4 * ATOMS @ + 10 + @ DUP WHILE          ( h x )
-    DUP 1 > IF DUP C@ %LATIN = IF DUP C + OVER LEN QA @ QU @ BYTES= IF NIP EXIT THEN THEN THEN DROP 1+ REPEAT 2DROP
+    DUP 1 > IF DUP C@ %LATIN = IF DUP C + OVER LEN QA @ QU @ BYTES= IF NIP DUP GREY EXIT THEN THEN THEN DROP 1+ REPEAT 2DROP
   QA @ QU @ A>S ATOM ;
 : NAME    ( -- atom ) \ at P
   P @ BEGIN C0 DUP NAMING? WHILE DROP 1 P+ REPEAT         ( from c )

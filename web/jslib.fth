@@ -154,7 +154,7 @@ ROOT JOINING                       \ the arrays that join works on: one inside o
 : QUICK?  ( o -- f ) \ an array with all elements in one block, nothing special
   DUP ARRAY? IF DUP SHAPE SFLAGS @ 7 AND 0= OVER ELEMS @ 0< 0= AND SWAP DUP LENGTH SWAP ELEMS 4 + @ U> 0= AND ELSE DROP 0 THEN ;
 : P-QUICK 0 ARG DROP QUICK? BOOL>V ;   1 M: quick
-: P-SHIFT 0 ARG DROP 0 OVER LISTED ROT DUP ELEMS 8 +  DUP 8 + SWAP 2PICK LENGTH 1- VCOPY         ( v o )
+: P-SHIFT 0 ARG DROP 0 OVER LISTED ROT DUP ELEMS 8 +  DUP 1 GREY-VALUES  DUP 8 + SWAP 2PICK LENGTH 1- VCOPY         ( v o )
   DUP LENGTH 1- SWAP 2DUP CUT 10 + ! DUP %HOLE = IF 2DROP UNDEF THEN ;   1 M: shift
 : P-ADD   \ (o, i, v): a new element, if that is simple
   0 ARG DROP DUP QUICK? 1 ARG %INT = ROT 0< 0= AND AND IF
