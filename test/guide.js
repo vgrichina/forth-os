@@ -72,7 +72,7 @@ async function walk(m) {
 
   await open(7, 'The web browser'); await sleep(500); await m.shot('chapter-7');
   await m.type('t'); check(await shows(/http:\/\/example\.com\//, 120000), 'the HTML parser lists the links of /web/start.htm');
-  check(/Where to\?/.test(await m.screen()) && /balls\.htm/.test(await m.screen()) && !/error/.test(await m.screen()), 'with its heading, and no error');
+  await shows(/cube\.htm/, 5000); check(/Where to\?/.test(await m.screen()) && /balls\.htm/.test(await m.screen()) && !/error/.test(await m.screen()), 'with its heading, and no error');
   await sleep(1000); check(near(await px(IX + 400, IY + 180), C.white), 'the picture: the page drawn white'); await m.shot('demo-7'); await back();
   if (m.usb) check(/\?/.test(await m.usb('SELECT')), 'and html.fth is forgotten again');
 

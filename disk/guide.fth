@@ -21,9 +21,21 @@ S" SEEN" ' SPARE OR-MINE CONSTANT 'SEEN
 : RENEW-FIND ( -- ) -1 'SEEN EXECUTE ! ;
 S" MOUSE!" HAS? CONSTANT ARROW?      \ the PC: it shows no pointer but ours
 
-\ --- colours and places ---
+\ --- the design, which everything below keeps to ---
+\ Space: an 8 px grid. Margins 16, gaps 8 or 16; the sidebar 168 wide, the page 440 wide at 184.
+\ Colour: a calm dark base (C-BG, C-SIDE, cards C-CARD-T to C-CARD), greys for text (C-TEXT,
+\ C-PARA, C-DIM), one accent (C-BLUE) for what is to be pressed first, and a colour for each
+\ chapter, used as a tint: its icon, its tile, its caption. The demos' pictures may use them all.
+\ Shape: corners round everywhere: 6 small boxes, 9 buttons, 12 cards. Cards have a soft shadow and
+\ a light from above (a gradient); few lines, much room.
+\ Type: title 32, heading 24, body 16, caption 16 in C-DIM; letters proportional and smoothed, but
+\ fixed width for code and what programs print. Icons: lines of one width with round ends, drawn
+\ from a few words each (M move, L line, A arc, C circle, R box, N lift) on a grid of 24.
+\ Motion: pages slide in and slow down (ease-out); what is pressed darkens, what a mouse is over
+\ lights up; the chapter shown has a tinted bar.
 HEX
 0F131D CONSTANT C-BG    151A27 CONSTANT C-SIDE  1D2435 CONSTANT C-CARD  2B3550 CONSTANT C-LINE
+232B40 CONSTANT C-CARD-T  181D2B CONSTANT C-SIDE-T  101420 CONSTANT C-SIDE-B  000000 CONSTANT C-SHADE
 E9EDF5 CONSTANT C-TEXT  C3CAD8 CONSTANT C-PARA  7E889C CONSTANT C-DIM   0A0D14 CONSTANT C-INK
 4F8CFF CONSTANT C-BLUE  FFB547 CONSTANT C-GOLD  3DDC84 CONSTANT C-GREEN FF6B6B CONSTANT C-RED
 B07CFF CONSTANT C-VIOLET 2EC4D6 CONSTANT C-TEAL FFFFFF CONSTANT C-WHITE 1A4FD6 CONSTANT C-LINK
@@ -68,14 +80,46 @@ VARIABLE CX0   VARIABLE CY0   VARIABLE RAD   VARIABLE OUT2   VARIABLE IN2   VARI
     RAD @ 2* 3 + FOR R@ RAD @ 2 + -
       DUP DUP * DDY @ DUP * + 4 * COVER ?DUP IF COLR @ SWAP ROT CX0 @ + DDY @ CY0 @ + BLEND ELSE DROP THEN
     NEXT NEXT ;
-VARIABLE RXX   VARIABLE RYY   VARIABLE RWW   VARIABLE RHH   VARIABLE RR   VARIABLE RCOL
-: RRECT    ( x y w h r c -- ) \ with round corners
-  RCOL ! 1 MAX RR ! RHH ! RWW ! RYY ! RXX !
-  RXX @ RR @ +  RYY @ RR @ +  RR @ RCOL @ DISC   RXX @ RWW @ + 1- RR @ -  RYY @ RR @ +  RR @ RCOL @ DISC
-  RXX @ RR @ +  RYY @ RHH @ + 1- RR @ -  RR @ RCOL @ DISC
-  RXX @ RWW @ + 1- RR @ -  RYY @ RHH @ + 1- RR @ -  RR @ RCOL @ DISC
-  RXX @ RR @ + RYY @ RWW @ RR @ 2* - RHH @ RCOL @ RECT   RXX @ RYY @ RR @ + RWW @ RHH @ RR @ 2* - RCOL @ RECT ;
-: CARD     ( x y w h -- ) 12 C-CARD RRECT ;
+\ boxes with round corners, row by row: a colour from top to bottom, and ALPHA/256 of it mixed in
+VARIABLE ALPHA   256 ALPHA !
+VARIABLE EX0   VARIABLE EX1   VARIABLE EY0   VARIABLE EY1     \ a part not to draw: under a card
+: NO-EXCL  ( -- ) 0 EX0 ! 0 EX1 ! 0 EY0 ! 0 EY1 ! ;  NO-EXCL
+VARIABLE SPY   VARIABLE SPC
+: BLENDS   ( x0 x1 -- ) OVER - FOR DUP SPY @ PX DUP @ SPC @ SWAP ALPHA @ MIX SWAP ! 1+ NEXT DROP ;
+: SPAN1    ( x0 x1 -- ) \ of row SPY in colour SPC, inside the clip
+  KL1X @ MIN SWAP KL0X @ MAX SWAP  2DUP < 0= IF 2DROP EXIT THEN
+  ALPHA @ 255 > IF OVER - SWAP SPY @ PX SWAP SPC @ FILLC ELSE BLENDS THEN ;
+: SPAN     ( x0 x1 -- ) SPY @ EY0 @ EY1 @ WITHIN IF
+    OVER EX0 @ MIN OVER EX0 @ MIN SPAN1  EX1 @ MAX SWAP EX1 @ MAX SWAP SPAN1 EXIT THEN  SPAN1 ;
+VARIABLE GX0   VARIABLE GY0   VARIABLE GWW   VARIABLE GHH   VARIABLE GR   VARIABLE GC0   VARIABLE GC1
+VARIABLE GJ   VARIABLE GDY
+: ROW-C    ( j -- c ) GC1 @ GC0 @ ROT 256 * GHH @ 1 MAX / MIX ;
+: CORNER-PX ( x dx -- ) \ dx and GDY: twice the way from the middle of the corner
+  DUP * GDY @ DUP * + COVER  ALPHA @ * 256 /  ?DUP IF SPC @ SWAP ROT SPY @ BLEND ELSE DROP THEN ;
+: G-ROW    ( -- ) GY0 @ GJ @ + SPY !  SPY @ KL0Y @ KL1Y @ WITHIN 0= IF EXIT THEN  GJ @ ROW-C SPC !
+  GJ @ GR @ < IF GJ @ GR @ - 2* 1+ GDY ! ELSE
+    GJ @ GHH @ GR @ - < IF 0 GDY ! ELSE GJ @ GHH @ GR @ - - 2* 1+ GDY ! THEN THEN
+  GDY @ 0= IF GX0 @ DUP GWW @ + SPAN EXIT THEN
+  GR @ FOR GR @ R@ -  DUP GX0 @ + SWAP GR @ - 2* 1+ CORNER-PX
+    R@ 1-  DUP GX0 @ GWW @ + GR @ - + SWAP 2* 1+ CORNER-PX NEXT
+  GX0 @ GR @ + GX0 @ GWW @ + GR @ - SPAN ;
+: GRRECT   ( x y w h r c-top c-bottom -- ) \ round corners, and a colour that changes downward
+  GC1 ! GC0 !  GR ! GHH ! GWW ! GY0 ! GX0 !  GR @ GHH @ 2 / MIN GWW @ 2 / MIN 0 MAX GR !
+  GR @ 2* 1+ DUP * OUT2 !  GR @ 2* 1- 0 MAX DUP * IN2 !
+  GHH @ FOR GHH @ R@ - GJ ! G-ROW NEXT ;
+: RRECT    ( x y w h r c -- ) DUP GRRECT ;
+VARIABLE SHX   VARIABLE SHY   VARIABLE SHW   VARIABLE SHH   VARIABLE SHR   VARIABLE SE
+: SHADOW   ( x y w h r -- ) \ soft, around and mostly below; what the card will cover is left out
+  SHR ! SHH ! SHW ! SHY ! SHX !
+  SHX @ EX0 ! SHX @ SHW @ + EX1 ! SHY @ EY0 ! SHY @ SHH @ + EY1 !
+  3 FOR R@ 2* 1- SE !  50 R@ 10 * - ALPHA !
+    SHX @ SE @ -  SHY @ SE @ - R@ 2* +  SHW @ SE @ 2* +  SHH @ SE @ 2* +  SHR @ SE @ +  C-SHADE RRECT NEXT
+  256 ALPHA ! NO-EXCL ;
+: LIT      ( c -- c' ) C-WHITE SWAP 30 MIX ;      \ the top of a gradient: a little lighter
+VARIABLE C4X   VARIABLE C4Y   VARIABLE C4W   VARIABLE C4H
+: CARD     ( x y w h -- ) C4H ! C4W ! C4Y ! C4X !  C4X @ C4Y @ C4W @ C4H @ 12 SHADOW
+  C4X @ C4Y @ C4W @ C4H @ 12 C-CARD-T C-CARD GRRECT ;
+: TILE     ( x y w h -- ) 10 C-CARD-T C-CARD GRRECT ;     \ a card without a shadow, to draw often
 VARIABLE LX   VARIABLE LY   VARIABLE LDX   VARIABLE LDY   VARIABLE LN
 : LINE     ( x0 y0 x1 y1 c -- ) \ two pixels wide
   COLR !  >R >R 2DUP LY ! LX ! R> R>  ROT - LDY !  SWAP - LDX !  LDX @ ABS LDY @ ABS MAX 1 MAX LN !
@@ -108,12 +152,25 @@ VARIABLE GX   VARIABLE GY   VARIABLE CHG   VARIABLE SI   VARIABLE SJ   VARIABLE 
 : CHARS    ( c -- ) GLYPH CHG !
   GH @ FOR GH @ R@ - GY !  GW @ FOR GW @ R@ - GX !
     GX @ GY @ INK@ ?DUP IF TC @ SWAP GX @ TX @ + GY @ TY @ + BLEND THEN NEXT NEXT  GW @ TX +! ;
-: +TXT     ( a u -- ) FOR COUNT SC @ 16 = IF CHAR1 ELSE CHARS THEN NEXT DROP ;
+\ proportional: each letter as wide as its ink and 2 more; a blank 5. PROP 0: 8 each, for code
+CREATE GLEFT 256 ALLOT   CREATE GADV 256 ALLOT   VARIABLE PROP   1 PROP !
+: LEFT-OF  ( bits -- n ) 0 BEGIN 2DUP 128 SWAP RSHIFT AND 0= WHILE 1+ REPEAT NIP ;
+: RIGHT-OF ( bits -- n ) 7 BEGIN 2DUP 128 SWAP RSHIFT AND 0= WHILE 1- REPEAT NIP ;
+: METRICS  ( -- ) \ of the letters in FNT; the PC has them only once SHOWING runs
+  256 FOR 256 R@ - DUP >R  0 SWAP GLYPH 16 FOR DUP C@ ROT OR SWAP 1+ NEXT DROP
+    ?DUP IF DUP LEFT-OF SWAP RIGHT-OF OVER - 3 + ELSE 0 5 THEN  R@ GADV + C! R> GLEFT + C! NEXT ;
+: ADV      ( c -- px ) PROP @ IF GADV + C@ SC @ * 8 + 16 / ELSE DROP SC @ 2 / THEN ;
+: LSH      ( c -- px ) PROP @ IF GLEFT + C@ SC @ * 16 / ELSE DROP 0 THEN ;
+: +TXT     ( a u -- ) FOR COUNT  TX @ >R  DUP LSH NEGATE TX +!
+    DUP SC @ 16 = IF CHAR1 ELSE CHARS THEN  ADV R> + TX ! NEXT DROP ;
 : TXT      ( a u x y c sc -- ) \ sc/16 times as large as 8 x 16
   DUP SC ! DUP GH ! 2 / GW !  TC ! TY ! TX !  +TXT ;
 : TEXT     ( a u x y c -- ) 16 TXT ;
-: MIDDLE   ( u x w sc -- x' ) \ where a text of u letters starts to be in the middle
-  >R ROT R> * 2 / - 2 / + ;
+: WIDTH$   ( a u sc -- px ) SC ! 0 ROT ROT FOR COUNT ADV ROT + SWAP NEXT DROP ;
+VARIABLE CSC   VARIABLE CWD   VARIABLE CXX
+: CENTRE   ( a u x w sc -- a u x' ) \ where the text starts, to be in the middle of x .. x+w
+  CSC ! CWD ! CXX !  2DUP CSC @ WIDTH$ CWD @ SWAP - 2 / CXX @ + ;
+: MONO     ( a u x y c -- ) 0 PROP ! TEXT 1 PROP ! ;    \ fixed width, for code
 CREATE NB 16 ALLOT   VARIABLE NA
 : NUM$     ( n base -- a u ) >R  DUP 0< SWAP ABS  NB 16 + NA !
   BEGIN R@ U/MOD SWAP DUP 9 > IF 7 + THEN 48 +  -1 NA +! NA @ C!  ?DUP 0= UNTIL R> DROP
@@ -125,44 +182,162 @@ CREATE NB 16 ALLOT   VARIABLE NA
 VARIABLE KX   VARIABLE KY   VARIABLE KW   VARIABLE KH   VARIABLE KBG   VARIABLE KFG
 : BOXT     ( a u x y w h bg fg -- ) \ a box with a text in its middle
   KFG ! KBG ! KH ! KW ! KY ! KX !  KX @ KY @ KW @ KH @ 6 KBG @ RRECT
-  DUP KX @ KW @ 16 MIDDLE  KY @ KH @ 16 - 2 / +  KFG @ TEXT ;
-: CHIP     ( a u x y bg fg -- ) >R >R >R >R DUP 8 * 16 + R> R> ROT 24 R> R> BOXT ;
+  KX @ KW @ 16 CENTRE  KY @ KH @ 16 - 2 / +  KFG @ TEXT ;
+: CHIP     ( a u x y bg fg -- ) >R >R >R >R 2DUP 16 WIDTH$ 16 + R> R> ROT 24 R> R> BOXT ;
 VARIABLE FX0   VARIABLE FY0   VARIABLE FLIM   VARIABLE FLEFT   VARIABLE FBOT
 : FLOW-AT  ( x y w bottom -- ) FBOT ! >R FY0 ! DUP FX0 ! FLEFT ! R> FLEFT @ + FLIM ! ;
+VARIABLE PW
+VARIABLE FA   VARIABLE FN   VARIABLE FWS
+: FITS     ( a u -- n ) \ how many letters fit in PW
+  FN ! FA ! 16 SC ! 0 FWS !
+  0 BEGIN DUP FN @ < IF DUP FA @ + C@ ADV FWS @ + DUP FWS ! PW @ > 0= ELSE 0 THEN WHILE 1+ REPEAT ;
 : FLOW     ( a u bg fg -- ) \ chips one after the other, in the place FLOW-AT gave
-  >R >R  FLIM @ FLEFT @ - 16 - 8 / MIN  DUP 8 * 16 + FX0 @ + FLIM @ > IF FLEFT @ FX0 ! 30 FY0 +! THEN
+  >R >R  FLIM @ FLEFT @ - 16 - PW ! 2DUP FITS NIP  2DUP 16 WIDTH$ 16 + FX0 @ + FLIM @ > IF FLEFT @ FX0 ! 32 FY0 +! THEN
   FY0 @ FBOT @ > IF 2DROP R> R> 2DROP EXIT THEN
-  2DUP FX0 @ FY0 @ R> R> CHIP  NIP 8 * 24 + FX0 +! ;
+  2DUP FX0 @ FY0 @ R> R> CHIP  16 WIDTH$ 24 + FX0 +! ;
 VARIABLE GLX   VARIABLE GLY
 : GLOW     ( x y -- ) \ a star on the dark
   GLY ! GLX !  GLX @ GLY @ 24 C-GOLD C-INK 60 MIX DISC  GLX @ GLY @ 17 C-GOLD C-INK 130 MIX DISC
   GLX @ GLY @ 11 C-GOLD DISC ;
 
+\ --- lists: lines of text, each with its length before it, and 255 at the end ---
+: STR,     ( a u -- ) DUP C, HERE SWAP DUP ALLOT MOVE ;
+: END,     ( -- ) 255 C, ;
+: |        ( "line" -- ) PEEK 10 = IF 0 C, EXIT THEN 10 PARSE STR, ;   \ PARSE would skip the end of an empty one
+: SKIP     ( a -- a' ) COUNT + ;
+: NTH      ( a n -- a' ) FOR SKIP NEXT ;
+: ITEM$    ( list n -- a u ) NTH COUNT ;
+
+\ --- icons: lines with round ends on a grid of 24, of any size: round pens stamped into a mask ---
+\ M x y move, L x y line, A x y r from to: an arc, the angles in 64ths of a turn, 0 to the right and
+\ 16 down; C x y r a circle; R x y w h r a box with round corners; N lifts the pen.
+CREATE ICONS
+| R 6 6 12 12 2 M 9 2 L 9 5 M 15 2 L 15 5 M 9 19 L 9 22 M 15 19 L 15 22 M 2 9 L 5 9 M 2 15 L 5 15 M 19 9 L 22 9 M 19 15 L 22 15 R 10 10 4 4 1
+| R 4 3 16 5 2 R 4 10 16 5 2 R 4 17 16 5 2
+| N A 12 12 9 36 56 L 23 10 M 23 4 L 23 10 L 17 10 N A 12 12 9 4 24 L 1 14 M 1 20 L 1 14 L 7 14
+| M 8 14 L 8 5 A 10 5 2 32 64 L 12 12 L 16 12 A 16 14 2 48 64 L 18 14 L 18 17 A 12 17 6 0 16 L 10 23 L 5 18 L 5 15 L 8 14 N A 10 5 5 40 56
+| M 3 19 L 3 6 L 9 6 L 11 8 L 21 8 L 21 19 L 3 19
+| M 9 2 L 9 7 M 15 2 L 15 7 M 6 7 L 18 7 L 18 11 A 12 11 6 0 32 L 6 7 M 12 17 L 12 22
+| C 12 12 9 M 3 12 L 21 12 N A 3 12 13 57 71 N A 21 12 13 25 39
+| M 12 2 L 22 7 L 12 12 L 2 7 L 12 2 M 2 12 L 12 17 L 22 12 M 2 17 L 12 22 L 22 17
+| N A 17 3 7 32 16 A 17 17 7 48 32 A 3 17 7 64 48 A 3 3 7 16 0 M 19 15 L 19 21 M 16 18 L 22 18 M 20 4
+| M 3 11 L 12 3 L 21 11 M 5 9 L 5 21 L 19 21 L 19 9 M 10 21 L 10 15 L 14 15 L 14 21
+| M 9 21 L 5 21 L 5 3 L 9 3 M 16 7 L 21 12 L 16 17 M 21 12 L 9 12
+| M 15 5 L 8 12 L 15 19
+| M 9 5 L 16 12 L 9 19
+| M 7 4 L 19 12 L 7 20 L 7 4
+| M 20 12 L 4 12 M 11 5 L 4 12 L 11 19
+END,
+9 CONSTANT I-HOME   10 CONSTANT I-LEAVE   11 CONSTANT I-PREV   12 CONSTANT I-NEXT
+13 CONSTANT I-TRY   14 CONSTANT I-BACK
+CREATE MASK 4096 ALLOT   VARIABLE MW               \ up to 64 x 64, a byte of ink for each pixel
+VARIABLE IS   VARIABLE PR   VARIABLE PNX   VARIABLE PNY   VARIABLE UP   \ 1/16 px: a unit, the pen
+VARIABLE STX   VARIABLE STY   VARIABLE SX0   VARIABLE SX1   VARIABLE SY1   VARIABLE SYY
+: STAMP    ( X Y -- ) \ the round pen, in 1/16 px
+  STY ! STX !  STX @ PR @ - 8 - 16 / 0 MAX SX0 !  STX @ PR @ + 8 + 16 / MW @ 1- MIN SX1 !
+  STY @ PR @ + 8 + 16 / MW @ 1- MIN SY1 !  STY @ PR @ - 8 - 16 / 0 MAX SYY !
+  BEGIN SYY @ SY1 @ > 0= WHILE
+    SX0 @ BEGIN DUP SX1 @ > 0= WHILE
+      DUP 16 * 8 + STX @ - DUP *  SYY @ 16 * 8 + STY @ - DUP * +  PR @ DUP * -  8 * PR @ / 128 SWAP - 0 MAX 255 MIN
+      ?DUP IF OVER SYY @ MW @ * + MASK + DUP C@ ROT MAX SWAP C! THEN 1+ REPEAT DROP
+    1 SYY +! REPEAT ;
+VARIABLE SGX   VARIABLE SGY   VARIABLE SGDX   VARIABLE SGDY   VARIABLE SGN
+: SEG      ( X Y -- ) \ from the pen to there
+  PNY @ - SGDY ! PNX @ - SGDX !  PNX @ SGX ! PNY @ SGY !  SGDX @ ABS SGDY @ ABS MAX 6 / 1+ SGN !
+  SGN @ 1+ FOR SGN @ R@ 1- -  DUP SGDX @ * SGN @ / SGX @ +  SWAP SGDY @ * SGN @ / SGY @ +  STAMP NEXT
+  SGX @ SGDX @ + PNX !  SGY @ SGDY @ + PNY ! ;
+: PEN      ( X Y -- ) UP @ IF 2DUP STAMP PNY ! PNX ! 0 UP ! ELSE SEG THEN ;
+: U>F      ( u -- f ) IS @ * 32 + ;                \ 2 px of room around
+: PT       ( u v -- ) >R U>F R> U>F PEN ;
+CREATE QSIN 0 , 25 , 50 , 74 , 98 , 121 , 142 , 162 , 181 , 198 , 213 , 226 , 237 , 245 , 251 , 255 , 256 ,
+: SIN64    ( a -- s ) 63 AND 16 /MOD  DUP 1 AND IF SWAP 16 SWAP - SWAP THEN  SWAP 4 * QSIN + @  SWAP 2 AND IF NEGATE THEN ;
+: COS64    ( a -- c ) 16 + SIN64 ;
+VARIABLE ACX   VARIABLE ACY   VARIABLE AR
+: ARC-PT   ( a -- X Y ) DUP COS64 AR @ * IS @ * 256 / ACX @ U>F +  SWAP SIN64 AR @ * IS @ * 256 / ACY @ U>F + ;
+: ARC      ( x y r a0 a1 -- ) >R >R AR ! ACY ! ACX ! R> R>  2DUP < IF 1 ELSE -1 THEN >R
+  SWAP BEGIN DUP ARC-PT PEN  2DUP = 0= WHILE R@ + REPEAT 2DROP R> DROP ;
+VARIABLE RPX   VARIABLE RPY   VARIABLE RPW   VARIABLE RPH   VARIABLE RPR
+: RPATH    ( x y w h r -- ) RPR ! RPH ! RPW ! RPY ! RPX !  1 UP !
+  RPX @ RPR @ + RPY @ PT  RPX @ RPW @ + RPR @ - RPY @ PT  RPX @ RPW @ + RPR @ - RPY @ RPR @ + RPR @ 48 64 ARC
+  RPX @ RPW @ + RPY @ RPH @ + RPR @ - PT  RPX @ RPW @ + RPR @ - RPY @ RPH @ + RPR @ - RPR @ 0 16 ARC
+  RPX @ RPR @ + RPY @ RPH @ + PT  RPX @ RPR @ + RPY @ RPH @ + RPR @ - RPR @ 16 32 ARC
+  RPX @ RPY @ RPR @ + PT  RPX @ RPR @ + RPY @ RPR @ + RPR @ 32 48 ARC ;
+VARIABLE IA   VARIABLE IU
+: SKIP-B   ( -- ) BEGIN IU @ IF IA @ C@ 32 = ELSE 0 THEN WHILE 1 IA +! -1 IU +! REPEAT ;
+: INUM     ( -- n ) SKIP-B  0 BEGIN IU @ IF IA @ C@ 48 58 WITHIN ELSE 0 THEN WHILE
+    10 * IA @ C@ 48 - +  1 IA +! -1 IU +! REPEAT ;
+: ICMD     ( -- c | 0 ) SKIP-B IU @ IF IA @ C@ 1 IA +! -1 IU +! ELSE 0 THEN ;
+: ICON-RUN ( a u -- ) IU ! IA !  1 UP !
+  BEGIN ICMD ?DUP WHILE
+    DUP 77 = IF 1 UP ! INUM INUM PT THEN  DUP 76 = IF INUM INUM PT THEN  DUP 78 = IF 1 UP ! THEN
+    DUP 65 = IF INUM INUM INUM INUM INUM ARC THEN  DUP 67 = IF 1 UP ! INUM INUM INUM 0 64 ARC THEN
+    DUP 82 = IF INUM INUM INUM INUM INUM RPATH THEN  DROP REPEAT ;
+VARIABLE ICC   VARIABLE IX0   VARIABLE IY0
+: ICON     ( n x y size colour -- ) \ its box at x y, size square
+  ICC ! 60 MIN DUP 16 * 24 / IS ! 4 + MW !  IY0 ! IX0 !  MASK MW @ DUP * ERASE  IS @ 9 * 8 / 14 MAX PR !
+  ICONS SWAP ITEM$ ICON-RUN
+  MW @ FOR MW @ R@ - SYY !  MW @ FOR MW @ R@ -  DUP SYY @ MW @ * + MASK + C@ ?DUP IF
+      ICC @ SWAP ROT IX0 @ + 2 - SYY @ IY0 @ + 2 - BLEND ELSE DROP THEN NEXT NEXT ;
+: TINT     ( c -- c' ) C-CARD 56 MIX ;          \ a chapter's colour, as the ground of its icon
+VARIABLE TLS
+: ICON-TILE ( n x y size colour -- ) \ an icon on a tile of its colour, half as large again
+  ICC ! TLS ! IY0 ! IX0 !  IX0 @ IY0 @ TLS @ DUP 2 / + DUP TLS @ 3 / ICC @ TINT RRECT
+  IX0 @ TLS @ 4 / + IY0 @ TLS @ 4 / + TLS @ ICC @ ICON ;
+
 \ --- what a finger or a click may press: x y w h key ---
-CREATE ZONES 32 20 * ALLOT   VARIABLE #Z   VARIABLE Z0   VARIABLE ZX   VARIABLE ZY
+CREATE ZONES 32 20 * ALLOT   VARIABLE #Z   VARIABLE Z0   VARIABLE ZX   VARIABLE ZY   VARIABLE ZI
 : ZONE     ( x y w h key -- ) #Z @ 32 < 0= IF 2DROP 2DROP DROP EXIT THEN
   #Z @ 20 * ZONES + >R  R@ 16 + ! R@ 12 + ! R@ 8 + ! R@ 4 + ! R> !  1 #Z +! ;
-: ZONE-AT  ( x y -- key | 0 ) \ the newest zone there
-  ZY ! ZX !  0 #Z @ FOR R@ 1- 20 * ZONES + >R
-    ZX @ R@ @ - R@ 8 + @ U<  ZY @ R@ 4 + @ - R@ 12 + @ U< AND IF ?DUP 0= IF R@ 16 + @ THEN THEN R> DROP NEXT ;
-VARIABLE BX   VARIABLE BY   VARIABLE BW   VARIABLE BK
-: BUTTON   ( a u x y w key colour -- ) \ 34 high
-  >R BK ! BW ! BY ! BX !  BX @ BY @ BW @ 34 BK @ ZONE  BX @ BY @ BW @ 34 9 R> RRECT
-  DUP BX @ BW @ 16 MIDDLE BY @ 9 + C-WHITE TEXT ;
+: ZONE-AT  ( x y -- key | 0 ) \ the newest zone there; ZI is which, or -1
+  ZY ! ZX !  -1 ZI !  0 #Z @ FOR R@ 1- 20 * ZONES + >R
+    ZX @ R@ @ - R@ 8 + @ U<  ZY @ R@ 4 + @ - R@ 12 + @ U< AND IF
+      ?DUP 0= IF R@ 16 + @  R@ ZONES - 20 / ZI ! THEN THEN R> DROP NEXT ;
+VARIABLE BX   VARIABLE BY   VARIABLE BW   VARIABLE BK   VARIABLE BC   VARIABLE BI   VARIABLE BIR
+: BUTTON-I ( icon a u x y w key colour -- ) \ 34 high, a light from above, an icon (or -1) and a text
+  BC ! BK ! BW ! BY ! BX !  BX @ BY @ BW @ 34 BK @ ZONE  BX @ BY @ BW @ 34 9 BC @ LIT BC @ GRRECT
+  ROT DUP BI ! 0< IF BX @ BW @ 16 CENTRE BY @ 9 + C-WHITE TEXT EXIT THEN
+  2DUP 16 WIDTH$ 24 +  BW @ SWAP - 2 / BX @ +   ( a u x )
+  BIR @ IF >R 2DUP R@ BY @ 9 + C-WHITE TEXT  16 WIDTH$ R> + 6 + BI @ SWAP BY @ 8 + 18 C-WHITE ICON
+  ELSE >R BI @ R@ BY @ 8 + 18 C-WHITE ICON  R> 24 + BY @ 9 + C-WHITE TEXT THEN ;
+: BUTTON   ( a u x y w key colour -- ) >R >R >R >R >R -1 ROT ROT R> R> R> R> R> BUTTON-I ;
 
 \ --- the screen, the pointer and the keys ---
 : SPOT     ( c x y -- ) 2DUP 480 U< SWAP 640 U< AND IF 640 * + 2* 2* LFB @ + ! ELSE 2DROP DROP THEN ;
 VARIABLE PN
 : POINTER  ( -- ) 12 FOR 12 R@ - GY !  GY @ 2 / 1+ PN !  PN @ FOR
     R@ 1 = R@ PN @ = OR GY @ 11 = OR IF 0 ELSE C-WHITE THEN  PN @ R@ - MX @ + MY @ GY @ + SPOT NEXT NEXT ;
-: SHOW     ( -- ) BACK LFB @ 307200 CPY  ARROW? IF POINTER THEN ;
-VARIABLE WAS   VARIABLE DOWN-X   VARIABLE DOWN-Y   VARIABLE DRAG   VARIABLE CLICK-X   VARIABLE CLICK-Y
+S" FINGERS" HAS? 0= CONSTANT HOVERS      \ a mouse, which can be over a thing without pressing it
+: OVERLAY  ( c a -- ) \ mixed into what is shown of zone ZI
+  CANVAS @ >R KL0X @ >R KL0Y @ >R KL1X @ >R KL1Y @ >R  LFB @ CANVAS ! 0 0 640 480 CLIP  ALPHA ! >R
+  ZI @ 20 * ZONES + DUP @ OVER 4 + @ ROT DUP 8 + @ SWAP 12 + @  DUP 40 > IF 12 ELSE 9 THEN  R> RRECT
+  256 ALPHA !  R> KL1Y ! R> KL1X ! R> KL0Y ! R> KL0X ! R> CANVAS ! ;
+VARIABLE WAS
+: FEEL     ( -- ) \ what is pressed darkens; what the mouse is over lights up
+  MX @ MY @ ZONE-AT DROP  ZI @ 0< IF EXIT THEN
+  MBTN @ IF WAS @ IF 0 72 OVERLAY THEN EXIT THEN  HOVERS IF C-WHITE 16 OVERLAY THEN ;
+: SHOW     ( -- ) BACK LFB @ 307200 CPY  FEEL  ARROW? IF POINTER THEN ;
+
+\ --- a new page slides in over the one on the screen, and slows down at the end ---
+CREATE ROWT 1888 ALLOT
+VARIABLE SLIDE                       \ 1: the next frame slides in from the right, -1 from the left
+: LPX      ( x y -- a ) 640 * + 2* 2* LFB @ + ;
+VARIABLE DD   VARIABLE DD0   VARIABLE YY
+: SLID     ( -- ) \ one row
+  0 YY @ PX 0 YY @ LPX 168 CPY
+  SLIDE @ 0 > IF 168 DD @ + DD0 @ - YY @ LPX ROWT 472 DD @ - CPY  ROWT 168 YY @ LPX 472 DD @ - CPY
+    168 YY @ PX 640 DD @ - YY @ LPX DD @ CPY
+  ELSE 168 DD0 @ + YY @ LPX ROWT 472 DD @ - CPY  ROWT 168 DD @ + YY @ LPX 472 DD @ - CPY
+    640 DD @ - YY @ PX 168 YY @ LPX DD @ CPY THEN ;
+: SLIDE-IN ( -- ) ON-BACK 0 DD !     \ 8 frames; the way left is (1 - t) cubed: ease-out
+  8 FOR DD @ DD0 !  R@ 1- DUP DUP * * 472 * 512 / 472 SWAP - DD !
+    480 FOR 480 R@ - YY ! SLID NEXT  39773 PACE NEXT  0 SLIDE ! ;
+VARIABLE DOWN-X   VARIABLE DOWN-Y   VARIABLE DRAG   VARIABLE CLICK-X   VARIABLE CLICK-Y
 VARIABLE SCR   VARIABLE GOAL   VARIABLE GRAB   VARIABLE BODY-H     \ the text of a chapter, scrolled
 : POLL     ( -- ) 0 CHR ! 0 STALE !
   100 FOR INPUT? 0= IF R> DROP EXIT THEN  CHR @ IF R> DROP EXIT THEN
     MBTN @ 0= WAS @ 0= = 0= IF R> DROP EXIT THEN NEXT ;
 : FRAME-AFTER ( ticks -- key | 0 ) \ shows what is drawn; a key, the key of what was pressed, or 187 and CLICK-X Y
-  SHOW PACE 1 NOW +!  POLL
+  SLIDE @ IF DROP SLIDE-IN ELSE SHOW PACE THEN  1 NOW +!  POLL
   CHR @ ?DUP IF EXIT THEN
   MBTN @ IF WAS @ 0= IF 1 WAS ! MX @ DOWN-X ! MY @ DOWN-Y ! 0 DRAG ! SCR @ GRAB ! THEN
     MX @ DOWN-X @ - ABS MY @ DOWN-Y @ - ABS MAX 12 > IF 1 DRAG ! THEN 0 EXIT THEN
@@ -181,49 +356,43 @@ VARIABLE OLD-TAP
 
 \ --- the book: for each chapter its picture, demo, colour, names, what the demo does, and lines ---
 CREATE BOOK 9 4 * ALLOT   VARIABLE #CH   0 #CH !
-: STR,     ( a u -- ) DUP C, HERE SWAP DUP ALLOT MOVE ;
-: END,     ( -- ) 255 C, ;
-: |        ( "line" -- ) PEEK 10 = IF 0 C, EXIT THEN 10 PARSE STR, ;   \ PARSE would skip the end of an empty one
 : TRYING   ( "line" -- ) 10 PARSE STR, ;
 : CHAPTER  ( art demo colour "short| title" -- ) #CH @ IF END, THEN ALIGN
   HERE #CH @ 4 * BOOK + !  1 #CH +!  ROT , SWAP , ,  124 PARSE STR,  10 PARSE STR, ;
 : REC      ( n -- a ) 4 * BOOK + @ ;
-: SKIP     ( a -- a' ) COUNT + ;
-: NTH      ( a n -- a' ) FOR SKIP NEXT ;
-: ITEM$    ( list n -- a u ) NTH COUNT ;
 : SHORT$   ( n -- a u ) REC 12 + COUNT ;
 : TITLE$   ( n -- a u ) REC 12 + 1 ITEM$ ;
 : TRYING$  ( n -- a u ) REC 12 + 2 ITEM$ ;
 : HUE      ( n -- c ) REC 8 + @ ;
 
 \ --- text that wraps ---
-VARIABLE PX0   VARIABLE PY   VARIABLE PC   VARIABLE P#        \ where, colour, letters a line
-: BREAK-AT ( a u -- n ) \ how much of it fits on a line
-  DUP P# @ > 0= IF NIP EXIT THEN DROP  P# @ BEGIN 2DUP + C@ 32 = OVER 0= OR 0= WHILE 1- REPEAT NIP
-  ?DUP 0= IF P# @ THEN ;
+VARIABLE PX0   VARIABLE PY   VARIABLE PC   VARIABLE P#   \ where, colour, letters
+: BREAK-AT ( a u -- n ) \ how much of it goes on a line: up to a blank
+  2DUP FITS DUP P# ! 2DUP = IF NIP NIP EXIT THEN NIP
+  BEGIN 2DUP + C@ 32 = OVER 0= OR 0= WHILE 1- REPEAT NIP  ?DUP 0= IF P# @ THEN ;
 : PARA     ( a u -- ) BEGIN DUP 0 > WHILE 2DUP BREAK-AT >R OVER R@ PX0 @ PY @ PC @ TEXT 18 PY +!
     R@ - SWAP R> + SWAP  DUP IF OVER C@ 32 = IF 1- SWAP 1+ SWAP THEN THEN REPEAT 2DROP ;
-: WRAP     ( a u x y w c -- ) PC ! 8 / P# ! PY ! PX0 ! PARA ;
+: WRAP     ( a u x y w c -- ) PC ! PW ! PY ! PX0 ! PARA ;
 
 \ --- the sidebar ---
 VARIABLE AT#                         \ the chapter shown; -1 the contents, -2 leave
-VARIABLE WAS#   VARIABLE SLIDE   VARIABLE EY
-: ENTRY    ( i -- ) DUP I# !  38 * 74 + EY !
-  I# @ AT# @ = IF 8 EY @ 152 34 8 C-LINE RRECT  8 EY @ 6 + 4 22 I# @ HUE RECT THEN
+VARIABLE WAS#   VARIABLE EY
+: ENTRY    ( i -- ) DUP I# !  38 * 76 + EY !
+  I# @ AT# @ = IF 8 EY @ 152 34 9 I# @ HUE C-SIDE 40 MIX RRECT  8 EY @ 9 + 3 16 1 I# @ HUE RRECT THEN
   8 EY @ 152 34 I# @ 49 + ZONE
-  28 EY @ 17 + 11 I# @ HUE DISC  I# @ 49 + C$ 24 EY @ 9 + C-INK TEXT
-  I# @ SHORT$ 48 EY @ 9 + I# @ AT# @ = IF C-WHITE ELSE C-PARA THEN TEXT ;
-: SIDEBAR  ( -- ) 0 0 168 480 C-SIDE RECT
-  S" forth-os" 18 12 C-DIM TEXT  S" Guide" 18 30 C-WHITE 32 TXT
+  I# @ 18 EY @ 5 + 16 I# @ HUE ICON-TILE
+  I# @ SHORT$ 52 EY @ 9 + I# @ AT# @ = IF C-WHITE ELSE C-PARA THEN TEXT ;
+: SIDEBAR  ( -- ) 0 0 168 480 0 C-SIDE-T C-SIDE-B GRRECT
+  S" forth-os" 16 16 C-DIM TEXT  S" Guide" 16 32 C-WHITE 32 TXT
   9 FOR 9 R@ - ENTRY NEXT
-  S" Home" 8 438 74 104 C-LINE BUTTON  S" Leave" 86 438 74 120 C-LINE BUTTON ;
-: SCREEN!  ( -- ) ON-BACK 0 #Z ! SIDEBAR  168 0 472 480 C-BG RECT ;
+  I-HOME S" Home" 8 438 74 104 C-LINE BUTTON-I  I-LEAVE S" Leave" 86 438 74 120 C-LINE BUTTON-I ;
+: SCREEN!  ( -- ) ON-BACK 0 #Z ! 0 BIR ! SIDEBAR  168 0 472 480 C-BG RECT ;
 
 \ --- a chapter's text, made once into BODY, then shown from SCR on ---
 : BODY-LINE ( a u -- )
   DUP 0= IF 2DROP 10 PY +! EXIT THEN
   OVER C@ 42 = IF 2 - SWAP 2 + SWAP 6 PY +! 0 PY @ C-TEXT 24 TXT 30 PY +! EXIT THEN    \ * a heading
-  OVER C@ 32 = IF 0 PY @ 440 18 C-CARD RECT 8 PY @ 1+ C-TEAL TEXT 18 PY +! EXIT THEN   \ code
+  OVER C@ 32 = IF 0 PY @ 440 18 C-CARD RECT 8 PY @ 1+ C-TEAL MONO 18 PY +! EXIT THEN   \ code
   0 PY @ 440 C-PARA WRAP 6 PY +! ;
 : RENDER   ( n -- ) ON-BODY  BODY 440000 C-BG FILLC
   S" Try it:" 0 0 C-GOLD TEXT  DUP TRYING$ 64 0 376 C-GOLD WRAP  6 PY +!
@@ -236,22 +405,9 @@ VARIABLE WAS#   VARIABLE SLIDE   VARIABLE EY
   GOAL @ 0 MAX MOST MIN GOAL !  SCR @ 0 MAX MOST MIN SCR !
   GOAL @ SCR @ - ?DUP IF DUP 3 / ?DUP IF NIP ELSE 0< IF -1 ELSE 1 THEN THEN SCR +! THEN ;
 : BODY-NOW ( -- ) 190 FOR 190 R@ - DUP SCR @ + 1760 * BODY + SWAP 184 SWAP 230 + PX 440 CPY NEXT
-  628 230 4 190 C-BG RECT  MOST IF 628 230 4 190 C-CARD RECT
-    628 SCR @ 150 * MOST / 230 + 4 40 C-DIM RECT THEN ;
+  628 230 6 190 C-BG RECT  MOST IF 629 230 4 190 2 C-CARD RRECT
+    629 SCR @ 150 * MOST / 230 + 4 40 2 C-DIM RRECT THEN ;
 
-\ --- a new page slides in over the one on the screen ---
-CREATE ROWT 1888 ALLOT
-: LPX      ( x y -- a ) 640 * + 2* 2* LFB @ + ;
-VARIABLE DD   VARIABLE DD0   VARIABLE YY
-: SLID     ( -- ) \ one row: SLIDE 1 from the right, -1 from the left
-  0 YY @ PX 0 YY @ LPX 168 CPY
-  SLIDE @ 0 > IF 168 DD @ + DD0 @ - YY @ LPX ROWT 472 DD @ - CPY  ROWT 168 YY @ LPX 472 DD @ - CPY
-    168 YY @ PX 640 DD @ - YY @ LPX DD @ CPY
-  ELSE 168 DD0 @ + YY @ LPX ROWT 472 DD @ - CPY  ROWT 168 DD @ + YY @ LPX 472 DD @ - CPY
-    640 DD @ - YY @ PX 168 YY @ LPX DD @ CPY THEN ;
-: SLIDE-IN ( -- ) ON-BACK 0 DD !
-  7 FOR DD @ DD0 !  R@ 1- DUP * 472 * 49 / 472 SWAP - DD !
-    480 FOR 480 R@ - YY ! SLID NEXT  39773 PACE NEXT  0 SLIDE ! ;
 : GO       ( n dir -- ) SLIDE ! AT# ! ;
 : COMMON   ( key -- key | 0 ) \ the keys of the sidebar
   DUP 49 58 WITHIN IF 49 - DUP AT# @ < IF -1 ELSE 1 THEN GO 0 EXIT THEN
@@ -262,13 +418,14 @@ VARIABLE LEAVE-BY                    \ a key of the sidebar that ended a demo, f
 VARIABLE KEY#
 : DEMO-PAGE ( a u -- ) \ its title
   PAGE MUTE ." Try it: " 2DUP TYPE CR UNMUTE
-  SCREEN!  S" Try it" IX 12 C-GOLD TEXT  IX 30 C-WHITE 24 TXT
-  S" < Back" IX 438 110 27 C-LINE BUTTON  #Z @ Z0 ! ;
+  SCREEN!  AT# @ IX 14 26 AT# @ HUE ICON-TILE
+  S" Try it" IX 52 + 12 C-GOLD TEXT  IX 52 + 30 C-WHITE 24 TXT
+  I-BACK S" Back" IX 438 110 27 C-LINE BUTTON-I  #Z @ Z0 !  SLIDE @ 0= IF 1 SLIDE ! THEN ;
 : SIDE-KEY? ( k -- f ) DUP 49 58 WITHIN OVER 104 = OR SWAP 120 = OR ;
 : ASK      ( -- key ) FRAME MEANING DUP SIDE-KEY? IF DUP LEAVE-BY ! THEN ;
 : DONE?    ( key -- f ) 113 = LEAVE-BY @ 0= 0= OR ;
 : WAIT     ( -- ) BEGIN ASK DONE? UNTIL ;
-: CLEAR    ( -- ) IX IY IW DH C-BG RECT  Z0 @ #Z ! ;
+: CLEAR    ( -- ) 168 IY 8 - 472 DH 16 + C-BG RECT  Z0 @ #Z ! ;    \ with the shadows
 CREATE CON 24 72 * ALLOT   VARIABLE CON#   VARIABLE CON-X      \ what was printed: a ring of lines
 : CON-LINE ( i -- a ) 24 MOD 72 * CON + ;
 : CON-NL   ( -- ) 1 CON# +! 0 CON-X !  CON# @ CON-LINE 72 ERASE ;
@@ -285,7 +442,7 @@ VARIABLE CBX   VARIABLE CBY   VARIABLE CBW   VARIABLE CBH   VARIABLE CN   VARIAB
   CBH ! CBW ! CBY ! CBX !  CBX @ CBY @ CBW @ CBH @ 10 C-INK RRECT
   CBH @ 16 - 18 / CON# @ 1+ MIN 23 MIN CN !
   CN @ FOR  CN @ R@ - CROW !  CON# @ R@ 1- - CON$ CBW @ 16 - 8 / MIN
-    OVER C@ 62 = IF C-TEAL ELSE C-PARA THEN >R  CBX @ 8 + CBY @ 8 + CROW @ 18 * +  R> TEXT NEXT ;
+    OVER C@ 62 = IF C-TEAL ELSE C-PARA THEN >R  CBX @ 8 + CBY @ 8 + CROW @ 18 * +  R> MONO NEXT ;
 : CON>TEXT ( -- ) MUTE CON# @ CON-FIRST - 1+ FOR CON# @ R@ 1- - CON$ TYPE CR NEXT UNMUTE ;
 : SHOWN    ( a -- ) POS @ 80 MOD IF CR THEN ." > " COUNT TYPE CR ;
 : RUN-TEXT ( a u -- ) ['] EVALUATE CATCH IF 2DROP 0 STATE ! ."  (that was an error)" THEN ;
@@ -464,7 +621,7 @@ VARIABLE RCX   VARIABLE RCY   VARIABLE AX   VARIABLE AY   VARIABLE ABW   VARIABL
 : BOB      ( -- n ) PULSE 16 / ;
 : ART9     ( -- ) IX 80 + RCX ! IY 66 + RCY !  IX 16 + IY 16 + 16 13 NOW @ 2* RIPPLE-AREA
   IX 156 + IY 16 + 128 104 C-INK RECT  IX 220 + IY 76 + BOB - GLOW  97 C$ IX 216 + IY 68 + BOB - C-INK TEXT
-  IX 296 + IY 16 + 128 104 C-INK RECT  NOW @ 15 / 100 MOD N$ DUP IX 296 + 128 32 MIDDLE IY 52 + C-GOLD 32 TXT
+  IX 296 + IY 16 + 128 104 C-INK RECT  NOW @ 15 / 100 MOD N$ IX 296 + 128 32 CENTRE IY 52 + C-GOLD 32 TXT
   S" Ripples" IX 16 + IY 124 + C-PARA TEXT  S" Catch" IX 156 + IY 124 + C-PARA TEXT
   S" Counter" IX 296 + IY 124 + C-PARA TEXT ;
 
@@ -473,7 +630,7 @@ VARIABLE RCX   VARIABLE RCY   VARIABLE AX   VARIABLE AY   VARIABLE ABW   VARIABL
 : #WORDS   ( -- n ) 0 LATEST @ BEGIN ?DUP WHILE SWAP 1+ SWAP @ REPEAT ;
 : #MINE    ( -- n ) 0 LATEST @ BEGIN DUP BELOW-GUIDE = OVER 0= OR 0= WHILE SWAP 1+ SWAP @ REPEAT DROP ;
 : STAT     ( a u a2 u2 x y w -- ) \ a name and a value, in a card
-  KW ! KY ! KX !  KX @ KY @ KW @ 62 10 C-CARD RRECT
+  KW ! KY ! KX !  KX @ KY @ KW @ 62 CARD
   DUP 12 * KW @ 24 - > IF KX @ 12 + KY @ 34 + C-WHITE TEXT ELSE KX @ 12 + KY @ 30 + C-WHITE 24 TXT THEN
   KX @ 12 + KY @ 10 + C-DIM TEXT ;
 : MACHINE-NOW ( -- ) S" This machine, now" DEMO-PAGE
@@ -483,7 +640,7 @@ VARIABLE RCX   VARIABLE RCY   VARIABLE AX   VARIABLE AY   VARIABLE ABW   VARIABL
   S" HERE, the next word at" HERE H$ IX IY 72 + 214 STAT
   S" read-only up to" SEALED @ ?DUP IF H$ ELSE S" nothing sealed" THEN IX 226 + IY 72 + 214 STAT
   S" words in the dictionary" #WORDS N$ IX IY 144 + 214 STAT
-  IX 226 + IY 144 + 214 62 10 C-CARD RRECT  S" of them the guide's own" IX 238 + IY 154 + C-DIM TEXT
+  IX 226 + IY 144 + 214 62 CARD  S" of them the guide's own" IX 238 + IY 154 + C-DIM TEXT
   IX 238 + IY 182 + 140 10 C-LINE RECT  IX 238 + IY 182 + #MINE 140 * #WORDS 1 MAX / 2 MAX 10 C-GOLD RECT
   #MINE N$ IX 386 + IY 179 + C-GOLD TEXT
   S" The newest six, on top: a program's words go there, and go when it ends." IX IY 218 + IW C-PARA WRAP
@@ -544,7 +701,7 @@ CREATE STK 64 ALLOT   VARIABLE #STK
   4 FOR 4 R@ - I# !  EX-NAMES I# @ ITEM$ IX I# @ 88 * + IY 84 97 I# @ + C-LINE BUTTON NEXT
   S" Type" IX 352 + IY 84 121 C-BLUE BUTTON
   TYPING @ IF S" Type Forth; Enter runs it, Esc stops." IX IY 42 + C-DIM TEXT
-    IX IY 62 + IW 30 8 C-INK RRECT  LINE$ LINE# @ IX 8 + IY 69 + C-TEXT TEXT
+    IX IY 62 + IW 30 8 C-INK RRECT  LINE$ LINE# @ IX 8 + IY 69 + C-TEXT MONO
     NOW @ 16 AND IF IX 8 + LINE# @ 8 * + IY 69 + 8 16 C-GOLD RECT THEN
   ELSE S" a b c d: an example, y: your own line." IX IY 42 + C-DIM TEXT
     IX IY 62 + IW 480 FLOW-AT DRAW-TOKENS THEN
@@ -644,12 +801,12 @@ END,
     DUP COUNT SPLIT 2DUP HAS? IF ."   here     " ELSE ."   not here " THEN TYPE TYPE CR SKIP REPEAT DROP ;
 VARIABLE DX6   VARIABLE DY6
 : DRAW-DRIVERS ( -- ) CLEAR  10 FOR 10 R@ - I# !
-    I# @ 2 MOD 226 * IX + DX6 !  I# @ 2 / 62 * IY + DY6 !  DX6 @ DY6 @ 214 54 8 C-CARD RRECT
+    I# @ 2 MOD 226 * IX + DX6 !  I# @ 2 / 62 * IY + DY6 !  DX6 @ DY6 @ 214 54 TILE
     NOW @ STEP-AT @ - I# @ 4 * > IF
       DRIVERS I# @ ITEM$ SPLIT 2DUP HAS? >R  DX6 @ 14 + DY6 @ 8 + R@ IF C-TEAL ELSE C-DIM THEN TEXT
       1- SWAP 1+ SWAP DX6 @ 14 + DY6 @ 28 + C-PARA TEXT
       DX6 @ DY6 @ 8 + 4 38 R@ IF C-GREEN ELSE C-LINE THEN RECT
-      R> IF S" here" C-GREEN ELSE S" not here" C-DIM THEN >R  DX6 @ 206 + OVER 8 * -  DY6 @ 8 +  R> TEXT
+      R> IF S" here" C-GREEN ELSE S" not here" C-DIM THEN >R  2DUP 16 WIDTH$ DX6 @ 206 + SWAP -  DY6 @ 8 +  R> TEXT
     ELSE S" looking..." DX6 @ 14 + DY6 @ 18 + C-LINE TEXT THEN NEXT
   S" Only names were looked up: nothing was turned on." IX IY 318 + C-DIM TEXT ;
 : DRIVERS-NOW ( -- ) S" Which drivers are here" DEMO-PAGE
@@ -683,14 +840,14 @@ VARIABLE MODE7   VARIABLE H1-AT   VARIABLE LINKS-AT
   IX 66 + IY 6 + IW 76 - 20 6 C-INK RRECT  S" /web/start.htm" IX 76 + IY 8 + C-DIM TEXT
   IX 8 + IY 32 + IW 16 - 160 C-WHITE RECT
   H1-AT @ 0< 0= IF H1-AT @ CON$ 24 MIN IX 20 + IY 42 + C-INK 32 TXT THEN
-  IX 20 + IY 92 + IW 40 - IY 152 + FLOW-AT LINKS
+  IX 20 + IY 92 + IW 40 - IY 160 + FLOW-AT LINKS
   IX IY 210 + IW DH 210 - CON-BOX ;
 : WEB-NOW  ( -- ) S" The browser's HTML parser" DEMO-PAGE
   0 WD ! S" web" FOUND 0= IF S" This disk has no /web: the phone and web-os have it." IX IY 20 + C-PARA TEXT
     MUTE ." This disk has no /web: the phone and web-os have it." CR UNMUTE  WAIT EXIT THEN
-  IX IY IW 60 CARD  S" Parsing /web/start.htm ..." IX 16 + IY 22 + C-TEXT TEXT  SHOW 0 PACE
+  IX IY IW 60 CARD  S" Parsing /web/start.htm ..." IX 16 + IY 22 + C-TEXT TEXT  SLIDE @ IF SLIDE-IN ELSE SHOW THEN 0 PACE
   ['] WEB-RUN CAPTURE  32 MODE640  PARTS      \ html.fth's memory lies over our pictures: all anew
-  S" The browser's HTML parser" DEMO-PAGE  CON>TEXT  DRAW-WEB  WAIT ;
+  S" The browser's HTML parser" DEMO-PAGE  0 SLIDE ! CON>TEXT  DRAW-WEB  WAIT ;
 
 \ --- 8: design patterns ---
 VARIABLE FOUND#   VARIABLE BIGGEST   VARIABLE TURNS   VARIABLE JOB   VARIABLE CHECKED   VARIABLE CORE-OK   VARIABLE ENDED
@@ -728,6 +885,7 @@ VARIABLE FOUND#   VARIABLE BIGGEST   VARIABLE TURNS   VARIABLE JOB   VARIABLE CH
   ELSE ."   Nothing stopped it: this machine does not guard its core." THEN CR
   ." > ' PRIMES S" 34 EMIT ."  primes" 34 EMIT ."  RUN-TASK" CR UNMUTE
   0 TURNS !  0 FOUND# !  0 BIGGEST !  0 JOB !  0 CHECKED !  0 ENDED !
+  DRAW-TASK SLIDE @ IF SLIDE-IN THEN
   ['] MEANWHILE 'MEANWHILE !       \ web-os: the task runs to its end on top of us
   ['] PRIMES S" primes" RUN-TASK JOB !  MUTE CR .TASKS UNMUTE
   BEGIN JOB @ TASK? WHILE MEANWHILE PAUSE REPEAT  0 'MEANWHILE !  1 ENDED !  .PRIMES
@@ -755,14 +913,14 @@ VARIABLE STAR-X   VARIABLE STAR-Y   VARIABLE STAR-KEY   VARIABLE CAUGHT   VARIAB
   ROUND @ 9 > UNTIL
   NOW @ T0 @ - 30 / T0 !
   MUTE CR ." You caught " CAUGHT @ . ." of 10 in about " T0 @ . ." seconds." UNMUTE
-  SKY  CAUGHT @ N$ DUP IX IW 64 MIDDLE IY 60 + C-GOLD 64 TXT
+  SKY  CAUGHT @ N$ IX IW 64 CENTRE IY 60 + C-GOLD 64 TXT
   S" of 10 caught" IX 172 + IY 136 + C-TEXT TEXT
   S" in about " IX 140 + IY 160 + C-DIM TEXT  T0 @ N$ +TXT  S"  seconds" +TXT
   S" q or Back goes back" IX 144 + IY 300 + C-DIM TEXT
   BEGIN FRAME DUP 27 = SWAP 113 = OR UNTIL ;
 VARIABLE COUNT#   VARIABLE SEEN#
 : DRAW-COUNT ( -- ) SKY
-  COUNT# @ N$ DUP IX IW 64 MIDDLE IY 90 + C-GOLD 64 TXT
+  COUNT# @ N$ IX IW 64 CENTRE IY 90 + C-GOLD 64 TXT
   S" taps and keys" IX 168 + IY 170 + C-DIM TEXT
   COUNT# @ 20 MIN ?DUP IF FOR R@ 1- 21 * IX 20 + + IY 230 + 8 C-TEAL DISC NEXT THEN
   S" q or Back ends it" IX 152 + IY 300 + C-DIM TEXT
@@ -792,14 +950,15 @@ VARIABLE DK#
     I# @ 4 * DKEYS + @ C$ BX @ 12 + IY 186 + C-GOLD TEXT  S"  key, or tap" +TXT NEXT
   IX 70 + RCX ! IY 56 + RCY !  IX 10 + IY 10 + 15 12 NOW @ 2* RIPPLE-AREA
   IX 218 + IY 58 + BOB - GLOW
-  NOW @ 15 / 100 MOD N$ DUP IX 304 + 124 32 MIDDLE IY 42 + C-GOLD 32 TXT
+  NOW @ 15 / 100 MOD N$ IX 304 + 124 32 CENTRE IY 42 + C-GOLD 32 TXT
   S" r, s or c, or tap a card. q goes back." IX IY 240 + C-DIM TEXT ;
 : DEMOS-PAGE ( -- ) S" Small demos" DEMO-PAGE
   MUTE ." r ripples, s catch the star, c a counter, q back" CR UNMUTE ;
+: DEMOS-BACK ( -- ) DEMOS-PAGE -1 SLIDE ! ;
 : DEMOS-NOW ( -- ) DEMOS-PAGE
   BEGIN DRAW-DEMOS ASK DK# !
-    DK# @ 114 = IF RIPPLES DEMOS-PAGE THEN  DK# @ 115 = IF CATCH-STAR DEMOS-PAGE THEN
-    DK# @ 99 = IF COUNTER DEMOS-PAGE THEN
+    DK# @ 114 = IF RIPPLES DEMOS-BACK THEN  DK# @ 115 = IF CATCH-STAR DEMOS-BACK THEN
+    DK# @ 99 = IF COUNTER DEMOS-BACK THEN
   DK# @ DONE? UNTIL ;
 
 \ ====== the text ======
@@ -838,7 +997,7 @@ TRYING Shows the source of words, then swaps one in place.
 | REPLACE works for all callers of OLD at once, also for those compiled already.
 | * So the way to work is
 | Try a word at the prompt, look at what it did, change it in place, then PUT-BACK and fetch the file into git. A restart throws away state somebody may be using: boot again only when the boot system changed.
-' ART4 ' SCREEN-NOW C-GOLD CHAPTER Screen & touch| Screen, text and touch
+' ART4 ' SCREEN-NOW C-GOLD CHAPTER Touch & text| Screen, text and touch
 TRYING Draws where your finger, click or key lands.
 | * One text screen everywhere
 | Programs write to an 80 x 25 text screen in memory, a letter and a colour for each cell, as on a PC: AT moves, ATTR is the colour, PUT and TYPE write, PAGE clears. VGA shows it on the PC, glass.fth on the phone, the page in web-os.
@@ -900,30 +1059,33 @@ TRYING Ripples, catching stars, and a counter.
 END,
 
 \ ====== the contents and the pages ======
-: DRAW-HOME ( -- ) SCREEN!  S" A guide to forth-os" IX 18 C-WHITE 32 TXT
-  S" Nine chapters, each with a demo that runs here." IX 54 C-DIM TEXT
-  9 FOR 9 R@ - I# !  I# @ 3 MOD 150 * IX + BX !  I# @ 3 / 110 * 84 + BY !
-    BX @ BY @ 140 100 CARD  BX @ BY @ 140 100 I# @ 49 + ZONE
-    BX @ 14 + BY @ 14 + 30 4 I# @ HUE RECT
-    BX @ 28 + BY @ 42 + 14 I# @ HUE DISC  I# @ 49 + C$ BX @ 24 + BY @ 34 + C-INK TEXT
-    I# @ SHORT$ BX @ 14 + BY @ 68 + C-WHITE TEXT NEXT
-  S" Tap a card or press 1-9; n and p turn pages." IX 424 C-DIM TEXT ;
+: DRAW-HOME ( -- ) SCREEN!  S" A guide to forth-os" IX 16 C-WHITE 32 TXT
+  S" Nine chapters, each with a demo that runs here." IX 56 C-DIM TEXT
+  9 FOR 9 R@ - I# !  I# @ 3 MOD 152 * IX + BX !  I# @ 3 / 112 * 88 + BY !
+    BX @ BY @ 136 100 CARD  BX @ BY @ 136 100 I# @ 49 + ZONE
+    I# @ BX @ 16 + BY @ 14 + 24 I# @ HUE ICON-TILE
+    I# @ 1+ N$ BX @ 112 + BY @ 16 + C-DIM TEXT
+    I# @ SHORT$ BX @ 16 + BY @ 66 + C-WHITE TEXT NEXT
+  S" Tap a card or press 1-9; n and p turn pages." IX 432 C-DIM TEXT ;
 : HOME-MIRROR ( -- ) PAGE MUTE ." GUIDE to forth-os" CR 9 FOR 9 R@ - DUP 1+ . TITLE$ TYPE CR NEXT UNMUTE ;
-: HOME     ( -- ) AT# @ WAS# !  DRAW-HOME HOME-MIRROR  SLIDE @ IF SLIDE-IN THEN
+: HOME     ( -- ) AT# @ WAS# !  DRAW-HOME HOME-MIRROR
   BEGIN FRAME MEANING ?DUP IF COMMON ?DUP IF
       DUP 110 = OVER 116 = OR IF 0 1 GO THEN  113 = IF -2 0 GO THEN THEN THEN
   AT# @ WAS# @ = 0= UNTIL ;
+: HEADLINE ( a u x y -- ) \ a title: 32 high if it fits, else 24
+  >R >R 2DUP 32 WIDTH$ 640 16 - R@ - > IF R> R> 4 + C-WHITE 24 TXT ELSE R> R> C-WHITE 32 TXT THEN ;
 : DRAW-CHAPTER ( -- ) SCREEN!
-  S" Chapter " IX 14 AT# @ HUE TEXT  AT# @ 1+ N$ +TXT  S"  of 9" +TXT
-  AT# @ TITLE$ IX 32 C-WHITE 32 TXT  IX IY IW IH CARD
-  S" < Prev" IX 438 100 112 C-LINE BUTTON  S" Try it" IX 110 + 438 220 116 C-BLUE BUTTON
-  S" Next >" IX 340 + 438 100 110 C-LINE BUTTON ;
-: ART-NOW  ( -- ) IX 8 + IY 8 + IW 16 - IH 16 - CLIP  IX 8 + IY 8 + IW 16 - IH 16 - C-CARD RECT
+  AT# @ IX 12 32 AT# @ HUE ICON-TILE
+  S" Chapter " IX 64 + 12 AT# @ HUE TEXT  AT# @ 1+ N$ +TXT  S"  of 9" +TXT
+  AT# @ TITLE$ IX 64 + 30 HEADLINE  IX IY IW IH CARD
+  I-PREV S" Prev" IX 438 100 112 C-LINE BUTTON-I  I-TRY S" Try it" IX 110 + 438 220 116 C-BLUE BUTTON-I
+  1 BIR !  I-NEXT S" Next" IX 340 + 438 100 110 C-LINE BUTTON-I  0 BIR ! ;
+: ART-NOW  ( -- ) IX 8 + IY 8 + IW 16 - IH 16 - CLIP  IX IY IW IH 12 C-CARD-T C-CARD GRRECT
   AT# @ REC @ EXECUTE  NO-CLIP ;
 : CHAPTER-MIRROR ( -- ) PAGE MUTE ." GUIDE  " AT# @ 1+ . ." of 9 : " AT# @ TITLE$ TYPE CR
   ." Try it: " AT# @ TRYING$ TYPE CR UNMUTE ;
 : DEMO     ( -- ) AT# @ REC 4 + @ TRY  LEAVE-BY @ ?DUP IF COMMON DROP THEN
-  AT# @ WAS# @ = IF AT# @ RENDER DRAW-CHAPTER CHAPTER-MIRROR THEN ;
+  AT# @ WAS# @ = IF AT# @ RENDER DRAW-CHAPTER CHAPTER-MIRROR -1 SLIDE ! THEN ;
 : PAGE-KEY ( key -- ) COMMON ?DUP 0= IF EXIT THEN
   DUP 110 = IF AT# @ 1+ DUP 9 = IF DROP -1 -1 ELSE 1 THEN GO THEN
   DUP 112 = IF AT# @ 1- -1 GO THEN
@@ -931,9 +1093,8 @@ END,
   DUP 116 = IF DEMO THEN
   DUP 200 = IF -54 GOAL +! THEN  208 = IF 54 GOAL +! THEN ;
 : CHAPTER-PAGE ( -- ) AT# @ WAS# !  AT# @ RENDER DRAW-CHAPTER CHAPTER-MIRROR  ART-NOW BODY-NOW
-  SLIDE @ IF SLIDE-IN THEN
   BEGIN ART-NOW SCROLLED BODY-NOW  FRAME MEANING ?DUP IF PAGE-KEY THEN  AT# @ WAS# @ = 0= UNTIL ;
-: GUIDE-APP ( -- ) NEED-VGA  1 25 20 49 S" BackPrevTry Next" PAD  32 MODE640  MOUSE-ON
+: GUIDE-APP ( -- ) NEED-VGA  1 25 20 49 S" BackPrevTry Next" PAD  32 MODE640  MOUSE-ON  METRICS
   320 MX ! 240 MY ! 0 MBTN ! 0 WAS !  -1 AT# ! 0 SLIDE !  ON-BACK
   BEGIN AT# @ 0< IF HOME ELSE CHAPTER-PAGE THEN  AT# @ -2 = UNTIL  MOUSE-OFF ;
 : GUIDE    ( -- ) PIT SEED !  ['] GUIDE-APP SHOWING ;
