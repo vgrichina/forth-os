@@ -497,5 +497,151 @@
    "missing TypeError"
   ],
   "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><script>const A = [], Z = (...a) => A.push(a.join(\" \")), N = e => e.constructor.name;\nimport(\"data:text/javascript,export default 6; export const b = 'x';\").then(m => Z(\"data\", m.default, m.b), e => Z(\"data\", N(e)));\nimport(URL.createObjectURL(new Blob([\"export const c = 7; export { default as d } from './two.js';\"], { type: \"text/javascript\" }))).then(m => Z(\"blob\", m.c), e => Z(\"blob\", N(e)));\nimport(\"./one.js\").then(m => Z(\"file\", m.one, m.two, typeof m.default), e => Z(\"file\", N(e)));\nimport(\"./nothere.js\").then(m => Z(\"missing\", \"loaded\"), e => Z(\"missing\", N(e)));\nsetTimeout(() => { for (const l of A.sort()) console.log(l); }, 500);</script></body></html>"
+ },
+ "sendget": {
+  "log": [
+   "submit b true true true false",
+   "formdata true a,c,t,s,s,s1,r,_charset_,u,n,g,co,dt,b",
+   "echo GET /sendget/echo.htm?a=x+y%26z%2B&c=on&t=l1%0D%0Al2&s=o1&s=v2&s1=&r=2&_charset_=UTF-8&u=%C3%A4%E2%82%AC+%F0%9F%98%80&n=5&g=50&co=%23000000&dt=&b=bv&extra=1 #h  \"\""
+  ],
+  "tree": "<html><head><title>echo</title></head><body><script src=\"echo.js\"></script></body></html>"
+ },
+ "sendpost": {
+  "log": [
+   "submit s true true true false",
+   "formdata true a,t,ä k,go",
+   "echo POST /sendpost/echo.htm?q=1  application/x-www-form-urlencoded \"a=1+%2B+1+%3D+2&t=a%0D%0Ab%0D%0A&%C3%A4+k=%26%3D%25&go=Go%21\""
+  ],
+  "tree": "<html><head><title>echo</title></head><body><script src=\"echo.js\"></script></body></html>"
+ },
+ "sendmulti": {
+  "log": [
+   "formdata true a\"b,c,t,fi",
+   "echo POST /sendmulti/echo.htm  multipart/form-data; boundary=B \"--B\\nContent-Disposition: form-data; name=\\\"a%22b\\\"\\n\\nxy\\n--B\\nContent-Disposition: form-data; name=\\\"c\\\"\\n\\non\\n--B\\nContent-Disposition: form-data; name=\\\"t\\\"\\n\\nä€\\n--B\\nContent-Disposition: form-data; name=\\\"fi\\\"; filename=\\\"\\\"\\nContent-Type: application/octet-stream\\n\\n\\n--B--\\n\""
+  ],
+  "tree": "<html><head><title>echo</title></head><body><script src=\"echo.js\"></script></body></html>"
+ },
+ "sendtext": {
+  "log": [
+   "submit null true true true false",
+   "formdata true a,b",
+   "echo POST /sendtext/echo.htm  text/plain \"a=1 2\\nb=x=y\\n\""
+  ],
+  "tree": "<html><head><title>echo</title></head><body><script src=\"echo.js\"></script></body></html>"
+ },
+ "sendenter": {
+  "log": [
+   "keydown x",
+   "keypress x",
+   "keydown Enter",
+   "keypress Enter",
+   "submit null true true true false",
+   "formdata true a,c",
+   "echo POST /sendenter/echo.htm  application/x-www-form-urlencoded \"a=xtyped&c=on\""
+  ],
+  "tree": "<html><head><title>echo</title></head><body><script src=\"echo.js\"></script></body></html>"
+ },
+ "sendenter2": {
+  "log": [
+   "click true 0",
+   "submit y true true true false",
+   "formdata true a,b,yes",
+   "echo GET /sendenter2/echo.htm?a=1&b=2&yes=Y   \"\""
+  ],
+  "tree": "<html><head><title>echo</title></head><body><script src=\"echo.js\"></script></body></html>"
+ },
+ "sendenter3": {
+  "log": [
+   "keydown Enter",
+   "still here"
+  ],
+  "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><form action=\"echo.htm\"><input name=\"a\" value=\"1\"><input name=\"b\" value=\"2\"></form><script>const L = console.log, f = document.forms[0]; f.addEventListener(\"submit\", e => L(\"submit\", e.submitter && (e.submitter.id || e.submitter.name), e instanceof SubmitEvent, e.cancelable, e.bubbles, e.defaultPrevented));\nlet fd = 0; f.addEventListener(\"formdata\", e => { if (!fd++) L(\"formdata\", e instanceof FormDataEvent, [...e.formData.keys()].join()); });   // Chrome fires it twice when there is no submitter\nf.elements.b.addEventListener(\"keydown\", e => L(\"keydown\", e.key)); setTimeout(() => { f.elements.b.focus(); setTimeout(() => L(\"still here\"), 800); }, 0);</script></body></html>"
+ },
+ "sendinvalid": {
+  "log": [
+   "invalid a false true",
+   "invalid m false true",
+   "blocked true",
+   "submit b true true true false",
+   "prevented",
+   "after prevent",
+   "submit null true true true false",
+   "formdata true a,m,p",
+   "TypeError",
+   "NotFoundError",
+   "echo GET /sendinvalid/echo.htm?a=x&m=a%40b.c&p=12   \"\""
+  ],
+  "tree": "<html><head><title>echo</title></head><body><script src=\"echo.js\"></script></body></html>"
+ },
+ "formvals": {
+  "log": [
+   "true 25 25 true true true true true 2 2",
+   "true false 1",
+   "[\" xy \",\"a@b.c\",\"http://x/\",\"\",\"1e3\",\"\",\"50\",\"9\",\"10\",\"#abcdef\",\"#ff0000\",\"2024-02-29\",\"\",\"2024-05\",\"10:30\",\"2024-01-02T03:04\",\"2024-W10\",\"on\",\"pp\",\" h \"]",
+   "[null,1000,50,9,1709164800000,652,37800000,1704164640000,1709510400000,null,null]",
+   "2024-02-29T00:00:00.000Z 1970-01-01T10:30:00.000Z null",
+   "\"\"",
+   "7.50 7.5",
+   "3",
+   "6",
+   "-4",
+   "0",
+   "9",
+   "6",
+   "2024-03-03",
+   "1970-01-01",
+   "#000000",
+   "#00ff00",
+   "InvalidStateError",
+   "InvalidStateError",
+   "\"\"",
+   "\"ab\"",
+   "get application/x-www-form-urlencoded application/x-www-form-urlencoded  true false true   false submit select-one textarea hidden",
+   "post POST text/plain dialog",
+   "application/x-www-form-urlencoded",
+   "reset true",
+   " xy  false b q 9 true"
+  ],
+  "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><form id=\"f\" name=\"fo\" method=\"POST\" enctype=\"x\"><input name=\"a\" id=\"ai\" value=\" x\ny \"><input type=\"email\" name=\"e\" value=\" a@b.c \" multiple=\"\"><input type=\"url\" name=\"u\" value=\" http://x/ \"><input type=\"number\" name=\"n\" value=\" 5\"><input type=\"number\" name=\"n2\" value=\"1e3\"><input type=\"number\" name=\"n3\" value=\"abc\"><input type=\"range\" name=\"r\"><input type=\"range\" name=\"r2\" min=\"0\" max=\"10\" step=\"3\" value=\"8\"><input type=\"range\" name=\"r3\" min=\"10\" max=\"5\"><input type=\"color\" name=\"c\" value=\"#ABCDEF\"><input type=\"color\" name=\"c2\" value=\"red\"><input type=\"date\" name=\"d\" value=\"2024-02-29\"><input type=\"date\" name=\"d2\" value=\"2023-02-29\"><input type=\"month\" name=\"mo\" value=\"2024-05\"><input type=\"time\" name=\"ti\" value=\"10:30\"><input type=\"datetime-local\" name=\"dl\" value=\"2024-01-02 03:04\"><input type=\"week\" name=\"w\" value=\"2024-W10\"><input type=\"checkbox\" name=\"cb\"><input type=\"radio\" name=\"ra\" value=\"1\"><input type=\"radio\" name=\"ra\" value=\"2\" checked=\"\"><select name=\"s\"><option>a</option><option selected=\"\">b</option></select><textarea name=\"t\">q</textarea><button name=\"bt\" formmethod=\"dialog\">B</button><input type=\"password\" name=\"pw\" value=\"pp\"><input type=\"hidden\" name=\"h\" value=\" h \"></form><script>\nconst L = console.log, f = document.forms.fo, E = f.elements; L(f === document.forms[0], f.length, E.length, E instanceof HTMLFormControlsCollection, E.namedItem(\"a\") === E.a, E.ai === E.a, f.a === E.a, f.ra instanceof RadioNodeList, f.ra.value, f.ra.length);\nf.ra.value = \"1\"; L(E.ra[0].checked, E.ra[1].checked, f.ra.value); L(JSON.stringify([\"a\", \"e\", \"u\", \"n\", \"n2\", \"n3\", \"r\", \"r2\", \"r3\", \"c\", \"c2\", \"d\", \"d2\", \"mo\", \"ti\", \"dl\", \"w\", \"cb\", \"pw\", \"h\"].map(k => E[k].value)));\nL(JSON.stringify([\"n\", \"n2\", \"r\", \"r2\", \"d\", \"mo\", \"ti\", \"dl\", \"w\", \"a\", \"cb\"].map(k => E[k].valueAsNumber)));\nL(E.d.valueAsDate && E.d.valueAsDate.toISOString(), E.ti.valueAsDate && E.ti.valueAsDate.toISOString(), E.a.valueAsDate);\nE.n.value = \"12abc\"; L(JSON.stringify(E.n.value)); E.n.value = \"7.50\"; L(E.n.value, E.n.valueAsNumber); E.n.valueAsNumber = 3; L(E.n.value); E.n.stepUp(); E.n.stepUp(2); L(E.n.value); E.n.stepDown(10); L(E.n.value);\nE.r2.value = 1; L(E.r2.value); E.r2.value = 100; L(E.r2.value); E.r2.stepDown(); L(E.r2.value); E.d.stepUp(3); L(E.d.value); E.d.valueAsNumber = 0; L(E.d.value); E.c.value = \"#ZZZZZZ\"; L(E.c.value); E.c.value = \"#00FF00\"; L(E.c.value);\ntry { E.a.stepUp(); } catch (e) { L(e.name); } try { E.a.valueAsNumber = 1; } catch (e) { L(e.name); } E.d.value = \"bad\"; L(JSON.stringify(E.d.value)); E.a.value = \"a\\r\\nb\"; L(JSON.stringify(E.a.value));\nL(f.method, f.enctype, f.encoding, f.target, f.action === location.href, f.noValidate, E.bt.formAction === location.href, E.bt.formMethod, E.bt.formEnctype, E.bt.formNoValidate, E.bt.type, E.s.type, E.t.type, E.h.type);\nf.method = \"POST\"; f.enctype = \"text/plain\"; E.bt.formMethod = \"dialog\"; L(f.method, f.getAttribute(\"method\"), f.enctype, E.bt.formMethod); f.enctype = \"x\"; L(f.enctype);\nE.a.value = \"changed\"; E.cb.checked = true; E.s.selectedIndex = 0; E.t.value = \"t2\"; E.r2.value = 3; f.addEventListener(\"reset\", e => L(\"reset\", e.cancelable));\nf.reset(); L(E.a.value, E.cb.checked, E.s.value, E.t.value, E.r2.value, E.ra[1].checked);</script></body></html>"
+ },
+ "validity": {
+  "log": [
+   "a true valueMissing \"Please fill out this field.\"",
+   "b false valid \"\"",
+   "c true valueMissing \"Please check this box if you want to proceed.\"",
+   "r true valueMissing \"Please select one of these options.\"",
+   "r true valueMissing \"Please select one of these options.\"",
+   "s true valueMissing \"Please select an item in the list.\"",
+   "s2 true valid \"\"",
+   "t true valueMissing \"Please fill out this field.\"",
+   "e true typeMismatch \"Please include an '@' in the email address. 'x' is missing an '@'.\"",
+   "e2 true valid \"\"",
+   "e3 true valid \"\"",
+   "u true typeMismatch \"Please enter a URL.\"",
+   "p true patternMismatch \"Please match the requested format.\"",
+   "p2 true valid \"\"",
+   "n true rangeUnderflow+stepMismatch \"Value must be greater than or equal to 2.\"",
+   "n2 true rangeOverflow+stepMismatch \"Value must be less than or equal to 8.\"",
+   "n3 true stepMismatch \"Please enter a valid value. The two nearest valid values are 4 and 6.\"",
+   "n4 true valid \"\"",
+   "d true rangeUnderflow \"Value must be D or later.\"",
+   "d2 true rangeOverflow \"Value must be D or earlier.\"",
+   "ml true valid \"\"",
+   "mn true valid \"\"",
+   "h false valid \"\"",
+   "dis false valid \"\"",
+   "fs false valid \"\"",
+   "inner true valueMissing \"Please fill out this field.\"",
+   "bt true valid \"\"",
+   "out true valueMissing \"Please fill out this field.\"",
+   "true false true",
+   "false a,c,r,r,s,t,e,u,p,n,n2,n3,d,d2,inner",
+   "false a,c,r,r,s,t,e,u,p,n,n2,n3,d,d2,inner",
+   "valueMissing+customError mine",
+   "valid",
+   "valid valid valid",
+   "13 10 10 17 true true 0"
+  ],
+  "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><form id=\"f\"><input name=\"a\" required=\"\"><input name=\"b\" required=\"\" value=\"x\" readonly=\"\"><input type=\"checkbox\" name=\"c\" required=\"\"><input type=\"radio\" name=\"r\" required=\"\"><input type=\"radio\" name=\"r\" value=\"2\"><select name=\"s\" required=\"\"><option value=\"\">pick</option><option>x</option></select><select name=\"s2\" required=\"\"><option>only</option></select><textarea name=\"t\" required=\"\"></textarea><input type=\"email\" name=\"e\" value=\"x\"><input type=\"email\" name=\"e2\" value=\"a@b\"><input type=\"email\" name=\"e3\" value=\"a@b,c@d\" multiple=\"\"><input type=\"url\" name=\"u\" value=\"nope\"><input name=\"p\" pattern=\"[a-c]+\" value=\"abd\"><input name=\"p2\" pattern=\"a|b\" value=\"a\"><input type=\"number\" name=\"n\" min=\"2\" max=\"8\" step=\"2\" value=\"1\"><input type=\"number\" name=\"n2\" min=\"2\" max=\"8\" step=\"2\" value=\"9\"><input type=\"number\" name=\"n3\" min=\"2\" max=\"8\" step=\"2\" value=\"5\"><input type=\"number\" name=\"n4\" step=\"any\" value=\"5.5\"><input type=\"date\" name=\"d\" min=\"2024-01-10\" value=\"2024-01-01\"><input type=\"date\" name=\"d2\" max=\"2024-01-10\" value=\"2024-02-01\"><input name=\"ml\" maxlength=\"2\" value=\"abcd\"><input name=\"mn\" minlength=\"5\" value=\"ab\"><input name=\"h\" type=\"hidden\" required=\"\"><input name=\"dis\" required=\"\" disabled=\"\"><fieldset name=\"fs\"><input name=\"inner\" required=\"\"></fieldset><button name=\"bt\">B</button></form><input id=\"out\" required=\"\"><script>\nconst L = console.log, f = document.forms[0], E = f.elements, M = m => m.replace(\"fill in this\", \"fill out this\").replace(\"tick this\", \"check this\").replace(\"the format requested\", \"the requested format\").replace(/\\d+[./]\\d+[./]\\d{4}/, \"D\"), flags = v => Object.keys(Object.getPrototypeOf(v)).filter(k => k !== \"valid\" && v[k]).join(\"+\") || (v.valid ? \"valid\" : \"?\");\nfor (const n of [...E, document.getElementById(\"out\")]) L(n.name || n.id, n.willValidate, flags(n.validity), JSON.stringify(M(n.validationMessage)));\nL(E.a.validity instanceof ValidityState, f.checkValidity(), E.fs.checkValidity());\nlet inv = []; f.addEventListener(\"invalid\", e => inv.push(e.target.name), true); L(f.checkValidity(), inv.join()); inv = []; L(f.reportValidity(), inv.join());\nE.a.setCustomValidity(\"mine\"); L(flags(E.a.validity), E.a.validationMessage); E.a.setCustomValidity(\"\"); E.a.value = \"v\"; L(flags(E.a.validity));\nE.c.checked = true; E.r[1].checked = true; E.s.value = \"x\"; L(flags(E.c.validity), flags(E.r[0].validity), flags(E.s.validity));\nL(document.querySelectorAll(\":invalid\").length, document.querySelectorAll(\"input:valid\").length, document.querySelectorAll(\":required\").length, document.querySelectorAll(\":optional\").length, f.matches(\":invalid\"), E.fs.matches(\":invalid\"), document.querySelectorAll(\"input:placeholder-shown\").length);</script></body></html>"
  }
 }

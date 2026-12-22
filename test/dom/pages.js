@@ -1,6 +1,12 @@
 // pages of our own: name, html, files, and what a finger and the keys do after load
 const p = (name, html, more = {}) => ({ name, html: '<!DOCTYPE html><html><head><title>T</title><meta name=viewport content="width=device-width"></head><body>' + html + '</body></html>', ...more });
 const js = s => `<script>${s}</script>`;
+// --- forms: what is sent, and how a field behaves ---
+const ECHO = `const t = document.getElementById("e").value.replace(/\\r\\n?/g, "\\n"), k = t.indexOf("\\n\\n"), head = t.slice(0, k).split("\\n"), body = t.slice(k + 2), type = (head.find(l => /^content-type:/i.test(l)) || "").replace(/^[^:]*:\\s*/, ""), b = (type.match(/boundary=(.*)/) || [])[1];
+document.getElementById("e").remove(); console.log("echo", head[0].replace(/ HTTP\\/1\\.1$/, ""), location.hash, type.replace(/boundary=.*/, "boundary=B"), JSON.stringify(b ? body.split(b).join("B") : body));`;
+const sent = (name, form, s, more = {}) => p(name, form + js(`const L = console.log, f = document.forms[0]; f.addEventListener("submit", e => L("submit", e.submitter && (e.submitter.id || e.submitter.name), e instanceof SubmitEvent, e.cancelable, e.bubbles, e.defaultPrevented));
+let fd = 0; f.addEventListener("formdata", e => { if (!fd++) L("formdata", e instanceof FormDataEvent, [...e.formData.keys()].join()); });   // Chrome fires it twice when there is no submitter
+${s}`), { ms: 2500, files: { 'echo.js': ECHO }, ...more });
 module.exports = [
 p('tree', '<div id=a><p>one<b>two</b></p><!--c--></div><ul id=l></ul>' + js(`
 const a = document.getElementById('a'), log = console.log; log(a.nodeName, a.childNodes.length, a.firstChild.textContent, a.lastChild.nodeType, a.lastChild.data);
@@ -162,6 +168,48 @@ import(URL.createObjectURL(new Blob(["export const c = 7; export { default as d 
 import("./one.js").then(m => Z("file", m.one, m.two, typeof m.default), e => Z("file", N(e)));
 import("./nothere.js").then(m => Z("missing", "loaded"), e => Z("missing", N(e)));
 setTimeout(() => { for (const l of A.sort()) console.log(l); }, 500);`), { ms: 1500, files: { 'one.js': 'import { two } from "./two.js"; export const one = 1; export { two };', 'two.js': 'export const two = 2; export default 3;' } }),
+sent('sendget', `<form action="echo.htm?old=1#h"><input name=a value="x y&z+"><input type=checkbox name=c checked><input type=checkbox name=d value=no><textarea name=t>l1
+l2</textarea><select name=s multiple><option selected>o1<option value=v2 selected>o2<option>o3</select><select name=s1><option value="">none<option>o</select><input type=radio name=r value=1><input type=radio name=r value=2 checked><input name=dis value=1 disabled><fieldset disabled><input name=fd value=1></fieldset><input type=hidden name=_charset_><input name=u value="ä€ 😀"><input name="" value=noname><input type=number name=n value=5><input type=range name=g><input type=color name=co><input type=date name=dt value=2024-02-30><output name=o>out</output><button name=b value=bv id=b>B</button><button name=b2 value=no>N</button><input type=submit name=sub value=S><input type=reset name=re><input type=button name=bu value=x></form>`,
+  `f.addEventListener("formdata", e => e.formData.append("extra", "1")); setTimeout(() => f.requestSubmit(document.getElementById("b")), 0);`),
+sent('sendpost', `<form method=get action="echo.htm"><input name=a value="1 + 1 = 2"><textarea name=t>a
+b
+</textarea><input name="ä k" value="&amp;=%"><input type=submit id=s formmethod=post formaction="echo.htm?q=1" name=go value="Go!"></form>`,
+  `setTimeout(() => document.getElementById("s").click(), 0);`),
+sent('sendmulti', `<form method=post enctype=MULTIPART/form-data action=echo.htm><input name='a"b' value="x
+y"><input type=checkbox name=c checked><textarea name=t>ä€</textarea><input type=file name=fi></form>`,
+  `setTimeout(() => f.submit(), 0);`),
+sent('sendtext', `<form method=post enctype=text/plain action=echo.htm><input name=a value="1 2"><input name=b value="x=y"><input type=submit id=s></form>`,
+  `setTimeout(() => f.requestSubmit(), 0);`),
+sent('sendenter', `<form method=post action=echo.htm><input name=a value=typed><input type=checkbox name=c checked></form>`,
+  `const a = f.elements.a; a.addEventListener("keydown", e => L("keydown", e.key)); a.addEventListener("keypress", e => L("keypress", e.key)); setTimeout(() => a.focus(), 0);`, { act: [['key', 'x'], ['key', 'Enter'], ['wait']] }),
+sent('sendenter2', `<form action=echo.htm><input name=a value=1><input name=b value=2><button type=button name=no>no</button><input type=submit name=yes id=y formaction="echo.htm?by=default" value=Y><input type=submit name=last value=L></form>`,
+  `document.getElementById("y").addEventListener("click", e => L("click", e.isTrusted, e.detail)); setTimeout(() => f.elements.b.focus(), 0);`, { act: [['key', 'Enter'], ['wait']] }),
+sent('sendenter3', `<form action=echo.htm><input name=a value=1><input name=b value=2></form>`,
+  `f.elements.b.addEventListener("keydown", e => L("keydown", e.key)); setTimeout(() => { f.elements.b.focus(); setTimeout(() => L("still here"), 800); }, 0);`, { act: [['key', 'Enter'], ['wait']] }),
+sent('sendinvalid', `<form action=echo.htm><input name=a required><input type=email name=m value=bad><input name=p pattern="[0-9]+" value=12><button id=b>B</button></form>`,
+  `let n = 0; f.addEventListener("invalid", e => L("invalid", e.target.name, e.bubbles, e.cancelable), true); f.addEventListener("submit", e => { if (!n++) { e.preventDefault(); L("prevented"); } });
+setTimeout(() => { f.requestSubmit(); L("blocked", document.activeElement === f.elements.a); f.elements.a.value = "x"; f.elements.m.value = "a@b.c"; f.requestSubmit(document.getElementById("b")); L("after prevent"); f.requestSubmit();
+  try { f.requestSubmit(f.elements.a); } catch (e) { L(e.name); } const o = document.createElement("button"); try { f.requestSubmit(o); } catch (e) { L(e.name); } }, 0);`),
+p('formvals', `<form id=f name=fo><input name=a id=ai value=" x\ny "><input type=email name=e value=" a@b.c " multiple><input type=url name=u value=" http://x/ "><input type=number name=n value=" 5"><input type=number name=n2 value=1e3><input type=number name=n3 value=abc><input type=range name=r><input type=range name=r2 min=0 max=10 step=3 value=8><input type=range name=r3 min=10 max=5><input type=color name=c value="#ABCDEF"><input type=color name=c2 value=red><input type=date name=d value=2024-02-29><input type=date name=d2 value=2023-02-29><input type=month name=mo value=2024-05><input type=time name=ti value="10:30"><input type=datetime-local name=dl value="2024-01-02 03:04"><input type=week name=w value=2024-W10><input type=checkbox name=cb><input type=radio name=ra value=1><input type=radio name=ra value=2 checked><select name=s><option>a<option selected>b</select><textarea name=t>q</textarea><button name=bt>B</button><input type=password name=pw value=pp><input type=hidden name=h value=" h "></form>` + js(`
+const L = console.log, f = document.forms.fo, E = f.elements; L(f === document.forms[0], f.length, E.length, E instanceof HTMLFormControlsCollection, E.namedItem("a") === E.a, E.ai === E.a, f.a === E.a, f.ra instanceof RadioNodeList, f.ra.value, f.ra.length);
+f.ra.value = "1"; L(E.ra[0].checked, E.ra[1].checked, f.ra.value); L(JSON.stringify(["a", "e", "u", "n", "n2", "n3", "r", "r2", "r3", "c", "c2", "d", "d2", "mo", "ti", "dl", "w", "cb", "pw", "h"].map(k => E[k].value)));
+L(JSON.stringify(["n", "n2", "r", "r2", "d", "mo", "ti", "dl", "w", "a", "cb"].map(k => E[k].valueAsNumber)));
+L(E.d.valueAsDate && E.d.valueAsDate.toISOString(), E.ti.valueAsDate && E.ti.valueAsDate.toISOString(), E.a.valueAsDate);
+E.n.value = "12abc"; L(JSON.stringify(E.n.value)); E.n.value = "7.50"; L(E.n.value, E.n.valueAsNumber); E.n.valueAsNumber = 3; L(E.n.value); E.n.stepUp(); E.n.stepUp(2); L(E.n.value); E.n.stepDown(10); L(E.n.value);
+E.r2.value = 1; L(E.r2.value); E.r2.value = 100; L(E.r2.value); E.r2.stepDown(); L(E.r2.value); E.d.stepUp(3); L(E.d.value); E.d.valueAsNumber = 0; L(E.d.value); E.c.value = "#ZZZZZZ"; L(E.c.value); E.c.value = "#00FF00"; L(E.c.value);
+try { E.a.stepUp(); } catch (e) { L(e.name); } try { E.a.valueAsNumber = 1; } catch (e) { L(e.name); } E.d.value = "bad"; L(JSON.stringify(E.d.value)); E.a.value = "a\\r\\nb"; L(JSON.stringify(E.a.value));
+L(f.method, f.enctype, f.encoding, f.target, f.action === location.href, f.noValidate, E.bt.formAction === location.href, E.bt.formMethod, E.bt.formEnctype, E.bt.formNoValidate, E.bt.type, E.s.type, E.t.type, E.h.type);
+f.method = "POST"; f.enctype = "text/plain"; E.bt.formMethod = "dialog"; L(f.method, f.getAttribute("method"), f.enctype, E.bt.formMethod); f.enctype = "x"; L(f.enctype);
+E.a.value = "changed"; E.cb.checked = true; E.s.selectedIndex = 0; E.t.value = "t2"; E.r2.value = 3; f.addEventListener("reset", e => L("reset", e.cancelable));
+f.reset(); L(E.a.value, E.cb.checked, E.s.value, E.t.value, E.r2.value, E.ra[1].checked);`)),
+p('validity', `<form id=f><input name=a required><input name=b required value=x readonly><input type=checkbox name=c required><input type=radio name=r required><input type=radio name=r value=2><select name=s required><option value="">pick<option>x</select><select name=s2 required><option>only</select><textarea name=t required></textarea><input type=email name=e value="x"><input type=email name=e2 value="a@b"><input type=email name=e3 value="a@b,c@d" multiple><input type=url name=u value="nope"><input name=p pattern="[a-c]+" value="abd"><input name=p2 pattern="a|b" value="a"><input type=number name=n min=2 max=8 step=2 value=1><input type=number name=n2 min=2 max=8 step=2 value=9><input type=number name=n3 min=2 max=8 step=2 value=5><input type=number name=n4 step=any value=5.5><input type=date name=d min=2024-01-10 value=2024-01-01><input type=date name=d2 max=2024-01-10 value=2024-02-01><input name=ml maxlength=2 value=abcd><input name=mn minlength=5 value=ab><input name=h type=hidden required><input name=dis required disabled><fieldset name=fs><input name=inner required></fieldset><button name=bt>B</button></form><input id=out required>` + js(`
+const L = console.log, f = document.forms[0], E = f.elements, M = m => m.replace("fill in this", "fill out this").replace("tick this", "check this").replace("the format requested", "the requested format").replace(/\\d+[./]\\d+[./]\\d{4}/, "D"), flags = v => Object.keys(Object.getPrototypeOf(v)).filter(k => k !== "valid" && v[k]).join("+") || (v.valid ? "valid" : "?");
+for (const n of [...E, document.getElementById("out")]) L(n.name || n.id, n.willValidate, flags(n.validity), JSON.stringify(M(n.validationMessage)));
+L(E.a.validity instanceof ValidityState, f.checkValidity(), E.fs.checkValidity());
+let inv = []; f.addEventListener("invalid", e => inv.push(e.target.name), true); L(f.checkValidity(), inv.join()); inv = []; L(f.reportValidity(), inv.join());
+E.a.setCustomValidity("mine"); L(flags(E.a.validity), E.a.validationMessage); E.a.setCustomValidity(""); E.a.value = "v"; L(flags(E.a.validity));
+E.c.checked = true; E.r[1].checked = true; E.s.value = "x"; L(flags(E.c.validity), flags(E.r[0].validity), flags(E.s.validity));
+L(document.querySelectorAll(":invalid").length, document.querySelectorAll("input:valid").length, document.querySelectorAll(":required").length, document.querySelectorAll(":optional").length, f.matches(":invalid"), E.fs.matches(":invalid"), document.querySelectorAll("input:placeholder-shown").length);`)),
 { name: 'canvas', html: `<!DOCTYPE html><title>canvas</title><canvas id=c width=40 height=30></canvas><canvas id=d></canvas><script>
 const T = f => { try { return f(); } catch (e) { return e.name; } }, x = c.getContext("2d"), px = (a, b, k = x) => [...k.getImageData(a, b, 1, 1).data].join(); console.log(x === c.getContext("2d"), x.canvas === c, x instanceof CanvasRenderingContext2D, d.width, d.height, String(x));
 console.log(x.fillStyle, x.strokeStyle, x.lineWidth, x.lineCap, x.lineJoin, x.miterLimit, x.globalAlpha, x.globalCompositeOperation, x.font, x.textAlign, x.textBaseline, x.shadowBlur, x.shadowColor, x.lineDashOffset, x.imageSmoothingEnabled);

@@ -1,6 +1,6 @@
 \ gpusoft.fth: in place of forth/gpu.fth for tests off the phone, as gpulist.fth, but it draws: it reads what webgl.fth tells the
-\ GPU, registers and packets, and draws at once with glslcpu.fth into the same memory. Triangles of floats, depth, a box, colors that
-\ are masked; what it does not do it says once. Two parts: this before glsl*.fth, the second after glslcpu.fth and webgl.fth; then
+\ GPU, registers and packets, and draws at once with glslcpu.fth into the same memory: points, lines, triangles, indices, attributes of
+\ floats, textures (level 0 only), depth, stencil, blending, culling, a box, colors that are masked; what it does not do it says once. Two parts: this before glsl*.fth, the second after glslcpu.fth and webgl.fth; then
 \ GLSL-ALONE hides that part with the others
 HEX
 10000 BUFFER SOFT-REGS   : SOFT-REG. ( r -- a ) 3FFF AND 2 LSHIFT SOFT-REGS + ;
@@ -36,18 +36,28 @@ VARIABLE NOTED
   2008 R@REG 2009 R@REG F- F>N  200A R@REG 200B R@REG F- F>N  2009 R@REG 40000000 F* F>N  200B R@REG 40000000 F* F>N  VIEW 4!
   209D R@REG DUP FFFF AND SWAP 10 RSHIFT  209C R@REG DUP FFFF AND 1+ SWAP 10 RSHIFT 1+  BOX 4!
   20A4 R@REG 18 RSHIFT F AND COLMASK !  2101 R@REG DUP 4 RSHIFT 7 AND ZFUNC !  DUP 4 AND ZWRITE !  2 AND
-  2103 R@REG -4 AND DUP IF ORIGIN - THEN DUP DEPTHS !  0= 0= AND  2104 R@REG 5 LSHIFT 2 RSHIFT PITCH @ = AND DEPTH? !
-  20A8 R@REG IF S" blending is not done" 2 NOTE THEN  2106 R@REG IF S" the stencil is not done" 4 NOTE THEN
-  2078 R@REG 3 AND IF S" faces are not left out" 8 NOTE THEN ;
+  2103 R@REG -4 AND DUP IF ORIGIN - THEN DUP DEPTHS !  0= 0= 2104 R@REG 5 LSHIFT 2 RSHIFT PITCH @ = AND  DUP >R AND DEPTH? !  -1 Z24 !
+  2106 R@REG R> AND STENCIL !  210B R@REG SREFS !  210C R@REG SREFS 4 + !
+  20A8 R@REG BLEND !  4 FOR 4 R@ - DUP 2* 20F1 + R@REG SWAP 2 LSHIFT RGBAS 20 + + ! NEXT
+  2078 R@REG DUP 3 AND CULL !  4 AND 0= 0= CCW ! ;
+: SOFT-UNITS ( -- )                  \ images of webgl.fth, as GLSL-IMAGE got them, for glslcpu.fth
+  10 FOR R@ 1- DUP SEEN. @ SWAP UNIT. >R  R@ 20 ERASE  ?DUP IF
+    DUP 10 + @ ORIGIN - R@ !  DUP 4 + @ DUP 7FFF AND R@ 4 + !  F RSHIFT 7FFF AND R@ 8 + !  DUP 8 + @ 9 RSHIFT R@ 18 + !
+    DUP C + @ 3FFFF AND C LSHIFT R@ 1C + !  DUP 20 + @ DUP 5 RSHIFT 7 AND R@ 10 + !  DUP 8 RSHIFT 7 AND R@ 14 + !                     ( image sampler )
+    DUP 1 RSHIFT 1 AND  OVER 2 RSHIFT 2 AND OR  SWAP 1 AND 3 LSHIFT OR  OVER 24 + @ 2000 AND 0= 4 AND OR  8000 OR
+    OVER @ C RSHIFT F0 AND OR  SWAP @ FFF0 AND 10 LSHIFT OR R@ C + !  THEN R> DROP NEXT ;
 : SOFT-ATTRS ( -- )                  \ attribute k: floats at a, stride, how many; others are not read
   10 FOR R@ 1- DUP SOURCE' SWAP ATTR.                                  ( source attr )
     OVER @ 0= IF NIP 0 SWAP ! ELSE
     OVER C + @ FFFF AND DUP 8 RSHIFT SWAP FF AND OVER 2 LSHIFT = OVER 1 5 WITHIN AND 0= IF DROP 0 S" only floats are read" 10 NOTE THEN
     OVER 8 + ! OVER 8 + @ OVER 4 + !  SWAP @ OVER 8 + @ 0= IF DROP 0 THEN SWAP !  THEN NEXT ;
 : SOFT-PROGRAM ( -- c ) PG @ DUP 24 + @ 0= IF DUP CPU-PROGRAM DROP THEN ;
-: SOFT-MODE ( n -- mode | 0 ) DUP 4 = IF EXIT THEN DUP 6 = IF DROP 5 EXIT THEN 5 = IF 6 ELSE S" points and lines are not drawn" 20 NOTE 0 THEN ;
+CREATE SOFT-MODES -1 , 0 , 1 , 3 , 4 , 6 , 5 , 2 , -1 , 0 ,         \ the GPU's kind of primitive to WebGL's mode
+: SOFT-MODE ( n -- mode | -1 ) DUP 9 > IF DROP -1 ELSE 2 LSHIFT SOFT-MODES + @ THEN  DUP 0< IF S" an unknown primitive" 20 NOTE THEN ;
 : SOFT-DRAW ( -- )
-  SOFT-CMD @ 38 = 0= IF EXIT THEN  SOFT-PKT# @ 3 = 0= IF S" indices are not drawn" 40 NOTE EXIT THEN
+  SOFT-CMD @ 38 = 0= IF EXIT THEN  SOFT-PKT# @ DUP 3 = SWAP 6 = OR 0= IF S" a draw of another size" 40 NOTE EXIT THEN
   SOFT-PKT 4 + @ 1 > IF S" instances: only the first" 80 NOTE THEN
-  SOFT-PKT @ 7F AND SOFT-MODE ?DUP 0= IF EXIT THEN  SOFT-TARGET SOFT-ATTRS  FIRST' @ SOFT-PKT 8 + @ SOFT-PROGRAM CPU-DRAW ;
+  SOFT-PKT @ 7F AND SOFT-MODE DUP 0< IF DROP EXIT THEN  SOFT-TARGET SOFT-ATTRS SOFT-UNITS
+  SOFT-PKT# @ 6 = IF SOFT-PKT 10 + @ ORIGIN - SOFT-PKT @ A RSHIFT 3 AND 0 ELSE 0 0 FIRST' @ THEN  >R ISHIFT ! INDEXED ! R>
+  SOFT-PKT 8 + @ SOFT-PROGRAM CPU-DRAW ;
 ' SOFT-DRAW 'SOFT-PACKET !
