@@ -246,9 +246,25 @@ const toggle = (e, show) => { if (!e.hasAttribute("popover")) fail("Not supporte
 def(P, "showPopover", function () { toggle(this, true); }); def(P, "hidePopover", function () { toggle(this, false); });
 def(P, "togglePopover", function (f) { const show = f === undefined ? !open.has(this) : !!f; toggle(this, show); return show; });
 })();
+(() => { "use strict"; const get = fetch, U = URL, d = document;   // modules (import(), es-module-shims): their text comes as a script would fetch it
+  const load = (url, n, $) => { get(url).then(r => r.ok ? r.text() : Promise.reject(new TypeError("HTTP " + r.status))).then(t => $.loaded(n, t), e => $.failed(n, String(e && e.message || e))); };
+  const resolve = (spec, base) => { if (!/^(\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(spec)) return undefined; try { return new U(spec, base === undefined ? d.baseURI : base).href; } catch (e) { return undefined; } };   // undefined: jsmods says why
+  return $ => (k, a, b) => k ? resolve(String(a), b) : load(a, b, $); })()
 }TEXT
+: API-LOADED ( -- v ) 1 ARG V>TEXT 0 ARG V>INT JS-LOADED UNDEF ;
+: API-FAILED ( -- v ) 1 ARG V>TEXT 0 ARG V>INT JS-NOT-LOADED UNDEF ;
+VARIABLE API-FN   0 API-FN !           \ kept: this page's module fetcher, (url, n)
+: API-FETCH ( url n -- ) \ for 'JS-FETCH; the answer comes later, JS-LOADED or JS-NOT-LOADED
+  API-FN @ 0= IF >R 2DROP S" no page" R> JS-NOT-LOADED EXIT THEN
+  DUP >R >R >R >R  API-FN @ KEPT >JS JUNDEF 0 INT>V >JS R> R> >JS R> INT>V >JS 3 JS-CALL IF JDROP R> DROP ELSE JS> 2DROP S" the fetch threw" R> JS-NOT-LOADED THEN ;
+: API-RESOLVE ( spec base -- url ) \ for 'JS-RESOLVE: against the page's address; undefined: as jsmods does
+  API-FN @ 0= IF 2DROP 2DROP UNDEF EXIT THEN
+  >R >R >R >R  API-FN @ KEPT >JS JUNDEF 1 INT>V >JS R> R> >JS R> R> >JS 3 JS-CALL IF JS> ELSE JS> 2DROP UNDEF THEN ;
 VARIABLE API-WAS
 : API-BEGINS ( -- ) \ with a page that has scripts
-  API-WAS @ EXECUTE  API-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT IF JDROP ELSE COMPLAINED THEN ;
+  API-WAS @ EXECUTE  0 API-FN !  ['] API-FETCH 'JS-FETCH !  ['] API-RESOLVE 'JS-RESOLVE !
+  API-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT 0= IF COMPLAINED EXIT THEN
+  JUNDEF NEW-OBJECT >R  S" loaded" 2 ['] API-LOADED R@ O>V METHOD  S" failed" 2 ['] API-FAILED R@ O>V METHOD  R> O>V >JS
+  1 ['] JS-CALL WITH-SCRIPT IF JS> KEEP API-FN ! ELSE COMPLAINED THEN ;
 'DRAWERS @ API-WAS !   ' API-BEGINS 'DRAWERS !
 DECIMAL

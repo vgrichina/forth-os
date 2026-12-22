@@ -155,6 +155,13 @@ setTimeout(() => { for (const l of A.sort()) L(l); }, 500);
 // for await over an async generator (the js machine's stack is too small for it now)
 p('forawait', js(`async function* g() { yield 1; yield await Promise.resolve(2); }
 (async () => { const l = []; for await (const v of g()) l.push(v); console.log("gen", l.join()); })();`)),
+// modules: import() of data:, blob: and a file of the page, and one that is not there; their text comes through the page's fetch
+p('modules', js(`const A = [], Z = (...a) => A.push(a.join(" ")), N = e => e.constructor.name;
+import("data:text/javascript,export default 6; export const b = 'x';").then(m => Z("data", m.default, m.b), e => Z("data", N(e)));
+import(URL.createObjectURL(new Blob(["export const c = 7; export { default as d } from './two.js';"], { type: "text/javascript" }))).then(m => Z("blob", m.c), e => Z("blob", N(e)));
+import("./one.js").then(m => Z("file", m.one, m.two, typeof m.default), e => Z("file", N(e)));
+import("./nothere.js").then(m => Z("missing", "loaded"), e => Z("missing", N(e)));
+setTimeout(() => { for (const l of A.sort()) console.log(l); }, 500);`), { ms: 1500, files: { 'one.js': 'import { two } from "./two.js"; export const one = 1; export { two };', 'two.js': 'export const two = 2; export default 3;' } }),
 { name: 'canvas', html: `<!DOCTYPE html><title>canvas</title><canvas id=c width=40 height=30></canvas><canvas id=d></canvas><script>
 const T = f => { try { return f(); } catch (e) { return e.name; } }, x = c.getContext("2d"), px = (a, b, k = x) => [...k.getImageData(a, b, 1, 1).data].join(); console.log(x === c.getContext("2d"), x.canvas === c, x instanceof CanvasRenderingContext2D, d.width, d.height, String(x));
 console.log(x.fillStyle, x.strokeStyle, x.lineWidth, x.lineCap, x.lineJoin, x.miterLimit, x.globalAlpha, x.globalCompositeOperation, x.font, x.textAlign, x.textBaseline, x.shadowBlur, x.shadowColor, x.lineDashOffset, x.imageSmoothingEnabled);

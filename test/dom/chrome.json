@@ -488,5 +488,14 @@
    "gen 1,2"
   ],
   "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><script>async function* g() { yield 1; yield await Promise.resolve(2); }\n(async () => { const l = []; for await (const v of g()) l.push(v); console.log(\"gen\", l.join()); })();</script></body></html>"
+ },
+ "modules": {
+  "log": [
+   "blob TypeError",
+   "data 6 x",
+   "file 1 2 undefined",
+   "missing TypeError"
+  ],
+  "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><script>const A = [], Z = (...a) => A.push(a.join(\" \")), N = e => e.constructor.name;\nimport(\"data:text/javascript,export default 6; export const b = 'x';\").then(m => Z(\"data\", m.default, m.b), e => Z(\"data\", N(e)));\nimport(URL.createObjectURL(new Blob([\"export const c = 7; export { default as d } from './two.js';\"], { type: \"text/javascript\" }))).then(m => Z(\"blob\", m.c), e => Z(\"blob\", N(e)));\nimport(\"./one.js\").then(m => Z(\"file\", m.one, m.two, typeof m.default), e => Z(\"file\", N(e)));\nimport(\"./nothere.js\").then(m => Z(\"missing\", \"loaded\"), e => Z(\"missing\", N(e)));\nsetTimeout(() => { for (const l of A.sort()) console.log(l); }, 500);</script></body></html>"
  }
 }

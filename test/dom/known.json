@@ -26,7 +26,8 @@
  ],
  "microtasks": [
   "1",
-  "2"
+  "2",
+  "3"
  ],
  "deep": [
   "also: CPU fault: RangeError: Maximum call stack size exceeded js",
@@ -66,5 +67,13 @@
  ],
  "bomb": [
   "3"
+ ],
+ "modules": [
+  "also: CPU fault: RangeError: Stack overflow js",
+  "0 js",
+  "1 js",
+  "2 js",
+  "3 js",
+  "tree js"
  ]
 }
