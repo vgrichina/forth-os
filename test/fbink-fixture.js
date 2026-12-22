@@ -17,11 +17,11 @@ const args = (top, height, wave, left=16, width=1200) => `fbink <-q> <-s> <top=$
 const expected = {
   fallback: ['eips 1 <> <>', 'eips 1 <> <>', 'eips 2 <-f> <>'],
   page: [args(16, 1610, 'GC16')],
-  key: [args(1350, 92, 'DU', 104, 80), args(1350, 92, 'DU', 104, 80)],
-  typing: [args(16, 46, 'DU', 16, 32)],
-  newpage: [args(16, 46, 'DU', 16, 32)],  // a PAGE that redraws one row is typing, not a new page
-  ghost: [args(16, 46, 'DU', 16, 32), ...Array(19).fill(args(16, 46, 'DU', 16, 16)), args(16, 46, 'GC16')],
-  merge: [args(16, 138, 'DU', 16, 32)],
+  key: [args(1350, 92, 'A2', 104, 80), args(1350, 92, 'A2', 104, 80)],
+  typing: [args(16, 46, 'A2', 16, 32)],
+  newpage: [args(16, 46, 'A2', 16, 32)],  // a PAGE that redraws one row is typing, not a new page
+  ghost: [args(16, 46, 'A2', 16, 32), ...Array(19).fill(args(16, 46, 'A2', 16, 16)), args(16, 46, 'GC16')],
+  merge: [args(16, 138, 'A2', 16, 32)],
   picture: [args(108, 138, 'DU'), args(108, 138, 'GL16')],
 };
 function check(log) {

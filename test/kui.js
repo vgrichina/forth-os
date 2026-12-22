@@ -12,13 +12,18 @@ const labDriver = paper.slice(paper.indexOf('60 BUFFER UPDATE'),paper.indexOf('V
   `CODE LAB-COPY y h -- {const at=8388608+y*1248; B.copyWithin(at+2097152,at,at+h*1248);} ;
 : FB-SYNC UPDATE @ UPDATE C + @ LAB-COPY ;
 ` + paper.slice(paper.indexOf('4 BUFFER KDRV-SUBMISSION'),paper.indexOf(': PAPER-REGION?'));
+const request = paper.slice(paper.indexOf(': PAPER-REGION?'),paper.indexOf('14 BUFFER PEN')) + `
+: PAPER-REQUEST DUP UI-REQ-MODE ! >R >R DUP UI-REQ-ROW ! R> R>
+  UI-PIPE @ IF PAPER-REQUEST ELSE UI-REQUEST THEN ;
+`;
 const stub = `DECIMAL
 VARIABLE FB  8388608 FB ! VARIABLE STRIDE 1248 STRIDE !
-VARIABLE IDLE
+VARIABLE IDLE VARIABLE KDRV-MAP-SHARED
 VARIABLE TOUCH-FD
 VARIABLE UI-REQ-ROW
 : UI-REQ-FIRST UI-REQ-ROW @ ;
-VARIABLE PAPER-LEFT VARIABLE PAPER-RIGHT VARIABLE PAPER-POINTER VARIABLE PAPER-POINTER-PAINTED
+VARIABLE PAPER-POINTER VARIABLE PAPER-POINTER-PAINTED
+VARIABLE UI-PIPE
 VARIABLE UI-REQ-MODE
 : UI-REQ-WAVE UI-REQ-MODE @ ;
 VARIABLE CONTACT VARIABLE PAPER-FINGER-DOWN VARIABLE DOWN VARIABLE TX VARIABLE TY
@@ -36,7 +41,7 @@ CODE IOCTL const a=pop(),req=pop(); pop(); const n=(req>>>16)&0x3fff;
   push(req===(0xc008462f|0)&&J.labFail===1?-5:0); ;
 CODE PAPER-EXEC name argv -- 0 {const z=a=>String.fromCharCode(...B.slice(a,B.indexOf(0,a)));const args=[];for(let a=argv;at(a);a+=4) args.push(z(at(a))); if(args[0]!==z(name)) throw Error("lab argv"); (J.labEvents||=[]).push({args}); if(J.labFail===3) J.labTime=(J.labTime||0)+2001;} ;
 CODE UI-REQUEST first count wave -- { const at=8388608+(16+first*46)*1248; if(first<0||count<1||first+count>35) throw Error("UI region"); B.copyWithin(at+2097152,at,at+count*46*1248); Atomics.wait(M,0,0,wave===2?5:2); } ;
-: PAPER-REQUEST DUP UI-REQ-MODE ! >R >R DUP UI-REQ-ROW ! R> R> UI-REQUEST ;
+
 CODE READ const n=pop(),a=pop(); pop(); const v=J.events.subarray(J.pos,J.pos+n); B.set(v,a); J.pos+=v.length; push(v.length); ;
 CODE UI-EVENTS J.events=Uint8Array.from([${[...Buffer.concat([events,lab.events])]}]); J.pos=0; ;
 UI-EVENTS
@@ -47,6 +52,23 @@ CODE PLAB-SLOW-IOCTL J.labFail=2; ;
 CODE PLAB-SLOW-PROCESS J.labFail=3; ;
 CODE PLAB-STRIP-ERROR {const rows=J.strip.map(e=>e.text); for(const t of ['Backend ','FBINK','RC hex ','FFFFFFFB','ERROR -> FBINK','DIRECT locked']) if(!rows.some(s=>s.includes(t))) throw Error('missing Paper lab strip text '+t); for(let y=1360;y<=1540;y+=36) if(!J.strip.some(e=>e.y===y&&e.text.length===72)) throw Error('missing Paper lab log row '+y); } ;
 CODE PLAB-STRIP-SLOW {if(!J.strip.some(e=>e.text.includes('WAIT >2s -> FBINK'))) throw Error('missing slow-wait log text');} ;
+CODE UI-PIPE-RESET J.labEvents=[]; J.labFail=0; ;
+CODE UI-PIPE-VERIFY {
+  const want=[];
+  const send=(m,y,h)=>{
+    want.push([0x4060462e,m,y,h,6,2],[0x40044637,m]);
+  };
+  const done=m=>want.push([0xc008462f,m]);
+  send(1,1120,138); done(1); send(2,1120,138); send(3,982,138);
+  done(2); send(4,1120,138); done(4); send(5,1120,138); done(3); send(6,982,138);
+  done(5); send(7,1120,138); done(7); send(8,1120,138); done(6); send(9,982,138);
+  done(8); done(9);
+  const got=J.labEvents.map(({req,bytes})=>{
+    const d=new DataView(Uint8Array.from(bytes).buffer), u=o=>d.getUint32(o,true);
+    return req===0x4060462e?[req,u(24),u(0),u(12),u(16),u(32)]:[req,u(0)];
+  });
+  if(JSON.stringify(got)!==JSON.stringify(want)) throw Error('KUI typing sequence '+JSON.stringify(got));
+} ;
 CODE PLAB-VERIFY {
   const cases=${JSON.stringify(lab.expected)}, want=[]; let marker=0,seeded=false;
   for(const {backend,wave,mode,region,count} of cases) for(let i=0;i<count;i++) {
@@ -84,17 +106,24 @@ ${require('./kui-fixture').checks}
 ${lines.concat(lab.lines).join('\n')}
 UI-TESTS @ . ." KUI tests passed" CR
 UI-COUNT @ . UI-MS @ . UI-TOTAL @ . ." updates, last ms, total ms" CR
-BYE
+: UI-PIPE-TAP TX ! 1180 TY ! 1 DOWN ! UI-FINGER 0 DOWN ! UI-FINGER ;
+: UI-PIPE-WORD
+  UI-START 1 UI-GO UI-FLUSH 0 UI-LEN ! 1 UI-EDIT ! UI-KEYBOARD UI-SET-TEXT UI-FLUSH
+  0 KDRV-LAB-LOCK ! DIRECT 0 MARKER ! UI-PIPE-RESET 1 UI-PIPE !
+  70 UI-PIPE-TAP 190 UI-PIPE-TAP 310 UI-PIPE-TAP
+  UI-LEN @ 3 = UI-NAME C@ 113 = AND UI-NAME 1+ C@ 119 = AND UI-NAME 2 + C@ 101 = AND UI-TEST
+  KDRV-DRAIN UI-PIPE-VERIFY ." 27 KUI typing ioctl records passed" CR ;
+UI-PIPE-WORD BYE
 `;
 run('node', ['tools/cross.js','build/kui-test.img', ...'core boot js lang'.split(' ').map(f => `forth/${f}.fth`),
   'web-os/host.fth','forth/text.fth','forth/font.fth','web-os/screen.fth','forth/console.fth',
-  write('build/kui-stub.fth', stub + 'HEX\n' + labDriver + evdev),
+  write('build/kui-stub.fth', stub + 'HEX\n' + labDriver + request + evdev),
   write('build/kui-js.fth', '0 VP !\n' + ui), write('build/kuichk.fth', test)]);
 const result = require('child_process').spawnSync('node', ['vm/js.js','build/kui-test.img'], {input:'', timeout:60000, encoding:'utf8'});
 console.log(result.stdout || '');
 if (result.stderr) console.error(result.stderr);
 if (result.error) throw result.error;
-if (result.status || !result.stdout.includes(`${count+lab.count} KUI tests passed`)) throw Error('KUI failed');
+if (result.status || !result.stdout.includes(`${count+lab.count} KUI tests passed`) || !result.stdout.includes("27 KUI typing ioctl records passed")) throw Error('KUI failed');
 
 const timing = result.stdout.match(/(\d+) (\d+) (\d+) (\d+) (\d+) KUI timing ms/);
 if (!timing || timing.slice(1).some((n,i) => Number(n) < [2,20,2,5,25][i]))

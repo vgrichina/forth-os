@@ -35,7 +35,7 @@ touch(680, 760, `UI-CHECKS @ 3 =`);
 touch(1120, 900, `UI-STEP @ 2 = UI-LAST-ROWS @ 35 < AND`);
 touch(740, 900, `UI-STEP @ 1 =`);
 touch(300, 1040, `UI-EDIT @ 1 =`);
-touch(70, 1180, `UI-NAME C@ 113 = UI-LEN @ 1 = AND`);
+touch(70, 1180, `UI-NAME C@ 113 = UI-LEN @ 1 = AND UI-REQ-WAVE 1 = AND`);
 touch(190, 1180, `UI-LEN @ 2 =`);
 touch(700, 1560, `UI-LEN @ 1 =`);
 touch(250, 1560, `UI-LEN @ 2 = UI-NAME 1+ C@ 32 = AND`);
@@ -98,11 +98,16 @@ touch(1000, 1310, `UI-GHOST @ 10 =`);
 lines.push(': UI-GHOST-TEST 11 FOR UI-TICK UI-FLUSH NEXT ;');
 lines.push('UI-GHOST-TEST UI-GHOST @ 0= UI-GHOST-START @ 0= AND UI-ACTIONS UI-TEST-COUNT @ - 12 = AND UI-TEST');
 touch(120, 90, `UI-PAGE @ 0=`);
-// Speed and information.
+// Speed and information. Exercise monochrome typing after the grey Settings keys.
+lines.push("1 UI-CONTRAST !");
 touch(900, 1170, `UI-PAGE @ 8 =`);
-touch(70, 1180, `UI-SPEED-LEN @ 1 = UI-KEY-PENDING @ 2 = AND ${pixel(16,1120,0)} AND`, null, true,
+touch(70, 1180, `UI-SPEED-LEN @ 1 = UI-KEY-PENDING @ 2 = AND UI-REQ-WAVE 6 = AND ${pixel(16,1120,0)} AND`, null, true,
   `UI-SPEED-LEN @ 0= ${pixel(16,1120,255)} AND ${pixel(24,1128,0)} AND 24 3 UI-PRESSED AND`);
 lines.push('UI-TICK UI-FLUSH UI-KEY-PENDING @ 0= UI-TEST');
+touch(190, 1180, 'UI-SPEED-LEN @ 2 = UI-REQ-WAVE 6 = AND');
+lines.push('UI-TICK UI-FLUSH');
+touch(310, 1180, 'UI-SPEED-LEN @ 3 = UI-REQ-WAVE 6 = AND UI-SPEED-NAME C@ 113 = AND UI-SPEED-NAME 1+ C@ 119 = AND UI-SPEED-NAME 2 + C@ 101 = AND');
+lines.push('UI-TICK UI-FLUSH');
 touch(500, 900, `UI-SPEED-RUN @ 9 =`);
 lines.push(': UI-SPEED-TEST 9 FOR UI-TICK UI-FLUSH NEXT ;');
 lines.push('UI-SPEED-TEST UI-SPEED-RUN @ 0= UI-ACTIONS UI-TEST-COUNT @ - 11 = AND UI-TEST');
@@ -142,8 +147,10 @@ const checks = `VARIABLE UI-TESTS VARIABLE UI-TEST-COUNT VARIABLE UI-TEST-FEEDBA
 : UI-BURST UI-FEEDBACK-COUNT @ >R UI-ACTIONS >R UI-PUMP
   UI-ACTIONS R> - 1 > UI-FEEDBACK-COUNT @ R> - 1 > OR IF S" UI double refresh" ERROR THEN ;
 : UI-UPDATED UI-ACTIONS UI-TEST-COUNT @ - SWAP 1+ 1 SWAP WITHIN ;
-: UI-REGION ( row count -- f ) UI-LAST-ROWS @ = SWAP UI-REQ-FIRST = AND UI-LAST-WAVE @ 1 = AND UI-REQ-WAVE 1 = AND ;
-: UI-PRESSED ( row count -- f ) UI-REGION UI-FEEDBACK-COUNT @ UI-TEST-FEEDBACK @ - 1 = AND
+: UI-REGION-WAVE ( row count wave -- f ) DUP UI-LAST-WAVE @ = SWAP UI-REQ-WAVE = AND >R
+  UI-LAST-ROWS @ = SWAP UI-REQ-FIRST = AND R> AND ;
+: UI-REGION ( row count -- f ) 1 UI-REGION-WAVE ;
+: UI-PRESSED ( row count -- f ) UI-PAGE @ 8 = UI-ARM-Y @ 1120 < 0= AND UI-CONTRAST @ AND IF 6 ELSE 1 THEN UI-REGION-WAVE UI-FEEDBACK-COUNT @ UI-TEST-FEEDBACK @ - 1 = AND
   UI-ACTIONS UI-TEST-COUNT @ = AND UI-ARMED @ AND ;
 : UI-DOWN-FEEDBACK UI-ARM-Y @ 16 - 46 / UI-ARM-Y @ UI-ARM-H @ + 16 - 45 + 46 / OVER - UI-PRESSED
   UI-LAST-ROWS @ 46 * DUP . 1248 * . ." KUI press x, y, rows, bytes" CR ;`;
