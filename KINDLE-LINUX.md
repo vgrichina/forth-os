@@ -22,7 +22,7 @@ unexpected result. No direct panel update ioctl in these trials.
    its terminal on return. Use `stty sane` if necessary.
 4. Test the private disk with
    `printf 'DESK\nN @ . INCLUDE hello.fth\nBYE\n' | ./linux32`.
-   Expect four entries, a tree and Hello from a file! All disk edits disappear
+   Expect five entries (including ui.fth), a tree and Hello from a file! All disk edits disappear
    on exit. To abort use Ctrl-C then BYE.
 5. Check display geometry without changing pixels.
    `printf 'MAP-PAPER STRIDE @ . BYE\n' | ./linux32` should print 1248.
