@@ -57,7 +57,7 @@ VARIABLE HOLES#                              \ places on the glass without one
 : KEEP-IT  ( -- ) FIND-TILE ?DUP IF STAMP THEN ;
 : PAINT-TILE ( t -- )
   TICKS >R >R  0 R@ .ZOOM !                  \ an error on the way leaves it empty
-  0 R@ .IMAGE @ GL-LEVEL ROT ROT  COL @ TILE-W *  ROW @ TILE-H *  'PAINT-TO @ EXECUTE
+  0 R@ .IMAGE @ GL-LEVEL ROT ROT  COL @ TILE-W *  ROW @ TILE-H *  PAINT-PAGE
   0 R@ .IMAGE @ GL-LEVEL 2DROP DROP @ PAPER !
   COL @ R@ .COL !  ROW @ R@ .ROW !  PAGE# @ R@ .PAGE !  R@ STAMP  0 R@ .STALE !  ZOOM @ R> .ZOOM !
   1 MADE +!  1 ALL-MADE +!  TICKS R> - TILE-TIME ! ;
