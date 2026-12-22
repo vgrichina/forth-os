@@ -23,7 +23,7 @@ else {
   gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   gl.useProgram(p);
   // six faces, each of two triangles, each its own color
-  const at = [], color = [], faces = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  const at = [], color = [], faces = [[0, 1, 2], [0, 1, 2], [1, 2, 0], [1, 2, 0], [2, 0, 1], [2, 0, 1]];
   const colors = [[1, .3, .3], [.3, 1, .3], [.3, .3, 1], [1, 1, .3], [1, .3, 1], [.3, 1, 1]];
   faces.forEach(([a, b, n], f) => { const s = f & 1 ? -1 : 1;
     for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { const q = []; q[a] = u * s; q[b] = w; q[n] = s; at.push(...q); color.push(...colors[f]); } });
