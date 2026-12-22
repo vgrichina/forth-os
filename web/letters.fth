@@ -2,6 +2,7 @@
 \   ADVANCE ( unicode face size -- w )   RISE ( face size -- n )   TALL-AS ( face size -- n )
 \   GLYPH-OF ( unicode face size -- g )  its picture, good until the next call, see "pictures"
 \   FONT+   ( a u which -- ok? )         from now on a TrueType font that stays at a; which: 0 usual, 1 bold, 2 for face 4
+\   EMOJI+  ( a u -- ok? )  EMOJI# ( unicode -- i | -1 )  EMOJI-AT ( i -- a )      pictures of emoji in color, see "emoji"
 \ Face: 1 bold, 2 italic, 4 all as wide as each other. Size: pixels, the em of CSS, 100 at most. Without a TrueType font
 \ they come from the 8 x 16 letters of the PC. Italic ones are leaned, bold ones smeared if their font is missing.
 HEX
@@ -86,10 +87,11 @@ VARIABLE LEFTMOST   VARIABLE COLS   VARIABLE SPARE              \ the last: 1/10
   0 COLS ! BEGIN FF AND DUP WHILE 1 COLS +! 2* REPEAT DROP ;
 : PC-WIDTH  ( c -- n ) COLUMNS COLS @ 8 LSHIFT SPARE @ + ;      \ in 1/100 of a column
 \ Columns are narrower than rows are high: an em is 10 of them, or E rows
+VARIABLE EMOJIS   VARIABLE EMOJIS#   VARIABLE #EMOJIS   0 #EMOJIS !     \ see "emoji": the file, its length, how many are in it
 : BOXED?    ( -- f ) \ UC is what no font here has, as little pictures and Chinese: there will be an empty box, as wide as high
   UC @ DUP 3F = IF DROP 0 EXIT THEN  DUP LONGER IF 2DROP 0 EXIT THEN  TO-PC 3F = ;
 : PC-ADVANCE ( -- w )
-  BOXED? IF EM @ EXIT THEN
+  BOXED? IF EM @  UC @ F000 - #EMOJIS @ U< IF 5 * 4 / THEN EXIT THEN                \ emoji are 1.25 em wide, as in Noto's
   UC @ LONGER ?DUP IF 0 SWAP FOR >R COUNT PC-WIDTH R> + NEXT NIP ELSE UC @ TO-PC DUP IF PC-WIDTH THEN THEN
   EM @ * 800 + C RSHIFT ;
 
@@ -257,4 +259,30 @@ VARIABLE KEY#
   GLYPH> @ G !  KEY# @ G @ !  SMEARED? IF THICK ELSE 0 THEN THICKER !
   F-MAP @ IF UC @ GLYPH# ELSE 0 THEN ?DUP IF OUTLINED ELSE BOXED? IF A-BOX ELSE PC-PICTURE THEN THEN
   G @ SLOT !  1 #GLYPHS +!  G @ G-INK W H * + 3 + -4 AND GLYPH> !  G @ ;
+
+\ --- emoji: pictures in color from the file of tools/emoji.js. Letter F000 + i is emoji i; AS-SHOWN of layout.fth makes it ---
+20 CONSTANT EMOJI-S                \ pixels on a side
+CREATE EMOJI-CELL EMOJI-S DUP * 4 * ALLOT   VARIABLE EMOJI-WAS  -1 EMOJI-WAS !           \ the one unpacked, R G B A as paint.fth has them
+: EMOJI+    ( a u -- ok? ) \ the file, which stays at a. "EMOJ", count, side; for each: code, start; then the runs
+  FORGET-LETTERS  0 #EMOJIS !  -1 EMOJI-WAS !  EMOJIS# ! EMOJIS !  EMOJIS# @ 8 < IF 0 EXIT THEN
+  EMOJIS @ @ 4A4F4D45 =  EMOJIS @ 6 + C@ EMOJI-S = AND  EMOJIS @ 4 + W@ DUP 900 < SWAP 3 LSHIFT 8 + EMOJIS# @ U< AND AND
+  DUP IF EMOJIS @ 4 + W@ #EMOJIS ! THEN ;
+: EMOJI#    ( unicode -- i | -1 ) \ which emoji, if we have it
+  DUP 2000 2C00 WITHIN OVER 1EFFF > OR 0= IF DROP -1 EXIT THEN          \ letters, and Chinese, are quickly passed
+  #EMOJIS @ FOR DUP R@ 1- 3 LSHIFT EMOJIS @ + 8 + @ = IF DROP R> 1- EXIT THEN NEXT DROP -1 ;
+VARIABLE E-FROM   VARIABLE E-END   VARIABLE E-TO        \ runs from, up to; pixels to
+EMOJI-CELL EMOJI-S DUP * 4 * + CONSTANT E-STOP
+: E-PIXEL   ( -- p ) E-END @ E-FROM @ 4 + U< IF E-END @ E-FROM ! 0 EXIT THEN
+  E-FROM @ 3 + C@ 18 LSHIFT  E-FROM @ 2 + C@ 10 LSHIFT OR  E-FROM @ 1+ C@ 8 LSHIFT OR  E-FROM @ C@ OR  4 E-FROM +! ;
+: E-RUN     ( n -- ) \ n times the next pixel
+  E-PIXEL SWAP 4 * E-STOP E-TO @ - MIN 2 RSHIFT ?DUP IF FOR DUP E-TO @ ! 4 E-TO +! NEXT THEN DROP ;
+: E-COPY    ( n -- ) \ n pixels as they are
+  4 * E-END @ E-FROM @ - MIN  E-STOP E-TO @ - MIN  0 MAX -4 AND  >R E-FROM @ E-TO @ R@ MOVE  R@ E-FROM +! R> E-TO +! ;
+: ITS-RUNS  ( i -- a ) 3 LSHIFT EMOJIS @ + C + @ EMOJIS# @ MIN EMOJIS @ + ;
+: EMOJI-AT  ( i -- a ) \ its pixels, EMOJI-S on a side. A run: n below 80 and n+1 pixels, or n and n-7F times one pixel
+  DUP EMOJI-WAS @ = IF DROP EMOJI-CELL EXIT THEN  DUP EMOJI-WAS !
+  DUP ITS-RUNS E-FROM !  1+ DUP #EMOJIS @ = IF DROP EMOJIS @ EMOJIS# @ + ELSE ITS-RUNS THEN E-END !
+  EMOJI-CELL DUP E-TO !  EMOJI-S DUP * 4 * NO-INK
+  BEGIN E-FROM @ E-END @ U<  E-TO @ E-STOP U< AND WHILE
+    E-FROM @ C@ 1 E-FROM +!  DUP 80 < IF 1+ E-COPY ELSE 7F - E-RUN THEN REPEAT  EMOJI-CELL ;
 NATIVE-OFF

@@ -106,10 +106,12 @@ VARIABLE THIN
   >R  R-X @ R@ G-LEFT @ +  R-Y @ R@ G-TOP @ +  R@ G-W @  R@ G-H @  AREA IF
     R@ G-W @ DUP BOX-PITCH !  CUT-Y @ * CUT-X @ + R@ G-INK + BOX-FROM !  BOX 'BLEND @ EXECUTE THEN  R> DROP ;
 VARIABLE R-FACE   VARIABLE R-SIZE
+VARIABLE 'AN-EMOJI                 \ ( a -- ) see PIXELS-ON
+: A-LETTER  ( unicode face size -- ) >R OVER F000 - DUP #EMOJIS @ U< IF EMOJI-AT 'AN-EMOJI @ EXECUTE 2DROP R> DROP EXIT THEN DROP R> GLYPH-OF LETTER ;
 : LETTERS   ( a count -- )
   FOR  R-X @ R-SIZE @ - AT-X @ ALL-W @ + > IF R> 2DROP EXIT THEN                \ the rest is beyond the right edge
     DUP W@ R-FACE @ R-SIZE @
-    R-X @ R-SIZE @ 2* + AT-X @ < 0= IF >R 2DUP R@ GLYPH-OF LETTER R> THEN ADVANCE R-X +!  2 + NEXT DROP ;
+    R-X @ R-SIZE @ 2* + AT-X @ < 0= IF >R 2DUP R@ A-LETTER R> THEN ADVANCE R-X +!  2 + NEXT DROP ;
 
 \ --- pictures: R G B A, the colors already times A, of any size. They fill R-W R-H; larger ones are smooth ---
 VARIABLE 'PIXELS                   \ ( node -- a w h | 0 ) if we have them
@@ -153,6 +155,9 @@ VARIABLE MUCH   VARIABLE ROW1   VARIABLE ROW2   VARIABLE DEEPER   VARIABLE LEFT1
     OVER IF ROW-ROUND? ELSE 0 THEN DUP >R IF DUP KEEP-ROW THEN
     DUP X-STEP @ Y-STEP @ MIN 10000 < IF SMOOTH ELSE NEAREST THEN  R> IF DUP ROW-BACK THEN
     1 P-Y +!  Y-STEP @ Y-AT +!  BOX-LINE @ + NEXT 2DROP ;
+: AN-EMOJI  ( a -- ) \ an em on a side, in the middle of its 1.25 em, and of the letters' height
+  R-X @ >R R-Y @ >R R-W @ >R R-H @ >R  R-SIZE @ DUP R-W ! R-H !  R-SIZE @ 8 / R-X +!  R-FACE @ R-SIZE @ TALL-AS R-SIZE @ - 2 / R-Y +!
+  EMOJI-S DUP 0 PIXELS-ON  R> R-H ! R> R-W ! R> R-Y ! R> R-X ! ;   ' AN-EMOJI 'AN-EMOJI !
 : ITS-SHAPE ( record -- ) DUP 14 + @ 8 RSHIFT FF AND FF XOR ALPHA# !  1C + @ 0 SHAPE! ;
 : PICTURE   ( record -- ) \ or its gray place
   DUP ITS-SHAPE  R-W @ 1- FFFF U< R-H @ 1- FFFF U< AND IF DUP 18 + @ 'PIXELS @ EXECUTE ?DUP IF >R ROT 14 + @ 3 AND R> SWAP PIXELS-ON EXIT THEN THEN

@@ -4,16 +4,19 @@
 //   test/scripts.js [N=1]
 const fs = require('fs'); process.chdir(__dirname + '/..');
 const { phone, say, sleep, until, failed } = require('./canvas.js'), D = 'build/canvas-test';
+const EMOJI = fs.existsSync('build/emoji.bin');                   // tools/emoji.js made it
 const DEMOS = ['web/todo.htm', 'web/pairs.htm', "web/balls.htm", "web/cube.htm"];
 // a page of the network: its script must not run. pic.htm is what q.test has in canvas.js
 const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#fffbe8"><p id=a>words</p><script>document.body.style.background = "#ff0000"; document.title = "ran"</script>';
 (async () => { fs.writeFileSync(D + '/net.htm', NET);
-  await phone([...DEMOS.map(f => 'web/=' + f), `web/=${D}/net.htm`], async ({ line, word, still, tap, down, glass, shot, px, to }) => {
+  await phone([...DEMOS.map(f => 'web/=' + f), `web/=${D}/net.htm`, ...EMOJI ? ['web/=build/emoji.bin'] : []], async ({ line, word, still, tap, down, glass, shot, px, to }) => {
     await line('HEX DISK 48 + @ LATEST ! -1 SEEN !');
     const ask = async s => { const t = (await line(`S" ${s}" JS-ASK`)).split(/JS-ASK\s*/).pop().replace(/\s*ok\s*$/, '').trim(); return t; };
     // the middle of an element, in pixels of the glass
     const where = async s => { const m = (await ask(`(e => { const r = e.getBoundingClientRect(); return Math.round((r.left + r.width / 2) * 3) + ' ' + Math.round((r.top + r.height / 2) * 3) })(${s})`)).match(/(-?\d+) (-?\d+)/); return m ? [+m[1], +m[2]] : [0, 0]; };
     const press = async s => tap(...await where(s));
+    if (EMOJI) { const n = await word('#EMOJIS @ U.'); say(parseInt(n, 16) > 100, 'emoji: their pictures come from the disk:', n);
+      const m = await word('0 CAPITALS ! 1F600 AS-SHOWN U. 1F600 EMOJI# EMOJI-AT 843 + C@ U.'); say(/^F0[0-9A-F]{2} [1-9A-F]/.test(m), 'emoji: a line shows 1F600 as one of them, and its pixels are there:', m); }
     const asleep = await word('AWAKE @ U.'), start = await word('JS-ROOM @ U.'); say(asleep === '0' && parseInt(start, 16) >= 0x2000000, 'scripts: none run in the start page; room for them:', start);
     // the link in the start page, found as a finger finds it
     const link = async name => { await line(`: SEEK2 0 BEGIN DUP PAGE-H < WHILE 0 BEGIN DUP 400 < WHILE 2DUP SWAP LINK-AT-XY ?DUP IF NODE-URL S" ${name}" HOLDS? IF . . 7777 . -1 EXIT THEN THEN 20 + REPEAT DROP 10 + REPEAT DROP 0 ;`);
