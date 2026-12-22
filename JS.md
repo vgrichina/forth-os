@@ -174,6 +174,7 @@ nbody of 1e4 steps 36 ms, 1e5 objects with an array each 19 ms with 6 collection
 collection takes up to 11 ms: marking is not split yet. node's compiler is 4 to 35 times faster.
 
 Memory: 500 KB of code for the engine on ARM64 (230 KB of cells on the js machine), 512 KB of stacks, 70 KB of built-in objects. 1 KB of source
-becomes 15 to 30 KB of machine code on ARM64 (straight code; a function is compiled when it is first called); one eighth of the
-memory is for code, and it is only given back by JS-CLOSE. With 32 MB that is 4 MB: about 150 KB of source run at once. Past half
+becomes 15 to 30 KB of machine code on ARM64 (straight code; a function is compiled when it is first called); a quarter of the
+memory is for code, and it is only given back by JS-CLOSE. With 32 MB that is 8 MB: about 300 KB of source run at once
+(bbc.co.uk runs more than 4 MB of code). A literal in a word that is long already gets a word of its own. Past half
 of their room, places in the code with the same property name share one cache.
