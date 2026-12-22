@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<title>calls</title>
+<canvas id=c width=64 height=48></canvas>
+<script>
+// WebGL calls as the standard has them; each line "ok what" or "FAIL what"; at the end "done"
+let last = "start"; const t = (f, what) => { last = what; let r; try { r = f(); } catch (e) { r = "threw " + e.name; } console.log((r === true ? "ok " : "FAIL ") + what + (r === true ? "" : ": " + r)); };
+try {
+const c = document.getElementById("c"), gl = c.getContext("webgl");
+t(() => gl instanceof WebGLRenderingContext, "getContext gives a WebGLRenderingContext");
+t(() => c.getContext("webgl") === gl && c.getContext("experimental-webgl") === gl && c.getContext("2d") === null, "one context a canvas");
+t(() => gl.canvas === c && gl.drawingBufferWidth === 64 && gl.drawingBufferHeight === 48, "canvas and size " + gl.drawingBufferWidth + "x" + gl.drawingBufferHeight);
+t(() => gl.TRIANGLES === 4 && WebGLRenderingContext.FLOAT === 0x1406 && gl.TEXTURE31 === 0x84DF && gl.CONTEXT_LOST_WEBGL === 0x9242, "constants");
+t(() => { const a = gl.getContextAttributes(); return a.depth === true && a.stencil === false && a.alpha === true && a.antialias === false; }, "getContextAttributes");
+t(() => gl.getError() === 0, "no error at first");
+gl.enable(0x1234); t(() => gl.getError() === gl.INVALID_ENUM, "enable of nothing: INVALID_ENUM");
+gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.bufferData(gl.ARRAY_BUFFER, 4, gl.STATIC_DRAW); t(() => gl.getError() === gl.INVALID_OPERATION, "bufferData without a buffer: INVALID_OPERATION");
+t(() => { try { gl.bindBuffer(gl.ARRAY_BUFFER, {}); } catch (e) { return e instanceof TypeError; } }, "a wrong object: TypeError");
+const b = gl.createBuffer();
+t(() => b instanceof WebGLBuffer && gl.isBuffer(b) === false, "createBuffer; not a buffer before it is bound");
+gl.bindBuffer(gl.ARRAY_BUFFER, b); t(() => gl.isBuffer(b) && gl.getParameter(gl.ARRAY_BUFFER_BINDING) === b, "bound, and getParameter gives the same object");
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([1, 2, 3]), gl.DYNAMIC_DRAW);
+t(() => gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE) === 12 && gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_USAGE) === gl.DYNAMIC_DRAW, "bufferData of a Float32Array");
+gl.bufferSubData(gl.ARRAY_BUFFER, 8, new Uint8Array(8)); t(() => gl.getError() === gl.INVALID_VALUE, "bufferSubData beyond: INVALID_VALUE");
+gl.deleteBuffer(b); t(() => !gl.isBuffer(b) && gl.getParameter(gl.ARRAY_BUFFER_BINDING) === null, "deleted: unbound, no buffer");
+gl.bindBuffer(gl.ARRAY_BUFFER, b); t(() => gl.getError() === gl.INVALID_OPERATION, "a deleted one bound: INVALID_OPERATION");
+t(() => { const v = gl.getParameter(gl.VIEWPORT); return v instanceof Int32Array && v.length === 4 && v[2] === 64 && v[3] === 48; }, "VIEWPORT is an Int32Array");
+t(() => { gl.clearColor(.25, .5, 1, 1); const v = gl.getParameter(gl.COLOR_CLEAR_VALUE); return v instanceof Float32Array && v[0] === .25 && v[2] === 1; }, "COLOR_CLEAR_VALUE");
+t(() => gl.getParameter(gl.STENCIL_WRITEMASK) === 4294967295, "masks are unsigned: " + gl.getParameter(gl.STENCIL_WRITEMASK));
+t(() => { const v = gl.getParameter(gl.COLOR_WRITEMASK); return Array.isArray(v) && v.length === 4 && v[0] === true; }, "COLOR_WRITEMASK");
+t(() => typeof gl.getParameter(gl.VERSION) === "string" && gl.getParameter(gl.VERSION).includes("WebGL 1"), "VERSION " + gl.getParameter(gl.VERSION));
+t(() => gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 1024, "MAX_TEXTURE_SIZE " + gl.getParameter(gl.MAX_TEXTURE_SIZE));
+const s = gl.createShader(gl.VERTEX_SHADER); gl.shaderSource(s, "attribute vec4 p; uniform vec4 k; void main() { gl_Position = p + k; }"); gl.compileShader(s);
+t(() => gl.getShaderParameter(s, gl.COMPILE_STATUS) === true && gl.getShaderSource(s).startsWith("attribute"), "a vertex shader");
+const f = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(f, "precision mediump float; uniform vec3 u; uniform sampler2D t; void main() { gl_FragColor = vec4(u, 1.0) + texture2D(t, vec2(0.5)); }"); gl.compileShader(f);
+const bad = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(bad, "void main() { nothing; }"); gl.compileShader(bad);
+t(() => gl.getShaderParameter(bad, gl.COMPILE_STATUS) === false && gl.getShaderInfoLog(bad).length > 0, "a wrong shader says why");
+const p = gl.createProgram(); gl.attachShader(p, s); gl.attachShader(p, f); gl.linkProgram(p);
+t(() => gl.getProgramParameter(p, gl.LINK_STATUS) === true, "linked");
+t(() => { const l = gl.getAttachedShaders(p); return l.length === 2 && l.includes(s) && l.includes(f); }, "getAttachedShaders");
+t(() => gl.getAttribLocation(p, "p") >= 0 && gl.getAttribLocation(p, "none") === -1, "getAttribLocation");
+const u = gl.getUniformLocation(p, "u");
+t(() => u instanceof WebGLUniformLocation && gl.getUniformLocation(p, "none") === null, "getUniformLocation");
+gl.uniform3f(u, 1, 2, 3); t(() => gl.getError() === gl.INVALID_OPERATION, "uniform without useProgram: INVALID_OPERATION");
+gl.useProgram(p); gl.uniform3fv(u, [1, 2, 3]); t(() => { const v = gl.getUniform(p, u); return v instanceof Float32Array && v[2] === 3; }, "uniform3fv and getUniform");
+gl.uniform3fv(u, [1, 2]); t(() => gl.getError() === gl.INVALID_VALUE, "too short: INVALID_VALUE");
+gl.uniform1f(null, 1); t(() => gl.getError() === 0, "a null place: nothing");
+t(() => { const i = gl.getActiveUniform(p, 0); return i instanceof WebGLActiveInfo && typeof i.name === "string" && i.size === 1; }, "getActiveUniform");
+t(() => gl.getActiveAttrib(p, 99) === null && gl.getError() === gl.INVALID_VALUE, "getActiveAttrib out of range");
+t(() => { const f = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT); return f.precision === 23 && f.rangeMin === 127; }, "getShaderPrecisionFormat");
+const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(16)); t(() => gl.getError() === 0, "texImage2D of bytes");
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Float32Array(16)); t(() => gl.getError() === gl.INVALID_OPERATION, "of floats: INVALID_OPERATION");
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); t(() => gl.getError() === 0, "of null");
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, new ImageData(4, 4)); t(() => gl.getError() === 0, "of ImageData");
+t(() => { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, {}); } catch (e) { return e instanceof TypeError; } }, "of something else: TypeError");
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); t(() => gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER) === gl.NEAREST, "texParameteri");
+t(() => { const e = gl.getSupportedExtensions(); return e.includes("WEBGL_lose_context") && gl.getExtension("nothing") === null; }, "extensions " + gl.getSupportedExtensions());
+t(() => { const x = gl.getExtension("ANGLE_instanced_arrays"); return x === gl.getExtension("angle_instanced_arrays") && typeof x.drawArraysInstancedANGLE === "function"; }, "getExtension");
+// a picture: clear and read back
+gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, 64, 48); gl.clearColor(1, .5, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+t(() => { const d = new Uint8Array(4); gl.readPixels(3, 3, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); return d[0] === 255 && d[1] > 120 && d[1] < 135 && d[2] === 0 && d[3] === 255 || d.join(); }, "readPixels after clear");
+const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0);
+t(() => gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE, "a framebuffer of a texture");
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+// another context: its objects are not ours
+const c2 = document.createElement("canvas"), g2 = c2.getContext("webgl"), b2 = g2.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, b2); t(() => gl.getError() === gl.INVALID_OPERATION, "an object of another context: INVALID_OPERATION");
+// lost and back
+const lose = gl.getExtension("WEBGL_lose_context"); let lost = 0;
+c.addEventListener("webglcontextlost", e => { lost++; e.preventDefault(); t(() => e instanceof WebGLContextEvent && gl.isContextLost(), "the event that it is lost"); lose.restoreContext(); });
+c.addEventListener("webglcontextrestored", () => { t(() => !gl.isContextLost() && gl.getError() === 0 && gl.getParameter(gl.ARRAY_BUFFER_BINDING) === null, "back again, empty"); t(() => lost === 1, "lost once"); console.log("done"); });
+lose.loseContext(); t(() => gl.isContextLost() && gl.getError() === gl.CONTEXT_LOST_WEBGL && gl.getError() === 0, "lost: CONTEXT_LOST_WEBGL once");
+t(() => gl.getParameter(gl.VIEWPORT) === null, "lost: no parameter"); t(() => gl.getContextAttributes() === null, "lost: no attributes"); t(() => { const b = gl.createBuffer(); return b === null || !gl.isBuffer(b); }, "lost: no buffer that works");
+} catch (e) { console.log("FAIL threw after " + last + ": " + e.message); }
+</script>
+<script>
+{ const k = Object.keys(WebGLRenderingContext.prototype).concat(Object.getOwnPropertyNames(WebGLRenderingContext.prototype)).filter((x, i, a) => x[0] >= "A" && x[0] <= "Z" && x === x.toUpperCase() && a.indexOf(x) === i).sort();
+  let h = 0; for (const x of k) for (const c of x + "=" + WebGLRenderingContext.prototype[x]) h = h * 31 + c.charCodeAt(0) | 0; console.log("names " + k.length + " " + h); }
+</script>

@@ -82,8 +82,8 @@ VARIABLE PG   VARIABLE V'   VARIABLE F'   VARIABLE TOTAL   VARIABLE RUNS   VARIA
   RUNS!  V' @ UPLOAD PG @ 38 + !  F' @ UPLOAD PG @ 3C + !
   KEPT> @ PG @ 30 + !  REGISTERS,  KEPT> @ PG @ 30 + @ - 3 RSHIFT PG @ 34 + ! ;
 : GLSL-READY ( p -- ok? )
-  PG !  0 MESSAGE# !  PG @ 38 + @ IF -1 EXIT THEN
-  ['] READIED CATCH DUP IF DUP 11 = 0= IF THROW THEN  OOPS-A @ OOPS-U @ MESSAGE+  0 PG @ 38 + ! THEN 0= ;
+  PG !  0 MESSAGE# !  PG @ 34 + @ IF -1 EXIT THEN         \ 34 is the last that READIED sets; what it took is at 38 3C
+  ['] READIED CATCH DUP IF DUP 11 = 0= IF THROW THEN  OOPS-A @ OOPS-U @ MESSAGE+ THEN 0= ;
 
 \ --- each time ---
 : CODE'     ( a units kind register -- ) \ where it is, and into the chip if it has room

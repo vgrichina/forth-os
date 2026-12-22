@@ -1,6 +1,6 @@
 \ webgl.fth: the words of web/webgl.fth for a web page: WebGL 1 on a canvas that nobody sees, in the Worker that Forth runs in.
 \ The top of web/webgl.fth says what they take and give. The picture gets to the glass as an IMAGE of gpu.fth, a copy here.
-\ Node has no WebGL: there WG-OPEN says 0. The pictures lie in the memory that WG-OPEN gets; with none, among the images of gpu.fth.
+\ Node has no WebGL: there WG-OPEN says 0. The pictures lie in the memory that WG-OPEN gets; with none, among the images of gpu.fth, and when there is no room there either, in JavaScript (WG-IMAGE is 0 then).
 HEX  NATIVE-ON
 200 BUFFER WG-ANSWER
 CREATE WG-SCRATCH 2000 ALLOT          \ texts that we give
@@ -44,14 +44,14 @@ CODE (NEW)  w h flags -- c { let c = 0; const W = J.wg, o = { alpha: !!(flags & 
 : WG-NEW    ( w h flags -- c | 0 ) (NEW) ;
 CODE WG-ON    c -- { J.wg.on = J.wg.all.get(c) ?? null } ;
 CODE WG-GONE  c -- { const W = J.wg, x = W.all.get(c); if (x) { W.used.delete(x.image); x.g.getExtension('WEBGL_lose_context')?.loseContext(); W.all.delete(c); if (W.on === x) W.on = null; } } ;
-CODE WG-SIZE  w h -- { J.wg.go((g, c) => { g.canvas.width = Math.min(4096, Math.max(1, w)); g.canvas.height = Math.min(4096, Math.max(1, h)); c.drew = 0; }) } ;
+CODE WG-SIZE  w h -- { J.wg.go((g, c) => { g.canvas.width = Math.min(4096, Math.max(1, w)); g.canvas.height = Math.min(4096, Math.max(1, h)); c.drew = 0; c.pix = null; }) } ;
 CODE WG-SIZE? -- w h { const g = J.wg.on?.g, w = g ? g.drawingBufferWidth : 0, h = g ? g.drawingBufferHeight : 0 } ;
 
 \ --- the picture. The context always keeps what it drew; without preserveDrawingBuffer it is wiped here, all but the script's state ---
 CODE (READ-ALL)  to flip -- { J.wg.go((g, c) => { const w = g.drawingBufferWidth, h = g.drawingBufferHeight, b = new Uint8Array(w * h * 4), f = g.getParameter(g.FRAMEBUFFER_BINDING), p = g.getParameter(g.PACK_ALIGNMENT);
   g.bindFramebuffer(g.FRAMEBUFFER, null); g.pixelStorei(g.PACK_ALIGNMENT, 4); g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, b); g.bindFramebuffer(g.FRAMEBUFFER, f); g.pixelStorei(g.PACK_ALIGNMENT, p);
   if ((c.flags & 17) === 1) for (let i = 0; i < b.length; i += 4) for (let k = 0; k < 3; k++) b[i + k] = b[i + k] * b[i + 3] / 255 + .5 | 0;
-  if (flip > 0) { const line = w * 4 + 31 & -32; for (let y = 0; y < h; y++) B.set(b.subarray(y * w * 4, (y + 1) * w * 4), to + y * line); }
+  if (!to) c.pix = b; else if (flip > 0) { const line = w * 4 + 31 & -32; for (let y = 0; y < h; y++) B.set(b.subarray(y * w * 4, (y + 1) * w * 4), to + y * line); }
   else for (let y = 0; y < h; y++) B.set(b.subarray(y * w * 4, (y + 1) * w * 4), to + (h - 1 - y) * w * 4); }) } ;
 CODE (DREW?)  -- f { const c = J.wg.on, f = c && c.drew && !c.g.isContextLost() ? -1 : 0 } ;
 CODE (AFTER)  J.wg.go((g, c) => { c.drew = 0; if (c.flags & 32) return; const f = g.getParameter(g.FRAMEBUFFER_BINDING), s = g.isEnabled(g.SCISSOR_TEST), m = g.getParameter(g.COLOR_WRITEMASK), cc = g.getParameter(g.COLOR_CLEAR_VALUE), z = g.getParameter(g.DEPTH_CLEAR_VALUE), d = g.getParameter(g.DEPTH_WRITEMASK), t = g.getParameter(g.STENCIL_CLEAR_VALUE), w = g.getParameter(g.STENCIL_WRITEMASK), W = g.getParameter(g.STENCIL_BACK_WRITEMASK);
@@ -60,19 +60,21 @@ CODE (AFTER)  J.wg.go((g, c) => { c.drew = 0; if (c.flags & 32) return; const f 
 CODE (PICTURE)  -- image wh { const c = J.wg.on, image = c ? c.image : 0, wh = c ? c.was : 0 } ;
 CODE (PICTURE!) image wh -- { const c = J.wg.on; if (c) { if (c.image !== image) J.wg.used.delete(c.image); c.image = image; c.was = wh; } } ;
 CODE (TAKE) bytes -- a { const W = J.wg, a = W.room[1] ? W.take(bytes) : -1 } ;
-: OWN-IMAGE ( w h -- image | 0 )        \ in the room of WG-OPEN
-  OVER 4 * 1F + -20 AND OVER * 80 + (TAKE)  DUP 0< IF DROP 1 10 IMAGE EXIT THEN  DUP 0= IF NIP NIP EXIT THEN
+: OWN-IMAGE ( w h -- image | 0 )        \ in the room of WG-OPEN; with none, 0: the frame stays in JavaScript
+  OVER 4 * 1F + -20 AND OVER * 80 + (TAKE)  DUP 1 < IF NIP NIP 0 MAX EXIT THEN
   ARENA> @ >R  ARENA> !  1 10 IMAGE  R> ARENA> ! ;
 CODE (WRONG)  { const c = J.wg.on; if (c) c.error ||= 1282 } ;
 CODE (ON?)  -- c { const c = J.wg.on ? J.wg.on.c : 0 } ;
 : (FRAME)   ( -- new? )
   (DREW?) 0= IF 0 EXIT THEN  WG-SIZE? 10 LSHIFT OR  (PICTURE) ROT DUP >R = 0= IF DROP WG-SIZE? OWN-IMAGE THEN  DUP R> (PICTURE!)
-  DUP 0= IF EXIT THEN  0 SWAP LEVEL DROP 2DROP 1 (READ-ALL) (AFTER) -1 ;
+  DUP 0= IF 1 (READ-ALL) (AFTER) -1 EXIT THEN  0 SWAP LEVEL DROP 2DROP 1 (READ-ALL) (AFTER) -1 ;
 : WG-FRAME  ( c -- new? ) (ON?) >R WG-ON (FRAME) R> WG-ON ;
 : WG-IMAGE  ( c -- image | 0 ) (ON?) >R WG-ON (PICTURE) DROP R> WG-ON ;
+CODE (FROM-JS) to -- { const c = J.wg.on, b = c && c.pix, w = c ? c.g.drawingBufferWidth : 0, h = c ? c.g.drawingBufferHeight : 0;
+  if (b && b.length === w * h * 4) for (let y = 0; y < h; y++) B.set(b.subarray(y * w * 4, (y + 1) * w * 4), to + (h - 1 - y) * w * 4); else B.fill(0, to, to + w * h * 4); } ;
 CODE (UPSIDE) to a w h line -- { for (let y = 0; y < h; y++) B.copyWithin(to + y * w * 4, a + (h - 1 - y) * line, a + (h - 1 - y) * line + w * 4); } ;
 : FROM-PICTURE ( to -- )                \ what it drew is in the picture now
-  (PICTURE) DROP ?DUP 0= IF WG-SIZE? * 2 LSHIFT ERASE EXIT THEN  0 SWAP LEVEL (UPSIDE) ;
+  (PICTURE) DROP ?DUP 0= IF (FROM-JS) EXIT THEN  0 SWAP LEVEL (UPSIDE) ;
 : WG-PIXELS ( to bytes c -- )
   (ON?) >R WG-ON  WG-SIZE? * 2 LSHIFT < IF DROP (WRONG) ELSE (DREW?) IF 0 (READ-ALL) ELSE FROM-PICTURE THEN THEN R> WG-ON ;
 

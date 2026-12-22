@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<title>steps</title>
+<canvas id=c></canvas>
+<script>
+const L = (...s) => console.log("step " + s.join(" "));
+const t = (n, f) => { try { L(n, f()); } catch (e) { L(n, "escaped", e.message); } };
+const art = document.createElement("canvas"); art.width = art.height = 4; const g = art.getContext("2d");
+g.fillStyle = "#ff0000"; g.fillRect(0, 0, 4, 4);
+t("art", () => art.width + "x" + art.height + " " + g.getImageData(1, 1, 1, 1).data.join());
+const two = document.createElement("canvas"); two.width = two.height = 4; const g2 = two.getContext("2d");
+t("draw", () => { g2.drawImage(art, 0, 0); return g2.getImageData(1, 1, 1, 1).data.join(); });
+const c = document.getElementById("c"), gl = c.getContext("webgl");
+const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+t("upload", () => { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, art); return gl.getError(); });
+t("imagedata", () => { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.getImageData(0, 0, 4, 4)); return gl.getError(); });
+t("upload2", () => { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, art); return gl.getError(); });
+t("read", () => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const d = new Uint8Array(4); gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) + " " + d.join() + " " + gl.getError(); });
+t("mip", () => { gl.generateMipmap(gl.TEXTURE_2D); return gl.getError(); });
+console.log("done");
+</script>

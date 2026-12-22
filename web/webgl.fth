@@ -420,13 +420,15 @@ VARIABLE PLACER   VARIABLE TAKEN   VARIABLE CRAMMED      \ the program that is l
   DUP PLACER !  40 + 10 FOR FF OVER C! 1+ NEXT DROP  0 TAKEN !  0 CRAMMED !
   ['] SIT-BOUND 4 2 PICK GLSL-EACH  ['] SIT-FREE 4 ROT GLSL-EACH  CRAMMED @ 0= ;
 : SAID-SO  ( program a u -- ) ROT 1C + KEEP-IN ;
+: READIED? ( p -- ok? )               \ if not, or if it throws, the code that it had put already goes back
+  DUP ['] GLSL-READY CATCH ?DUP IF >R DROP CODE-BACK R> THROW THEN  DUP 0= IF SWAP CODE-BACK ELSE NIP THEN ;
 : (LINK)   ( program -- )
   P1 4 OBJECT >R  R@ UNLINK  1 R@ 28 + +!
   R@ 10 + @ 3 LIVE R@ 14 + @ 3 LIVE  2DUP 0= SWAP 0= OR IF 2DROP R> S" a shader is missing" SAID-SO EXIT THEN
   1C + @ SWAP 1C + @ SWAP  2DUP 0= SWAP 0= OR IF 2DROP R> S" a shader is not compiled" SAID-SO EXIT THEN
   GLSL-LINK DUP 0= IF DROP R> GLSL-LOG SAID-SO EXIT THEN
   DUP R@ SEATED? 0= IF DROP R> S" the attributes do not fit into their places" SAID-SO EXIT THEN
-  DUP GLSL-READY 0= IF DROP R> GLSL-LOG SAID-SO EXIT THEN
+  DUP READIED? 0= IF DROP R> GLSL-LOG SAID-SO EXIT THEN
   R@ 18 + !  R> 0 0 SAID-SO ;
 : WG-LINKPROGRAM 1 ARGS ['] (LINK) GUARD ;
 : NO-PROGRAM ( program -- )
