@@ -34,7 +34,7 @@ const MEANT_OF = `text KEEP html, change MARGIN layout, text PLAIN html, css LET
   webp ZEROS jpeg, webp SURE png, webp SPARE png, webp G-NEXT gif, webp OPENED png, webp ROW-Y png, svg ZEROS jpeg, svg LETTER? html,
   svg NAME-AT html, pictures SPARE png,
   dom NOTE text, dom PLAIN html, dom SPARE png, dom IN-TURN view, dom SEEN-H view, domnet HOLDS? dom, domnet NEW-LINE dom, domnet HEAD http, domcanvas BOXED? change, domgl NEEDS domcanvas,
-  domout NOTE text, domout PLAIN html, domout SPARE png, domout IN-TURN view, domout TOUCHED dom, domout OUTSIDE dom, domout BREATH dom, domout TELL dom,
+  domout NOTE text, domout PLAIN html, domout SPARE png, domout IN-TURN view, domout TOUCHED dom, domapi TOUCHED dom, domout OUTSIDE dom, domout BREATH dom, domout TELL dom,
   domout #WAITS dom, domout ANSWERED dom, ownnet LAST-PART url, pageinside READY jsinside, pageinside OPENED jsinside, pageinside 2SWAP jsheap,
   boxview MORE view, boxview WIDEST layout, boxview WINDOW-H domout`.split(/,\s+/).map(s => s.split(' ')).concat([['webp', 'H,', 'vp8']]);
 { const api = new Set(fs.readFileSync('forth/inside.fth', 'latin1').match(/\nSHOWN ([^;]*);/)[1].split(/\s+/).filter(Boolean)),
