@@ -132,12 +132,16 @@ VARIABLE 'COND     : COND   ( node -- ) 'COND @ EXECUTE DROPPED ;           \ a 
 : ITEMS   ( list -- ) BEGIN DUP WHILE EACH ?DUP IF EXPR ELSE ~ JHOLE DEPTH @ 1+ DEEP THEN NEXT-ONE REPEAT DROP ;
 : SPREADS? ( list -- f ) BEGIN DUP WHILE EACH ?DUP IF @ N-SPREAD = IF DROP -1 EXIT THEN THEN NEXT-ONE REPEAT ;
 : LENGTH-OF ( list -- n ) 0 SWAP BEGIN DUP WHILE SWAP 1+ SWAP NEXT-ONE REPEAT DROP ;
+VARIABLE 'APPENDS   VARIABLE 'PROPS
 : ARRAY,  ( list -- ) \ the first ones together, the others one by one
   0 SWAP BEGIN DUP IF OVER 20 < ELSE 0 THEN DUP IF DROP EACH ?DUP IF @ N-SPREAD = 0= ELSE -1 THEN THEN WHILE            ( n list )
     EACH ?DUP IF EXPR ELSE ~ JHOLE DEPTH @ 1+ DEEP THEN  SWAP 1+ SWAP NEXT-ONE REPEAT
-  SWAP DUP ~N ~ JARRAY  NEGATE 1+ DEPTH +!
-  BEGIN DUP WHILE EACH ?DUP 0= IF ~ JHOLE ~ JAPPEND ELSE
-    DUP @ N-SPREAD = IF .A EXPR ~ JSPREAD ELSE EXPR ~ JAPPEND THEN DROPPED THEN NEXT-ONE REPEAT DROP ;
+  SWAP DUP ~N ~ JARRAY  NEGATE 1+ DEPTH +!  'APPENDS @ EXECUTE ;
+: REST?   ( list list xt -- list 0 | -1 ) \ a word long already: the rest of a literal goes to a word of its own. A script may have one of 100 KB
+  AT-OFF 10000 U> CORO? 0= AND IF INNER DROP E, DROP -1 ELSE 2DROP 0 THEN ;
+: APPENDS ( list -- ) \ array -> array
+  BEGIN DUP WHILE  DUP 'APPENDS @ REST? IF EXIT THEN  EACH ?DUP 0= IF ~ JHOLE ~ JAPPEND ELSE
+    DUP @ N-SPREAD = IF .A EXPR ~ JSPREAD ELSE EXPR ~ JAPPEND THEN DROPPED THEN NEXT-ONE REPEAT DROP ;   ' APPENDS 'APPENDS !
 : G-ARR   .A ARRAY, ;   N-ARR GEN
 : FUNC,   ( info -- ) \ the function made from it here
   CUR-DESC @ OVER 1C + !  ~N ENV-CODE ~ JFUNC ;
@@ -147,8 +151,8 @@ VARIABLE 'COND     : COND   ( node -- ) 'COND @ EXECUTE DROPPED ;           \ a 
 : METHOD, ( node -- ) EXPR ~ JHOME ;                       \ object -> object function
 : NAMED,  ( prop -- prop ) \ object key function -> the same. If the key was not known when this was read, the function gets its name now
   DUP .B ?DUP IF UNNAMED? IF DUP .C ACC? ~N ~ JNAMED THEN THEN ;
-: G-OBJ
-  .A DUP LENGTH-OF ~N ~ JOBJECT  DEPTH @ 1+ DEEP  BEGIN DUP WHILE EACH      ( list prop )
+: PROPS   ( list -- ) \ object -> object
+  BEGIN DUP WHILE  DUP 'PROPS @ REST? IF EXIT THEN  EACH      ( list prop )
     DUP .C %SPREAD AND IF .B EXPR ~ JCOPYPROPS DROPPED ELSE
     DUP .C %DEFAULTED AND IF S" Invalid shorthand property initializer" SYNTAX THEN
     DUP .C %METH AND IF
@@ -156,7 +160,8 @@ VARIABLE 'COND     : COND   ( node -- ) 'COND @ EXECUTE DROPPED ;           \ a 
     DUP .A @ N-STR = IF DUP .A .A $PROTO @ SAME-TEXT? ELSE 0 THEN IF .B EXPR ~ JPROTO DROPPED ELSE
     DUP .A PLAIN-KEY? IF ~ JDUP DEPTH @ 1+ DEEP DUP .B EXPR .A .A S>KEY OWN-IC 1 OVER 18 + ! ~N ~ JSET ~ JDROP DROPPED DROPPED ELSE
       DUP .A EXPR DUP .C %COMPUTED AND IF ~ JKEY THEN DUP .B EXPR NAMED, DROP %WEC ~N ~ JDEF DROPPED DROPPED
-    THEN THEN THEN THEN NEXT-ONE REPEAT DROP ;   N-OBJ GEN
+    THEN THEN THEN THEN NEXT-ONE REPEAT DROP ;   ' PROPS 'PROPS !
+: G-OBJ   .A DUP LENGTH-OF ~N ~ JOBJECT  DEPTH @ 1+ DEEP  PROPS ;   N-OBJ GEN
 : G-TPL   ( node -- ) \ texts and values, one after the other
   DUP .A SWAP .B  0 >R BEGIN                              ( texts exprs )
     SWAP EACH S>V CONST,V DEPTH @ 1+ DEEP  NEXT-ONE NEXT-ONE SWAP  R> 1+ >R  DUP WHILE EACH EXPR NEXT-ONE R> 1+ >R REPEAT 2DROP

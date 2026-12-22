@@ -136,7 +136,7 @@ for (const C of [WeakRef, FinalizationRegistry]) { put(C.prototype, Symbol.toStr
 })
 }TEXT
 LIB: WEAK-HELP
-: P-SECRET S"  weak" A>S 1 OVER C + C! S>V ;   0 M: secret                 \ a private name, as those with # are
+: P-SECRET S"  weak" A>S 1 OVER C + C! 4000000 OVER FLAG! S>V ;   0 M: secret                 \ a private name, as those with # are
 : P-STASH \ (object, secret, value)
   1 ARG DROP 0 ARG DROP 2DUP SHAPE FIND-IN IF SWAP PLACE>A NIP ELSE SWAP %WC ADD-PROP THEN >R 2 ARG R> V! UNDEF ;   3 M: stash
 : P-STASHED \ (object, secret, else)

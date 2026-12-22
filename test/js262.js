@@ -8,7 +8,7 @@
 //     host       objects, functions and values that Forth words give to scripts (web/jshost.fth)
 //     damage=N   N damaged scripts: none may fault, or write outside of the engine's memory
 //     stress=N   collect garbage at each safe point, or at every N-th, and spoil what is free
-//     only=TEXT  only cases with this in their name     v    show each that fails
+//     only=TEXT  only cases with this in their name     v    show each that fails     raw  the engine with its comments
 require('./ends');
 process.env.TZ = 'UTC'; process.on('unhandledRejection', () => {});
 const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
@@ -22,7 +22,7 @@ const CPU = {
   x86: { files: 'x86 lang text pc console guard room stitch86 stitch ide', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
   arm: { files: 'arm64 lang virt console trap room stitch64 stitch', data: 0x44000000, qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', '-cpu', 'host', '-accel', 'hvf'] },
   js: { data: 0x4000000 } };
-const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'js', 'jsmods'].map(f => `web/${f}.fth`);
+const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'js', 'jsmods'].map(f => `web/${f}.fth`);
 // Boots a system with the engine, runs these words, and gives lines of its output to `line`
 function boot(cpu, words, data, line, quiet = +opt("quiet", 20) * 1000) {
   const c = CPU[cpu], dir = `build/js262-${cpu}`; fs.mkdirSync(dir, { recursive: true });
@@ -32,7 +32,14 @@ function boot(cpu, words, data, line, quiet = +opt("quiet", 20) * 1000) {
     : `${c.data.toString(16)} PHYS CONSTANT DATA\n`;
   const sys = cpu === 'js' ? ['forth/js.fth', 'forth/lang.fth', 'web-os/host.fth', 'forth/text.fth', 'forth/font.fth', 'web-os/screen.fth', 'forth/console.fth', 'web-os/ticks.fth', 'forth/room.fth']
     : c.files.split(' ').flatMap(f => f === 'console' ? [silent, 'forth/console.fth'] : `forth/${f}.fth`);
-  execFileSync('node', ['tools/cross.js', dir + '/forth.img', 'forth/core.fth', 'forth/boot.fth', ...sys, vars, ...FILES(cpu), w('test.fth', 'HEX ' + load + words + '\nBYE\n'), 'forth/start.fth']);
+  // the image holds 512 KB: the engine goes in without its \ comments (raw: as it is, for the line numbers of errors)
+  const strip = t => { let inText = false; return t.split('\n').map(l => {
+    if (inText) { if (/^\}TEXT/.test(l)) inText = false; return l; }
+    if (/(^|\s)TEXT\{(\s|$)/.test(l)) { inText = !/\}TEXT/.test(l); return l; }
+    const m = l.match(/(^|\s)\\(\s|$)/); if (!m) return l.replace(/\s+$/, '');
+    const before = l.slice(0, m.index); return (before.match(/"/g) || []).length % 2 ? l : before.replace(/\s+$/, ''); }).filter(l => l).join('\n') + '\n'; };
+  const engine = FILES(cpu).map(f => args.includes('raw') ? f : w(path.basename(f), Buffer.from(strip(fs.readFileSync(f, 'latin1')), 'latin1')));
+  execFileSync('node', ['tools/cross.js', dir + '/forth.img', 'forth/core.fth', 'forth/boot.fth', ...sys, vars, ...engine, w('test.fth', 'HEX ' + load + words + '\nBYE\n'), 'forth/start.fth']);
   if (cpu === 'arm') { const b = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(b); fs.writeFileSync(dir + '/forth.img', Buffer.concat([b, fs.readFileSync(dir + '/forth.img')])); }
   const how = cpu === 'arm' ? ['-kernel', dir + '/forth.img'] : ['-kernel', 'build/bootvm', '-initrd', dir + '/forth.img'];
   return new Promise(done => {
@@ -85,7 +92,8 @@ const HOSTWORDS = `VARIABLE NODE   VARIABLE ELEM   VARIABLE #GONE   VARIABLE COL
   S" five" 5 INT>V JS-GLOBAL PROPERTY  S" six" S" five" JS-GLOBAL PROPERTY@ V>INT 1+ INT>V JS-GLOBAL PROPERTY ;
 `, REST = 'for(let i=0;i<3;i++){}', HOSTS = [
   ['five+six', '= 11'], ['node(1)===node(1)', '= true'], ['node(1)===node(2)', '= false'], ['node(7).id', '= 7'], ['node(7).twice()', '= 14'], ['String(node(7))', '= [object Object]'],
-  ['node(1) instanceof Elem&&node(1) instanceof Node&&Object.getPrototypeOf(Elem)===Node&&Elem.name+node.length', '= Elem1'], ['new Elem', '! TypeError'], ['Elem()', '! TypeError'],
+  ['node(1) instanceof Elem&&node(1) instanceof Node&&Object.getPrototypeOf(Elem)===Node&&Elem.name+node.length', '= Elem1'], ['new Elem', '! TypeError'], ['Elem()', '! TypeError'], ['(()=>{let r=[];for(const C of [Elem,Node])try{new C;r.push(1)}catch(e){r.push(e instanceof TypeError)}try{Elem()}catch(e){r.push(e.message)}return r.join()})()', '= true,true,Illegal constructor'],
+  ['(function(){const d={k:[' + '[1,"a",{b:2,c:[3]}],'.repeat(4000) + '],m:{' + Array.from({length: 2000}, (_, i) => 'p' + i + ':["i",' + i + ']').join() + '}};return d.k.length+d.k[3999][2].c[0]+d.m.p1999[1]})()', '= 6002'],   // a literal too big for one word
   ['({__proto__:Elem.prototype}).id', '! TypeError'], ['Elem.prototype.id', '! TypeError'], ['node(3).twice.call({})', '! TypeError'], ['"use strict";node(3).id=4', '! TypeError'], ['node(3).id=4;node(3).id', '= 3'],
   ['node(4)[2]+"|"+node(4)[3]+"|"+node(4).zork', '= 42|undefined|undefined'], ['let n=node(4);n.color=9;n.color+node(5)["co"+"lor"]', '= 18'], ['let s=0;for(let i=0;i<9;i++){const n=node(i%3+1);n.color=i;s+=n.color+n[i%3]}s', '= 225'],
   ['node(4).foo=5;node(4)[7]=6;node(4).foo+node(4)[7]+(node(5).foo===undefined)', '= 12'], ['let n=node(2);n.up=node(3);n.up.id', '= 3'], ['node(2).up', '= null'], ['node(2).up={}', '! TypeError'],

@@ -134,7 +134,7 @@ VARIABLE 'STATEMENT
   TOK @ 1 = IF TOKV @ NEXT-TOK STR-NODE 0 EXIT THEN
   TOK @ 3 = IF TOKV @ NEXT-TOK STR-NODE 0 EXIT THEN
   TOK @ 2 = IF TOKN V@ PRIM>S NEXT-TOK STR-NODE 0 EXIT THEN
-  TOK @ 7 = IF 1 CHAR>S TOKV @ CONCAT ATOM NEXT-TOK STR-NODE 0 EXIT THEN
+  TOK @ 7 = IF 1 CHAR>S TOKV @ CONCAT HIDDEN NEXT-TOK STR-NODE 0 EXIT THEN
   P" [" MUST ASSIGN-INSIDE P" ]" MUST 1 ;
 
 \ --- targets: let [a, {b = 1}] = .. The tree is the same as for an expression ---
@@ -354,7 +354,7 @@ VARIABLE 'FUNCTION-NAMED           \ ( flags name -- node )
     P" (" TAKE? IF ARGS >R  $THIS @ ID $ACTIVE @ ID $NEWTARGET @ ID N-SEQ N2 R> ROT ROT N-SUPERCALL NODE EXIT THEN        ( a: args, b: this, c: the two )
     P" ." TAKE? IF TAKE-NAME STR-NODE ELSE P" [" MUST INSIDE-IT P" ]" MUST THEN  $THIS @ ID $HOME @ ID N-SUPERAT NODE EXIT THEN
   S" this word is not expected here" SYNTAX ;
-: PRIVATE ( atom -- atom ) 1 CHAR>S SWAP CONCAT ATOM ;
+: PRIVATE ( atom -- atom ) 1 CHAR>S SWAP CONCAT HIDDEN ;
 : PRIMARY ( -- node )
   KW ?DUP IF KW-VALUE EXIT THEN
   TOK @ 1 = IF
