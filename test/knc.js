@@ -13,12 +13,13 @@ const stub = `HEX
 0 VP !
 VARIABLE FB 1000000 FB ! VARIABLE STRIDE 4E0 STRIDE !
 VARIABLE IDLE VARIABLE SEND VARIABLE REQUEST-WAVE
-: KDRV-READY ; : HWTCON ;
+: PAPER-SENDER ; : HWTCON ;
 : PTR ;
 : KNC-NOOP ;
 ' KNC-NOOP SEND !
 CODE COPY-ROWS p n -- { B.copyWithin(p+0x200000,p,p+n); } ;
 : FB-SYNC UPDATE @ STRIDE @ * FB @ + UPDATE C + @ STRIDE @ * COPY-ROWS ;
+: KDRV-REFRESH FB-SYNC SEND @ EXECUTE ;
 CODE TICKS -- performance.now()|0 ;
 : RAW BEGIN PARSE-NAME OVER C@ 3B = 0= WHILE NUMBER DROP C, REPEAT 2DROP ;
 CODE READ fd a n -- got { if(!J.mouse) { J.mouse=Uint8Array.from([${[...mouse.events]}]); J.mouseAt=0; } const part=J.mouse.subarray(J.mouseAt,J.mouseAt+n); B.set(part,a); J.mouseAt+=part.length; const got=part.length; } ;

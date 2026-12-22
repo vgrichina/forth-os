@@ -118,7 +118,7 @@ lines.push('UI-MEMORY 0 > UI-UPTIME 0 > AND UI-TEST');
 touch(600, 1240, `UI-PAGE @ 9 = UI-ACTIONS UI-TEST-COUNT @ = AND`, null, false, '', false);
 touch(120, 90, `UI-PAGE @ 0=`);
 // Paper lab, including real FBInk/eips execution in the Linux guest.
-touch(900, 1460, `UI-PAGE @ 10 = PLAB-BACKEND @ 1 = AND PLAB-WAIT @ 1 = AND`);
+touch(900, 1460, `UI-PAGE @ 10 = PLAB-BACKEND @ 0= AND PLAB-WAIT @ 1 = AND`);
 touch(1000, 200, `PLAB-BACKEND @ 2 =`);
 touch(910, 285, `PLAB-WAVE @ 4 =`);
 touch(470, 370, `PLAB-FLASH @ 1 =`);
