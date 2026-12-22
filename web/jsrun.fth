@@ -18,7 +18,7 @@ VARIABLE ARGS-V  0 ,   VARIABLE REST-V  0 ,               \ made before the fram
 : JREST   ( n from -- n ) 2DUP - 0 MAX DUP NEW-ARRAY >R IF 2DUP R@ TAKE-ARGS THEN DROP  R> O>V REST-V V! ;
 ROOT ARRAY-VALUES                  \ the built-in function that makes an array's iterator
 : JARGS   ( n -- n )
-  NEW-OBJECT >R  DUP IF DUP 0 R@ TAKE-ARGS THEN  DUP %INT R@ $LENGTH @ %WC PUT
+  NEW-OBJECT 4000000 OVER FLAG! >R  DUP IF DUP 0 R@ TAKE-ARGS THEN  DUP %INT R@ $LENGTH @ %WC PUT
   ARRAY-VALUES @ O>V R@ $ITERATOR @ %WC PUT  R> O>V ARGS-V V! ;
 : JARGSV  ( -- ) ARGS-V V@ >JS ;   : JRESTV ( -- ) REST-V V@ >JS ;
 : ARGS-OF ( -- n ) \ array -> its elements, as arguments

@@ -144,7 +144,7 @@ LIB: WEAK-HELP
 : LOAD-WEAKS ( -- ) MADE-LIB HELPER WEAK-HELP HELPER WEAKS OURS ;   ' LOAD-WEAKS GLOBAL LAZY: WeakMap WeakSet WeakRef FinalizationRegistry ;
 TEXT{ SYMREG
 (function ($) { "use strict"; const byName = new Map(), names = new Map();
-$.methods(Symbol, { for(k) { k = String(k); let s = byName.get(k); if (s === undefined) { s = Symbol(k); byName.set(k, s); names.set(s, k); } return s; },
+$.methods(Symbol, { for(k) { k = `${k}`; let s = byName.get(k); if (s === undefined) { s = Symbol(k); byName.set(k, s); names.set(s, k); } return s; },
   keyFor(s) { if (typeof s !== "symbol") throw new TypeError($.say(s) + " is not a symbol"); return names.get(s); } });
 })
 }TEXT
