@@ -33,14 +33,16 @@ B CONSTANT N-REGEX      C CONSTANT N-GET        D CONSTANT N-AT         E CONSTA
 7 CONSTANT V-SELF   8 CONSTANT V-CATCH   9 CONSTANT V-SPECIAL
 NAME: $THIS this   NAME: $ARGUMENTS arguments   NAME: $NEWTARGET new.target   NAME: $HOME super   NAME: $ACTIVE super()
 NAME: $OF of   NAME: $ASYNC async   NAME: $LET let   NAME: $STATIC static   NAME: $YIELD yield   NAME: $AWAIT await
+NAME: $IMPLEMENTS implements   NAME: $INTERFACE interface   NAME: $PACKAGE package
+NAME: $PRIVATE private   NAME: $PROTECTED protected   NAME: $PUBLIC public
 NAME: $PROTO __proto__   NAME: $EVAL eval   NAME: $FIELDS <fields>   NAME: $TARGET target
-VARIABLE SCOPE   VARIABLE FN   VARIABLE NO-IN   VARIABLE NESTED
+VARIABLE SCOPE   VARIABLE FN   VARIABLE NO-IN   VARIABLE NESTED   VARIABLE CLASS-STRICT
 : DEEPER  ( -- ) NESTED @ NEST# > RP@ JCTX C + @ 800 + < OR IF S" nested too deep" SYNTAX THEN 1 NESTED +! ;
 : HIGHER  ( -- ) -1 NESTED +! ;
 : FN-INFO ( -- info ) FN @ 4 + @ ;
 : FN-FLAGS ( -- n ) FN-INFO IFLAGS ;
 : FN-FLAG! ( n -- ) FN-INFO C + FLAG! ;
-: IN-STRICT? ( -- f ) FN-FLAGS %STRICT AND ;
+: IN-STRICT? ( -- f ) FN-FLAGS %STRICT AND CLASS-STRICT @ OR ;
 : NEW-SCOPE ( kind -- scope ) 28 ROOM  SCOPE @ OVER !  TUCK 8 + !  FN @ OVER C + ! ;
 : OPEN-SCOPE ( kind -- scope ) NEW-SCOPE DUP SCOPE ! ;
 : CLOSE-SCOPE ( -- ) SCOPE @ @ SCOPE ! ;
@@ -125,21 +127,28 @@ VARIABLE 'STATEMENT
 : STR-NODE ( s -- node ) N-STR N1 ;
 : TAKE-NAME ( -- atom ) \ any word, also a keyword
   TOK @ 1 = 0= IF S" a name expected" SYNTAX THEN TOKV @ NEXT-TOK ;
+: STRICT-ID ( name -- )
+  DUP $LET @ = OVER $STATIC @ = OR OVER $YIELD @ = OR OVER $IMPLEMENTS @ = OR OVER $INTERFACE @ = OR
+  OVER $PACKAGE @ = OR OVER $PRIVATE @ = OR OVER $PROTECTED @ = OR SWAP $PUBLIC @ = OR
+  IF S" a word that strict code must not use" SYNTAX THEN ;
+: STRICT-BIND ( name -- )
+  DUP STRICT-ID  DUP $EVAL @ = SWAP $ARGUMENTS @ = OR IF S" Unexpected eval or arguments in strict mode" SYNTAX THEN ;
+: STRICT-LITERAL ( -- ) IN-STRICT? TOK-LEGACY @ 0<> AND IF S" legacy octal in strict mode" SYNTAX THEN ;
 : CHECK-NAME ( -- ) \ may it be a variable?
   TOK @ 1 = 0= IF S" a name expected" SYNTAX THEN
   TOKV @ @ 10 RSHIFT FF AND IF S" a keyword is no variable" SYNTAX THEN
-  IN-STRICT? IF TOKV @ DUP $LET @ = OVER $STATIC @ = OR SWAP $YIELD @ = OR IF S" a word that strict code must not use" SYNTAX THEN THEN ;
+  IN-STRICT? IF TOKV @ STRICT-ID THEN ;
 : TAKE-ID ( -- atom ) CHECK-NAME TOKV @ NEXT-TOK ;
 : KEY-NODE ( -- node computed? ) \ of a property
   TOK @ 1 = IF TOKV @ NEXT-TOK STR-NODE 0 EXIT THEN
-  TOK @ 3 = IF TOKV @ NEXT-TOK STR-NODE 0 EXIT THEN
-  TOK @ 2 = IF TOKN V@ PRIM>S NEXT-TOK STR-NODE 0 EXIT THEN
+  TOK @ 3 = IF STRICT-LITERAL TOKV @ NEXT-TOK STR-NODE 0 EXIT THEN
+  TOK @ 2 = IF STRICT-LITERAL TOKN V@ PRIM>S NEXT-TOK STR-NODE 0 EXIT THEN
   TOK @ 7 = IF 1 CHAR>S TOKV @ CONCAT HIDDEN NEXT-TOK STR-NODE 0 EXIT THEN
   P" [" MUST ASSIGN-INSIDE P" ]" MUST 1 ;
 
 \ --- targets: let [a, {b = 1}] = .. The tree is the same as for an expression ---
 : ?STRICT ( name -- ) \ strict code must not write to these
-  IN-STRICT? IF DUP $EVAL @ = SWAP $ARGUMENTS @ = OR IF S" Unexpected eval or arguments in strict mode" SYNTAX THEN ELSE DROP THEN ;
+  IN-STRICT? IF STRICT-BIND ELSE DROP THEN ;
 : BIND-NAME ( name kind -- node )
   OVER ?STRICT  OVER >R DUP >R DECLARE R> R> SWAP V-VAR = IF ID NIP ELSE SCOPE @ ROT N-ID NODE THEN 1 SWAP E! ;       \ var e in catch (e): the e of catch
 : UNNAMED? ( node -- f ) \ a function or class without a name?
@@ -209,8 +218,9 @@ VARIABLE OPEN                      \ brackets, in the arena: before, sign, place
 \ --- values ---
 : FUNC-NODE ( info -- node ) SCOPE @ N-FUNC N2 ;
 
+: CHECK-FN-NAME ( info -- info ) DUP IFLAGS %STRICT AND IF DUP 20 + @ ?DUP IF STRICT-BIND THEN THEN ;
 : FUNC-EXPR ( flags -- node ) \ behind the word function
-  P" *" TAKE? IF %GEN OR THEN  TOK @ 1 = IF TAKE-NAME SWAP %SELF OR ELSE 0 SWAP THEN  0 INSIDE FUNC-NODE ;
+  P" *" TAKE? IF %GEN OR THEN  TOK @ 1 = IF TAKE-ID SWAP %SELF OR ELSE 0 SWAP THEN  0 INSIDE DUP IFLAGS %SELF AND IF CHECK-FN-NAME THEN FUNC-NODE ;
 : ARGS    ( -- list ) \ behind (
   LIST >R BEGIN P" )" TAKE? 0= WHILE
     P" ..." TAKE? IF ASSIGN-INSIDE N-SPREAD N1 ELSE ASSIGN-INSIDE THEN R@ LIST+  P" )" IS? 0= IF P" ," MUST THEN
@@ -243,7 +253,7 @@ VARIABLE FNF       \ and of its function
   P" (" IS? IF R> DROP PF @ >R METHOD-NODE R> %METH OR N-PROP NODE EXIT THEN
   P" :" TAKE? IF R> DROP PF @ >R ASSIGN-INSIDE  OVER @ N-STR = IF OVER .A OVER NAME-IT THEN  R> N-PROP NODE EXIT THEN
   R> 0= PF @ OR IF S" : expected" SYNTAX THEN
-  DUP .A ID  P" =" IS? IF OR-ELSE %DEFAULTED ELSE 0 THEN N-PROP NODE ;
+  DUP .A IN-STRICT? IF DUP STRICT-ID THEN ID  P" =" IS? IF OR-ELSE %DEFAULTED ELSE 0 THEN N-PROP NODE ;
 : OBJECT-NODE ( -- node ) \ behind {
   LIST >R BEGIN P" }" TAKE? 0= WHILE PROPERTY R@ LIST+  P" }" IS? 0= IF P" ," MUST THEN REPEAT R> @ N-OBJ N1 ;
 : TEMPLATE-NODE ( -- node ) \ a: texts, each one and as it was written, b: what is between
@@ -269,8 +279,8 @@ VARIABLE 'POSTFIX   VARIABLE CTOR   VARIABLE CFLAGS   VARIABLE #FIELDS
   P" =" TAKE? IF DUP KEY-NAME FNF @ 3 INSIDE FUNC-NODE ELSE 0 THEN
   SEMI R> %FIELD OR N-PROP NODE ;
 : CLASS-NODE ( -- node ) \ behind the word class. a name, b what it extends, c members, d info of its constructor, e scope
-  DEEPER  2 OPEN-SCOPE >R
-  TOK @ 1 = KW 0= AND IF TOKV @ NEXT-TOK DUP V-CONST DECLARE DROP READY ELSE 0 THEN                ( name )
+  DEEPER CLASS-STRICT @ >R %STRICT CLASS-STRICT !  2 OPEN-SCOPE >R
+  TOK @ 1 = KW 0= AND IF CHECK-NAME TOKV @ DUP STRICT-BIND NEXT-TOK DUP V-CONST DECLARE DROP READY ELSE 0 THEN                ( name )
   JK-EXTENDS KW? IF 'POSTFIX @ EXECUTE ELSE 0 THEN SWAP    ( heritage name )
   CTOR @ >R CFLAGS @ >R #FIELDS @ >R  0 CTOR ! 0 #FIELDS !  %CLASS %STRICT OR 2PICK IF %DERIVED OR THEN CFLAGS !
   P" {" MUST  LIST BEGIN P" }" TAKE? 0= WHILE             ( heritage name list )
@@ -278,10 +288,10 @@ VARIABLE 'POSTFIX   VARIABLE CTOR   VARIABLE CFLAGS   VARIABLE #FIELDS
   CTOR @ 0= IF OVER CFLAGS @ 5 INSIDE CTOR ! THEN
   FN @ 3C + @ #FIELDS @ 0<> AND IF #FIELDS @ CTOR @ 28 + +!  800 CTOR @ C + FLAG! THEN
   ROT SWAP N-CLASS NODE  CTOR @ SWAP D!                   ( node )
-  R> #FIELDS ! R> CFLAGS ! R> CTOR !  R> SWAP E!  CLOSE-SCOPE HIGHER ;
+  R> #FIELDS ! R> CFLAGS ! R> CTOR !  R> SWAP E!  CLOSE-SCOPE R> CLASS-STRICT ! HIGHER ;
 
 40 CONSTANT N-BIG                  \ a BigInt literal: its text
-: TAKE-NUM ( -- node ) TOKN V@ BIG-TOK @ NEXT-TOK IF N-BIG ELSE N-NUM THEN N2 ;
+: TAKE-NUM ( -- node ) STRICT-LITERAL TOKN V@ BIG-TOK @ NEXT-TOK IF N-BIG ELSE N-NUM THEN N2 ;
 : CONST-NODE ( v -- node ) N-CONST N2 ;
 : IS-NEXT  ( f -- f ) DUP IF NEXT-TOK THEN ;
 \ --- modules (jsmods.fth): import and export are written down in a list for the linker, 4 values each:
@@ -295,16 +305,16 @@ NAME: $AS as   NAME: $FROM from   NAME: $META meta   NAME: $STAR *default*
 : ROW-V   ( atom|0 -- ) ?DUP IF S>V ELSE UNDEF THEN MODULE-ROWS @ APPEND ;
 : ROW     ( kind a b spec -- ) MODULE-ROWS @ IF >R >R >R %INT MODULE-ROWS @ APPEND R> ROW-V R> ROW-V R> ROW-V ELSE 2DROP 2DROP THEN ;
 : ?MODULE ( -- ) MODULE? SCOPE @ FN @ 8 + @ = AND 0= IF S" Cannot use import statement outside a module" SYNTAX THEN  7 0 0 0 ROW ;
-: MODULE-NAME ( -- atom ) TOK @ 3 = IF TOKV @ ATOM NEXT-TOK ELSE TAKE-NAME THEN ;
+: MODULE-NAME ( -- atom ) TOK @ 3 = IF STRICT-LITERAL TOKV @ ATOM NEXT-TOK ELSE TAKE-NAME THEN ;
 : AS-NAME ( atom -- atom' ) \ behind a name in { }: as something?
   $AS @ WORD? IF DROP NEXT-TOK MODULE-NAME THEN ;
 : SPEC    ( -- ) \ "where" with { type: "json" }; ;
-  TOK @ 3 = 0= IF S" a module's name expected" SYNTAX THEN  6 0 0 TOKV @ ROW NEXT-TOK
+  TOK @ 3 = 0= IF S" a module's name expected" SYNTAX THEN STRICT-LITERAL 6 0 0 TOKV @ ROW NEXT-TOK
   JK-WITH KW? IF P" {" MUST BEGIN P" }" TAKE? 0= WHILE MODULE-NAME DROP P" :" MUST TOK @ 3 = 0= IF S" a string expected" SYNTAX THEN
-    NEXT-TOK P" }" IS? 0= IF P" ," MUST THEN REPEAT THEN SEMI ;
+    STRICT-LITERAL NEXT-TOK P" }" IS? 0= IF P" ," MUST THEN REPEAT THEN SEMI ;
 : FROM-SPEC ( -- ) $FROM @ WORD? 0= IF S" from expected" SYNTAX THEN NEXT-TOK SPEC ;
 : IMPORTED ( name local -- ) \ a variable that cannot be written
-  DUP V-CONST DECLARE  7FFFFFFE OVER 14 + !  40 SWAP C + FLAG!  1 ROT ROT 0 ROW ;
+  DUP ?STRICT DUP V-CONST DECLARE  7FFFFFFE OVER 14 + !  40 SWAP C + FLAG!  1 ROT ROT 0 ROW ;
 : ID-NAME? ( atom -- atom ) DUP @ DUP 1000000 AND 0= SWAP 10 RSHIFT FF AND OR IF S" this is no variable" SYNTAX THEN ;
 : IMPORT-NODE ( -- node ) \ behind import
   ?MODULE  TOK @ 3 = IF 2 0 0 0 ROW SPEC 0 N-EMPTY N1 EXIT THEN
@@ -361,7 +371,7 @@ VARIABLE 'FUNCTION-NAMED           \ ( flags name -- node )
   TOK @ 1 = IF
     $ASYNC @ WORD? IF ['] FUNCTION-NEXT? AHEAD IF NEXT-TOK NEXT-TOK %ASYNC FUNC-EXPR EXIT THEN THEN
     CHECK-NAME TOKV @ ID NEXT-TOK EXIT THEN
-  TOK @ 2 = IF TAKE-NUM EXIT THEN   TOK @ 3 = IF TOKV @ STR-NODE NEXT-TOK EXIT THEN   TOK @ 4 = IF TEMPLATE-NODE EXIT THEN
+  TOK @ 2 = IF TAKE-NUM EXIT THEN   TOK @ 3 = IF STRICT-LITERAL TOKV @ STR-NODE NEXT-TOK EXIT THEN   TOK @ 4 = IF TEMPLATE-NODE EXIT THEN
   TOK @ 7 = IF TOKV @ PRIVATE STR-NODE NEXT-TOK KW JK-IN = 0= IF S" a private name stands before in" SYNTAX THEN EXIT THEN
   P" (" TAKE? IF INSIDE-IT P" )" MUST EXIT THEN   P" [" TAKE? IF ARRAY-NODE EXIT THEN   P" {" TAKE? IF OBJECT-NODE EXIT THEN
   P" /" IS? P" /=" IS? OR IF REGEX-TOK TOKV @ TOK-RAW @ NEXT-TOK N-REGEX N2 EXIT THEN
@@ -395,6 +405,7 @@ VARIABLE 'FUNCTION-NAMED           \ ( flags name -- node )
     DUP @ N-OBJ = IF .A BEGIN DUP WHILE EACH DUP .C %GETTER %SETTER OR %METH OR AND IF 2DROP HIGHER 0 EXIT THEN
       .B RECURSE 0= IF DROP HIGHER 0 EXIT THEN NEXT-ONE REPEAT DROP -1 ELSE DROP 0 THEN THEN THEN THEN THEN  HIGHER ;
 : MUST-BE-SIMPLE ( node -- node ) DUP SIMPLE? 0= IF S" Invalid left-hand side in assignment" SYNTAX THEN ;
+: UNQUALIFIED? ( node -- f ) DUP @ N-ID = IF .A DUP $THIS @ <> SWAP $NEWTARGET @ <> AND ELSE DROP 0 THEN ;
 : UNARY   ( -- node )
   DEEPER
   SIGN DUP P" !" = IF DROP N-NOT ELSE DUP P" -" = IF DROP N-NEG ELSE DUP P" +" = IF DROP N-POS ELSE DUP P" ~" = IF DROP N-INV ELSE
@@ -402,7 +413,9 @@ VARIABLE 'FUNCTION-NAMED           \ ( flags name -- node )
     P" --" IS? IF NEXT-TOK RECURSE MUST-BE-SIMPLE -1 1 N-UPD NODE HIGHER EXIT THEN
     KW DUP JK-TYPEOF = IF DROP N-TYPEOF ELSE DUP JK-VOID = IF DROP N-VOID ELSE JK-DELETE = IF N-DELETE ELSE
       $AWAIT @ WORD? FN-FLAGS %ASYNC AND AND IF N-AWAIT ELSE 0 THEN THEN THEN THEN THEN THEN THEN THEN
-  ?DUP IF >R NEXT-TOK RECURSE  R@ N-NEG = OVER @ N-NUM = AND IF R> DROP DUP 4 + V@ V>F FNEG F>V 2PICK 4 + V! ELSE R> N1 THEN HIGHER EXIT THEN
+  ?DUP IF >R NEXT-TOK RECURSE
+    R@ N-DELETE = OVER UNQUALIFIED? AND IN-STRICT? AND IF S" Delete of an unqualified identifier in strict mode." SYNTAX THEN
+    R@ N-NEG = OVER @ N-NUM = AND IF R> DROP DUP 4 + V@ V>F FNEG F>V 2PICK 4 + V! ELSE R> N1 THEN HIGHER EXIT THEN
   POSTFIX  TOK-NL @ 0= IF
     P" ++" TAKE? IF MUST-BE-SIMPLE 1 0 N-UPD NODE ELSE P" --" TAKE? IF MUST-BE-SIMPLE -1 0 N-UPD NODE THEN THEN THEN HIGHER ;
 : OP,     ( strength node which "sign" -- ) 8 LSHIFT OR 8 LSHIFT OR  PARSE-NAME PACKED , , ;
@@ -448,6 +461,9 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
 
 \ --- statements ---
 : STATEMENT ( -- node ) 'STATEMENT @ EXECUTE ;
+: STRICT-CLAUSE ( -- node )
+  IN-STRICT? IF KW JK-FUNCTION = $ASYNC @ WORD? IF ['] FUNCTION-NEXT? AHEAD OR THEN
+    IF S" function declaration in a statement" SYNTAX THEN THEN STATEMENT ;
 : STATEMENTS ( -- list ) \ up to } or the end
   LIST >R BEGIN P" }" IS? TOK @ 0= OR 0= WHILE STATEMENT R@ LIST+ REPEAT R> @ ;
 : BLOCK-NODE ( -- node ) \ from { to }
@@ -464,7 +480,7 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
     2PICK N-DECL NODE R@ LIST+  READY  0 P" ," TAKE? 0= UNTIL 2DROP R> @ ;
 : IN-OR-OF ( -- what|0 ) JK-IN KW? IF N-FORIN EXIT THEN  $OF @ WORD? IF NEXT-TOK N-FOROF ELSE 0 THEN ;
 : EACH-LOOP ( target what -- node ) \ behind in or of. What it runs over does not see the new variables
-  SCOPE @ SWAP >R  DUP @ SCOPE !  INSIDE-IT SWAP SCOPE !  P" )" MUST READY  STATEMENT R> NODE ;
+  SCOPE @ SWAP >R  DUP @ SCOPE !  INSIDE-IT SWAP SCOPE !  P" )" MUST READY  STRICT-CLAUSE R> NODE ;
 : FOR-HEAD ( -- node -1 | init 0 )
   DECL-KIND ?DUP IF
     DUP BINDING IN-OR-OF ?DUP IF >R SWAP 0 SWAP N-DECL NODE R> EACH-LOOP -1 EXIT THEN
@@ -477,7 +493,7 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
     S" for await needs of" SYNTAX THEN
   P" (" MUST FOR-HEAD 0= IF              ( init )
     P" ;" MUST  P" ;" IS? IF 0 ELSE EXPRESSION THEN  P" ;" MUST  P" )" IS? IF 0 ELSE EXPRESSION THEN  P" )" MUST
-    STATEMENT >R N-FOR NODE R> SWAP D! THEN  R> SWAP E! CLOSE-SCOPE ;
+    STRICT-CLAUSE >R N-FOR NODE R> SWAP D! THEN  R> SWAP E! CLOSE-SCOPE ;
 : IN-BRACKETS ( -- node ) P" (" MUST EXPRESSION P" )" MUST ;
 : TRY-NODE ( -- node ) \ a block b parameter c its block d finally e scope
   BLOCK-NODE  JK-CATCH KW? IF
@@ -500,20 +516,20 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
 : FUNCTION-NODE ( flags -- node ) \ behind function: a declaration. Its scope makes it at its start
   P" *" TAKE? IF %GEN OR THEN  TAKE-ID 'FUNCTION-NAMED @ EXECUTE ;
 : FUNCTION-NAMED ( flags name -- node )
-  SWAP OVER V-FUNC DECLARE >R  OVER SWAP DUP >R 0 INSIDE HOISTED FUNC-NODE        ( name func )
+  DUP ?STRICT SWAP OVER V-FUNC DECLARE >R  OVER SWAP DUP >R 0 INSIDE CHECK-FN-NAME HOISTED FUNC-NODE        ( name func )
   R> R> SWAP >R >R  OVER SCOPE @ R> N-ID NODE 1 SWAP E!  SWAP V-FUNC N-DECL NODE  SCOPE @ 1C + LIST+                      ( name )
   R> %GEN %ASYNC OR AND IF DROP 0 N-EMPTY N1 ELSE OUTSIDE-TOO THEN ;   ' FUNCTION-NAMED 'FUNCTION-NAMED !
-: LABEL?  ( -- label|0 ) TOK @ 1 = TOK-NL @ 0= AND KW 0= AND IF TAKE-NAME ELSE 0 THEN ;
+: LABEL?  ( -- label|0 ) TOK @ 1 = TOK-NL @ 0= AND KW 0= AND IF TAKE-ID ELSE 0 THEN ;
 : CLAUSE  ( -- node ) \ of if. A function there is as if it stood in a block
-  KW JK-FUNCTION = IN-STRICT? 0= AND IF 2 OPEN-SCOPE STATEMENT LIST TUCK LIST+ @ N-BLOCK N1 E! CLOSE-SCOPE ELSE STATEMENT THEN ;
+  KW JK-FUNCTION = IN-STRICT? 0= AND IF 2 OPEN-SCOPE STATEMENT LIST TUCK LIST+ @ N-BLOCK N1 E! CLOSE-SCOPE ELSE STRICT-CLAUSE THEN ;
 : KW-STATEMENT ( k -- node -1 | k 0 )
   DUP JK-IF = IF DROP NEXT-TOK IN-BRACKETS CLAUSE JK-ELSE KW? IF CLAUSE ELSE 0 THEN N-IF NODE -1 EXIT THEN
   DUP JK-FOR = IF DROP NEXT-TOK FOR-NODE -1 EXIT THEN
   DUP JK-RETURN = IF DROP FN @ 8 + @ 8 + @ 5 = MODULE? OR IF S" Illegal return statement" SYNTAX THEN NEXT-TOK
     P" ;" IS? P" }" IS? OR TOK-NL @ OR TOK @ 0= OR IF 0 ELSE EXPRESSION THEN SEMI N-RETURN N1 -1 EXIT THEN
   DUP JK-VAR = OVER JK-CONST = OR IF DROP DECL-KIND 0 DECLARATORS SEMI N-VARS N1 -1 EXIT THEN
-  DUP JK-WHILE = IF DROP NEXT-TOK IN-BRACKETS STATEMENT N-WHILE N2 -1 EXIT THEN
-  DUP JK-DO = IF DROP NEXT-TOK STATEMENT JK-WHILE KW? 0= IF S" while expected" SYNTAX THEN IN-BRACKETS P" ;" TAKE? DROP N-DO N2 -1 EXIT THEN
+  DUP JK-WHILE = IF DROP NEXT-TOK IN-BRACKETS STRICT-CLAUSE N-WHILE N2 -1 EXIT THEN
+  DUP JK-DO = IF DROP NEXT-TOK STRICT-CLAUSE JK-WHILE KW? 0= IF S" while expected" SYNTAX THEN IN-BRACKETS P" ;" TAKE? DROP N-DO N2 -1 EXIT THEN
   DUP JK-BREAK = IF DROP NEXT-TOK LABEL? SEMI N-BREAK N1 -1 EXIT THEN
   DUP JK-CONTINUE = IF DROP NEXT-TOK LABEL? SEMI N-CONT N1 -1 EXIT THEN
   DUP JK-THROW = IF DROP NEXT-TOK TOK-NL @ IF S" Illegal newline after throw" SYNTAX THEN EXPRESSION SEMI N-THROW N1 -1 EXIT THEN
@@ -530,12 +546,25 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
   KW ?DUP IF KW-STATEMENT IF EXIT THEN DROP ELSE TOK @ 1 = IF
     $LET @ WORD? IF DECL-KIND ?DUP IF 0 DECLARATORS SEMI N-VARS N1 EXIT THEN THEN
     $ASYNC @ WORD? IF ['] FUNCTION-NEXT? AHEAD IF NEXT-TOK NEXT-TOK %ASYNC FUNCTION-NODE EXIT THEN THEN
-    3A PEEKED IF TAKE-NAME NEXT-TOK STATEMENT N-LABEL N2 EXIT THEN THEN THEN
+    3A PEEKED IF TAKE-ID NEXT-TOK STRICT-CLAUSE N-LABEL N2 EXIT THEN THEN THEN
   EXPRESSION SEMI N-EXPR N1 ;
 : STATEMENT2 DEEPER STATEMENT1 HIGHER ;   ' STATEMENT2 'STATEMENT !
 
 \ --- a function: parameters and body ---
-: DIRECTIVES ( -- ) TOK @ 3 = TOK-ESC @ 0= AND IF TOKV @ S" use strict" A>S SAME-TEXT? IF %STRICT FN-FLAG! THEN THEN ;
+: DIRECTIVE-END? ( -- f )
+  TOK @ 0= P" }" IS? OR P" ;" IS? OR IF -1 EXIT THEN
+  TOK-NL @ 0= IF 0 EXIT THEN
+  TOK @ 4 = BINARY-OP 0<> OR SIGN ASSIGNMENTS IN-TABLE 0<> OR
+  P" (" IS? OR P" [" IS? OR P" ." IS? OR P" ?." IS? OR P" ?" IS? OR P" ," IS? OR 0= ;
+: SCAN-DIRS ( -- f ) 0 BEGIN TOK @ 3 = WHILE
+    TOK-ESC @ 0= TOKV @ S" use strict" A>S SAME-TEXT? AND NEXT-TOK
+    DIRECTIVE-END? 0= IF DROP EXIT THEN OR P" ;" TAKE? DROP
+  REPEAT ;
+: DIRECTIVES ( -- )
+  TOK @ 3 = IF ARENA> @ >R LEX 40 ROOM DUP >R 40 BYTES SCAN-DIRS R> LEX 40 BYTES R> ARENA> ! IF
+    %STRICT FN-FLAG!  FN @ 2C + @ BEGIN DUP WHILE EACH @ N-ID <> IF S" use strict with non-simple parameters" SYNTAX THEN NEXT-ONE REPEAT DROP
+  THEN THEN
+  IN-STRICT? IF SCOPE @ 4 + @ BEGIN DUP WHILE DUP 8 + @ V-PARAM = IF DUP 4 + @ STRICT-BIND THEN @ REPEAT DROP THEN ;
 : PARAMETER ( node -- ) FN @ 2C + LIST+ ;
 : PARAMS  ( -- ) \ behind (. length counts up to the first one with a value of its own
   0 BEGIN P" )" TAKE? 0= WHILE
@@ -570,7 +599,7 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
   DUP 4 = OVER 7 = OR IF DROP DIRECTIVES STATEMENTS ALL-OF TOK @ IF S" this is not expected here" SYNTAX THEN EXIT THEN
   6 = IF BLOCK-BODY THEN ;   ' BODY 'BODY !
 : READ-FUNCTION ( info -- ) \ makes FN, with tree and scopes, for the code generator
-  ARENA @ ARENA> !  0 FN ! 0 SCOPE ! 0 NO-IN ! 0 NESTED !  MEMO @ 1000 4 * ERASE
+  ARENA @ ARENA> !  0 FN ! 0 SCOPE ! 0 NO-IN ! 0 NESTED ! 0 CLASS-STRICT !  MEMO @ 1000 4 * ERASE
   DUP 2C + @ DUP SCRIPT ! @ SOURCE!
   DUP 10 + @ P !  DUP FN-OPEN  DUP 3C + @ 4 = IF 5 SCOPE @ 8 + !  1 FN @ 3C + ! THEN
   DUP 3C + @ 7 = IF DUP 30 + @ 0= FN @ 3C + ! THEN

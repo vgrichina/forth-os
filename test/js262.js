@@ -11,6 +11,7 @@
 //     steps=N    collect in steps of N things (default -1: of about 1 ms; 0: all at once) (with stress: one step at each such safe point); barrier=0 without the barrier
 //     fuzz=N     N programs by chance (test/js262-fuzz.js), seed=N
 //     only=TEXT  only cases with this in their name     v    show each that fails     raw  the engine with its comments
+//     limit=MS   allowance for functional cases (5000, or 20000 for lib and 30000 for host on an x86 guest on ARM; deadline tests retain 5000)
 require('./ends');
 process.env.TZ = 'UTC'; process.on('unhandledRejection', () => {});
 const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
@@ -26,7 +27,7 @@ const CPU = {
   js: { data: 0x4000000 } };
 const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'jsbig', 'jsintl', 'jsiter', 'js', 'jsmods', ...cpu === 'arm' ? ['jsarm'] : []].map(f => `web/${f}.fth`);
 // Boots a system with the engine, runs these words, and gives lines of its output to `line`
-function boot(cpu, words, data, line, quiet = +opt("quiet", 20) * 1000) {
+function boot(cpu, words, data, line, quiet = +opt("quiet", cpu === "x86" ? 120 : 20) * 1000) {
   const c = CPU[cpu], dir = `build/js262-${cpu}`; fs.mkdirSync(dir, { recursive: true });
   const w = (n, t) => (fs.writeFileSync(dir + '/' + n, t), dir + '/' + n); w('data', data);
   const vars = w('vars.fth', '0 VP ! HEX 2D00000 DP ! ' + 'FIND-ROOM NATIVE-ON\n'), silent = w('quiet.fth', ': SCREEN DROP ;\n');
@@ -44,11 +45,12 @@ function boot(cpu, words, data, line, quiet = +opt("quiet", 20) * 1000) {
   execFileSync('node', ['tools/cross.js', dir + '/forth.img', 'forth/core.fth', 'forth/boot.fth', ...sys, vars, ...engine, w('test.fth', 'HEX ' + load + words + '\nBYE\n'), 'forth/start.fth']);
   if (cpu === 'arm') { const b = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(b); fs.writeFileSync(dir + '/forth.img', Buffer.concat([b, fs.readFileSync(dir + '/forth.img')])); }
   const how = cpu === 'arm' ? ['-kernel', dir + '/forth.img'] : ['-kernel', 'build/bootvm', '-initrd', dir + '/forth.img'];
+  const outFile = w('out', '');
   return new Promise(done => {
     const q = cpu === 'js' ? spawn('node', ['vm/js.js', dir + '/forth.img']) : spawn(c.qemu[0], [...c.qemu.slice(1), ...how, '-device', `loader,file=${dir}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
     let rest = '', all = '', t; const kill = () => q.kill('SIGKILL'), wind = () => { clearTimeout(t); t = setTimeout(() => { all += '\n[no sound for long]'; kill(); }, quiet); }; wind();
-    const got = d => { wind(); all += d = String(d).replace(/\r/g, ''); const l = (rest + d).split('\n'); rest = l.pop(); for (const s of l) line(s); if (/forth-os \w+\n/.test(all)) setTimeout(kill, 300); };
-    q.stdout.on('data', got); q.stderr.on('data', got); q.on('close', () => { clearTimeout(t); if (rest) line(rest); fs.writeFileSync(dir + '/out', all); done(all); });
+    const got = d => { wind(); all += d = String(d).replace(/\r/g, ''); fs.appendFileSync(outFile, d); const l = (rest + d).split('\n'); rest = l.pop(); for (const s of l) line(s); if (/forth-os \w+\n/.test(all)) setTimeout(kill, 300); };
+    q.stdout.on('data', got); q.stderr.on('data', got); q.on('close', () => { clearTimeout(t); if (rest) line(rest); fs.writeFileSync(outFile, all); done(all); });
   });
 }
 // What the host cases use: nodes 1 to FFF; each knows the one above it, and lives as long as that is reached. 1 lives anyway
@@ -128,13 +130,13 @@ const WORDS = `40000 CONSTANT GAP   VARIABLE MEM   2000000 CONSTANT MEM#   VARIA
 : SUM ( a n -- n ) 2 RSHIFT 0 SWAP FOR OVER @ XOR DUP 5 LSHIFT + SWAP 4 + SWAP NEXT NIP ;
 : OUTSIDE ( -- n ) MEM @ GAP - GAP SUM MEM @ ROOM-NOW @ + GAP SUM XOR HERE GAP SUM XOR ;
 : CASE1 ( n a u -- ) OVER 1+ C@ 2A = 2PICK 2 + C@ 62 = AND IF MEM# 1 LSHIFT ELSE MEM# THEN ROOM-NOW !   \\ /*big*/ ones get twice the room
-  ROT 1 EMIT . CR  MEM @ ROOM-NOW @ JS-OPEN  STRESSED STRESS !  STEPPED GC-STEPS !  1388 JS-LIMIT
+  ROT 1 EMIT . CR  MEM @ ROOM-NOW @ JS-OPEN  STRESSED STRESS !  STEPPED GC-STEPS !  CASE-LIMIT JS-LIMIT
   HOST-THINGS HERE >R OUTSIDE >R  JS-RUN JS-JOBS 2 EMIT IF JS> ." = " ELSE JS> ." ! " THEN JS-SAY CR
   OUTSIDE R> = 0= IF 3 EMIT ." outside!" CR THEN  HERE R> = 0= IF 3 EMIT ." HERE!" CR THEN ;
 : CASE ( n a u -- ) >R >R 5A5A5A SWAP R> R> CASE1 5A5A5A = 0= IF 3 EMIT ." stack!" CR THEN ;
 : CASES ( -- ) DATA 4 + @ DATA @ 0 BEGIN 2DUP > WHILE DUP 2 LSHIFT DATA + 8 + @ DATA + 3PICK 2PICK + SWAP DUP 4 + SWAP @ >R >R >R 2DUP R> R> R> CASE 2DROP 1+ REPEAT ;
 `;
-async function run(cpu, cases) { // -> of each: { out, end } or { dead }
+async function run(cpu, cases, limit = 5000) { // -> of each: { out, end } or { dead }
   const res = []; let from = 0;
   while (from < cases.length) {
     const part = cases.slice(from, from + 400), bufs = part.map(c => Buffer.from(c, 'utf8')), head = Buffer.alloc(8 + 4 * part.length); let at = head.length;
@@ -142,7 +144,7 @@ async function run(cpu, cases) { // -> of each: { out, end } or { dead }
     const body = bufs.map((b, i) => { head.writeUInt32LE(at, 8 + 4 * i); const n = (b.length + 8) & ~3, r = Buffer.alloc(4 + n); r.writeUInt32LE(b.length); b.copy(r, 4); at += r.length; return r; });
     let cur = null; const base = from;
     const mem = 0x800000, data = Buffer.concat([head, ...body]); if (data.length > mem - 0x40000) throw Error('too much for one go');
-    const out = await boot(cpu, `${stress.toString(16)} CONSTANT STRESSED ${(steps >>> 0).toString(16)} CONSTANT STEPPED${barrier === '0' ? ' 1 NO-BARRIER !' : ''}\n` + HOSTWORDS + WORDS.replace(': CASE1', `DATA 800000 + MEM !\n: CASE1`) + 'CASES', data, s => {
+    const out = await boot(cpu, `${stress.toString(16)} CONSTANT STRESSED ${(steps >>> 0).toString(16)} CONSTANT STEPPED${barrier === '0' ? ' 1 NO-BARRIER !' : ''}\n` + `${limit.toString(16)} CONSTANT CASE-LIMIT\n` + HOSTWORDS + WORDS.replace(': CASE1', `DATA 800000 + MEM !\n: CASE1`) + 'CASES', data, s => {
       if (s[0] === '\x01') { cur = res[base + parseInt(s.slice(1), 16) - base] = { out: [] }; from = Math.max(from, parseInt(s.slice(1), 16)); return; }
       if (!cur) return;
       if (s[0] === '\x04') { (cur.lost ||= []).push(s.slice(1)); return; }
@@ -190,7 +192,20 @@ if (require.main === module) (async () => {
     console.log(d + ':', cases.length, 'cases,', left, 'left out (modules, or no test)'); sets.push({ name: path.basename(d), cases });
   }
   for (const s of sets) { s.cases = s.cases.filter(c => c.name.includes(only)); for (const cpu of cpus) {
-    const r = await run(cpu, s.cases.map(c => c.src)), bad = [];
+    // The DOM runner gives a slower emulated machine four times the script budget. Host memory exhaustion needs additional time.
+    // Keep deadline assertions at five seconds.
+    const slowX86 = cpu === 'x86' && process.arch === 'arm64' && ['lib', 'host'].includes(s.name);
+    const limit = +opt('limit', slowX86 ? (s.name === 'host' ? 30000 : 20000) : 5000);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 0x7fffffff) throw Error('bad limit in milliseconds');
+    const r = [], bad = [], regular = [], timed = [];
+    s.cases.forEach((c, i) => {
+      const stops = c.want?.end === '! the script was stopped' || c.lost?.includes('the script was stopped');
+      (limit !== 5000 && stops ? timed : regular).push(i);
+    });
+    for (const [ms, ids] of [[limit, regular], [5000, timed]]) {
+      const got = await run(cpu, ids.map(i => s.cases[i].src), ms);
+      ids.forEach((id, i) => { r[id] = got[i]; });
+    }
     s.cases.forEach((c, i) => { const g = r[i], head = s => s.replace(/^! (\w+): [^]*/, '! $1'); let why;
       if (g.dead) why = 'dead: ' + JSON.stringify(g.dead); else if (g.bad) why = g.bad; else if (c.lost && c.lost !== (g.lost || []).join()) why = g.lost + ', not ' + c.lost;
       else if (/nested too deep|this function is too long/.test(g.end) && c.src.length > 2000 && !c.src.startsWith('/*big*/') && c.want.end !== null) {}     // node's limit is another one
@@ -199,7 +214,7 @@ if (require.main === module) (async () => {
         else if (c.want.end === null ? 0 : end !== want && end !== '= [thing]' && want !== '= [thing]') why = `${g.end}, not ${c.want.end}`; }
       else if (c.neg ? !g.end.startsWith('! ' + c.neg) : g.end[0] !== '=' || c.async && !g.out.includes('Test262:AsyncTestComplete')) why = g.end + ' ' + (c.async ? g.out.join('|') : '');
       if (why) bad.push(c.name + ' -> ' + why.slice(0, 300)); });
-    say(cpu, s.name + (stress ? ' stress' : '') + (steps >= 0 ? ' steps=' + steps : '') + (barrier === '0' ? ' NO BARRIER' : ''), s.cases.length - bad.length, s.cases.length, bad);
+    say(cpu, s.name + (limit === 5000 ? '' : ' limit=' + limit) + (stress ? ' stress' : '') + (steps >= 0 ? ' steps=' + steps : '') + (barrier === '0' ? ' NO BARRIER' : ''), s.cases.length - bad.length, s.cases.length, bad);
   } }
   if (damage) { const pick = a => a[rnd(a.length)];
     const hurt = () => { let s = pick(ANY); for (let k = 1 + rnd(4); k--;) { const a = rnd(s.length + 1), b = Math.min(s.length, a + rnd(12)), t = pick(ANY), c = rnd(t.length + 1);
@@ -210,4 +225,4 @@ if (require.main === module) (async () => {
       const text = g => g.out + '\n' + g.end, other = r.flatMap((g, i) => g.dead || first[i].dead || /stopped|call stack|nested too deep|too long/.test(text(g) + text(first[i])) || /random|Date|now/.test(list[i]) || text(g) === text(first[i]) ? [] : [`${JSON.stringify(text(g)).slice(0, 200)}, not ${JSON.stringify(text(first[i])).slice(0, 200)} from ${JSON.stringify(list[i]).slice(0, 900)}`]);
       say(cpu, 'damaged scripts as on ' + cpus[0], damage - other.length, damage, other); } }
   process.exit(failed);
-})();
+})().catch(e => { console.error(e); process.exit(1); });
