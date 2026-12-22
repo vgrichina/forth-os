@@ -18,9 +18,11 @@ VARIABLE FOR-BOX   VARIABLE NAME   VARIABLE NAME#
     DUP 8 + COUNT 3F AND NAME# @ = IF NAME @ NAME# @ SAME? IF NIP DUP 4 + @ SWAP THEN ELSE DROP THEN @ REPEAT ;
 : FILE>     ( a u -- ) S" RESOLVE" OLDEST EXECUTE FETCH FOR-BOX @ GIVE ;
 : FROM-DISK ( box -- ) \ the files of the engine, in their order, see js.fth
-  FOR-BOX !  S" /web/js64.fth" FILE>  S" /web/jsheap.fth" FILE>  S" /web/jsnum.fth" FILE>  S" /web/jsval.fth" FILE>
-  S" /web/jslex.fth" FILE>  S" /web/jsparse.fth" FILE>  S" /web/jsrun.fth" FILE>  S" /web/jsgen.fth" FILE>
-  S" /web/jslib.fth" FILE>  S" /web/jspre.fth" FILE>  S" /web/jshost.fth" FILE>  S" /web/js.fth" FILE> ;
+  FOR-BOX ! S" /web/js64.fth" FILE> S" /web/jsheap.fth" FILE> S" /web/jsnum.fth" FILE> S" /web/jsval.fth" FILE> S" /web/jslex.fth" FILE>
+  S" /web/jsparse.fth" FILE> S" /web/jsrun.fth" FILE> S" /web/jscoro.fth" FILE> S" /web/jsgen.fth" FILE> S" /web/jslib.fth" FILE>
+  S" /web/jspre.fth" FILE> S" /web/jshost.fth" FILE> S" /web/jsmath.fth" FILE> S" /web/jstext.fth" FILE> S" /web/jsbytes.fth" FILE>
+  S" /web/jsjson.fth" FILE> S" /web/jsdate.fth" FILE> S" /web/jsasync.fth" FILE> S" /web/jsmaps.fth" FILE> S" /web/jsproxy.fth" FILE>
+  S" /web/jsuni.fth" FILE> S" /web/jsregexp.fth" FILE> S" /web/js.fth" FILE> S" /web/jsmods.fth" FILE> ;
 VARIABLE 'ENGINE-TEXT   ' FROM-DISK 'ENGINE-TEXT !      \ ( box -- ) gives it the engine
 : OPEN-IT   ( box -- )
   DUP 'ENGINE-TEXT @ EXECUTE  >R  ['] READY 4 R@ PORT  0 OPENED !

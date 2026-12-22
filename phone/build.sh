@@ -33,7 +33,7 @@ files="$(ls phone/*.fth) phone/readme.txt disk/hello.fth disk/demo.mod disk/teap
 put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/photo.fth forth/camera.fth forth/voice.fth forth/say.fth forth/matmul.fth forth/nn.fth forth/nap.fth forth/heat.fth build/nc/write.fth disk/sys/keep.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
 put say build/say/words.bin build/say/words.txt            # made by tools/words.js, if it was run
 put new phone/new/*.fth
-put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth forth/time.fth web/gzip.fth web/url.fth web/http.fth
+put wifi phone/wifi/*.fth forth/pcie.fth forth/wifi.fth forth/wpa.fth forth/wlan.fth forth/net.fth forth/time.fth web/gzip.fth web/url.fth web/http.fth web/ownnet.fth
 node tools/roots.js build/nc/roots.bin                     # whom the browser trusts
 put web web/html.fth web/text.fth web/crypto.fth web/crypto64.fth web/random.fth web/x509.fth web/tls.fth web/page.fth web/png.fth web/jpeg.fth web/gif.fth web/vp8.fth web/webp.fth web/svg.fth web/kinds.fth web/pictures.fth web/start.htm build/nc/roots.bin \
   web/gl.fth web/letters.fth web/css.fth web/rules.fth web/classes.fth web/layout.fth web/grid.fth web/places.fth web/get.fth web/change.fth web/paint.fth web/paint64.fth web/canvas64.fth web/path2d.fth web/canvas2d.fth web/view.fth web/tiles.fth phone/web/*.fth \

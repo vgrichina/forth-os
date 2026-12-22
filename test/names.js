@@ -35,7 +35,8 @@ const MEANT_OF = `text KEEP html, change MARGIN layout, text PLAIN html, css LET
   svg NAME-AT html, pictures SPARE png,
   dom NOTE text, dom PLAIN html, dom SPARE png, dom IN-TURN view, dom SEEN-H view, domnet HOLDS? dom, domnet NEW-LINE dom, domnet HEAD http, domcanvas BOXED? change,
   domout NOTE text, domout PLAIN html, domout SPARE png, domout IN-TURN view, domout TOUCHED dom, domout OUTSIDE dom, domout BREATH dom, domout TELL dom,
-  domout #WAITS dom, domout ANSWERED dom`.split(/,\s+/).map(s => s.split(' ')).concat([['webp', 'H,', 'vp8']]);
+  domout #WAITS dom, domout ANSWERED dom, ownnet LAST-PART url, pageinside READY jsinside, pageinside OPENED jsinside, pageinside 2SWAP jsheap,
+  boxview MORE view, boxview WIDEST layout, boxview WINDOW-H domout`.split(/,\s+/).map(s => s.split(' ')).concat([['webp', 'H,', 'vp8']]);
 { const made = new Map(), bad = [], list = fs.readFileSync('phone/sys/browse.fth', 'latin1').match(/S" [^"]* (?=")/g).slice(0, 2).flatMap(s => s.split(/\s+/).slice(2));
   for (const n of list) { const f = ['web/', 'phone/web/', 'phone/wifi/', 'forth/'].map(d => d + n + '.fth').find(fs.existsSync); if (!f) continue; const mine = makes(f);
     for (const w of new Set(words(f))) { const by = made.get(w) || [], js = /^js/; if (js.test(by[by.length - 1]) && /^(js|dom)/.test(n)) continue;   // the engine means its own words, the DOM those of the engine
