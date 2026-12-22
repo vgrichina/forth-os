@@ -20,10 +20,11 @@ ROOT TX0   ROOT TX1   ROOT TX2   ROOT TX3                  \ the last four stay
 : V>INT   ( v -- n ) >JS POPINT ;
 : V>FLOAT ( v -- f ) >JS POPNUM V>F F>32 ;                 \ the bits of a 32-bit float
 : FLOAT>V ( f -- v ) 32>F F>V ;
-9 CONSTANT %BUFFER                 \ an ArrayBuffer: as a typed array of this kind
+
 : BYTES-OF ( v -- a n kind | 0 ) \ kind: 1 int8 2 uint8 3 clamped 4 int16 5 uint16 6 int32 7 uint32 8 float32 9 float64 A ArrayBuffer
-  %OBJ = 0= IF DROP 0 EXIT THEN  DUP C@ %TYPED = 0= IF DROP 0 EXIT THEN
-  DUP 14 + @ SWAP DUP 10 + @ OVER 18 + @ DUP %BUFFER = IF DROP ELSE TSHIFTS + C@ LSHIFT THEN  SWAP 18 + @ 1+ ;
+  %OBJ = 0= IF DROP 0 EXIT THEN  DUP 14 + @ OVER LENGTH ROT DUP C@                                          ( a n o what )
+  DUP %BUFFER = SWAP %VIEW = OR IF DROP A EXIT THEN  DUP C@ %TYPED = 0= IF DROP 2DROP 0 EXIT THEN
+  18 + @ TUCK TSHIFTS + C@ LSHIFT SWAP 1+ ;
 
 \ --- values that stay: an array; what is free in it is linked ---
 ROOT KEEPS   VARIABLE KEEP-FREE
