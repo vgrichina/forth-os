@@ -151,7 +151,7 @@ VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermo
       R@ @ DUP ROW-DEEP DEEP0 !  R@ 4 + @ + ROW-DEEP BAR-DEEP !  OVER-IMAGE @ RECTANGLE THEN  R> DROP REPEAT DROP
   0 DEEP0 !  0 GL-BLEND ;
 : BACKWARDS ( rgb -- bgr ) DUP FF AND 10 LSHIFT OVER FF00 AND OR SWAP 10 RSHIFT FF AND OR ;
-VARIABLE 'ON-TILES   ' NOTHING 'ON-TILES !     \ ( -- ) drawn over the tiles, under what sticks: gltiles.fth
+: NO-MORE-TILES ;  VARIABLE 'ON-TILES   ' NO-MORE-TILES 'ON-TILES !     \ ( -- ) drawn over the tiles, under what sticks: gltiles.fth
 VARIABLE ON-TILES#   0 ON-TILES# !          \ at most so many RECTANGLEs of it
 : SHOW-TILES ( -- )                          \ for VIEWER: the page at VIEW-X VIEW-Y and SCALE
   ?STAYS  2 NOW +!  0 MORE !  0 MADE !  0 HOLES# !  TICKS BEGUN !
