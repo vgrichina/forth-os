@@ -54,6 +54,7 @@ INCLUDE /web/js.fth
 INCLUDE /web/jsmore.fth
 INCLUDE /web/domjs.fth
 INCLUDE /web/dom.fth
+INCLUDE /web/domout.fth
 INCLUDE /web/domcanvas.fth
 HEX 8000000 JS-AT !  2000000 JS-ROOM !        \ memory for scripts, 32 MB where Quake has its data
 3400000 CANVAS-AT !  C00000 CANVAS-ROOM !  DECIMAL         \ and for what they draw, below the disk
