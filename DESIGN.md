@@ -215,7 +215,8 @@ The phone's memory, where it differs from the PC's, as offsets from the base:
     2D00000  the dictionary once the disk part is loaded, 6.5 MB
     337F000  the screen
     4000000  the browser, 8 MB, up to 47FFFFF; the disk's 64 MB are at physical 30000000
-    4800000  scripts of a page, 39 MB, up to 6F7EFFF; from 4F7F000 on the memory behind it is physical 2E000000
+    4800000  scripts of a page, 32 MB, up to 67FFFFF; from 4F7F000 on the memory behind it is physical 2E000000
+    1BF7F000 physical 1C000000, 32 MB: the 2D canvases of a page and the emoji (phone/web/scripts.fth)
     21F7F000 physical 22000000 to 2A000000: programs with a wall around them, see ISOLATION.md and inside.fth
              The stock kernel's device tree reserves nothing at a fixed place there: its last such place ends at 1FF40000
 
@@ -229,8 +230,11 @@ trap.fth know the place, too.
 
 Behind the browser is the memory for JavaScript: machine code made from scripts, which calls our words, then their objects. The
 other 6 MB up to 5000000 are not enough, and what follows is the firmware's. But the MMU can show other memory at those addresses, which we
-never use: phone/web/scripts.fth puts the 32 MB from physical 2E000000 to 5000000. So PHYS is wrong there, and no device may be told such
-an address. Pages without scripts do not touch it.
+never use: phone/web/scripts.fth puts the 26 MB from physical 2E000000 to 2FA00000 at 5000000. So PHYS is wrong there, and no device may be told such
+an address. Pages without scripts do not touch it. Not more: at 6A00000 rpm.fth shows the RPM's shared memory, and once
+the canvases were shown there too; their pixels went over the RPM's mail and the phone restarted at once, with no fault and no
+note (found by a reset, 2026-12-22). So scripts.fth's SHOW-AT takes no address that shows something else, and no memory that
+the device tree keeps (NOT-OURS).
 
 ## Native code
 
