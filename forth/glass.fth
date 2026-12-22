@@ -39,7 +39,8 @@ VARIABLE SKIP                      \ cells hidden above the top
 11C000 CONSTANT KEYTEXT            \ laid out as VGA
 : CELL    ( i -- cell )
   DUP EDGE @ < IF
-    SKIP @ + DUP 2* VGA + W@  SWAP POS @ = 7700 AND XOR     \ the cursor
+    SKIP @ + DUP 2* VGA + W@ PAPER-COLORS SWAP POS @ =
+    IF PAPER-THEME @ IF FF00 ELSE 7700 THEN XOR THEN     \ the cursor
   ELSE 2* KEYTEXT + W@ THEN ;
 
 \ Draw the cells that changed, 30 times a second at most
@@ -54,6 +55,7 @@ VARIABLE BUSY
     THEN
   NEXT IF SEND THEN  0 BUSY ! ;
 : ALL-CHANGED SHOWN 1F40 FOR FF OVER C! 1+ NEXT DROP ;  ALL-CHANGED
+' ALL-CHANGED THEME-REDRAW !
 
 \ --- buttons: power resets; volume shows or hides the keyboard ---
 VARIABLE STAY                      \ else a minute resets too, in case all is stuck

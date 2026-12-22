@@ -43,18 +43,28 @@ const fallback = `DECIMAL
   0 PAPER-SENDER-CHECKED ! ;
 FBINK-FALLBACK
 `;
-const key = fs.readFileSync('forth/evdev.fth','utf8').split(': GRAB')[0];
+const key = fs.readFileSync('forth/evdev.fth','utf8').split('\\ Probe only event devices')[0];
 const bar = ': COLOR ATTR ! ;\n' + fs.readFileSync('build/nc.fth','utf8').match(/: KEYBAR[^]*?(?=: SHOW)/)[0];
 run('node', ['tools/cross.js','build/kkey-test.img', ...'core boot js lang'.split(' ').map(f=>`forth/${f}.fth`),
   'web-os/host.fth','build/ltext.fth','forth/font.fth','web-os/screen.fth','forth/console.fth',
   write('build/kkpaper.fth','HEX\n'+builder+stub+sender+request+render), 'build/keycaps.fth', write('build/kkev.fth',key+bar),
-  write('build/kkcheck.fth', require('./kkey-fixture')+require('./paper-fixture')+fallback+fbink.lines+'BYE\n')]);
+  write('build/kkcheck.fth', require('./kkey-fixture')+require('./paper-fixture')+fallback+fbink.lines+`DECIMAL
+: THEME-TEST
+  ['] KKEY-RECORD-SEND SEND ! 7 ATTR ! PAGE 65 PUT
+  THEME-PAPER 16 16 KKEY-PIXEL 255 = KKEY-TEST
+  31 16 KKEY-PIXEL 0 = KKEY-TEST
+  48 ATTR ! 2 0 AT 32 PUT 7 ATTR ! FRAME 46 16 KKEY-PIXEL 0 = KKEY-TEST
+  MARKER @ 3100 PAPER-IDLE MARKER @ = KKEY-TEST
+  THEME-CLASSIC 16 16 KKEY-PIXEL 0 = KKEY-TEST
+  ." 5 theme tests passed" CR ;
+THEME-TEST BYE
+`)]);
 const result = require('child_process').spawnSync('node',['vm/js.js','build/kkey-test.img'],{input:'',timeout:30000,encoding:'utf8'});
 console.log(result.stdout || '');
 if (result.stderr) console.error(result.stderr);
 if(result.error) throw result.error;
 if(result.status || !result.stdout.includes('46 92 114816 KKEY tests, rows, bytes per press') ||
   !result.stdout.includes('8 46 57408 KKEY bar tests, rows, bytes per press') ||
-  !result.stdout.includes('14 PAPER policy tests passed')) throw Error('KKEY failed');
+  !result.stdout.includes('18 PAPER policy tests passed') || !result.stdout.includes('5 theme tests passed')) throw Error('KKEY failed');
 
 console.log(fbink.check(result.stdout), 'FBInk/eips argv checks passed');

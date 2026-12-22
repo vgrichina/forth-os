@@ -15,21 +15,30 @@ part('keycaps', read('forth/keys').split('CREATE HELD')[0]
 : PAINT`)
   .replace('KEY# @ PRESSED @ = IF F EXIT THEN', 'KEY# @ CAP-FIRST PRESSED @ = IF 0 EXIT THEN')
   .replace('IF E ELSE 7 THEN ;', 'IF 0 ELSE 7 THEN ;')
+  .replace('20 PAINT 4 LSHIFT BAR', '20 PAINT 4 LSHIFT DUP 0= F AND OR BAR')
   .replace('FOR COUNT PAINT 4 LSHIFT X#', 'FOR COUNT PAINT 4 LSHIFT DUP 0= F AND OR X#') +
   read('forth/keys').match(/: STRIKE[^]*?(?=: HIT )/)[0]);
 // A tap opens a file only when the tap before selected it, not when keys or a refresh did.
 part('tap', read('phone/sys/tap')
-  .replace('HEX\n', 'HEX\nVARIABLE ARMED  -1 ARMED !\n')
-  .replace('DUP CUR @ = IF DROP D K ! ELSE CUR ! THEN', 'DUP CUR @ = OVER ARMED @ = AND IF DROP -1 ARMED ! D K ! ELSE DUP ARMED ! CUR ! THEN'));
+  .replace('HEX\n', 'HEX\nVARIABLE ARMED -1 ARMED ! VARIABLE ARMED-ID\n')
+  .replace('DUP CUR @ = IF DROP D K ! ELSE CUR ! THEN', 'DUP CUR @ = OVER ARMED @ = AND KNC-TAP-ID @ ARMED-ID @ = AND IF DROP -1 ARMED ! D K ! ELSE DUP ARMED ! CUR ! KNC-TAP-ID @ ARMED-ID ! 0 GO THEN')
+  .replace('IF OTHER THEN', 'IF OTHER -1 ARMED ! THEN'));
 part('fat', read('forth/fat').split('\\ --- a system saved')[0]);
-part('write', read('disk/sys/write').replace(/\\ mov edx,ebx[^]*?RELEASE ;/, ''));
+part('write', read('disk/sys/write').replace(/\\ mov edx,ebx[^]*?RELEASE ;/, '') + read('forth/kdir'));
 part('nc', read('disk/sys/nc').replace('BD K? IF', 'BE K? IF EDITOR @ TRY THEN  BD K? IF')
-  .replace('R@ 8 =', 'R@ 7 9 WITHIN')
-  .replace('SHOW CURSOR BEGIN CLOCK', 'SHOW CURSOR 1 PAPER-BAR-ACTIVE ! BEGIN CLOCK')
+  .replace(/: KEYBAR[^]*?(?=: SHOW)/, `: KEYBAR
+  0 18 AT 70 COLOR ." [1Help] [2Menu] [3View] [4Edit] [5Copy] [6Ren ] [7Mkdr] [8Del ] [9Pull] [10Quit]" ;
+`)
+  .replace(/: VIEW[^]*?(?=\n\\ --- user screen)/, read('forth/kview') + '\n')
+  .replace(/KEY DUP 1B = IF DROP 0 EXIT THEN  UNGET !\n  TIB 100 ACCEPT DUP TO# !  IF TIB/, 'KVIEW-ACCEPT DUP 0< IF DROP 0 EXIT THEN DUP TO# ! IF KVIEW-INPUT')
+  .replace(': PANES', read('forth/knc') + '\n: PANES')
+  .replace('BB K? IF F1 THEN', 'KNC-TOUCH C3 K? BC K? OR IF KNC-MENU THEN BB K? IF KNC-HELP THEN C1 K? IF [\'] KNC-MKDIR CATCH IF ANY-KEY REFRESH THEN THEN C2 K? IF [\'] KNC-DELETE TRY THEN')
+  .replace('SHOW CURSOR BEGIN CLOCK', 'SHOW CURSOR 1 PAPER-BAR-ACTIVE ! 1 PAPER-TOUCH-MODE ! BEGIN CLOCK')
   .replace('INKEY ?DUP UNTIL K !\n    BB K?', 'INKEY ?DUP UNTIL K ! 0 PAPER-BAR-ACTIVE !\n    BB K?')
-  .replace("['] PANES CATCH DROP RESTORE", "['] PANES CATCH DROP 0 PAPER-BAR-ACTIVE ! 7D0 PAPER-BAR ! RESTORE"));
+  .replace("['] PANES CATCH DROP RESTORE", "['] PANES CATCH DROP 0 PAPER-BAR-ACTIVE ! 0 PAPER-TOUCH-MODE ! 7D0 PAPER-BAR ! RESTORE"));
+part('edit', read('forth/kedit'));
 run('node', ['tools/ramfat.js','build/ldisk','/dev/null','disk/hello.fth','disk/readme.txt','disk/ui.fth',
-  ...['build/write','disk/sys/cp','build/nc','build/tap','forth/edit','disk/sys/kui'].map(f => 'sys/=' + f + '.fth')]);
+  ...['build/write','disk/sys/cp','build/nc','build/tap','build/edit','disk/sys/kui'].map(f => 'sys/=' + f + '.fth')]);
 const disk = fs.readFileSync('build/ldisk');
 run('node', ['tools/cross.js', 'build/linux.img',
   ...'core boot a32user lang linux32 ltext font lglass console paper keycaps evdev ldisk fat desk lstart'.split(' ')

@@ -25,6 +25,8 @@ const kui = require('./kui-fixture');
 const kkey = require('./kkey-fixture');
 const paper = require('./paper-fixture');
 const fbink = require('./fbink-fixture');
+const mouse = require('./kmouse-fixture');
+fs.writeFileSync('build/overlay/mouse-events', mouse.events);
 fs.writeFileSync('build/overlay/ui-events', kui.events);
 fs.copyFileSync('build/linux32', 'build/overlay/forth');
 fs.writeFileSync('build/overlay/init', `#!/bin/sh
@@ -124,6 +126,10 @@ KEYFB 2 LOPEN 1248 FB-MAP KEYLOG 1 LOPEN RECORD-FD ! ' RECORD SEND !
 ${kkey}
 ${paper}
 ${fbink.lines}
+CREATE MOUSEFILE S" /mouse-events" S, 0 C,
+MOUSEFILE 0 LOPEN PAPER-MOUSE-FD !
+' RECORD SEND !
+${mouse.lines}
 BYE
 END
 /forth <<'END'
@@ -141,6 +147,16 @@ ${kui.checks}
 ${kui.lines.join('\n')}
 UI-TESTS @ . ." KUI tests passed" CR
 UI-COUNT @ . UI-MS @ . UI-TOTAL @ . ." updates, last ms, total ms" CR
+0 UI-EXIT ! 10 UI-GO UI-FLUSH
+0 PLAB-BACKEND ! 0 PLAB-WAVE ! 0 PLAB-FLASH ! 0 PLAB-SIZE ! 0 PLAB-START UI-FLUSH
+UI-TICK UI-FLUSH
+: PLAB-LINUX-CHECK
+  PLAB-FAIL @ 1 = PLAB-BACKEND @ 1 = AND PLAB-LEFT @ 0= AND KDRV-LAB-LOCK @ 1 = AND
+  KDRV-LAB-SEND-RC @ -25 = AND KDRV-LAB-SUB-RC @ -2147483648 = AND
+  KDRV-LAB-DONE-RC @ -2147483648 = AND
+  0= IF S" Paper lab Linux fallback" ERROR THEN
+  SP@ S0 = 0= IF S" Paper lab Linux stack" ERROR THEN ." Paper lab ENOTTY fallback passed" CR ;
+PLAB-LINUX-CHECK
 BYE
 END
 /forth </dev/null
@@ -190,14 +206,24 @@ for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>
 if (s.includes('fb write')) throw Error('fb write in ' + log);
 if (!s.includes('46 92 114816 KKEY tests, rows, bytes per press') ||
     !s.includes('8 46 57408 KKEY bar tests, rows, bytes per press') || /KKEY .* \?/.test(s)) throw Error('KKEY assertion in ' + log);
-if (!s.includes('14 PAPER policy tests passed') || /PAPER (test|stack) \?/.test(s)) throw Error('PAPER assertion in ' + log);
+if (!s.includes('11 KMOUSE tests passed')) throw Error('KMOUSE assertion in ' + log);
+if (!s.includes('18 PAPER policy tests passed') || /PAPER (test|stack) \?/.test(s)) throw Error('PAPER assertion in ' + log);
 console.log(fbink.check(s), 'FBInk/eips argv checks passed');
 if (/UI (test|stack|double refresh|fb read) \?/.test(s)) throw Error('KUI assertion in ' + log);
+for (const ok of [
+  'Grey ramp EIPS GC16 1200x46 full',
+  'fbink <-q> <-s> <top=880,left=586,width=64,height=64> <-W> <DU> <-w>',
+  'fbink <-q> <-s> <top=0,left=0,width=1236,height=1648> <-W> <GC16> <-f> <-w>',
+  'rc FFFFFFE7/--/--'
+]) if (!s.includes(ok)) throw Error('Paper lab guest missing '+ok);
+if (!s.split(/\r?\n/).some(line => line.trim()==='Paper lab ENOTTY fallback passed') ||
+    /Paper lab Linux (fallback|stack) \?/.test(s)) throw Error('Paper lab Linux fallback assertion');
+console.log('Paper lab guest argv and ENOTTY fallback passed');
 
 // Independently stretch the public-domain glyphs and compare all bytes,
 // including margins, row padding, the inverted cursor and blank keyboard.
 const font = fs.readFileSync('forth/font.fth','utf8').match(/^[0-9A-F]{32}$/gm);
-for (const [letters, ink] of [['A',204], ['AB',204]]) {
+for (const [letters, ink] of [['A',255], ['AB',255]]) {
   const frame = Buffer.alloc(1248*1648);
   for (let i = 0; i <= letters.length; i++) {
     const glyph = Buffer.from(font[letters.charCodeAt(i) || 32], 'hex');
@@ -208,8 +234,8 @@ for (const [letters, ink] of [['A',204], ['AB',204]]) {
   const hash = require('crypto').createHash('md5').update(frame).digest('hex');
   if (!s.includes(hash)) throw Error('picture ' + letters + ' expected ' + hash);
 }
-if (!/16\s+16\s+1200\s+46\s+1\s+0\s/.test(s)) throw Error("DU");
+if (!/16\s+24\s+40\s+46\s+1\s+0\s/.test(s)) throw Error("DU");
 if (!/16\s+16\s+1200\s+1610\s+2\s+1\s+96\s/.test(s) ||
-    !/16\s+16\s+1200\s+46\s+1\s+0\s+288\s/.test(s)) throw Error('dirty rows');
+    !/16\s+24\s+40\s+46\s+1\s+0\s+192\s/.test(s)) throw Error('dirty rows');
 if ((s.match(/\n97  ok/g) || []).length !== 2 || s.includes(' ?\r'))
   throw Error('touch, editor or copy');

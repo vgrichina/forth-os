@@ -12,7 +12,8 @@ const expected = [
   [16, 16, 1200, 46, 1, 0, 124, 0x1000, 0],
   [62, 16, 1200, 46, 3, 0, 125, 0x1000, 0],
   [16, 16, 1200, 1610, 2, 1, 126, 0x1000, 0],
-  [16, 16, 1200, 46, 1, 0, 127, 0x1000, 0],
+  [16, 104, 80, 138, 3, 0, 127, 0x1000, 0],
+  [16, 16, 1200, 46, 1, 0, 128, 0x1000, 0],
   [16, 16, 64, 64, 1, 0, 124, 0x1000, 0],
   [16, 16, 64, 64, 1, 0, 125, 0x1000, 0],
 ].map(fields => {
@@ -42,7 +43,7 @@ CODE IOCTL const a=pop(),req=pop(),fd=pop();
     for(let i=0;i<want.length;i++) if(B[a+i]!==want[i]) throw Error('KDRV ioctl bytes '+idx+'/'+step+'/'+i);
     if(step===2) M[(a+4)>>2]=1;
     (J.events ||= []).push(['ioctl',idx,step]); J.kdrvCalls=calls+1;
-    push(idx===10&&step===2?-5:step===1?10:0);
+    push(idx===11&&step===2?-5:step===1?10:0);
   } ;
 CODE SYSCALL const nr=pop(),args=Array.from({length:6},()=>pop()).reverse();
   const [a,b,c,d,e,f]=args; let ret=0;
@@ -68,10 +69,11 @@ for(let i=0;i<5;i++) ioctl(i);
 recorded.push(['map',false],['pread'],['write',16*1248,46*1248]); ioctl(5);
 recorded.push(['write',62*1248,46*1248]); ioctl(6);
 recorded.push(['write',16*1248,1610*1248]); ioctl(7);
-recorded.push(['map',true]); ioctl(8);
+recorded.push(['write',16*1248,138*1248]); ioctl(8);
+recorded.push(['map',true]); ioctl(9);
 recorded.push(['timer']);
 for(let y=16;y<80;y++) recorded.push(['write',y*1248+16,64]);
-ioctl(9); ioctl(10);
+ioctl(10); ioctl(11);
 recorded.push(['fork'],['fork'],['kill']);
 const check = `CODE KDRV-VERIFY { const want=${JSON.stringify(recorded)}; const got=J.events; if(JSON.stringify(got)!==JSON.stringify(want)) {const i=want.findIndex((e,i)=>JSON.stringify(e)!==JSON.stringify(got[i])); throw Error('KDRV event '+i+' expected '+JSON.stringify(want[i])+' got '+JSON.stringify(got[i])+' lengths '+want.length+'/'+got.length); } } ;
 : KDRV-ASSERT 0= IF S" KDRV assertion" ERROR THEN SP@ S0 = 0= IF S" KDRV stack" ERROR THEN ;
@@ -94,6 +96,7 @@ KDRV-CALLS 15 = KDRV-ASSERT KDRV-PENDING @ 0= KDRV-ASSERT
 SEND @ ' FBINK = KDRV-ASSERT
 PAPER-BACKEND DIRECT PAPER-SENDER SEND @ ' HWTCON = KDRV-ASSERT
 MAP-PAPER 0 1 1 REQUEST 1 1 3 REQUEST 0 35 2 REQUEST
+104 PAPER-LEFT ! 184 PAPER-RIGHT ! 0 3 3 PAPER-REQUEST
 PAPER-BACKEND FBINK PAPER-SENDER SEND @ ' FBINK = KDRV-ASSERT
 PAPER-BACKEND EIPS PAPER-SENDER SEND @ ' EIPS = KDRV-ASSERT
 DIRECT
@@ -103,7 +106,7 @@ DIRECT
 KDRV-FIRST-DRAW 0 KDRV-TRACE !
 16 16 64 64 1 0 KDRV-BUILD KDRV-ASSERT
 ' HWTCON CATCH 0< KDRV-ASSERT KDRV-PENDING @ 1 = KDRV-ASSERT
-' HWTCON CATCH 0< KDRV-ASSERT KDRV-CALLS 33 = KDRV-ASSERT
+' HWTCON CATCH 0< KDRV-ASSERT KDRV-CALLS 36 = KDRV-ASSERT
 0 KDRV-PENDING ! 0 KDRV-SEEDED !
 KDRV-WAIT-SUCCESS KDRV-FIRST KDRV-PENDING @ 0= KDRV-ASSERT
 ' KDRV-FIRST CATCH 0< KDRV-ASSERT
@@ -111,7 +114,7 @@ KDRV-WAIT-SUCCESS KDRV-FIRST KDRV-PENDING @ 0= KDRV-ASSERT
 TICKS ' KDRV-FIRST CATCH 0< SWAP TICKS SWAP - 2000 = AND KDRV-ASSERT
 KDRV-PENDING @ 1 = KDRV-ASSERT ' DIRECT CATCH 0< KDRV-ASSERT
 KDRV-VERIFY
-." KDRV passed: 33 ioctl calls, 64 square writes, 2 mapping modes, 2000 ms deadline" CR BYE
+." KDRV passed: 36 ioctl calls, 64 square writes, 2 mapping modes, 2000 ms deadline" CR BYE
 `;
 fs.writeFileSync('build/kdrvchk.fth', stub + driver + check);
 run('node', ['tools/cross.js', 'build/kdrv-test.img', ...'core boot js lang'.split(' ').map(f => 'forth/'+f+'.fth'),
@@ -120,4 +123,4 @@ const result = spawnSync('node', ['vm/js.js', 'build/kdrv-test.img'], {input:'',
 console.log(result.stdout || '');
 if (result.stderr) console.error(result.stderr);
 if (result.error) throw result.error;
-if (result.status || !result.stdout.includes('KDRV passed: 33 ioctl calls, 64 square writes, 2 mapping modes, 2000 ms deadline')) throw Error('KDRV failed');
+if (result.status || !result.stdout.includes('KDRV passed: 36 ioctl calls, 64 square writes, 2 mapping modes, 2000 ms deadline')) throw Error('KDRV failed');

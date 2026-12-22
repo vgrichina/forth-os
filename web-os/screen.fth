@@ -8,7 +8,7 @@ FF555555 , FFFF5555 , FF55FF55 , FFFFFF55 , FF5555FF , FFFF55FF , FF55FFFF , FFF
 
 \ A picture: 1, 3 or 4 bytes a pixel; with COLOURS the first byte counts. One that is higher than wide is
 \ the phone's panel, whose top is to the left, see sys/panel.fth. Only what has changed is drawn
-CODE DRAWING  font -- { if (typeof process !== 'object') tell(`
+CODE DRAWING  font theme -- { if (typeof process !== 'object') tell(`
   var canvas = document.querySelector('canvas'), face = canvas, brush = canvas.getContext('2d'), W = 0, H = 0, dots, dot, seen, frames = 0;
   var I = new Int32Array(mem), U = new Uint8Array(mem), turned = false, tall = 100;
   var fit = () => {
@@ -24,7 +24,8 @@ CODE DRAWING  font -- { if (typeof process !== 'object') tell(`
     const at = a => I[a >> 2], from = at(0x10B00C), w = from ? at(0x10B010) : 640, h = from ? at(0x10B014) : 400;
     const rows = at(0x10B018), bytes = at(0x10B01C), pal = at(0x10B034) >> 2;
     const cursor = performance.now() % 1000 < 500 ? at(0x10B008) : -1;
-    let sum = cursor ^ from;
+    const paperTheme = at(${theme});
+    let sum = cursor ^ from ^ (paperTheme << 20);
     const note = (a, n) => { for (a >>= 2, n += a; a < n; a++) sum = Math.imul(sum ^ I[a], 0x01000193) ^ sum >>> 15; };
     if (bytes === 3 && from) sum ^= ~at(0x10B038);                    /* the panel: sent when it is ready */
     else if (from) { note(0x10B400, 256); for (let y = 0; y < h; y++) note(from + y * rows, w * bytes >> 2); }
@@ -40,9 +41,11 @@ CODE DRAWING  font -- { if (typeof process !== 'object') tell(`
         else if (bytes === 3) dot[o++] = 255 << 24 | U[a] << 16 | U[a + 1] << 8 | U[a + 2];
         else { const c = I[a >> 2]; dot[o++] = 255 << 24 | (c & 255) << 16 | c & 0xFF00 | c >> 16 & 255; }
     else for (let i = 0; i < 2000; i++) {
-      const c = U[0x118000 + i * 2], a = U[0x118001 + i * 2], ink = I[0x42C40 + (a & 15)], paper = I[0x42C40 + (a >> 4)];
+      const c = U[0x118000 + i * 2], a = U[0x118001 + i * 2], inverted = (a >> 4 === 3) !== (i === cursor);
+      const ink = paperTheme ? inverted ? -1 : 0xFF000000 : I[0x42C40 + (a & 15)];
+      const paper = paperTheme ? inverted ? 0xFF000000 : -1 : I[0x42C40 + (a >> 4)];
       for (let y = 0, o = (i / 80 | 0) * 10240 + i % 80 * 8; y < 16; y++, o += 640) {
-        const row = i === cursor && y > 13 ? 255 : U[${font} + c * 16 + y];
+        const row = !paperTheme && i === cursor && y > 13 ? 255 : U[${font} + c * 16 + y];
         for (let x = 0; x < 8; x++) dot[o + x] = row << x & 128 ? ink : paper; } }
     brush.putImageData(dots, 0, 0);
     I[0x10B03C >> 2] = sends; };
@@ -58,7 +61,7 @@ CODE DRAWING  font -- { if (typeof process !== 'object') tell(`
     if (e.type === 'pointerdown' && (!I[0x10B00C >> 2] || I[0x10B01C >> 2] === 3)) { set(3, inside(y, 25) * 80 + inside(x, 80)); more([0x3B, 0xBB]); } };
   onpointerdown = onpointermove = onpointerup = pointer;
   oncontextmenu = e => e.preventDefault(); `) } ;
-FONT DRAWING
+FONT PAPER-THEME DRAWING
 
 \ --- the console. In Node it is one serial line: output goes out by lines, or when somebody waits ---
 : CRTC     ( n register -- ) \ the cursor, as programs for the PC move it

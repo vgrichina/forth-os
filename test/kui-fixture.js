@@ -112,6 +112,26 @@ touch(600, 1470, `UI-PAGE @ 9 =`);
 lines.push('UI-MEMORY 0 > UI-UPTIME 0 > AND UI-TEST');
 touch(600, 1240, `UI-PAGE @ 9 = UI-ACTIONS UI-TEST-COUNT @ = AND`, null, false, '', false);
 touch(120, 90, `UI-PAGE @ 0=`);
+// Paper lab, including real FBInk/eips execution in the Linux guest.
+touch(900, 1460, `UI-PAGE @ 10 = PLAB-BACKEND @ 1 = AND PLAB-WAIT @ 1 = AND`);
+touch(1000, 200, `PLAB-BACKEND @ 2 =`);
+touch(910, 285, `PLAB-WAVE @ 4 =`);
+touch(470, 370, `PLAB-FLASH @ 1 =`);
+touch(770, 370, `PLAB-WAIT @ 0=`);
+touch(470, 455, `PLAB-SIZE @ 1 =`);
+touch(620, 550, `PLAB-ACTION @ 1 = PLAB-LEFT @ 1 = AND`);
+lines.push('UI-TICK UI-FLUSH PLAB-LEFT @ 0= PLAB-COUNT @ 1 = AND 16 936 UI-PAINTED 0= AND 1215 936 UI-PAINTED 255 = AND UI-TEST');
+touch(620, 200, `PLAB-BACKEND @ 1 =`);
+touch(120, 285, `PLAB-WAVE @ 0=`);
+touch(120, 370, `PLAB-FLASH @ 0=`);
+touch(1060, 370, `PLAB-WAIT @ 1 =`);
+touch(120, 455, `PLAB-SIZE @ 0=`);
+touch(200, 550, `PLAB-ACTION @ 0= PLAB-LEFT @ 2 = AND`);
+lines.push('UI-TICK UI-FLUSH PLAB-LEFT @ 1 = 586 880 UI-PAINTED 0= AND UI-TEST');
+lines.push('UI-TICK UI-FLUSH PLAB-LEFT @ 0= PLAB-COUNT @ 3 = AND 586 880 UI-PAINTED 255 = AND UI-TEST');
+touch(1060, 90, `PLAB-ACTION @ 9 = PLAB-LEFT @ 1 = AND`);
+lines.push('UI-TICK UI-FLUSH PLAB-LEFT @ 0= PLAB-COUNT @ 4 = AND PLAB-GHOST @ 0= AND PLAB-BACKEND @ 1 = AND UI-TEST');
+touch(120, 90, `UI-PAGE @ 0=`);
 touch(120, 90, `UI-EXIT @ 1 =`);
 lines.push('UI-KEY-MS @ . UI-SPEED-MS @ . UI-LAB-PART @ . UI-LAB-FULL @ . UI-GHOST-MS @ . ." KUI timing ms" CR');
 const checks = `VARIABLE UI-TESTS VARIABLE UI-TEST-COUNT VARIABLE UI-TEST-FEEDBACK
