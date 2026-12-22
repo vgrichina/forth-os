@@ -24,7 +24,7 @@ const CPU = {
   x86: { files: 'x86 lang text pc console guard room stitch86 stitch ide', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
   arm: { files: 'arm64 lang virt console trap room stitch64 stitch', data: 0x44000000, qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', '-cpu', 'host', '-accel', 'hvf'] },
   js: { data: 0x4000000 } };
-const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'js', 'jsmods', ...cpu === 'arm' ? ['jsarm'] : []].map(f => `web/${f}.fth`);
+const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'jsbig', 'jsintl', 'js', 'jsmods', ...cpu === 'arm' ? ['jsarm'] : []].map(f => `web/${f}.fth`);
 // Boots a system with the engine, runs these words, and gives lines of its output to `line`
 function boot(cpu, words, data, line, quiet = +opt("quiet", 20) * 1000) {
   const c = CPU[cpu], dir = `build/js262-${cpu}`; fs.mkdirSync(dir, { recursive: true });
@@ -95,6 +95,7 @@ const HOSTWORDS = `VARIABLE NODE   VARIABLE ELEM   VARIABLE #GONE   VARIABLE COL
 `, REST = 'for(let i=0;i<3;i++){}', HOSTS = [
   ['five+six', '= 11'], ['node(1)===node(1)', '= true'], ['node(1)===node(2)', '= false'], ['node(7).id', '= 7'], ['node(7).twice()', '= 14'], ['String(node(7))', '= [object Object]'],
   ['node(1) instanceof Elem&&node(1) instanceof Node&&Object.getPrototypeOf(Elem)===Node&&Elem.name+node.length', '= Elem1'], ['new Elem', '! TypeError'], ['Elem()', '! TypeError'], ['(()=>{let r=[];for(const C of [Elem,Node])try{new C;r.push(1)}catch(e){r.push(e instanceof TypeError)}try{Elem()}catch(e){r.push(e.message)}return r.join()})()', '= true,true,Illegal constructor'],
+  ['(()=>{let s="x".repeat(1000);try{for(;;)s+=s}catch(e){}s=0;const a=[];try{for(;;)a.push(new Array(1000).fill(a.length))}catch(e){}a.length=0;return [1,2,3].map(x=>x*2).join()})()', '= 2,4,6'],   // memory comes back after it ran out
   ['(function(){const d={k:[' + '[1,"a",{b:2,c:[3]}],'.repeat(4000) + '],m:{' + Array.from({length: 2000}, (_, i) => 'p' + i + ':["i",' + i + ']').join() + '}};return d.k.length+d.k[3999][2].c[0]+d.m.p1999[1]})()', '= 6002'],   // a literal too big for one word
   ['({__proto__:Elem.prototype}).id', '! TypeError'], ['Elem.prototype.id', '! TypeError'], ['node(3).twice.call({})', '! TypeError'], ['"use strict";node(3).id=4', '! TypeError'], ['node(3).id=4;node(3).id', '= 3'],
   ['node(4)[2]+"|"+node(4)[3]+"|"+node(4).zork', '= 42|undefined|undefined'], ['let n=node(4);n.color=9;n.color+node(5)["co"+"lor"]', '= 18'], ['let s=0;for(let i=0;i<9;i++){const n=node(i%3+1);n.color=i;s+=n.color+n[i%3]}s', '= 225'],

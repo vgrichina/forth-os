@@ -199,7 +199,7 @@ ROOT SYMBOL-PROTO   ROOT GLOBAL   ROOT LEXICALS   ROOT ARRAY-SHAPE   ROOT FUNC-S
 VARIABLE NEWT  0 ,                 \ new.target for the constructor that is called next
 NAME: $LENGTH length   NAME: $NAME name   NAME: $PROTOTYPE prototype   NAME: $CONSTRUCTOR constructor
 NAME: $VALUEOF valueOf   NAME: $TOSTRING toString   NAME: $MESSAGE message   ROOT $EMPTY   NAME: $STACK stack
-NAME: $NUMBER number   NAME: $STRING string   NAME: $BOOLEAN boolean   NAME: $UNDEFINED undefined   NAME: $OBJECT object
+NAME: $BIGINT bigint   NAME: $NUMBER number   NAME: $STRING string   NAME: $BOOLEAN boolean   NAME: $UNDEFINED undefined   NAME: $OBJECT object
 NAME: $FUNCTION function   NAME: $SYMBOL symbol   NAME: $NULL null   NAME: $TRUE true   NAME: $FALSE false   NAME: $DEFAULT default
 NAME: $GET get   NAME: $SET set   NAME: $VALUE value   NAME: $WRITABLE writable   NAME: $ENUMERABLE enumerable
 NAME: $CONFIGURABLE configurable   NAME: $NEXT next   NAME: $DONE done   NAME: $RETURN return   NAME: $INDEX index
@@ -411,13 +411,18 @@ ROOT PROXY-OPS                     \ an array of functions, in jsproxy.fth
     JDUP DUP 2 = R@ 1 = = IF $VALUEOF @ ELSE $TOSTRING @ THEN GETV
     TOP V@ CALLABLE? IF JOVER 0 CALL TOP V@ OBJECT? 0= IF JNIP R> 2DROP EXIT THEN THEN  JDROP
   NEXT DROP S" Cannot convert object to primitive value" JS-TYPEERROR ;
+1F CONSTANT %BIGINT                \ a BigInt: 10 its value as text, hex, - in front if it is below 0. jsbig.fth does all
+ROOT BIG-OP   ROOT BIG-PROTO       \ jsbig.fth's (code, a, b) and BigInt.prototype
+: BIG?    ( v -- f ) %OBJ = IF C@ %BIGINT = ELSE DROP 0 THEN ;
+: BIG-CALL ( v v code -- ) BIG-OP @ O>V >JS JUNDEF %INT >JS 2SWAP >JS >JS 3 CALL ;   \ -> code(v, v)
+: BIG>S   ( v -- s ) UNDEF 0 BIG-CALL JS> DROP ;
 : TOPRIM  ( hint -- ) \ object -> what it is as text (2), number (1) or either (0)
-  TOP V@ OBJECT? IF JIN JIN (TOPRIM) JOUT JOUT ELSE DROP THEN ;
+  TOP V@ OBJECT? IF TOP V@ BIG? 0= ELSE 0 THEN IF JIN JIN (TOPRIM) JOUT JOUT ELSE DROP THEN ;
 : PRIM>S  ( v -- s )
   DUP %STR = IF DROP EXIT THEN  2DUP %INT = SWAP A U< AND IF DROP 30 + CHAR>S EXIT THEN
   DUP NUMBER? IF DIGITS>S EXIT THEN  DUP %BOOL = IF DROP IF $TRUE @ ELSE $FALSE @ THEN EXIT THEN
   DUP %UNDEF = IF 2DROP $UNDEFINED @ EXIT THEN  DUP %NULL = IF 2DROP $NULL @ EXIT THEN
-  %SYM = IF S" Cannot convert a Symbol value to a string" JS-TYPEERROR THEN  DROP S" engine" A>S ;
+  2DUP BIG? IF BIG>S EXIT THEN  %SYM = IF S" Cannot convert a Symbol value to a string" JS-TYPEERROR THEN  DROP S" engine" A>S ;
 : TOSTR   ( -- ) \ value -> string
   TOP 4 + @ %STR = IF EXIT THEN  2 TOPRIM TOP V@ PRIM>S S>V TOP V! ;
 : SPACE?  ( c -- f )
@@ -451,6 +456,7 @@ VARIABLE RX   VARIABLE RD
 : PRIM>D  ( v -- d )
   DUP %INT = IF DROP N>F EXIT THEN  DUP DOUBLE? IF EXIT THEN  DUP %STR = IF DROP TEXT>D EXIT THEN
   DUP %SYM = IF S" Cannot convert a Symbol value to a number" JS-TYPEERROR THEN
+  2DUP BIG? IF S" Cannot convert a BigInt value to a number" JS-TYPEERROR THEN
   DUP %UNDEF = IF 2DROP NAN EXIT THEN  DROP N>F ;                           \ null and false are 0
 : TONUM   ( -- ) \ value -> number
   TOP 4 + @ NUMBER? 0= IF 1 TOPRIM TOP V@ PRIM>D F>V TOP V! THEN ;
@@ -458,7 +464,7 @@ VARIABLE RX   VARIABLE RD
 : POPINT  ( -- n ) POPNUM DUP %INT = IF DROP ELSE 2DUP NAN? IF 2DROP 0 ELSE F>N THEN THEN ;       \ cut off, at most what fits
 : TRUTH   ( v -- f )
   DUP %BOOL = OVER %INT = OR IF DROP 0<> EXIT THEN  DUP DOUBLE? IF 2DUP F0= ROT ROT NAN? OR 0= EXIT THEN
-  DUP %STR = IF DROP LEN 0<> EXIT THEN  NIP %SYM 1- > ;                     \ object, symbol: true
+  DUP %STR = IF DROP LEN 0<> EXIT THEN  2DUP BIG? IF DROP 10 + @ FLAT 0 CHAR@ 30 = 0= EXIT THEN  NIP %SYM 1- > ;   \ object, symbol: true; 0n not
 : TOP>KEY ( -- key )
   TOP V@ %INT = IF DUP 7FFFFFFF U< IF JDROP 2* 1+ EXIT THEN THEN DROP
   2 TOPRIM  JS> DUP %SYM = IF DROP ELSE PRIM>S S>KEY THEN ;
@@ -651,20 +657,26 @@ VARIABLE N-UP                      \ the frame that called the last built-in: fo
 : PRIMS   ( hint -- ) DUP JSWAP TOPRIM JSWAP TOPRIM ;     \ both, the left one first
 : NUMBERS ( -- ) JSWAP TONUM JSWAP TONUM ;
 : STRS?   ( -- f ) 2ND 4 + @ %STR = TOP 4 + @ %STR = AND ;
+: BIG2    ( code -- ) >R 2ND V@ TOP V@ J2DROP R> BIG-CALL ;            \ a b -> code(a, b)
+: BIG1    ( code -- ) >R JS> UNDEF R> BIG-CALL ;
+: BIGS?   ( -- f ) 2ND V@ BIG? TOP V@ BIG? OR ;
+: BIGOP?  ( code -- f ) 1 PRIMS BIGS? IF BIG2 -1 ELSE DROP 0 THEN ;     \ BigInts do it
 : SLOW+   0 PRIMS  2ND 4 + @ %STR = TOP 4 + @ %STR = OR IF
-    2ND V@ PRIM>S TOP V@ PRIM>S CONCAT S>V 2ND V! JDROP ELSE NUMBERS J+ THEN ;
+    2ND V@ PRIM>S TOP V@ PRIM>S CONCAT S>V 2ND V! JDROP ELSE BIGS? IF 0B BIG2 ELSE NUMBERS J+ THEN THEN ;
 : JCONCAT ( n -- ) \ n values -> one text: templates
   1- FOR JSWAP TOSTR JSWAP TOSTR 2ND @ TOP @ CONCAT S>V 2ND V! JDROP NEXT ;
-: SLOW-   NUMBERS J- ;   : SLOW* NUMBERS J* ;   : SLOW/ NUMBERS J/ ;
-: SLOW%   NUMBERS 2ND V@ V>F TOP V@ V>F FMOD F>V 2ND V! JDROP ;
+: SLOW-   1 BIGOP? 0= IF NUMBERS J- THEN ;   : SLOW* 2 BIGOP? 0= IF NUMBERS J* THEN ;   : SLOW/ 3 BIGOP? 0= IF NUMBERS J/ THEN ;
+: SLOW%   4 BIGOP? IF EXIT THEN  NUMBERS 2ND V@ V>F TOP V@ V>F FMOD F>V 2ND V! JDROP ;
 : BITS    ( -- a b ) NUMBERS 2ND V@ V>BITS TOP V@ V>BITS ;
 : BITS!   ( n -- ) %INT 2ND V! JDROP ;
-: SLOW&   BITS AND BITS! ;   : SLOW| BITS OR BITS! ;   : SLOW^ BITS XOR BITS! ;
-: SLOW<<  BITS 1F AND LSHIFT BITS! ;   : SLOW>> BITS 1F AND SHR BITS! ;
-: SLOW>>> BITS 1F AND RSHIFT DUP 0< IF U>F ELSE %INT THEN 2ND V! JDROP ;
-: SLOW++  TONUM 1 JINT J+ ;   : SLOW-- TONUM 1 JINT J- ;
-: J~      TOP V@ DUP %INT = 0= IF 2DROP TONUM TOP V@ THEN V>BITS -1 XOR %INT TOP V! ;
-: JNEG    TONUM TOP V@ DUP %INT = IF OVER 0= 2PICK 80000000 = OR IF DROP N>F FNEG ELSE SWAP NEGATE SWAP THEN ELSE FNEG F>V THEN TOP V! ;
+: SLOW&   5 BIGOP? IF EXIT THEN BITS AND BITS! ;   : SLOW| 6 BIGOP? IF EXIT THEN BITS OR BITS! ;   : SLOW^ 7 BIGOP? IF EXIT THEN BITS XOR BITS! ;
+: SLOW<<  8 BIGOP? IF EXIT THEN BITS 1F AND LSHIFT BITS! ;   : SLOW>> 9 BIGOP? IF EXIT THEN BITS 1F AND SHR BITS! ;
+: SLOW>>> 0A BIGOP? IF EXIT THEN BITS 1F AND RSHIFT DUP 0< IF U>F ELSE %INT THEN 2ND V! JDROP ;
+: BIG-TOP? ( -- f ) 1 TOPRIM TOP V@ BIG? ;
+: SLOW++  BIG-TOP? IF 0E BIG1 ELSE TONUM 1 JINT J+ THEN ;   : SLOW-- BIG-TOP? IF 0F BIG1 ELSE TONUM 1 JINT J- THEN ;
+: J~      TOP V@ DUP %INT = 0= IF 2DROP BIG-TOP? IF 0D BIG1 EXIT THEN TONUM TOP V@ THEN V>BITS -1 XOR %INT TOP V! ;
+: JNUMERIC BIG-TOP? 0= IF TONUM THEN ;                     \ for x++: a BigInt stays one
+: JNEG    BIG-TOP? IF 0C BIG1 EXIT THEN  TONUM TOP V@ DUP %INT = IF OVER 0= 2PICK 80000000 = OR IF DROP N>F FNEG ELSE SWAP NEGATE SWAP THEN ELSE FNEG F>V THEN TOP V! ;
 : JNUM    TONUM ;                                          \ +x
 : CHAR-   ( s s i -- n ) DUP >R CHAR@ SWAP R> CHAR@ SWAP - ;
 : COMPARE-S ( s s -- n ) \ below 0: the first is less
@@ -672,14 +684,15 @@ VARIABLE N-UP                      \ the frame that called the last built-in: fo
     >R >R 2DUP R> R@ SWAP >R CHAR- ?DUP IF R> R> 2DROP NIP NIP EXIT THEN R> R> 1+ REPEAT
   2DROP LEN SWAP LEN SWAP - ;
 : RELATE  ( -- f ) \ both are text? Then n on Forth's stack, too
-  1 PRIMS STRS? IF 2ND @ TOP @ COMPARE-S J2DROP -1 ELSE NUMBERS 0 THEN ;
+  1 PRIMS STRS? IF 2ND @ TOP @ COMPARE-S J2DROP -1 ELSE BIGS? IF 10 BIG2 0 JINT ELSE NUMBERS THEN 0 THEN ;   \ BigInts: -1 0 1 or NaN, and 0
 : SLOW<   RELATE IF 0< ELSE J< THEN ;
 : SLOW>   RELATE IF 0 > ELSE J> THEN ;
 : SLOW<=  RELATE IF 1 < ELSE J<= THEN ;
 : SLOW>=  RELATE IF 0< 0= ELSE J>= THEN ;
 : STRICT= ( v v -- f )
   DUP NUMBER? IF 2OVER NIP NUMBER? IF V>F 2SWAP V>F F= ELSE 2DROP 2DROP 0 THEN EXIT THEN
-  DUP %STR = IF 2OVER NIP %STR = IF DROP NIP SAME-TEXT? ELSE 2DROP 2DROP 0 THEN EXIT THEN  V= ;
+  DUP %STR = IF 2OVER NIP %STR = IF DROP NIP SAME-TEXT? ELSE 2DROP 2DROP 0 THEN EXIT THEN
+  2OVER BIG? IF 2DUP BIG? IF DROP 10 + @ NIP SWAP 10 + @ SAME-TEXT? EXIT THEN THEN  V= ;
 : SAME-ZERO ( v v -- f ) \ NaN is NaN
   DUP DOUBLE? IF 2DUP NAN? IF 2DROP DUP DOUBLE? IF NAN? ELSE 2DROP 0 THEN EXIT THEN THEN  STRICT= ;
 : SAME-VALUE ( v v -- f ) \ and -0 is not 0
@@ -689,12 +702,12 @@ VARIABLE N-UP                      \ the frame that called the last built-in: fo
 : SLOW=== ( -- f ) BOTH STRICT= ;
 : SLOW==  ( -- f )
   TOP V@ NULLISH? 2ND V@ NULLISH? 2DUP OR IF AND J2DROP EXIT THEN 2DROP
-  TOP V@ OBJECT? 2ND V@ OBJECT? = 0= IF 0 PRIMS THEN
+  TOP V@ OBJECT? 2ND V@ OBJECT? = 0= IF 0 PRIMS THEN  BIGS? IF 11 BIG2 JS> TRUTH EXIT THEN
   TOP 4 + @ 2ND 4 + @ = 0= IF TOP 4 + @ %SYM = 2ND 4 + @ %SYM = OR 0= IF NUMBERS THEN THEN  BOTH STRICT= ;
 : SLOW-TRUTH ( -- f ) JS> TRUTH ;
 : TYPEOF  ( v -- atom )
   DUP NUMBER? IF 2DROP $NUMBER @ EXIT THEN  DUP %STR = IF 2DROP $STRING @ EXIT THEN  DUP %BOOL = IF 2DROP $BOOLEAN @ EXIT THEN
-  DUP %UNDEF = IF 2DROP $UNDEFINED @ EXIT THEN  DUP %SYM = IF 2DROP $SYMBOL @ EXIT THEN
+  DUP %UNDEF = IF 2DROP $UNDEFINED @ EXIT THEN  DUP %SYM = IF 2DROP $SYMBOL @ EXIT THEN  2DUP BIG? IF 2DROP $BIGINT @ EXIT THEN
   FUNC? IF $FUNCTION @ ELSE $OBJECT @ THEN ;
 : JTYPEOF ( -- ) TOP V@ TYPEOF S>V TOP V! ;
 VARIABLE 'BOUND?                   \ ( f -- f' ) the function behind a bound one

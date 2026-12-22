@@ -280,7 +280,8 @@ VARIABLE 'POSTFIX   VARIABLE CTOR   VARIABLE CFLAGS   VARIABLE #FIELDS
   ROT SWAP N-CLASS NODE  CTOR @ SWAP D!                   ( node )
   R> #FIELDS ! R> CFLAGS ! R> CTOR !  R> SWAP E!  CLOSE-SCOPE HIGHER ;
 
-: TAKE-NUM ( -- node ) TOKN V@ NEXT-TOK N-NUM N2 ;
+40 CONSTANT N-BIG                  \ a BigInt literal: its text
+: TAKE-NUM ( -- node ) TOKN V@ BIG-TOK @ NEXT-TOK IF N-BIG ELSE N-NUM THEN N2 ;
 : CONST-NODE ( v -- node ) N-CONST N2 ;
 : IS-NEXT  ( f -- f ) DUP IF NEXT-TOK THEN ;
 \ --- modules (jsmods.fth): import and export are written down in a list for the linker, 4 values each:

@@ -128,7 +128,7 @@ VARIABLE UNCHECKED   0 UNCHECKED !   \ super() writes this for the first time
   FV-NAME @ NEW-IC, ~ JGLOBAL! ~ JDROP ;
 
 \ --- expressions: each leaves one value on the JS stack ---
-CREATE GENS 40 4 * ALLOT           \ ( node -- ) for each kind of node
+CREATE GENS 48 4 * ALLOT           \ ( node -- ) for each kind of node
 : GEN     ( what -- ) LATEST @ 4 + @ SWAP 4 * GENS + ! ;   \ the last word is for this
 : RAW-EXPR ( node -- ) DUP @ 4 * GENS + @ EXECUTE ;
 : EXPR    ( node -- ) DEEPER V-DEPTH @ >R RAW-EXPR R> 1+ DEEP HIGHER ;
@@ -138,7 +138,7 @@ VARIABLE 'COND     : COND   ( node -- ) 'COND @ EXECUTE DROPPED ;           \ a 
 : CONST,V ( v -- ) \ push it
   DUP %INT = IF DROP ~N ~ JINT EXIT THEN  DUP %UNDEF = IF 2DROP ~ JUNDEF EXIT THEN  NEW-CONST ~N ~ JCONST ;
 : G-NUM   4 + V@ CONST,V ;   N-NUM GEN   : G-CONST G-NUM ; N-CONST GEN
-: G-STR   .A S>V CONST,V ;   N-STR GEN
+: G-STR   .A S>V CONST,V ;   N-STR GEN   : G-BIG 4 + V@ CONST,V ~ JBIG ;   N-BIG GEN
 : G-ID    ID@, ;   N-ID GEN
 : ITEMS   ( list -- ) BEGIN DUP WHILE EACH ?DUP IF EXPR ELSE ~ JHOLE V-DEPTH @ 1+ DEEP THEN NEXT-ONE REPEAT DROP ;
 : SPREADS? ( list -- f ) BEGIN DUP WHILE EACH ?DUP IF @ N-SPREAD = IF DROP -1 EXIT THEN THEN NEXT-ONE REPEAT ;
@@ -296,7 +296,7 @@ VARIABLE 'RETURN,                  \ ( -- ) value -> : return
 : STEP,   ( node -- ) .B 0< IF ~ J-- ELSE ~ J++ THEN ;
 : G-UPD   \ a target b 1 or -1 c before?
   DUP .A REF,  DUP .A REF@,  V-DEPTH @ 3 + DEEP  DUP .C IF DUP STEP, .A REF!, EXIT THEN
-  ~ JNUM  DUP .A @ DUP N-ID = IF DROP ~ JDUP DUP STEP, .A ID!, EXIT THEN
+  ~ JNUMERIC  DUP .A @ DUP N-ID = IF DROP ~ JDUP DUP STEP, .A ID!, EXIT THEN
   N-GET = IF ~ JSWAP ~ JOVER ELSE ~ JUNROT 2 ~N ~ PICKV THEN  DUP STEP, .A REF!, ~ JDROP ;   N-UPD GEN
 VARIABLE 'TARGET!   : TARGET!, ( node -- ) 'TARGET! @ EXECUTE ;             \ value ->
 : G-ASSIGN \ a target b value c: 0, or a kind of node, and above a binary operator + 1

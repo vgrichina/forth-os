@@ -164,7 +164,7 @@ VARIABLE CL-A   VARIABLE 'GUARD
   REPEAT 2DROP ;
 : GUARD   ( a xt -- n ) \ -1: it threw, THROWN has it; else what xt says. All in the JS stack from a on belongs to xt
   SWAP >R JSP@ >R FP@ >R ARGC# @ >R  CATCH DUP JS-THROWS = IF DROP
-    UNDEF NEWT V!  R> ARGC# ! R> FP! R> R> CLOSE-OPEN JSP!  -1     \ new.target of a constructor that threw before it took it
+    UNDEF NEWT V!  R> ARGC# ! R> FP! R> R> CLOSE-OPEN JSP!  WANT-GC @ 1 = IF COLLECT THEN  -1   \ new.target; memory ran out: catch frees it
   ELSE THROW  R> R> R> R> 2DROP 2DROP THEN ;   ' GUARD 'GUARD !
 : SLOT    ( n -- a ) 8 * FP@ + ;
 : JTRY    ( slot xt -- n ) \ the body of a try shares our frame, from slot on places are its own
@@ -228,11 +228,14 @@ ROOT POW-FUNC   VARIABLE 'MATHS    \ in jsmath.fth
   0 3FF00000 ROT BEGIN DUP WHILE                          ( x z n )
     DUP 1 AND IF >R 2OVER F* R> THEN  1 RSHIFT DUP IF >R 2SWAP 2DUP F* 2SWAP R> THEN REPEAT DROP 2NIP ;
 : JPOW    ( -- ) \ exact by multiplying, or else as fdlibm does it
-  NUMBERS  TOP V@ %INT = IF DUP 0< 0= IF
+  12 BIGOP? IF EXIT THEN  NUMBERS  TOP V@ %INT = IF DUP 0< 0= IF
       2ND V@ V>F 2DUP 2DUP FLOOR F= ROT ROT 3PICK POWER                     ( n whole? z )
       ROT IF 2DUP FABS 0 43400000 F< ELSE 0 THEN 3PICK 3 < OR IF F>V 2ND V! JDROP DROP EXIT THEN 2DROP THEN THEN DROP
   POW-FUNC @ 0= IF 'MATHS @ EXECUTE THEN
   JS> JS> POW-FUNC @ O>V >JS JUNDEF >JS >JS 2 CALL ;
+: NO-BIGS ( -- ) S" BigInt is not supported" JS-SYNTAXERROR ;
+VARIABLE 'BIGS   ' NO-BIGS 'BIGS !  \ jsbig.fth's loader
+: JBIG    ( -- ) BIG-OP @ 0= IF 'BIGS @ EXECUTE THEN  14 BIG1 ;            \ the text of a literal like 10n -> its BigInt
 VARIABLE 'REGEXP                   \ in jsregexp.fth
 : JREGEXP ( -- ) 'REGEXP @ EXECUTE ;
 : JRESULT ( -- ) \ value this -> what the constructor of a derived class returns
