@@ -37,6 +37,7 @@ const MEANT_OF = `text KEEP html, change MARGIN layout, text PLAIN html, css LET
 { const made = new Map(), bad = [], list = fs.readFileSync('phone/sys/browse.fth', 'latin1').match(/S" [^"]* (?=")/g).slice(0, 2).flatMap(s => s.split(/\s+/).slice(2));
   for (const n of list) { const f = ['web/', 'phone/web/', 'phone/wifi/', 'forth/'].map(d => d + n + '.fth').find(fs.existsSync); if (!f) continue; const mine = makes(f);
     for (const w of new Set(words(f))) { const by = made.get(w) || [], js = /^js/; if (js.test(by[by.length - 1]) && /^(js|dom)/.test(n)) continue;   // the engine means its own words, the DOM those of the engine
+      if (by.length && !mine.has(w) && /^(?=.*[A-F])[0-9A-F]{1,3}$/.test(w)) bad.push(`${n}: ${w} is a word of ${by.join(", ")}, not a number`);   // as C0, CE, D2 were
       if (by.length > 1 && !mine.has(w) && !MEANT_OF.some(m => m[0] === n && m[1] === w && m[2] === by[by.length - 1])) bad.push(`${n}: ${w} of ${by.join(', ')}`); }
     for (const w of mine) made.set(w, [...made.get(w) || [], n]); }
   { const kw = new Set(words("web/jslex.fth").filter((_, i, w) => w[i - 1] === "KEYWORD:")); for (const [w, by] of made) if (kw.has(w) && by.some(b => !/^js/.test(b)) && list.slice(list.indexOf("jslex")).some(n => !/^js/.test(n) && fs.existsSync(`web/${n}.fth`) && words(`web/${n}.fth`).includes(w))) bad.push(`${w}: a keyword of jslex hides that of ${by.join(", ")}`); }
