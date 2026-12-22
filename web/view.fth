@@ -3,7 +3,7 @@
 \   VIEWER ( xt -- )   shows the page we have, until Close. xt ( -- ) puts what VIEW-X VIEW-Y and SCALE say on the glass
 \   SHOW-CANVAS        is such a word: the CPU draws. tiles.fth has the one for a GPU
 \ One finger: scroll, or tap a link. Two: zoom. Keys: arrows, page up and down, Home, End; Backspace: back; right: forward;
-\ g: an address; f: find in page; m: the menu; + and -: zoom; Esc, q: leave. The menu: find in page, bookmarks, tabs. The machine gives 'TOUCH 'IDLE 'HANDS and 'TO-GLASS, see canvas.fth in phone/web
+\ g: an address; f: find in page; m: the menu; + and -: zoom; Esc, q: leave. The menu: find in page, bookmarks, tabs, Show fps. The machine gives 'TOUCH 'IDLE 'HANDS and 'TO-GLASS, see canvas.fth in phone/web
 \ and web-os/sys.
 HEX  NATIVE-OFF
 : NO-FINGERS 0 ;   : NOTHING ;
@@ -89,6 +89,29 @@ FIELD-H KEY-H 5 * + CONSTANT BAR-MOST
 : BAR-H     ( -- n ) TYPING @ DRAWER @ OR IF BAR-MOST ELSE BUTTONS-H NOTICE @ IF NOTICE-H + THEN THEN ;
 : CHANGED-BAR ( -- ) 1 BAR# +! ;
 : NOTICE!   ( n -- ) NOTICE ! CHANGED-BAR ;
+\ New canvas pictures are marked by domcanvas/domgl and counted after a viewer shows them.
+\ Pending bits: 1 copied into the page, 2 direct WebGL. One sample every half second.
+VARIABLE FPS-ENABLED  -1 FPS-ENABLED !
+VARIABLE FPS-PENDING  VARIABLE FPS-LAST  VARIABLE FPS-START  VARIABLE FPS-COUNT  VARIABLE FPS-RATE
+: FPS-RATE! ( n -- ) DUP FPS-RATE @ = IF DROP ELSE FPS-RATE ! CHANGED-BAR THEN ;
+: FPS-FORGET ( -- ) 0 FPS-LAST ! 0 FPS-COUNT ! 0 FPS-RATE! ;
+: FPS-RESET ( -- ) 0 FPS-PENDING ! FPS-FORGET ;
+: FPS-MARK  ( mask -- ) FPS-ENABLED @ IF FPS-PENDING @ OR FPS-PENDING ! ELSE DROP THEN ;
+: FPS-PRESENT ( mask -- )
+  FPS-PENDING @ OVER AND 0= IF DROP EXIT THEN  -1 XOR FPS-PENDING @ AND FPS-PENDING !
+  TICKS DUP FPS-LAST @ - HZ U< FPS-LAST @ 0= 0= AND IF
+    1 FPS-COUNT +!  DUP FPS-START @ - DUP HZ 2 / U< IF DROP ELSE
+      FPS-COUNT @ HZ UM* ROT UM/MOD NIP 1 MAX FPS-RATE!  DUP FPS-START ! 0 FPS-COUNT ! THEN
+  ELSE DUP FPS-START ! 0 FPS-COUNT ! 0 FPS-RATE! THEN FPS-LAST ! ;
+: FPS-IDLE ( -- ) FPS-LAST @ IF TICKS FPS-LAST @ - HZ U< 0= IF FPS-FORGET THEN THEN ;
+: FPS-EXTENT ( n -- n ) 10 LSHIFT SCALE @ 1- + SCALE @ / ;
+: FPS-ON  ( -- ) FPS-ENABLED @ 0= IF -1 FPS-ENABLED ! FPS-RESET CHANGED-BAR THEN ;
+: FPS-OFF ( -- ) FPS-ENABLED @ IF 0 FPS-ENABLED ! FPS-RESET CHANGED-BAR THEN ;
+CREATE FPS-TEXT 7 ALLOT ALIGN
+S"  fps" FPS-TEXT 3 + SWAP MOVE
+: FPS-DIGITS ( n end -- start )
+  1- >R A U/MOD SWAP 30 + R@ C! ?DUP IF R> RECURSE ELSE R> THEN ;
+: FPS-TEXT$ ( -- a u ) FPS-RATE @ 3E7 MIN FPS-TEXT 3 + FPS-DIGITS FPS-TEXT 7 + OVER - ;
 NATIVE-ON
 : INKED     ( x y w h color -- ) INK! FILL-AREA ;
 : WRITE-ON  ( a u x y size color -- )
@@ -109,6 +132,7 @@ VARIABLE LONG   VARIABLE C-X   VARIABLE C-Y   VARIABLE C-W   VARIABLE C-SIZE
 : BUTTONS-ON ( -- )
   0 BAR-H BUTTONS-H - GLASS-W BUTTONS-H F2F2F2 INKED  0 BAR-H BUTTONS-H - GLASS-W 2 AAAAAA INKED
   S" Back" 0 BUTTON S" Forward" 1 BUTTON S" Address" 2 BUTTON S" Menu" 3 BUTTON S" Close" 4 BUTTON
+  FPS-RATE @ IF FPS-TEXT$ GLASS-W A0 - BAR-H BUTTONS-H - 6 + A0 18 CENTERED THEN
   NOTICE @ 0= IF EXIT THEN  NOTICE @ 3 = IF FIND-BAND EXIT THEN
   0 0 GLASS-W NOTICE-H NOTICE @ 1 = IF 2060A0 ELSE B02020 THEN INKED
   NOTICE @ 1 = IF HINT HINT# @ 0 0 ELSE NOTE @ NOTE# @ NEW-ADDRESS NEW-ADDRESS# @ THEN
@@ -136,7 +160,10 @@ VARIABLE TYPED-N                   \ letters at TYPED-ADDRESS
   168 * 4 ROW-Y 2DUP 168 KEY-FACE  24 + 168 28 CENTERED ;
 : DRAWER-HEAD ( a u -- ) 0 0 GLASS-W FIELD-H FFFFFF INKED  28 20 30 0 WRITE-ON ;
 : MENU-ON   ( -- ) S" Menu" DRAWER-HEAD  S" Find in page" 0 DRAWER-ROW  S" Add bookmark" 1 DRAWER-ROW  S" Bookmarks" 2 DRAWER-ROW
-  S" Tabs" 3 DRAWER-ROW  S" Up" 0 THIRD-KEY  S" Down" 1 THIRD-KEY  S" Cancel" 2 THIRD-KEY ;
+  0 3 ROW-Y 2A0 KEY-FACE  S" Tabs" 28 3 ROW-Y 28 + 2C 0 WRITE-ON
+  2A0 3 ROW-Y 198 KEY-FACE
+  FPS-ENABLED @ IF S" Show fps: On" ELSE S" Show fps: Off" THEN 2A0 3 ROW-Y 24 + 198 28 CENTERED
+  S" Up" 0 THIRD-KEY  S" Down" 1 THIRD-KEY  S" Cancel" 2 THIRD-KEY ;
 : MARKS-ON  ( -- ) S" Bookmarks" DRAWER-HEAD  #BM 0= IF S" none yet" 0 DRAWER-ROW THEN
   4 FOR 4 R@ - DUP FIRST-MARK @ + DUP #BM < IF BM-AT ROT DRAWER-ROW ELSE 2DROP THEN NEXT
   S" <" 0 THIRD-KEY  S" >" 1 THIRD-KEY  S" Cancel" 2 THIRD-KEY ;
@@ -195,7 +222,7 @@ CREATE COVERED 40 8 * ALLOT   VARIABLE #COVERED   0 #COVERED !                  
 : SHOW-CANVAS ( -- ) \ while two fingers zoom the picture stays as it is
   0 MORE !  SCALE @ 10000 = 0= IF EXIT THEN
   TICKS  FILL-RING UNCOVER COVER  BAR# @ R-BAR SAME! 0= IF R-H @ RING-LINE * RING + RING-LINE PAINT-BAR THEN
-  TICKS SWAP - PAINTED !  'TO-GLASS @ EXECUTE ;
+  TICKS SWAP - PAINTED !  'TO-GLASS @ EXECUTE  FPS-PENDING @ IF D-CHANGED? 0= IF 1 FPS-PRESENT THEN THEN ;
 NATIVE-OFF
 
 \ --- where we are ---
@@ -232,7 +259,7 @@ VARIABLE F-REC   VARIABLE HIT-W   VARIABLE HIT-L
 VARIABLE 'SHEETS                   \ ( -- ) gets the style sheets that the page links to: SHEETS of get.fth, if it is there
 : SHEETS?   ( -- ) S" AT-HAND" FIND IF S" SHEETS" FIND 4 + @ ELSE ['] NOTHING THEN 'SHEETS ! ;   SHEETS?   \ css.fth has a SHEETS too
 : LAY-NEW   ( -- ) 'SHEETS @ EXECUTE LAY ;
-: ARRIVED   ( y -- ) SETTLED  1 DOC# +!  1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
+: ARRIVED   ( y -- ) FPS-RESET SETTLED  1 DOC# +!  1 PAGE# +!  10000 SCALE !  0 VIEW-X !  VIEW-Y ! KEEP-IN ;
 VARIABLE NEW-ZOOM                  \ for that
 : LAY-ZOOMED ( -- ) NEW-ZOOM @ ZOOM !  LAY ;
 : LAY-BESIDE ( -- ) \ the tree we have once more; the old page stays on the glass until SETTLED, if there is room
@@ -359,7 +386,8 @@ CREATE BM-HASH 20 ALLOT   CREATE BM-SUM 40 ALLOT
   #TABS @ FOR R@ 1- TAB 8 + DUP @ ?DUP IF 'TAB-KILL @ EXECUTE THEN 0 SWAP ! NEXT ;
 : MENU-DOES ( x i -- )
   DUP 0= IF 2DROP 3 ASK-FOR EXIT THEN  DUP 1 = IF 2DROP SHUT-DRAWER ADD-MARK EXIT THEN
-  DUP 2 = IF 2DROP 0 FIRST-MARK ! LOAD-MARKS 2 DRAWER! EXIT THEN  DUP 3 = IF 2DROP TABS-READY 3 DRAWER! EXIT THEN
+  DUP 2 = IF 2DROP 0 FIRST-MARK ! LOAD-MARKS 2 DRAWER! EXIT THEN  DUP 3 = IF DROP
+    2A0 < IF TABS-READY 3 DRAWER! ELSE FPS-ENABLED @ IF FPS-OFF ELSE FPS-ON THEN SHUT-DRAWER THEN EXIT THEN
   DROP 168 / SHUT-DRAWER  DUP 0= IF -1 BY-PAGE THEN  1 = IF 1 BY-PAGE THEN ;
 : MARKS-DOES ( x i -- )
   DUP 4 < IF NIP FIRST-MARK @ + DUP #BM < IF SHUT-DRAWER ['] OPEN-MARK WHEN-ALONE ELSE DROP THEN EXIT THEN
@@ -489,7 +517,7 @@ CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
   VIEW-Y @ SEEN-H PICTURE-NEXT DUP 0= ALL-IN !  0= IF SIZES AGAIN? ! EXIT THEN
   ['] PICTURE-HERE 'LOADED !  ['] PICTURE-TASK S" picture" RUN-TASK 0= IF GET-MINE PICTURE-HERE THEN ;           \ 0: no room for another task
 : VIEW-TURN ( -- )
-  TICKS TURN-AT @ - LONGEST MAX!  'IDLE @ EXECUTE  FINGERS? GLIDE ?HITS ?SHOW
+  TICKS TURN-AT @ - LONGEST MAX!  'IDLE @ EXECUTE  FINGERS? GLIDE ?HITS FPS-IDLE ?SHOW
   INKEY ?DUP IF DUP 1B = IF DROP ESCAPED-KEY THEN DO-KEY THEN  TICKS TURN-AT ! ;
 ' VIEW-TURN 'TURN !
 : AMID      ( -- ) \ where a task runs on top of us, see web-os/tasks.fth: our turn in its PAUSE
@@ -507,7 +535,7 @@ VARIABLE SINCE                     \ since when a change waits for a picture, se
   BEGIN VIEW-TURN ?LOADED 'DOM-TURN @ EXECUTE ?PICTURE ?WISH ?CHANGED  BEGIN PAUSE LOADING? 0= DUE? OR UNTIL  LEAVING @ UNTIL ;
 : FIRST-SIGHT ( -- ) OVER-NOW MADE LAY-NEW TARGET-Y ARRIVED ;
 : LOOKED-AT ( -- ) -1 ['] FIRST-SIGHT WITH-TURNS  VIEW-LOOP ;
-: LOOK-ON   ( -- ) 0 AS-LINES !  ['] LOOKED-AT CATCH  -1 AS-LINES !  0 'MEANWHILE !  NO-LOADER  'DOM-END @ EXECUTE  KILL-TABS  0 DRAWER !  0 #HITS !  THROW ;
+: LOOK-ON   ( -- ) 0 AS-LINES !  ['] LOOKED-AT CATCH  -1 AS-LINES !  0 'MEANWHILE !  NO-LOADER  'DOM-END @ EXECUTE  FPS-RESET KILL-TABS  0 DRAWER !  0 #HITS !  THROW ;
 : VIEWER    ( xt -- )
   DUP ['] SHOW-CANVAS = IF ['] RING-ANEW 'REDRAW ! THEN  'SHOW !  NO-PICTURES 0 ALL-IN !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED !  0 WISH ! 0 AGAIN? ! 0 IN-TURN ! TICKS TURN-AT ! 0 LONGEST !  USUAL ZOOM !  HAVE-PAGE  NOTE# @ IF 2 ELSE 0 THEN NOTICE!
   0 PAINT-END !  0 ARRIVED  -1 MORE !  ['] AMID 'MEANWHILE !  ['] LOOK-ON 'HANDS @ EXECUTE  VIEW-Y @ ZOOM @ / TOP-LINE ! ;

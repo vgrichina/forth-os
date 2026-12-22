@@ -320,7 +320,8 @@ VARIABLE GL-DRAWERS   VARIABLE GL-DRAWN   VARIABLE GL-PIXELS   VARIABLE GL-END
 VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: no copy into the canvas, gltiles.fth draws the frame from the GPU's memory
 : SHOW      ( e -- ) \ what was drawn in this turn
   DUP @ 0= IF DROP EXIT THEN  DUP 4 + @ ?DUP 0= IF TELL-LOST EXIT THEN  WG-ON WG-LOST? IF TELL-LOST EXIT THEN
-  DUP 4 + @ WG-FRAME 0= IF DROP EXIT THEN  GL-DIRECT @ IF DROP -1 MORE ! EXIT THEN
+  DUP 4 + @ WG-FRAME 0= IF DROP EXIT THEN  GL-DIRECT @ IF
+    FPS-ENABLED @ IF @ FPS-CANVAS-BOX IF 2 FPS-CANVAS THEN ELSE DROP THEN  -1 MORE ! EXIT THEN
   DUP C + @ ?DUP IF K-PIXELS * 4 * DUP WG-SIZE? * 4 * = IF 2PICK 4 + @ WG-PIXELS ELSE 2DROP THEN THEN  @ CANVAS-NEW ;
 : GL-SHOWN  ( -- ) GL-DRAWN @ EXECUTE  OPEN? @ -1 = 0= IF EXIT THEN  MOST-GL FOR R@ 1- ENTRY SHOW NEXT  RETRY ;
 : LAID-E    ( n -- e | 0 ) \ the painter numbers the nodes of the tree that is laid out, the entries keep handles

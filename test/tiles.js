@@ -26,6 +26,8 @@ VARIABLE 'PAINT-TO  ' PAINT-TO 'PAINT-TO !   : PAINT-PAGE 'PAINT-TO @ EXECUTE ;
 : PAINT-BAR ( a line -- ) BAR-H FOR OVER GLASS-W FOR R@ BAR# @ 18 LSHIFT + OVER ! 4 + NEXT DROP  SWAP OVER + SWAP NEXT 2DROP ;
 VARIABLE OVER# 0 OVER# !  VARIABLE #STUCK 0 #STUCK !  VARIABLE EYE-Y  VARIABLE EYE-H  : STUCK-AT 0 ;  : STUCK-BY ;  : BURIED? DROP 0 ;  : ?STAYS ;  2000000 CONSTANT RING  10E0 CONSTANT RING-LINE  VARIABLE R-ZOOM  VARIABLE R-BAR
 VARIABLE 'REDRAW  VARIABLE TO-DO  : VIEWER ( xt -- ) TO-DO @ EXECUTE ;
+VARIABLE FPS-TEST-MASK
+: FPS-PRESENT FPS-TEST-MASK ! ;
 NATIVE-OFF
 `;
 const floatWord = /^: FLOAT [^]*?OR OR ;/m.exec(fs.readFileSync('forth/gpu.fth', 'latin1'))[0];
@@ -89,6 +91,7 @@ VARIABLE SEED 1 SEED !  : RANDOM ( n -- m ) SEED @ 41C64E6D * 3039 + DUP SEED ! 
   MOST @ 4 > 0= S" a few in a picture" SAY MOST @ .N CR
   ASKED @ 2A > 0= S" no more than there is room for" SAY ASKED @ .N CR
   ASKED @ SHOW-TILES SHOW-TILES ASKED @ = S" stands still: nothing new" SAY CR
+  FPS-TEST-MASK @ 0= S" FPS: no new picture from cached tiles" SAY CR
   \\ 60 pixels a picture, up to the end of 20000
   1F STEP ! 0 WRONG ! 0 ALL-MADE ! 0  12C FOR 12C R@ - 3C * 4E20 780 - MIN VIEW-Y ! SHOW-TILES CHECK WRONG @ HOLES @ OR + NEXT
   DUP 0= S" 300 pictures down, all whole" SAY .N CR
@@ -109,12 +112,14 @@ VARIABLE SEED 1 SEED !  : RANDOM ( n -- m ) SEED @ 41C64E6D * 3039 + DUP SEED ! 
   ASKED @ 5 FOR SHOW-TILES NEXT ASKED @ = S" and makes none again and again" SAY CR
   0 OFF ! 10000 SCALE ! 3 ZOOM ! 438 WIDE ! 4E20 LONG ! 400 GO GOOD? S" back to the first zoom" SAY CR
   \\ news
-  1000000 SALT ! 400 780 REPAINT SHOW-TILES  CHECK HOLES @ 0= WRONG @ 0= 0= AND S" a strip changes: no holes" SAY SETTLE GOOD? S" then all new" SAY CR
+  1000000 SALT ! 400 780 REPAINT SHOW-TILES  FPS-TEST-MASK @ 1 = S" FPS: new visible tiles" SAY CR
+  CHECK HOLES @ 0= WRONG @ 0= 0= AND S" a strip changes: no holes" SAY SETTLE GOOD? S" then all new" SAY CR
   2000000 SALT ! 1 PAGE# +! SHOW-TILES CHECK HOLES @ 0= 0= S" another page: the old one is gone" SAY SETTLE GOOD? S" the new one is there" SAY CR
   12C LONG ! 1 PAGE# +! ASKED @ 0 GO GOOD? S" a short page" SAY ASKED @ SWAP - DUP 18 = S" only what is seen" SAY .N CR
   1 STEP ! 80 BAR-HIGH ! 1 PAGE# +! 4E20 LONG ! GPU-OPEN DROP POOL 777 GO GOOD? S" above the bar" SAY
     0 80 FOR SHOWN-AT 780 R@ - 10E0 * + 438 FOR DUP @ R@ - IF SWAP 1+ SWAP THEN 4 + NEXT DROP NEXT 0= S" the bar" SAY
     1 BAR# +! SHOW-TILES SHOWN-AT 780 1- 10E0 * + @ 1000438 = S" another bar" SAY
+    FPS-TEST-MASK @ 0= S" FPS: the bar alone is not a new picture" SAY
     2F8 BAR-HIGH ! 1 BAR# +! SHOW-TILES SHOWN-AT 780 2F8 - 10E0 * + @ 2000438 = SETTLE GOOD? AND S" a high bar" SAY
     SHOWN-AT 77F 10E0 * + @ 2000438 = ARENA BAR-IMAGE @ WHOLE? NIP AND S" all of it, nothing behind it" SAY
     ARENA> @ ARENA - 1000000 > 0= S" still 16 MB" SAY CR
