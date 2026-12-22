@@ -51,6 +51,20 @@ LIB: MATH2-LIB
 : H-SIN   0 ARG>D 2DUP F0= IF F>V EXIT THEN 0 TRIG F>V ;   1 M: sin
 : H-COS   0 ARG>D 1 TRIG F>V ;   1 M: cos
 : H-TAN   0 ARG>D 2DUP F0= 0= IF 2DUP 0 TRIG 2SWAP 1 TRIG F/ THEN F>V ;   1 M: tan
+\ hypot: each argument a number first, in order, and kept so; infinity before NaN; then as the JavaScript one was:
+\ divided by the largest, the squares summed with Kahan's correction
+VARIABLE HY-M 4 ALLOT   VARIABLE HY-S 4 ALLOT   VARIABLE HY-C 4 ALLOT   VARIABLE HY-NAN
+: HY@     ( a -- d ) DUP @ SWAP 4 + @ ;   : HY!   ( d a -- ) TUCK 4 + ! ! ;
+: HY-AT   ( i -- a ) 2 + 8 * FP@ + ;
+: HY-ONE  ( i -- ) \ the next: the largest, infinity, NaN?
+  HY-AT V@ V>F FABS 2DUP NAN? IF 2DROP -1 HY-NAN ! EXIT THEN  2DUP HY-M HY@ F< IF 2DROP ELSE HY-M HY! THEN ;
+: HY-SUM  ( i -- ) HY-AT V@ V>F FABS HY-M HY@ F/ 2DUP F* HY-C HY@ F-  2DUP HY-S HY@ F+   ( y t )
+  2SWAP 2OVER HY-S HY@ F- 2SWAP F- HY-C HY!  HY-S HY! ;
+: H-HYPOT ( -- v )
+  0 BEGIN DUP ARGC < WHILE >R R@ ARG>D F>V R@ HY-AT V! R> 1+ REPEAT DROP       \ a valueOf may call it again: no variable yet
+  0 0 HY-M HY!  0 HY-NAN !  ARGC 0 BEGIN 2DUP > WHILE DUP HY-ONE 1+ REPEAT 2DROP
+  HY-M HY@ 0 7FF00000 F< 0= IF HY-M HY@ F>V EXIT THEN  HY-NAN @ IF NAN F>V EXIT THEN  HY-M HY@ F0= IF 0 %INT EXIT THEN
+  0 0 HY-S HY!  0 0 HY-C HY!  ARGC 0 BEGIN 2DUP > WHILE DUP HY-SUM 1+ REPEAT 2DROP  HY-S HY@ FSQRT HY-M HY@ F* F>V ;   2 M: hypot
 : H-FROUND 0 ARG>D F>32 32>F F>V ;   1 M: fround
 : H-CLZ32 0 ARG>JS POPNUM V>BITS BITS-OF 20 SWAP - %INT ;   1 M: clz32
 : H-TAG   S" Math" A>S S>V ;   G: @@toStringTag
@@ -208,16 +222,12 @@ const pow = (x, y) => {
   z = u + v; const w = v - (z - u), c = z - expP(z * z);
   return sign * scale(1 - (z * c / (c - 2) - (w + z * w) - z), n); };
 $.power(pow);
-$.methods(Math, { log, log1p, log2, log10, exp, expm1, atan, atan2, asin, acos, sinh, cosh, tanh, asinh, acosh, atanh, cbrt,
-  hypot(a, b) { let m = 0, bad = false; const n = arguments.length, list = [];
-    for (let i = 0; i < n; i++) { const x = abs(+arguments[i]); list.push(x); if (x !== x) bad = true; else if (x > m) m = x; }
-    if (m === inf) return m; if (bad) return NaN; if (m === 0) return 0;
-    let s = 0, c = 0; for (let i = 0; i < n; i++) { const x = list[i] / m, y = x * x - c, t = s + y; c = t - s - y; s = t; } return sqrt(s) * m; } });
+$.methods(Math, { log, log1p, log2, log10, exp, expm1, atan, atan2, asin, acos, sinh, cosh, tanh, asinh, acosh, atanh, cbrt });
 })
 }TEXT
 : LOAD-MATHS ( -- ) BITS-LIB HELPER MATHS OURS ;
 ' LOAD-MATHS 'MATHS !
-' LOAD-MATHS MATH LAZY: log log1p log2 log10 exp expm1 atan atan2 asin acos sinh cosh tanh asinh acosh atanh cbrt hypot ;
+' LOAD-MATHS MATH LAZY: log log1p log2 log10 exp expm1 atan atan2 asin acos sinh cosh tanh asinh acosh atanh cbrt ;
 
 \ --- numbers as text ---
 : +DIGIT-CHAR ( c -- ) DIGITS #DIG @ + C! 1 #DIG +! ;
