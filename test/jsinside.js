@@ -9,7 +9,7 @@ const fs = require('fs'), { spawn } = require('child_process'); process.chdir(__
 const { OWN, node } = require('./js262.js'), { PROGRAMS, WORDS } = require('./jsspeed.js');
 const args = process.argv.slice(2), files = args[0] === 'files' && args[1], phone = files || process.env.ON_PHONE, sleep = ms => new Promise(r => setTimeout(r, ms));
 const wants = n => files || !args.some(a => /own|hostile|speed/.test(a)) || args.includes(n);
-const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp js jsmods'.split(' ');
+const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri js jsmods'.split(' ');
 // --- the texts, by number ---
 const texts = [], add = t => texts.push(Buffer.from(t)) - 1, hex = n => "0" + (n >>> 0).toString(16).toUpperCase();   // F1 and FB are words on the phone
 for (const f of ENGINE) add(fs.readFileSync(`web/${f}.fth`));

@@ -4,7 +4,8 @@
 \     OWN-NET? ( -- f )        the address URL-PARSE or URL-JOIN has just made leads into the home, or nobody knows where
 \     url u home? OUT-GET ( -- a u code end u )   GET for a page: each redirect, each address of a name judged before we
 \                               go there; home? -1 for a page of the home itself. Code 0: nothing came, or not all
-\     xt home? GUARDED-OUT      runs xt so, as the browser's own loader does for where a page of the web sends us
+\     xt home? GUARDED-OUT      runs xt so; text.fth's WHAT-IS-AT does, for every page, picture and fetch of the web
+\     WENT-HOME                the task that went into the home so last: then its page is of the home
 HEX
 VARIABLE IP-A   VARIABLE IP-B   VARIABLE IP-C
 : OWN-IP?  ( ip -- f ) \ 0. 10. 127. 100.64/10 169.254. 172.16/12 192.0.0/24 192.168. 198.18/15 and from 224 on
@@ -27,18 +28,28 @@ VARIABLE ENDS-A   VARIABLE ENDS-N
   DUP IF 2DUP + 1- C@ 2E = IF 1- THEN THEN  2DUP LAST-PART DROP C@ 30 3A WITHIN IF 2DROP -1 EXIT THEN   \ 127.0x00..01: a number after all
   OWN-NAME? ;
 \ --- going out for a page ---
-VARIABLE HOME-TOO   0 HOME-TOO !   CREATE HOP URL-ROOM ALLOT
-: HOP-OK?  ( url u -- f ) \ a redirect, made whole already
-  URL-ROOM MIN DUP >R HOP SWAP MOVE  HOP R> URL-PARSE DUP 0= IF 2DROP 0 EXIT THEN  WEB? 0= IF 0 EXIT THEN
-  HOME-TOO @ IF -1 EXIT THEN  OWN-NET? 0= ;
-: IP-OK?   ( ip -- f ) HOME-TOO @ IF DROP -1 ELSE OWN-IP? 0= THEN ;     \ what the name server says, before we connect
+\ Who may go into the home: the tasks whose call of GUARDED-OUT said so. The hooks stay while any call is in it: tasks pause
+\ in the network, and another's end must not take them away
+CREATE HOMERS 20 ALLOT   HOMERS 20 ERASE   CREATE HOP URL-ROOM ALLOT   VARIABLE WENT-HOME   0 WENT-HOME !   \ the task that went in
+: HOME-TOO? ( -- f ) 0 8 FOR R@ 1- 4 * HOMERS + @ RUNNING @ = OR NEXT ;
+VARIABLE H-OLD
+: HOMER     ( old new -- ) SWAP H-OLD !  8 FOR R@ 1- 4 * HOMERS + DUP @ H-OLD @ = IF ! R> DROP EXIT THEN DROP NEXT DROP ;
+: (HOP-OK?) ( url u home? -- f ) \ a redirect, made whole already
+  >R URL-ROOM MIN DUP >R HOP SWAP MOVE  HOP R> URL-PARSE DUP 0= IF 2DROP R> DROP 0 EXIT THEN  WEB? 0= IF R> DROP 0 EXIT THEN
+  R> IF -1 EXIT THEN  OWN-NET? 0= ;
+: HOP-OK?  ( url u -- f ) HOME-TOO? (HOP-OK?) ;
+: IP-OK?   ( ip -- f ) HOME-TOO? IF OWN-IP? IF RUNNING @ WENT-HOME ! THEN -1 ELSE OWN-IP? 0= THEN ;     \ what the name server says, before we connect
 : LINK-OK? ( -- f ) TCP-IP @ IP-OK? ;                                   \ a link that is open already
-: GUARDED-OUT ( i*x xt home? -- j*x )
-  HOME-TOO !  'HOP-OK? @ >R  'DIAL-OK? @ >R  'LINK-OK? @ >R  ['] HOP-OK? 'HOP-OK? !  ['] IP-OK? 'DIAL-OK? !  ['] LINK-OK? 'LINK-OK? !
-  CATCH  R> 'LINK-OK? !  R> 'DIAL-OK? !  R> 'HOP-OK? !  0 HOME-TOO !  THROW ;
+VARIABLE GUARDING   0 GUARDING !   VARIABLE WAS-HOP   VARIABLE WAS-DIAL   VARIABLE WAS-LINK
+: GUARD-ON  ( home? -- )
+  IF 0 RUNNING @ HOMER THEN  GUARDING @ 0= IF  'HOP-OK? @ WAS-HOP !  'DIAL-OK? @ WAS-DIAL !  'LINK-OK? @ WAS-LINK !
+    ['] HOP-OK? 'HOP-OK? !  ['] IP-OK? 'DIAL-OK? !  ['] LINK-OK? 'LINK-OK? !  THEN  1 GUARDING +! ;
+: GUARD-OFF ( home? -- )
+  IF RUNNING @ 0 HOMER THEN  -1 GUARDING +!  GUARDING @ 0= IF  WAS-HOP @ 'HOP-OK? !  WAS-DIAL @ 'DIAL-OK? !  WAS-LINK @ 'LINK-OK? !  THEN ;
+: GUARDED-OUT ( i*x xt home? -- j*x ) DUP >R GUARD-ON  CATCH  R> GUARD-OFF  THROW ;
 8000 CONSTANT OUT-ROOM   CREATE OUT-BODY OUT-ROOM ALLOT     \ the browser may give it more room: OUT-AT, OUT#
 VARIABLE OUT-AT   OUT-BODY OUT-AT !   VARIABLE OUT#   OUT-ROOM OUT# !
 : OUT-GET  ( url u home? -- a u code end u ) \ no cookies, no lines of ours in the head
-  HOME-TOO !  2DUP HOP-OK? 0= IF 2DROP 0 0 0 0 0 EXIT THEN
-  ROOM-AT @ >R  ROOM# @ >R  OUT-AT @ OUT# @ REGION  ['] GET HOME-TOO @ GUARDED-OUT  R> R> SWAP REGION
+  >R  2DUP R@ (HOP-OK?) 0= IF R> DROP 2DROP 0 0 0 0 0 EXIT THEN
+  ROOM-AT @ >R  ROOM# @ >R  OUT-AT @ OUT# @ REGION  ['] GET R> R> R> SWAP >R SWAP >R GUARDED-OUT  R> R> SWAP REGION
   WHY# @ IF 2DROP 0 0 0 ELSE HTTP-CODE @ THEN  PAGE-URL ;

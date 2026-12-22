@@ -270,10 +270,25 @@ VARIABLE TEXT-TO   0 TEXT-TO !     \ 0, or a place in ASIDE: what we get goes th
   U-PATH @ U-QUERY @ OVER - HERE-URL? IF STEP THEN PLAIN%
   PARENT LOOKUP DUP B + C@ 10 AND IF S" a directory" CANNOT THEN
   BUF> @ >R  NEW-TEXT BUF> !  ['] FETCH CATCH  R> BUF> !  THROW  2DUP HTML-TEXT? 0= PLAIN ! ;
+\ Into the home's network (a router, a printer) only by an address the user typed, and from a page of the home that came
+\ so: never because a page of the web sends us there by link, script, redirect or what a name server answers. ownnet.fth
+\ judges each redirect and answer, if it is there, and says if we went in; without it only the address itself is looked at
+VARIABLE HOME-OK   0 HOME-OK !            \ the page at hand is of the home, and the user typed the way there
+CREATE TYPED-URL URL-ROOM ALLOT   VARIABLE TYPED#   0 TYPED# !     \ what the user typed, while it is opened
+: NOT-OURS ( -- f ) 0 ;   : ANY-WAY ( url u xt home? -- a u ) DROP EXECUTE ;
+VARIABLE 'OWN-NET?   ' NOT-OURS 'OWN-NET? !   VARIABLE 'GUARDED   ' ANY-WAY 'GUARDED !   VARIABLE 'WENT   HERE 'WENT ! 0 ,
+VARIABLE NO-TASKS   1 NO-TASKS !   VARIABLE 'RUNNING   ' NO-TASKS 'RUNNING !     \ in a box there are none
+: FIND-GUARDS ( -- ) S" OWN-NET?" FIND ?DUP IF 4 + @ 'OWN-NET? ! THEN  S" GUARDED-OUT" FIND ?DUP IF 4 + @ 'GUARDED ! THEN
+  S" WENT-HOME" FIND ?DUP IF 4 + @ EXECUTE 'WENT ! THEN  S" RUNNING" FIND ?DUP IF 4 + @ 'RUNNING ! THEN ;   FIND-GUARDS
+: WAS-TYPED?   ( url u -- f ) DUP TYPED# @ = IF TYPED-URL SWAP SAME? ELSE 2DROP 0 THEN ;
+: KEEP-TYPED   ( url u -- url u ) 2DUP URL-ROOM MIN DUP TYPED# ! TYPED-URL SWAP BYTES> ;
+: OF-HOME? ( typed? -- f ) HOME-OK @ OR ;     \ may what we fetch now lead into the home?
 : WHAT-IS-AT ( url u -- a u ) \ fetches it, and says in PLAIN what it is. No page changes
-  0 PLAIN !  URL-PARSE  DUP 0= IF S" a bad address" CANNOT THEN
-  HERE-URL? S" disk" SITE? OR IF 2DROP A-FILE ELSE
-    URL-WEB? 0= IF S" not a page" CANNOT THEN  'GET @ DUP 0= IF S" no network" CANNOT THEN EXECUTE THEN
+  0 PLAIN !  2DUP WAS-TYPED? >R  URL-PARSE  DUP 0= IF S" a bad address" CANNOT THEN
+  HERE-URL? S" disk" SITE? OR IF R> DROP 2DROP A-FILE ELSE
+    URL-WEB? 0= IF S" not a page" CANNOT THEN  R> OF-HOME?
+    DUP 0= 'OWN-NET? @ EXECUTE AND IF S" into the home only by an address the user types" CANNOT THEN
+    >R 'GET @ DUP 0= IF S" no network" CANNOT THEN R> 'GUARDED @ EXECUTE THEN
   DUP 0= IF NOTE# @ 0= IF S" nothing there" ELSE NOTE @ NOTE# @ THEN CANNOT THEN  400000 MIN ;
 VARIABLE AS-LINES   -1 AS-LINES !  \ 0: whoever shows the page has no use for the lines
 VARIABLE 'BESIDE                   \ ( bytes -- ) a text so long is there: now the page at hand is over, or it stays and the new one goes behind it
@@ -286,6 +301,8 @@ VARIABLE 'BESIDE                   \ ( bytes -- ) a text so long is there: now t
   THE-PAGE @ DUP NO-PAGE = IF DROP 0 THEN  WEB> @ DUP THE-PAGE ! !
   0 TOP-LINE !  -1 THE-LINK !  NEW-TEXT 3 PAGE'S !  4 PAGE'S !  PLAIN @ 5 PAGE'S !
   NEW-ADDRESS NEW-ADDRESS# @ DUP 6 PAGE'S ! 7 PAGE'S SWAP BYTES> ;
+: HOME-LOAD ( -- ) \ LOAD-PAGE, for a page: did it come from the home?
+  0 'WENT @ !  LOAD-PAGE  'WENT @ @ 'RUNNING @ EXECUTE @ = HOME-OK ! ;
 CREATE AIMED 100 ALLOT   VARIABLE AIMED#       \ in PAUSE the painter needs HREF for the addresses of pictures
 : CALLED?  ( n name u -- f ) ATTR-OF IF DUP AIMED# @ = IF AIMED SWAP SAME? ELSE 2DROP 0 THEN ELSE 0 THEN ;
 : AIM-AT   ( a u -- ) \ at the node with this id or name; 0 if none has
@@ -296,7 +313,7 @@ CREATE AIMED 100 ALLOT   VARIABLE AIMED#       \ in PAUSE the painter needs HREF
   FIND-BASE  PAGE-ADDRESS URL-PARSE 2DROP URL-HASH AIM-AT  AS-LINES @ IF RENDER-PAGE ELSE 0 TARGET-LINE ! THEN ;
 : OPEN-URL ( url u -- f ) \ did it work?
   GIVE-WAY  ADDRESS!  0 NOTE# !  ASIDE DUP TEXT-TO !  ?DUP IF PAINT-END ! ELSE MAKE-WAY THEN
-  ['] LOAD-PAGE CATCH ?DUP IF
+  ['] HOME-LOAD CATCH ?DUP IF
     CANNOT-GO = 0= IF S" it cannot be read" NOTE# ! NOTE ! THEN
     TEXT-TO @ IF 0 TEXT-TO !  WEB-END PAINT-END !  0 EXIT THEN             \ the page we had is as it was
     THE-PAGE @ NO-PAGE = IF 0 0 PARSE RENDER-PAGE ELSE SHOW-PAGE THEN 0 EXIT THEN
@@ -304,9 +321,11 @@ CREATE AIMED 100 ALLOT   VARIABLE AIMED#       \ in PAUSE the painter needs HREF
 : NOTE-IS?  ( a u -- f ) DUP NOTE# @ = IF NOTE @ SWAP SAME? ELSE 2DROP 0 THEN ;
 : NOBODY?  ( -- f ) \ https failed before any certificate came, and nothing has led elsewhere
   NEW-ADDRESS# @ GUESSED @ =  S" no connection" NOTE-IS? S" https: not yet" NOTE-IS? OR AND ;
-: OPEN-TYPED ( a u -- f ) \ a name alone means https, and plain http only if nobody answers there
-  ADDRESS OPEN-URL DUP 0= GUESSED @ 0= 0= AND IF NOBODY? IF DROP
-    S" http://" NEW-ADDRESS 1+ SWAP BYTES>  NEW-ADDRESS 1+ NEW-ADDRESS# @ 1- OPEN-URL THEN THEN ;
+: (OPEN-TYPED) ( a u -- f ) \ a name alone means https, and plain http only if nobody answers there
+  ADDRESS KEEP-TYPED OPEN-URL DUP 0= GUESSED @ 0= 0= AND IF NOBODY? IF DROP
+    S" http://" NEW-ADDRESS 1+ SWAP BYTES>  NEW-ADDRESS 1+ NEW-ADDRESS# @ 1- KEEP-TYPED OPEN-URL THEN THEN ;
+: OPEN-TYPED ( a u -- f ) \ what the user typed may lead into the home, and so may the pages of the home behind it
+  ['] (OPEN-TYPED) CATCH  0 TYPED# !  THROW ;
 : TO-LINK  ( i -- f ) \ follow it
   GIVE-WAY  LINK-URL DUP 0= IF 2DROP 0 NEW-ADDRESS# ! S" a bad address" NOTE# ! NOTE ! 0 EXIT THEN
   U-HASH @ U-END @ < IF                                                 \ a place on this page?
