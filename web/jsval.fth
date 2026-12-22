@@ -126,7 +126,7 @@ VARIABLE NAMES   0 NAMES !
 \ --- shapes: which names an object has, and where ---
 \ 4 prototype, 8 the shape before, C the key that is new, 10 its place, and attributes above; for the first of a line C has the
 \ places in the object * 2 + 1. 14 how many places, 18 a table or 0, 1C: 1 it belongs to one object, and all is in the table,
-\ 2 nothing can be added, 4 it has indexes in the table, 10 jshost.fth is asked first. Places from F000000 on do not exist
+\ 2 nothing can be added, 4 it has indexes in the table, 10 jshost.fth is asked first, 20 a Proxy. Places from F000000 on do not exist
 1 CONSTANT %W   2 CONSTANT %E   4 CONSTANT %C   8 CONSTANT %GS   7 CONSTANT %WEC   5 CONSTANT %WC
 : PROTO   ( sh -- a ) 4 + ;       : BEFORE  ( sh -- a ) 8 + ;      : NEWKEY  ( sh -- a ) C + ;
 : PLACE   ( sh -- a ) 10 + ;      : PLACES  ( sh -- a ) 14 + ;     : KTABLE  ( sh -- a ) 18 + ;
@@ -176,7 +176,7 @@ VARIABLE S-P   VARIABLE S-B   VARIABLE S-K   VARIABLE S-A
   >R >R DUP PROTO @ OVER R> R> SHAPE-WITH IF NIP EXIT THEN
   NEW-SHAPE                                               ( sh new )
   OVER PLACES @ 2DUP SWAP PLACE +!  1+ OVER PLACES !
-  OVER SFLAGS @ 10 AND OVER SFLAGS !
+  OVER SFLAGS @ 30 AND OVER SFLAGS !
   OVER KTABLE @ ?DUP IF >R 0 ROT KTABLE !  DUP PLACE @ OVER NEWKEY @ R> KPUT OVER KTABLE ! ELSE NIP THEN
   DUP KNOW ;
 
@@ -187,7 +187,9 @@ VARIABLE S-P   VARIABLE S-B   VARIABLE S-K   VARIABLE S-A
 : BUMP    ( -- ) 1 JCTX 8 + +! ;           \ what places in the code know about prototypes is not true any more
 : TOUCH   ( o -- ) @ 1000000 AND IF BUMP THEN ;
 : DICT?   ( o -- f ) SHAPE SFLAGS @ 1 AND ;
-: STRANGE? ( o -- f ) SHAPE SFLAGS @ 11 AND ;              \ nothing about it can be remembered
+: STRANGE? ( o -- f ) SHAPE SFLAGS @ 31 AND ;              \ nothing about it can be remembered
+: PROXY?  ( o -- f ) SHAPE SFLAGS @ 20 AND ;
+VARIABLE PX                        \ the Proxy at which a LOOKUP ended, or 0: jsproxy.fth has to be asked
 ROOT OBJECT-PROTO   ROOT ARRAY-PROTO   ROOT FUNCTION-PROTO   ROOT STRING-PROTO   ROOT NUMBER-PROTO   ROOT BOOLEAN-PROTO
 ROOT SYMBOL-PROTO   ROOT GLOBAL   ROOT LEXICALS   ROOT ARRAY-SHAPE   ROOT FUNC-SHAPE   ROOT CHARS
 VARIABLE NEWT  0 ,                 \ new.target for the constructor that is called next
@@ -260,14 +262,20 @@ VARIABLE 'FIRST                    \ the word of a function that was not called 
 : IFLAGS  ( info -- n ) C + @ ;
 : FUNC?   ( v -- f ) %OBJ = IF C@ %FUNC = ELSE DROP 0 THEN ;
 : MAKER?  ( info -- f ) IFLAGS DUP %CLASS %MAKER OR AND SWAP %ARROW %GEN OR %ASYNC OR %METHOD OR %NATIVE OR AND 0= OR ;
+ROOT GEN-SHAPE   ROOT ASYNC-SHAPE   ROOT AGEN-SHAPE        \ of functions with a * or async: other prototypes
+ROOT GEN-PROTO   ROOT AGEN-PROTO                           \ and of the objects they make
+: SHAPE-FOR ( flags -- sh )
+  DUP %GEN %ASYNC OR AND 0= IF DROP FUNC-SHAPE @ EXIT THEN
+  DUP %GEN AND IF %ASYNC AND IF AGEN-SHAPE ELSE GEN-SHAPE THEN ELSE DROP ASYNC-SHAPE THEN @ ;
 : NEW-FUNC ( info env -- f )
-  FUNC-SHAPE @ 4 %FUNC MADE >R  R@ 18 + !  %MINE R@ 1C + !
+  OVER IFLAGS SHAPE-FOR 4 %FUNC MADE >R  R@ 18 + !  %MINE R@ 1C + !
   DUP R@ 14 + !  18 + @ R@ 10 + !  0 %UNDEF R@ 20 + V!  0 %UNDEF R@ 28 + V!  R> ;
 : PUT     ( v o key attr -- ) ADD-PROP V! ;               \ a new one
 : COMPLETE ( f -- ) \ length, name and prototype come when somebody asks for them
   2000000 OVER FLAG!  DUP INFO                            ( f info )
   2DUP 24 + @ %INT ROT $LENGTH @ %C PUT
   2DUP 20 + @ ?DUP 0= IF $EMPTY @ THEN S>V ROT $NAME @ %C PUT
+  DUP IFLAGS DUP %GEN AND IF NIP %ASYNC AND IF AGEN-PROTO ELSE GEN-PROTO THEN @ 4 OBJECT-WITH O>V ROT $PROTOTYPE @ %W PUT EXIT THEN DROP
   DUP IFLAGS %NATIVE %CLASS OR AND SWAP MAKER? 0= OR IF DROP EXIT THEN
   NEW-OBJECT >R  DUP O>V R@ $CONSTRUCTOR @ %WC PUT  R> O>V ROT $PROTOTYPE @ %W PUT ;
 : COMPLETE? ( key o -- f ) \ were they missing? They are here now
@@ -276,23 +284,24 @@ VARIABLE 'FIRST                    \ the word of a function that was not called 
 
 \ --- typed arrays: 10 length, 14 where, 18 kind, 1C the buffer, 20 offset in it ---
 1E CONSTANT %TYPED   14 CONSTANT %BOXED                    \ %BOXED: 10 a primitive value, for new Number(1)
+15 CONSTANT %PATTERN   16 CONSTANT %BUFFER   17 CONSTANT %VIEW   18 CONSTANT %TABLED   19 CONSTANT %PROMISE   1A CONSTANT %GENERATOR   1B CONSTANT %DATE   \ and these are in the library
 CREATE TSHIFTS 0 C, 0 C, 0 C, 1 C, 1 C, 2 C, 2 C, 2 C, 3 C, ALIGN
 : TYPED-AT ( i o -- a ) DUP 18 + @ TSHIFTS + C@ ROT SWAP LSHIFT SWAP 14 + @ + ;
 : SX      ( n bits -- n ) TUCK LSHIFT SWAP SHR ;
-: TYPED@  ( i o -- v ) \ i is below its length
-  DUP >R TYPED-AT R> 18 + @
+: GET-BITS   ( a kind -- v )
   DUP 0= IF DROP C@ 18 SX %INT EXIT THEN  DUP 3 < IF DROP C@ %INT EXIT THEN
   DUP 3 = IF DROP W@ 10 SX %INT EXIT THEN  DUP 4 = IF DROP W@ %INT EXIT THEN  DUP 5 = IF DROP @ %INT EXIT THEN
   DUP 6 = IF DROP @ DUP 0< IF U>F ELSE %INT THEN EXIT THEN  7 = IF @ 32>F ELSE V@ 0 0 F+ THEN  F>V ;
+: TYPED@  ( i o -- v ) DUP >R TYPED-AT R> 18 + @ GET-BITS ;  \ i is below its length
 : CLAMP8  ( d -- n ) \ 0 to 255, halves to the even one
   2DUP 0 0 2SWAP F< 0= IF 2DROP 0 EXIT THEN  2DUP 0 406FE000 F< 0= IF 2DROP FF EXIT THEN
   2DUP 0 3FE00000 F+ FLOOR  2DUP F>N >R  2SWAP F- 0 3FE00000 F= R@ AND 1 AND R> SWAP - ;
 : V>BITS  ( v -- n ) DUP %INT = IF DROP ELSE F>BITS THEN ;                 \ of a number
-: TYPED!  ( v i o -- ) \ a number, and i is below its length
-  DUP 18 + @ >R TYPED-AT R>                               ( v a kind )
+: PUT-BITS   ( v a kind -- ) \ a number
   DUP 8 = IF DROP >R V>F R> V! EXIT THEN  DUP 7 = IF DROP >R V>F F>32 R> ! EXIT THEN
   DUP 2 = IF DROP >R V>F CLAMP8 R> C! EXIT THEN
   >R >R V>BITS R> R> DUP 4 > IF DROP ! ELSE 2 > IF W! ELSE C! THEN THEN ;
+: TYPED!  ( v i o -- ) DUP 18 + @ >R TYPED-AT R> PUT-BITS ;  \ i is below its length
 
 \ --- one's own properties ---
 VARIABLE TMPV   0 ,                \ where a value lies that is made on demand
@@ -321,8 +330,11 @@ VARIABLE 'HOST-SET                 \ ( key o -- f ) value: on the JS stack
   DUP C@ %BOXED = IF OVER $LENGTH @ = OVER 14 + @ %STR = AND IF NIP 10 + @ LEN %INT TMPV V! TMPV 0 -1 EXIT THEN THEN
   2DUP COMPLETE? IF RECURSE ELSE 2DROP 0 THEN ;
 VARIABLE HOLDER                    \ who had it
+: PRIVATE? ( key -- f ) DUP C@ %SYMBOL = IF DROP 0 ELSE DUP LEN IF 0 CHAR@ 1 = ELSE DROP 0 THEN THEN ;
+: NOT-DECLARED ( -- ) S" Cannot read private member from an object whose class did not declare it" JS-TYPEERROR ;
 : LOOKUP  ( key o|0 -- a attr -1 | 0 ) \ it, or its prototype ..
-  BEGIN DUP WHILE 2DUP OWN IF >R >R HOLDER ! DROP R> R> -1 EXIT THEN  SHAPE PROTO @ REPEAT NIP ;
+  0 PX !  BEGIN DUP WHILE  DUP PROXY? IF OVER PRIVATE? IF NOT-DECLARED THEN PX ! DROP 0 EXIT THEN
+    2DUP OWN IF >R >R HOLDER ! DROP R> R> -1 EXIT THEN  SHAPE PROTO @ REPEAT NIP ;
 
 \ --- elements ---
 : HOLES   ( a n -- ) >R >R 0 %HOLE R> R> VFILL ;
@@ -358,8 +370,13 @@ VARIABLE HOLDER                    \ who had it
 : CALLABLE? ( v -- f ) FUNC? ;
 : CALL-GETTER ( pair -- ) \ receiver -> value
   8 + V@ 2DUP UNDEF? IF TOP V! ELSE >JS JSWAP 0 CALL THEN ;
+: KEY>JS  ( key -- ) KEY>V >JS ;
+ROOT PROXY-OPS                     \ an array of functions, in jsproxy.fth
+: PROXY-FN ( i -- ) \ -> function undefined
+  8 * PROXY-OPS @ ELEMS + 8 + V@ >JS UNDEF >JS ;
+: PROXY-GET ( key p -- ) 0 PROXY-FN O>V >JS KEY>JS 4 PICKV 3 CALL JNIP ;    \ receiver -> value
 : GET-FROM ( key o|0 -- ) \ receiver -> value; the search begins at o
-  LOOKUP IF %GS AND IF @ CALL-GETTER ELSE V@ TOP V! THEN ELSE UNDEF TOP V! THEN ;
+  OVER >R LOOKUP IF R> DROP %GS AND IF @ CALL-GETTER ELSE V@ TOP V! THEN ELSE R> PX @ ?DUP IF PROXY-GET ELSE DROP UNDEF TOP V! THEN THEN ;
 : PRIM-PROTO ( hi -- o|0 )
   DUP %STR = IF DROP STRING-PROTO @ EXIT THEN  DUP NUMBER? IF DROP NUMBER-PROTO @ EXIT THEN
   DUP %BOOL = IF DROP BOOLEAN-PROTO @ EXIT THEN  %SYM = IF SYMBOL-PROTO @ ELSE 0 THEN ;
@@ -380,8 +397,8 @@ VARIABLE HOLDER                    \ who had it
 : READ-ONLY ( key -- ) S" Cannot assign to read only property '" CANNOT ;
 
 \ --- conversions ---
-: TOPRIM  ( hint -- ) \ object -> what it is as text (2), number (1) or either (0)
-  TOP V@ OBJECT? 0= IF DROP EXIT THEN
+: SET-JIN  ARCH @ 2 = IF S" : JIN ;   : JOUT ;" EVALUATE THEN ;   SET-JIN    \ jsjs.fth measures its own stack with these, js64.fth needs none
+: (TOPRIM) ( hint -- )
   JDUP $TOPRIMITIVE @ GETV TOP V@ NULLISH? IF JDROP ELSE
     TOP V@ CALLABLE? 0= IF S" Symbol.toPrimitive is not a function" JS-TYPEERROR THEN
     JOVER DUP 0= IF $DEFAULT @ ELSE DUP 1 = IF $NUMBER @ ELSE $STRING @ THEN THEN S>V >JS DROP  1 CALL
@@ -390,6 +407,8 @@ VARIABLE HOLDER                    \ who had it
     JDUP DUP 2 = R@ 1 = = IF $VALUEOF @ ELSE $TOSTRING @ THEN GETV
     TOP V@ CALLABLE? IF JOVER 0 CALL TOP V@ OBJECT? 0= IF JNIP R> 2DROP EXIT THEN THEN  JDROP
   NEXT DROP S" Cannot convert object to primitive value" JS-TYPEERROR ;
+: TOPRIM  ( hint -- ) \ object -> what it is as text (2), number (1) or either (0)
+  TOP V@ OBJECT? IF JIN JIN (TOPRIM) JOUT JOUT ELSE DROP THEN ;
 : PRIM>S  ( v -- s )
   DUP %STR = IF DROP EXIT THEN  2DUP %INT = SWAP A U< AND IF DROP 30 + CHAR>S EXIT THEN
   DUP NUMBER? IF DIGITS>S EXIT THEN  DUP %BOOL = IF DROP IF $TRUE @ ELSE $FALSE @ THEN EXIT THEN
@@ -401,9 +420,9 @@ VARIABLE HOLDER                    \ who had it
   DUP 21 < IF DUP 20 = SWAP 9 E WITHIN OR EXIT THEN  DUP A0 < IF DROP 0 EXIT THEN
   DUP A0 = OVER FEFF = OR OVER 2028 2030 WITHIN 2PICK 202A 202F WITHIN 0= AND OR OVER 2000 200B WITHIN OR
   OVER 1680 = OR OVER 205F = OR SWAP 3000 = OR ;
-: NARROW  ( s -- a u ) \ as bytes: what does not fit is a space or a z
+: NARROW  ( s -- a u ) \ as bytes: what does not fit is a space or FF
   FLAT DUP C@ %WIDE = IF DUP LEN DUP 10 + %RAW ALLOC 10 +                   ( s n a )
-    OVER FOR 2PICK R@ 1- CHAR@ DUP SPACE? IF DROP 20 ELSE DUP FE > IF DROP 7A THEN THEN OVER R@ 1- + C! NEXT ROT DROP SWAP
+    OVER FOR 2PICK R@ 1- CHAR@ DUP SPACE? IF DROP 20 ELSE DUP FE > IF DROP FF THEN THEN OVER R@ 1- + C! NEXT ROT DROP SWAP
   ELSE DUP C + SWAP LEN THEN ;
 : TRIM    ( a u -- a u ) BEGIN DUP IF OVER C@ SPACE? ELSE 0 THEN WHILE STEP REPEAT
   BEGIN DUP IF 2DUP + 1- C@ SPACE? ELSE 0 THEN WHILE 1- REPEAT ;
@@ -474,15 +493,20 @@ VARIABLE RX   VARIABLE RD
   SWAP %WEC ADD-PROP TOP V@ ROT V! JNIP ;
 : BY-SETTER ( key o a -- )
   SETTER IF 2DROP ELSE DROP S" Cannot set property, it has only a getter: '" CANNOT JNIP THEN ;
+: PROXY-SET ( key p -- ) \ object value -> value
+  SWAP KEY>JS  2 PROXY-FN O>V >JS 3 PICKV 5 PICKV 7 PICKV 4 CALL  JS> TRUTH
+  JS> ROT IF 2DROP ELSE %SYM = 0= IF S>KEY THEN S" 'set' on proxy: trap returned falsish for property '" CANNOT THEN JNIP ;
 : SETV    ( key -- ) \ object value -> value
   2ND V@ %OBJ = 0= IF DROP                                ( key )
     2ND V@ NULLISH? IF 2ND V@ -1 NO-PROPERTIES THEN  S" Cannot create property '" CANNOT JNIP EXIT THEN
   OVER INDEX? OVER C@ %TYPED = AND IF DROP KEY>I PUT-TYPED EXIT THEN        ( key o )
   DUP ASKS? IF 2DUP 'HOST-SET @ EXECUTE IF 2DROP JNIP EXIT THEN THEN
+  DUP PROXY? IF OVER PRIVATE? IF NOT-DECLARED THEN PROXY-SET EXIT THEN
   2DUP OWN IF
     DUP %GS AND IF DROP BY-SETTER EXIT THEN  %W AND IF STORE ELSE 2DROP READ-ONLY JNIP THEN EXIT THEN
   2DUP SHAPE PROTO @ LOOKUP IF
-    DUP %GS AND IF DROP BY-SETTER EXIT THEN  SWAP DROP %W AND 0= IF DROP READ-ONLY JNIP EXIT THEN THEN
+    DUP %GS AND IF DROP BY-SETTER EXIT THEN  SWAP DROP %W AND 0= IF DROP READ-ONLY JNIP EXIT THEN
+  ELSE PX @ ?DUP IF NIP PROXY-SET EXIT THEN THEN
   NEW-PROP ;
 VARIABLE DF-K   VARIABLE DF-A   VARIABLE DF-O
 : IN-ELEMS ( key o -- a | 0 )
@@ -499,6 +523,7 @@ VARIABLE DF-K   VARIABLE DF-A   VARIABLE DF-O
   DF-K @ INDEX? DF-O @ ARRAY? AND IF DF-K @ KEY>I 1+ DF-O @ LENGTH MAX DF-O @ 10 + ! THEN ;
 : REMOVE  ( key o -- f ) \ delete
   2DUP OWN 0= IF 2DROP -1 EXIT THEN  NIP %C AND 0= IF 2DROP 0 EXIT THEN  DUP TOUCH
+  OVER INDEX? OVER C@ %TYPED = AND IF 2DROP 0 EXIT THEN
   2DUP IN-ELEMS ?DUP IF 0 %HOLE ROT V! 2DROP -1 EXIT THEN
   DUP OF-ITS-OWN  UNDEF 2OVER OWN IF DROP V! ELSE 2DROP THEN  SHAPE KTABLE @ KDEL -1 ;
 
@@ -508,19 +533,27 @@ VARIABLE DF-K   VARIABLE DF-A   VARIABLE DF-O
 20 CONSTANT IC#
 VARIABLE IC0   VARIABLE IC>   VARIABLE IC-END
 CREATE NOTHING 0 , %UNDEF ,
-: NEW-IC  ( key -- ic )
+VARIABLE NAME-ICS                  \ 100 cells: when half of the room is taken, places with the same key share one
+: OWN-IC  ( key -- ic )
   IC> @ DUP IC# + IC-END @ U> IF S" too much code" JS-RANGEERROR THEN  IC# IC> +!  DUP IC# ERASE  TUCK ! ;
+: NEW-IC  ( key -- ic )
+  IC> @ IC0 @ - IC-END @ IC0 @ - 1 RSHIFT U< IF OWN-IC EXIT THEN
+  DUP 3 RSHIFT FF AND 4 * NAME-ICS @ + >R  R@ @ ?DUP IF DUP @ 2PICK = OVER 18 + @ 0= AND IF NIP R> DROP EXIT THEN DROP THEN
+  OWN-IC DUP R> ! ;
 : IC!     ( shape where address ic -- ) >R  R@ C + !  2DUP 10000 U< AND R@ 1C + !  R@ 8 + !  R@ 4 + !  0 R@ 14 + !  JCTX 8 + @ R> 10 + ! ;
 : FROM-PROTO ( a o ic -- ) >R SHAPE 80000000 ROT R> IC! ;
 : OFFSET  ( a o -- where -1 | 0 ) \ of a value in it
   2DUP -  OVER CAP 8 * 10 + OVER U> IF NIP NIP -1 EXIT THEN DROP
   8 + @ ?DUP IF - DUP 10000 U< IF 10000 OR -1 EXIT THEN THEN DROP 0 ;
+: GUESTS? ( o -- f ) \ is one of its prototypes a host object? What that has can change without anybody knowing
+  BEGIN DUP WHILE SHAPE DUP SFLAGS @ 30 AND IF DROP -1 EXIT THEN PROTO @ REPEAT ;
 VARIABLE RM-A   VARIABLE RM-T
 : REMEMBER ( ic o a attr -- ) \ if that helps
   RM-T ! RM-A !  DUP STRANGE? RM-A @ TMPV = OR IF 2DROP EXIT THEN              ( ic o )
   HOLDER @ OVER = IF
     RM-T @ %GS AND IF 2DROP EXIT THEN
     RM-A @ OVER OFFSET IF >R SHAPE R> ROT 0 SWAP IC! ELSE 2DROP THEN EXIT THEN
+  DUP GUESTS? IF 2DROP EXIT THEN
   RM-T @ %GS AND IF SHAPE SWAP >R 0 0 RM-A @ R@ IC!  R> 14 + ! EXIT THEN
   RM-A @ SWAP ROT FROM-PROTO ;
 : SLOW-GET ( ic -- ) \ object -> value
@@ -528,7 +561,7 @@ VARIABLE RM-A   VARIABLE RM-T
     OVER 14 + @ OVER SHAPE = IF OVER 10 + @ JCTX 8 + @ = IF DROP C + @ @ CALL-GETTER EXIT THEN THEN
     2DUP SWAP @ SWAP LOOKUP IF
       2OVER 2OVER REMEMBER  %GS AND IF NIP NIP @ CALL-GETTER ELSE V@ TOP V! 2DROP THEN
-    ELSE UNDEF TOP V!  DUP STRANGE? IF 2DROP ELSE NOTHING SWAP ROT FROM-PROTO THEN THEN EXIT THEN DROP
+    ELSE PX @ IF DROP @ GETV EXIT THEN  UNDEF TOP V!  DUP STRANGE? OVER GUESTS? OR IF 2DROP ELSE NOTHING SWAP ROT FROM-PROTO THEN THEN EXIT THEN DROP
   TOP 4 + @ %STR = IF DUP @ $LENGTH @ = 0= IF DUP @ STRING-PROTO @ LOOKUP IF                    ( ic a attr )
     %GS AND 0= IF DUP V@ TOP V!  SWAP >R 3 80000000 ROT R> IC! EXIT THEN DROP THEN THEN THEN
   @ GETV ;
@@ -541,7 +574,7 @@ VARIABLE OLD-SHAPE
   2DUP SWAP @ SWAP OWN IF                                 ( ic o a attr )
     %GS %W OR AND %W = 0= IF 2DROP SET-ANY EXIT THEN
     OVER HOLDER !  TOP V@ 2PICK V!  2 REMEMBER JNIP EXIT THEN
-  2DUP SHAPE PROTO @ SWAP @ SWAP LOOKUP IF NIP %GS %W OR AND %W = 0= ELSE 0 THEN  2PICK 18 + @ 0= AND  OVER FIXED? OR IF DROP SET-ANY EXIT THEN
+  2DUP SHAPE PROTO @ SWAP @ SWAP LOOKUP IF NIP %GS %W OR AND %W = 0= ELSE 0 THEN  PX @ OR  2PICK 18 + @ 0= AND  OVER FIXED? OR IF DROP SET-ANY EXIT THEN
   DUP SHAPE OLD-SHAPE !  2DUP SWAP @ SWAP NEW-PROP        ( ic o )
   DUP DICT? IF 2DROP EXIT THEN  DUP SHAPE PLACES @ 1- 2DUP SWAP CAP < 0= IF 2DROP DROP EXIT THEN
   8 * 10 + 40000000 OR SWAP SHAPE ROT >R OLD-SHAPE @ ROT ROT R> IC! ;
@@ -561,12 +594,12 @@ VARIABLE OLD-SHAPE
 : SLOW-GLOBAL ( ic -- ) \ push it
   DUP @ FIND-GLOBAL 0= IF @ NOT-DEFINED THEN              ( ic a attr )
   %GS AND IF NIP GLOBAL @ O>V >JS @ CALL-GETTER EXIT THEN
-  DUP 4 + @ %HOLE = IF DROP @ NOT-YET THEN  DUP V@ >JS  SWAP >R 0 0 ROT R> IC! ;
+  DUP 4 + @ %HOLE = IF DROP @ NOT-YET THEN  DUP V@ >JS  DUP TMPV = IF 2DROP ELSE SWAP >R 0 0 ROT R> IC! THEN ;
 : JTYPEOF@ ( ic -- ) DUP @ FIND-GLOBAL IF 2DROP JGLOBAL@ ELSE DROP JUNDEF THEN ;                 \ typeof x is no error
 : JGLOBAL! ( ic -- ) \ value -> value
   DUP 8 + @ OVER 10 + @ JCTX 8 + @ = AND IF C + @ TOP V@ ROT V! EXIT THEN
   DUP @ FIND-GLOBAL IF                                    ( ic a attr )
-    %GS %W OR AND %W = 0= OVER 4 + @ %HOLE = OR IF
+    %GS %W OR AND %W = 0= OVER 4 + @ %HOLE = OR OVER TMPV = OR IF
       DUP 4 + @ %HOLE = IF DROP @ NOT-YET THEN  DROP @ DUP LEXICALS @ OWN IF JCONST-ERROR THEN
     ELSE TOP V@ 2PICK V!  SWAP >R 0 1 ROT R> IC! EXIT THEN
   ELSE @ STRICT? IF NOT-DEFINED THEN THEN  GLOBAL @ O>V >JS JSWAP SETV ;
@@ -582,15 +615,17 @@ VARIABLE OLD-SHAPE
   DUP %OBJ = IF DROP C@ %FUNC = IF S" function" ELSE S" object" THEN A>S ELSE DUP %SYM = IF 2DROP S" symbol" A>S ELSE PRIM>S THEN THEN ;
 : NOT-CALLABLE ( n -- ) 2 + 8 * JSP@ SWAP - V@ SAY-WHAT S"  is not a function" S+ THROW-TYPEERROR ;
 VARIABLE ARGC#                     \ how many arguments the built-in got that runs
+VARIABLE N-UP                      \ the frame that called the last built-in: for where an error comes from
 : NATIVE-CALL ( n -- ) \ the word of all built-ins: the info has theirs, ( -- v )
-  RP@ JCTX C + @ < JSP@ JCTX 4 + @ > OR IF 1B 4 * JCTX + 40 + @ EXECUTE THEN
-  FP@ >R  ARGC# @ >R  DUP ARGC# !  2 + 8 * JSP@ SWAP - FP!
-  FP@ @ INFO 10 + @ EXECUTE  FP@ V!  FP@ 8 + JSP!  R> ARGC# !  R> FP! ;
+  RP@ JCTX C + @ U< JSP@ JCTX 4 + @ > OR IF S" Maximum call stack size exceeded" JS-RANGEERROR THEN
+  N-UP @ >R  FP@ DUP N-UP ! >R  ARGC# @ >R  DUP ARGC# !  2 + 8 * JSP@ SWAP - FP!
+  FP@ @ INFO 10 + @ EXECUTE  FP@ V!  FP@ 8 + JSP!  R> ARGC# !  R> FP!  R> N-UP ! ;
 : ARG     ( i -- v ) DUP ARGC# @ U< IF 2 + 8 * FP@ + V@ ELSE DROP UNDEF THEN ;
 : ARGC    ( -- n ) ARGC# @ ;
 : THIS    ( -- v ) FP@ 8 + V@ ;
 : MY-ENV  ( -- a ) FP@ @ 18 + @ ;
 : ARG>JS  ( i -- ) ARG >JS ;
+: ARG>N   ( i -- n ) ARG>JS POPINT ;                     \ a number from our own JavaScript: it may be a double
 : NEW-NATIVE ( xt n key flags -- f )
   NEW-INFO >R  %NATIVE OR R@ C + !  R@ 20 + !  R@ 24 + !  R@ 10 + !  ['] NATIVE-CALL R@ 18 + !  R> 0 NEW-FUNC ;
 
@@ -659,11 +694,13 @@ VARIABLE ARGC#                     \ how many arguments the built-in got that ru
   FUNC? IF $FUNCTION @ ELSE $OBJECT @ THEN ;
 : JTYPEOF ( -- ) TOP V@ TYPEOF S>V TOP V! ;
 VARIABLE 'BOUND?                   \ ( f -- f' ) the function behind a bound one
+: NEXT-PROTO ( o -- o'|0 ) \ may run a script: something else has to keep o
+  DUP PROXY? IF 6 PROXY-FN O>V >JS 1 CALL JS> DUP %OBJ = IF DROP ELSE 2DROP 0 THEN ELSE SHAPE PROTO @ THEN ;
 : PLAIN-INSTANCE? ( -- f ) \ value function ->
   TOP @ 'BOUND? @ EXECUTE TOP !
   2ND V@ OBJECT? 0= IF J2DROP 0 EXIT THEN
   $PROTOTYPE @ GETV TOP V@ OBJECT? 0= IF S" Function has non-object prototype in instanceof check" JS-TYPEERROR THEN
-  TOP @ 2ND @ J2DROP  BEGIN SHAPE PROTO @ DUP WHILE 2DUP = IF 2DROP -1 EXIT THEN REPEAT 2DROP 0 ;
+  TOP @ 2ND @  BEGIN NEXT-PROTO DUP DUP IF O>V 2ND V! -1 THEN WHILE 2DUP = IF 2DROP J2DROP -1 EXIT THEN REPEAT 2DROP J2DROP 0 ;
 ROOT USUAL-HAS                     \ the built-in Symbol.hasInstance
 : INSTANCE? ( -- f ) \ value function ->
   TOP V@ OBJECT? IF JDUP $HASINSTANCE @ GETV TOP V@ USUAL-HAS @ O>V V= IF JDROP PLAIN-INSTANCE? EXIT THEN  TOP V@ NULLISH? 0= IF       ( v C h )
@@ -671,9 +708,12 @@ ROOT USUAL-HAS                     \ the built-in Symbol.hasInstance
   TOP V@ CALLABLE? 0= IF S" Right-hand side of 'instanceof' is not callable" JS-TYPEERROR THEN  PLAIN-INSTANCE? ;
 : HAS?    ( -- f ) \ key object ->
   TOP V@ OBJECT? 0= IF S" Cannot use 'in' operator to search for a key in what is no object" JS-TYPEERROR THEN
-  JSWAP TOP>KEY JS> DROP LOOKUP DUP IF NIP NIP THEN ;
+  JSWAP TOP>KEY DUP TOP @ LOOKUP IF 2DROP DROP JDROP -1 EXIT THEN
+  PX @ ?DUP IF 3 PROXY-FN O>V >JS KEY>JS 2 CALL JS> TRUTH ELSE DROP 0 THEN JDROP ;
 : JDELETE ( -- ) \ object key -> value
-  TOP>KEY TOP V@ >OBJECT 2DUP REMOVE DUP IF NIP NIP ELSE DROP DROP S" Cannot delete property '" CANNOT 0 THEN JDROP JBOOL ;
+  TOP>KEY TOP V@ >OBJECT DUP PROXY? IF
+    JDROP 4 PROXY-FN DUP O>V >JS OVER KEY>JS  2DROP 2 CALL TOP V@ TRUTH 0= STRICT? AND IF S" 'deleteProperty' on proxy: trap returned falsish" JS-TYPEERROR THEN JS> TRUTH JBOOL EXIT THEN
+  2DUP REMOVE DUP IF NIP NIP ELSE DROP DROP S" Cannot delete property '" CANNOT 0 THEN JDROP JBOOL ;
 : JNOT    ( -- ) JTRUTH 0= JBOOL ;
 : JTHROW  ( -- ) JS> JS-THROW ;
 
@@ -692,7 +732,7 @@ VARIABLE 'JS-PAUSE                 \ PAUSE, if there are tasks
 : SAFE    ( -- )
   WANT-GC @ STRESS @ OR IF COLLECT THEN  STRESS @ ?DUP 0= IF 4000 THEN JCTX !
   STOP-IT @ IF 0 STOP-IT ! TOO-LONG THROW THEN  WATCH ;
-: TOO-DEEP ( -- ) S" Maximum call stack size exceeded" JS-RANGEERROR ;
+: TOO-DEEP ( -- ) S" Maximum call stack size exceeded" JS-RANGEERROR ;      \ also in NATIVE-CALL
 : MARK-V  ( a -- ) 1 MARK-VALUES ;
 VARIABLE 'MARK-CODE                \ what the compiler keeps
 VARIABLE 'MARK-HOSTS   VARIABLE 'FORGET-HOSTS
@@ -709,6 +749,11 @@ VARIABLE CONST0   VARIABLE CONST>   VARIABLE CONST-END       \ constants of the 
     IF 0 OVER 4 + ! 0 OVER 14 + ! 0 OVER 10 + ! 0 OVER 1C + ! THEN  IC# + REPEAT DROP ;
 ' MARK-ALL 'MARK-MORE !   ' FORGET-ALL 'FORGET-DEAD !   ' DROP 'MARK-CODE !   : NO-WAIT ;   ' NO-WAIT 'JS-PAUSE !
 : NEW-CONST ( v -- a ) CONST> @ DUP 8 + CONST-END @ U> IF S" too much code" JS-RANGEERROR THEN  8 CONST> +!  DUP >R V! R> ;
+: CONST-CELL? ( a -- f ) DUP 7 AND 0= SWAP CONST0 @ CONST> @ WITHIN AND ;      \ one of those? Modules keep their variables there
+VARIABLE NAME-CONSTS               \ 100 cells: constants with names in them, so that a name used 30000 times takes one
+: KEEP-NAME ( name -- name ) \ the code holds it, so it has to stay
+  DUP 3 RSHIFT FF AND 4 * NAME-CONSTS @ + >R  R@ @ DUP CONST-CELL? IF DUP @ 2PICK = SWAP 4 + @ %STR = AND IF R> DROP EXIT THEN ELSE DROP THEN
+  DUP S>V NEW-CONST R> ! ;
 
 : SET-SLOW ( -- ) \ in the order of js64.fth
   ['] SLOW+ 0 SLOW!  ['] SLOW- 1 SLOW!  ['] SLOW* 2 SLOW!  ['] SLOW/ 3 SLOW!  ['] SLOW% 4 SLOW!  ['] SLOW& 5 SLOW!

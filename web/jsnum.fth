@@ -41,7 +41,7 @@ VARIABLE B-I   VARIABLE B-C
     2DUP U< >R - DUP B-C @ U< R> OR 1 AND  SWAP B-C @ -  SWAP B-C !
     ROT TUCK B-I @ 4 * + ! SWAP  1 B-I +!
   NEXT DROP  BEGIN DUP @ DUP IF 4 * OVER + @ 0= THEN WHILE -1 OVER +! REPEAT DROP ;
-: B+      ( a b -- )
+: BIG+    ( a b -- )
   1 B-I !  0 B-C !  2DUP @ SWAP @ - 0 MAX FOR OVER 0 SWAP B-LONGER NEXT
   OVER @ FOR
     OVER B-I @ 4 * + @  OVER B-I @ B-CELL                 ( a b x y )
@@ -60,7 +60,7 @@ VARIABLE F-LO   VARIABLE F-HI   VARIABLE F-E                 \ f * 2^e
   BEGIN DUP 9 U< 0= WHILE OVER 3B9ACA00 0 B*+ 9 - REPEAT FOR DUP A 0 B*+ NEXT DROP ;
 VARIABLE EVEN   VARIABLE M+                                  \ M+ is twice M-?
 : R+M     ( -- n ) \ compares R + M+ with S
-  BIG-R BIG-T BCOPY  BIG-T BIG-M B+  M+ @ IF BIG-T BIG-M B+ THEN  BIG-T BIG-S B-CMP ;
+  BIG-R BIG-T BCOPY  BIG-T BIG-M BIG+  M+ @ IF BIG-T BIG-M BIG+ THEN  BIG-T BIG-S B-CMP ;
 : HIGH?   ( -- f ) R+M EVEN @ IF 0< 0= ELSE 0 > THEN ;
 : LOW?    ( -- f ) BIG-R BIG-M B-CMP EVEN @ IF 1 < ELSE 0< THEN ;
 : SET-RSM ( -- )

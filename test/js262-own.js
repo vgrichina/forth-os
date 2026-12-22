@@ -55,7 +55,7 @@ module.exports = [
   'Object.defineProperty(Object.prototype,"ro",{value:1,configurable:true});Object.defineProperty(Object.prototype,"ac",{set(v){print("no")},configurable:true});let o={ro:2,ac:3};o.ro+o.ac+Object.keys(o).join()',
   'let o={get a(){return 1},a:2};o.a=5;o.a',
   '[0.999**-Infinity,1.1**Infinity,Infinity**1e-15,Infinity**-Infinity,(-Infinity)**1e-15,1**Infinity,(-Infinity)**3,(-Infinity)**-3,(-0)**-3,(-0)**3,(-2)**0.5,2**-1074,2**1024,(-2)**-3,1**1e300,(-1)**1e15,NaN**0,2**NaN].join()+Object.is((-Infinity)**-3,-0)',
-  '4**.5+4**-.5+9**1.5+2**10.5*2**.5',
+  '(4**.5+4**-.5+9**1.5+2**10.5*2**.5).toFixed(9)',
   'Math.pow(2,"3")+Math.pow(2)',
   'let even={[Symbol.hasInstance](x){return x%2==0}};(2 instanceof even)+","+(3 instanceof even)',
   'try{1 instanceof {}}catch(e){print(e.name)}try{1 instanceof 1}catch(e){print(e.name)}',

@@ -66,7 +66,7 @@ VARIABLE SO-A   VARIABLE SO-N   VARIABLE SO-G   VARIABLE SO-X
   1 SO-G ! 1 BEGIN DUP SO-N @ U< WHILE DUP SIFT 1+ REPEAT DROP ;
 : +KEY    ( key -- ) KEY>V OK-TO @ APPEND ;
 : SEEN?   ( attr -- f ) OK-HOW @ 1 AND 0= SWAP %E AND OR 0<> ;
-: PRIVATE? ( key -- f ) DUP C@ %SYMBOL = IF DROP 0 ELSE DUP LEN IF 0 CHAR@ 1 = ELSE DROP 0 THEN THEN ;
+
 VARIABLE OK-SYMS                   \ was there a symbol?
 : WANTED? ( key -- f ) DUP PRIVATE? IF DROP 0 ELSE C@ %SYMBOL = IF 4 OK-SYMS ! 4 ELSE 2 THEN OK-HOW @ AND THEN ;
 : IN-TABLE-KEYS ( o -- ) \ indexes that are in the table, sorted
@@ -76,7 +76,7 @@ VARIABLE OK-SYMS                   \ was there a symbol?
   2DUP SORT-U  FOR DUP @ +KEY 4 + NEXT DROP ;
 : ELEM-KEYS ( o -- )
   DUP C@ %TYPED = IF 10 + @ 0 BEGIN 2DUP > WHILE DUP 2* 1+ +KEY 1+ REPEAT 2DROP EXIT THEN
-  DUP C@ %BOXED = IF DUP 14 + @ %STR = IF DUP 10 + @ LEN 0 BEGIN 2DUP > WHILE DUP 2* 1+ +KEY 1+ REPEAT 2DROP THEN THEN
+  DUP C@ %BOXED = IF DUP 14 + @ %STR = IF DUP 10 + @ LEN 0 BEGIN 2DUP > WHILE DUP 2* 1+ +KEY 1+ REPEAT 2DROP  0 SEEN? IF $LENGTH @ +KEY THEN THEN THEN
   DUP ELEMS 0 BEGIN 2DUP SWAP 4 + @ U< WHILE 2DUP 8 * + C + @ %HOLE = 0= IF DUP 2* 1+ +KEY THEN 1+ REPEAT 2DROP
   DUP SHAPE SFLAGS @ 4 AND IF IN-TABLE-KEYS ELSE DROP THEN ;
 : NAMED-KEYS ( o -- )
@@ -91,17 +91,19 @@ VARIABLE OK-SYMS                   \ was there a symbol?
   OK-HOW @ DUP 2 AND IF OVER ELEM-KEYS  DUP 3 AND OK-HOW ! OVER NAMED-KEYS ELSE 4 OK-SYMS ! THEN
   5 AND DUP 4 AND OK-SYMS @ AND IF OK-HOW ! NAMED-KEYS ELSE 2DROP THEN  OK-TO @ ;
 : CHAIN-HAS? ( key from to -- f ) \ does an object before the last one have it?
-  BEGIN 2DUP = 0= WHILE >R 2DUP OWN IF 2DROP 2DROP R> DROP -1 EXIT THEN  SHAPE PROTO @ R> REPEAT 2DROP DROP 0 ;
+  BEGIN 2DUP = 0= OVER AND WHILE >R 2DUP OWN IF 2DROP 2DROP R> DROP -1 EXIT THEN  SHAPE PROTO @ R> REPEAT 2DROP DROP 0 ;
 VARIABLE KN-O   VARIABLE KN-P   VARIABLE KN-K
 : MORE-KEYS ( -- ) \ those of the prototype KN-P that nobody before it has
   KN-P @ 3 OWN-KEYS KN-K !  0 BEGIN DUP KN-K @ LENGTH < WHILE
     DUP 8 * KN-K @ ELEMS + 8 + V@ OVER S>KEY KN-O @ KN-P @ CHAIN-HAS? IF 2DROP ELSE TOP @ APPEND THEN 1+ REPEAT DROP ;
+: PROXIED ( op -- f ) \ value -> value': by a function of jsproxy.fth, if it is a Proxy
+  TOP V@ OBJECT? IF TOP @ PROXY? ELSE 0 THEN IF PROXY-FN 2 PICKV 1 CALL JNIP -1 ELSE DROP 0 THEN ;
 : JKEYS   ( -- ) \ value -> array of the names that for-in goes through
-  TOP V@ NULLISH? IF 0 NEW-ARRAY O>V TOP V! EXIT THEN
+  TOP V@ NULLISH? IF 0 NEW-ARRAY O>V TOP V! EXIT THEN  C PROXIED IF EXIT THEN
   TOP V@ >OBJECT DUP KN-O !  DUP O>V TOP V!  DUP 3 OWN-KEYS O>V >JS
   BEGIN SHAPE PROTO @ DUP WHILE DUP KN-P ! MORE-KEYS REPEAT DROP  JNIP ;
 : JCOPYPROPS ( -- ) \ object source -> object with all that can be seen of the source, too
-  TOP V@ NULLISH? IF JDROP EXIT THEN  TOP V@ >OBJECT O>V TOP V!  TOP @ 7 OWN-KEYS O>V >JS  0 BEGIN DUP TOP @ LENGTH < WHILE
+  TOP V@ NULLISH? IF JDROP EXIT THEN  D PROXIED DROP  TOP V@ >OBJECT O>V TOP V!  TOP @ 7 OWN-KEYS O>V >JS  0 BEGIN DUP TOP @ LENGTH < WHILE
     DUP 8 * TOP @ ELEMS + 8 + V@ >JS  2 PICKV JOVER JAT   ( i ; object source keys key value )
     JS> TOP>KEY %WEC JSP@ 18 - @ DEFINE  1+ REPEAT DROP J2DROP ;
 : JOBJREST ( n -- ) \ object n keys -> a new object with all but these
@@ -155,7 +157,8 @@ VARIABLE CL-A   VARIABLE 'GUARD
     R> ARGC# ! R> FP! R> R> CLOSE-OPEN JSP!  -1
   ELSE THROW  R> R> R> R> 2DROP 2DROP THEN ;   ' GUARD 'GUARD !
 : SLOT    ( n -- a ) 8 * FP@ + ;
-: JTRY    ( slot xt -- n ) SWAP SLOT SWAP GUARD ;          \ the body of a try shares our frame, from slot on places are its own
+: JTRY    ( slot xt -- n ) \ the body of a try shares our frame, from slot on places are its own
+  SWAP SLOT SWAP GUARD DUP -1 = IF FP@ @ INFO DUP @ SWAP 4 + @ + 3 + SLOT JSP! THEN ;               \ nothing is in between there
 : JITER   ( slot -- ) SLOT IT-START ;
 : JNEXT   ( slot -- f ) SLOT IT-NEXT ;
 : JITEM   ( slot -- ) JNEXT 0= IF JUNDEF THEN ;
@@ -210,14 +213,18 @@ VARIABLE CL-A   VARIABLE 'GUARD
 : JHOME@  ( -- ) FP@ @ 20 + V@ >JS ;                    \ of the function that runs
 : JCHECKOBJ ( -- ) JNULLISH? IF S" Cannot destructure '" A>S TOP V@ SAY-WHAT CONCAT S" ' as it is undefined or null" S+ THROW-TYPEERROR THEN ;
 : JPICK   ( n -- ) PICKV ;
-ROOT POW-FUNC                      \ in jspre.fth
+ROOT POW-FUNC   VARIABLE 'MATHS    \ in jsmath.fth
 : POWER   ( x n -- z ) \ x a double, n whole and not negative
   0 3FF00000 ROT BEGIN DUP WHILE                          ( x z n )
     DUP 1 AND IF >R 2OVER F* R> THEN  1 RSHIFT DUP IF >R 2SWAP 2DUP F* 2SWAP R> THEN REPEAT DROP 2NIP ;
-: JPOW    ( -- )
-  NUMBERS  TOP V@ %INT = IF DUP 0< 0= IF 2ND V@ V>F ROT POWER F>V 2ND V! JDROP EXIT THEN THEN DROP
+: JPOW    ( -- ) \ exact by multiplying, or else as fdlibm does it
+  NUMBERS  TOP V@ %INT = IF DUP 0< 0= IF
+      2ND V@ V>F 2DUP 2DUP FLOOR F= ROT ROT 3PICK POWER                     ( n whole? z )
+      ROT IF 2DUP FABS 0 43400000 F< ELSE 0 THEN 3PICK 3 < OR IF F>V 2ND V! JDROP DROP EXIT THEN 2DROP THEN THEN DROP
+  POW-FUNC @ 0= IF 'MATHS @ EXECUTE THEN
   JS> JS> POW-FUNC @ O>V >JS JUNDEF >JS >JS 2 CALL ;
-: JREGEXP ( -- ) S" RegExp is not supported yet" JS-SYNTAXERROR ;
+VARIABLE 'REGEXP                   \ in jsregexp.fth
+: JREGEXP ( -- ) 'REGEXP @ EXECUTE ;
 : JRESULT ( -- ) \ value this -> what the constructor of a derived class returns
   2ND V@ OBJECT? IF JDROP EXIT THEN  2ND 4 + @ %UNDEF = 0= IF S" Derived constructors may only return object or undefined" JS-TYPEERROR THEN
   TOP 4 + @ %HOLE = IF S" Must call super constructor before accessing 'this' or returning" JS-REFERENCEERROR THEN  JNIP ;

@@ -70,8 +70,8 @@ TICKS A MS TICKS SWAP - 64 * HZ-IS !
 : F>U     ( d -- u ) F>L DROP ;
 : F>INT   ( d -- n -1 | 0 ) \ if it is a 32-bit integer, and not -0
   2DUP F>L DROP >R  R@ N>F  ROT = >R = R> AND  R> SWAP DUP 0= IF NIP THEN ;
-: F>N     ( d -- n ) \ cut off, and at most what fits
-  F>L OVER 0< OVER = IF DROP ELSE NIP 0< IF 80000000 ELSE 7FFFFFFF THEN THEN ;
+: F>N     ( d -- n ) \ cut off, and at most what fits. Too large for F>L (Infinity) gives 80000000 there, so the
+  DUP >R F>L OVER 0< OVER = IF DROP R> DROP ELSE 2DROP R> 0< IF 80000000 ELSE 7FFFFFFF THEN THEN ;   \ sign is the double's
 \ ( from to n -- ) n bytes, upwards: pop edx; pop eax; push esi; push ecx; mov ecx,ebx; lea esi,[edi+eax]; push edi;
 \   lea edi,[edi+edx]; cld; rep movsb; pop edi; pop ecx; pop esi; pop ebx
 CODE BYTES 5A58565189D98D34 07578D3C17FCF3A4 5F595E5B ;
