@@ -219,7 +219,10 @@ calls of dom.fth would become a port to review, and 10000 calls a frame would co
 up (WEB-AT 1800000, letters 3000000), 1.5 s on the emulator's board; a copy for each page, 0.14 ms. Fonts go into the mould, the page's text into the copy.
 Three words of the box answer in 40 bytes at 3200000, which we copy out before we look at them: FONT-IN, PAGE-IN (width and height, clamped by us) and
 TILE-IN, which paints a rectangle whose size we chose to 3201000, at most 1 MB; we copy it row by row to where we want it. All 15 pages of test/layout:
-same size and not one pixel different from PAINT-TO outside. Not yet: `dom`, INPUT, LOG, RANDOM, `tiles.fth` asking the box, the phone.
+same size and not one pixel different from PAINT-TO outside. SCRIPT> runs a script in the page; what it prints is LOG, the way of SAYS
+(control characters out, its name before each line, PAGE-SAYS bytes at most). Each copy gets a seed of its own for Math.random (RANDOM), from
+the hardware if crypto.fth has it. A copy may take 15 s for one thing, then it dies. A box that lies about its size, paints nothing, or hangs
+is in the test. Not yet: `dom` and INPUT, `tiles.fth` asking the box, the phone.
 
 After 4 the switch `SCRIPTS` may be 2 for pages in a box, and only for these. WebGL (I5b) comes after that, then cookies (I5c). Pages without scripts may stay as they are
 at first, but the reason to move them is the same: their HTML, CSS and pictures are read by code with all rights today.

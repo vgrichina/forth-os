@@ -32,6 +32,13 @@ const DEFS = add(`HEX
 `);
 say(`${hex(DEFS)} FILE# EVALUATE`, '');
 PAGES.forEach((p, i) => say(`${hex(p)} ONE`, /^shown -1 \d+ tiles -1 \d+ same height -1 same width -1 ink \d+ differ 0$/, names[i]));
+const R = add('console.log(Math.random() + 1); 1 + 1');
+say(`VARIABLE P1  VARIABLE P2  PAGE-BOX P1 !  PAGE-BOX P2 !  ${hex(R)} FILE# P1 @ SCRIPT> . ${hex(R)} FILE# P2 @ SCRIPT> .  P1 @ KILL-INSIDE  P2 @ KILL-INSIDE`, /^1\.\d+\s+2\s*-1\s+1\.\d+\s+2\s*-1$/, 'a script in each of two pages: what it prints comes out, Math.random differs', s => { const r = s.match(/1\.\d+/g); return r && r[0] !== r[1]; });
+say('PAGE-BOX P1 !  S" : PAGE-IN -5 3200010 ! 7FFFFFFF 3200014 ! ANSWERED ;  : TILE-IN -1 3200000 ! 0 320003C ! ;" P1 @ GIVE', '');
+say(`${hex(PAGES[0])} FILE# 1 168 P1 @ SHOW-PAGE . PAGE-SIZE . .  0 0 10 10 THEIRS 40 P1 @ TILE> .`, '-1 100000 0 0', 'a box that lies: its size is cut to what may be, a tile it does not paint is not taken');
+say('0 0 0 10 THEIRS 40 P1 @ TILE> . 0 0 4001 1 THEIRS 40 P1 @ TILE> . 0 0 400 400 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 0 0 1', 'sizes of tiles that are not asked for: 0 wide, too wide, more than a tile has');
+say('S" : TILE-IN BEGIN AGAIN ;" P1 @ GIVE  3E8 P1 @ LIMIT-INSIDE  0 0 10 10 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 3', 'a box that does not answer dies, and the prompt is ours');
+say('P1 @ KILL-INSIDE', '');
 say('THE-PAGE-MOULD @ KILL-INSIDE .INSIDE', /^1  mould/, 'all boxes are gone but the mould of all');
 
 let failed = 0, good = 0;
@@ -45,7 +52,7 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
   process.on('exit', () => q.kill('SIGKILL')); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
   let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
   while (!got.includes('\n')) await sleep(5); await sleep(300);
-  for (const [l, want, what] of [['HEX 50000000 PHYS CONSTANT AT..', ''], ...lines]) {
+  for (const [l, want, what, also] of [['HEX 50000000 PHYS CONSTANT AT..', ''], ...lines]) {
     for (const part of l.split('\n')) {
       got = ''; q.stdin.write(part + '\r'); const max = process.env.TCG ? 300000 : 60000, t = Date.now();
       while (!/ ok\r\n$/.test(got) && Date.now() - t < max) { await sleep(2); if (/\?( line \S+ )?\r\n$|fault.*\r\n$/.test(got)) { await sleep(200); if (!/ ok\r\n$/.test(got)) break; } }
@@ -53,7 +60,7 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
     }
     const s = got.replace(l.split('\n').pop(), '').replace(/\r/g, '').replace(/ ok\n$/, '').trim();
     if (want === undefined) { console.log('    ', what + ':', s); continue; }
-    const ok = typeof want === 'string' ? s === want : want.test(s);
+    const ok = (typeof want === 'string' ? s === want : want.test(s)) && (!also || also(s));
     if (!ok || what) { console.log(ok ? 'ok  ' : 'FAIL', what || l.slice(0, 100), ok ? s.replace(/^-1 /, '').replace(/^shown -1 /, '') : '-> ' + JSON.stringify(s.slice(-400))); failed += !ok; good += ok; }
     if (!ok && !what) process.exit(1);
   }
