@@ -51,5 +51,5 @@ const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#
       else say(!a.equals(c) && /error 0$/.test(t) && m !== '16,24,40', 'cube: it turns, by WebGL', t, m); console.log('     ' + (await line('.CONSOLE')).replace(/\s+/g, ' ')); }
     // the network
     await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,251,232' && await word('AWAKE @ U.') === '0', 'scripts: a page of the network runs none', px(b, 1000, 1000));
-    await line('2 SCRIPTS !'); await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,0,0', 'scripts: with 2 SCRIPTS ! it would', px(b, 1000, 1000)); await line('1 SCRIPTS !');
+    await line('3 SCRIPTS !'); await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,0,0', 'scripts: with 3 SCRIPTS ! it would, here', px(b, 1000, 1000)); await line('1 SCRIPTS !');
   }).catch(e => say(false, 'phone', e.stack)); process.exit(failed()); })();

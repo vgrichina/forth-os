@@ -67,6 +67,7 @@ INCLUDE /web/js.fth
 INCLUDE /web/jsmods.fth
 INCLUDE /web/domjs.fth
 INCLUDE /web/dom.fth
+INCLUDE /web/domout.fth
 INCLUDE /web/domcanvas.fth
 INCLUDE /web/domgl.fth
 HEX 8000000 JS-AT !  2000000 JS-ROOM !        \ memory for scripts, 32 MB where Quake has its data

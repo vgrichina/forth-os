@@ -1,11 +1,13 @@
 \ dom.fth: scripts in a page: its document, events, timers and requests, for JavaScript. See ../BROWSER.md, "Scripts".
-\ After view.fth, change.fth, the engine (js.fth and its files) and domjs.fth, which is the larger part, in JavaScript.
-\   SCRIPTS                 0: no script runs, 1: only those of pages on our own disk (so it begins), 2: all.   2 SCRIPTS !
+\ After change.fth, the engine (js.fth and its files) and domjs.fth, which is the larger part, in JavaScript; then domout.fth.
+\ This half knows the page and the engine only: it may lie behind the wall of forth/inside.fth (ISOLATION.md). domout.fth has
+\ the rest, which knows the glass, fingers and keys, the address and the network.
+\   SCRIPTS                 0: no script runs, 1: only those of pages on our own disk (so it begins), 2: those of the
+\                           network too, but only in a box (boxview.fth; without it none), 3: all here, for tests.   2 SCRIPTS !
 \   .CONSOLE                what the scripts have said, and their errors
-\   S" document.title" JS-ASK    runs that in the page at hand and shows what comes out
 \ A script never sees an address. A node is a host object with a handle of change.fth, and all words here look at what they get.
 \ The engine runs in the main program, not in a task (it needs a deep return stack); the viewer has its turn in each PAUSE, see
-\ SCRIPTS-TURN. What a finger, a key, the clock and the network want waits in the loop until no script runs: DOM-TURN.
+\ SCRIPTS-TURN in domout.fth. What a finger, a key, the clock and the network want waits in the loop until no script runs: DOM-TURN there.
 \ To the world outside go only a request (ASK-NET), another page (GO-THERE) and the console: each in one place.
 HEX  NATIVE-OFF
 VARIABLE SCRIPTS   1 SCRIPTS !
@@ -132,18 +134,6 @@ VARIABLE NAMES                         \ a class with one object, which has the 
 : >64      ( n -- ) N>F 0 3F900000 F* F>V >JS ;
 : X-BOX    0 N-ARG TO-DATE D-BOX 0= IF 2DROP 2DROP NULL EXIT THEN  >R >R SWAP >64 >64 R> >64 R> >64 4 JARRAY JS> ;   1 M: box
 : X-SEEN   0 N-ARG 1 T-ARG TO-DATE D-SEEN ?TEXT ;   2 M: seen
-: X-AT     0 I-ARG ZOOM @ * VIEW-X @ +  1 I-ARG ZOOM @ * VIEW-Y @ +  TO-DATE D-AT NODE>V ;   2 M: at
-: SMALLER  ( n -- v ) N>F ZOOM @ N>F F/ F>V ;               \ pixels of the glass as those of CSS
-: WINDOW-H ( -- n ) GLASS-H BUTTONS-H - USUAL / ;           \ a keyboard or a notice does not make it smaller
-CREATE VIEWS 1C ALLOT
-: VIEW:    ( xt i -- ) 4 * VIEWS + ! ;
-: V0 GLASS-W USUAL / INT>V ;   ' V0 0 VIEW:   : V1 WINDOW-H INT>V ;   ' V1 1 VIEW:   : V2 USUAL INT>V ;   ' V2 2 VIEW:
-: V3 VIEW-Y @ SMALLER ;   ' V3 3 VIEW:   : V4 TO-DATE PAGE-W SMALLER ;   ' V4 4 VIEW:   : V5 TO-DATE PAGE-H SMALLER ;   ' V5 5 VIEW:
-: V6 QUIRKS @ 1 = BOOL>V ;   ' V6 6 VIEW:
-: X-VIEW   0 I-ARG 6 UMIN 4 * VIEWS + @ EXECUTE ;   1 M: view
-: LOOK-DOWN-TO ( y -- ) VIEW-Y ! 0 SPEED ! KEEP-IN ;
-: X-SCROLL TO-DATE 0 ARG>JS POPNUM V>F ZOOM @ N>F F* F>V V>INT LOOK-DOWN-TO UNDEF ;   1 M: scroll
-: X-AIM    0 T-ARG D-BY-ID ?DUP IF TO-DATE D-BOX IF 2DROP NIP ZOOM @ * 40 / LOOK-DOWN-TO ELSE 2DROP 2DROP THEN THEN UNDEF ;   1 M: aim
 
 \ --- what waits for the loop ---
 VARIABLE WAKE-AT   -1 WAKE-AT !    \ ms, -1: no timer
@@ -172,16 +162,7 @@ VARIABLE GUESS
 \ --- fields: what is typed into them, and the keyboard on the glass. TYPING is 2 then ---
 VARIABLE FIELD-NODE   0 FIELD-NODE !
 S" D-VALUE!" MAYBE CONSTANT 'VALUE!   S" D-CHECK!" MAYBE CONSTANT 'CHECK!   S" D-FOCUS!" MAYBE CONSTANT 'FOCUS!
-: SHOW-FIELD ( a u -- ) \ in the line above the keys; the end if it is long
-  DUP FF > IF DUP FF - ROT + SWAP DROP FF THEN  DUP TYPED-N ! TYPED-ADDRESS SWAP MOVE CHANGED-BAR ;
-: X-SHOW   \ (node, text): the text that a field shows
-  1 T-ARG 0 N-ARG 'VALUE! ?DUP IF EXECUTE ELSE DROP 2DROP THEN TOUCHED
-  0 N-ARG FIELD-NODE @ = IF 1 T-ARG SHOW-FIELD THEN UNDEF ;   2 M: show
 : X-CHECK  'CHECK! IF 1 F-ARG 0 N-ARG 'CHECK! EXECUTE THEN TOUCHED UNDEF ;   2 M: check
-: KEYS-OFF ( -- ) 0 FIELD-NODE !  TYPING @ 2 = IF 0 TYPING ! CHANGED-BAR KEEP-IN THEN ;
-: X-FOCUS  \ (node or null, does it take text?, its text)
-  0 N0-ARG 'FOCUS! ?DUP IF OVER SWAP EXECUTE THEN
-  1 F-ARG IF FIELD-NODE !  2 T-ARG SHOW-FIELD  2 TYPING ! CHANGED-BAR KEEP-IN ELSE DROP KEYS-OFF THEN UNDEF ;   3 M: focus
 
 \ --- text and bytes: a text with one character for each byte ---
 : BYTES>TEXT ( s a -- u ) \ the bytes themselves
@@ -209,51 +190,12 @@ CREATE REQ-KEPT URL-ROOM ALLOT
   3 T-ARG NET-AT REQ-HEADS KEPT-TEXT REQ-HEAD# !  NET-AT REQ-HEADS + REQ-BODY !
   4 ARG V>S DUP LEN 100000 > IF S" too long a body" JS-RANGEERROR THEN REQ-BODY @ BYTES>TEXT REQ-BODY# !
   5 I-ARG REQ-HOW !  1 REQ ! UNDEF ;   6 M: send
-: X-ABORT  REQ @ 2 = IF NO-LOADER THEN 0 REQ ! UNDEF ;   0 M: abort                     \ what comes nevertheless is for nobody
-: ORIGIN-OF   ( url u -- a u ) \ http://host:port
-  2DUP + >R  OVER SWAP BEGIN DUP IF OVER C@ 2F = 0= ELSE 0 THEN WHILE STEP REPEAT  2 MIN + ( url a )
-  BEGIN DUP R@ U< IF DUP C@ DUP 2F = OVER 3F = OR SWAP 23 = OR 0= ELSE 0 THEN WHILE 1+ REPEAT R> DROP OVER - ;
-: SAME-TEXT? ( a u a u -- f ) ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;
-: OUR-ORIGIN? ( url u -- f ) ORIGIN-OF PAGE-ADDRESS ORIGIN-OF SAME-TEXT? ;
-: OWN-DISK? ( url u -- f ) \ whatever scheme and port, as for WHAT-IS-AT
-  ORIGIN-OF 2DUP WEB? DUP 0= IF 2DROP DROP 0 EXIT THEN  >R R@ - SWAP R> + SWAP  OVER + OVER SWAP S" :" TO-ANY OVER -   ( host u )
-  2DUP S" disk" SAME-TEXT? ROT ROT S" here" SAME-TEXT? OR ;
-: SECURE-URL? ( url u -- f ) 6 MIN S" https:" SAME-TEXT? ;
-: KEPT-URL ( a u to -- u ) >R URL-ROOM MIN R> SWAP DUP >R MOVE R> ;
-: MAY-ASK? ( -- f ) \ no page of the network gets at our disk, and none that came over https asks over http
-  REQ-URL REQ-URL# @ URL-PARSE DUP 0= IF NIP EXIT THEN  REQ-URL KEPT-URL REQ-URL# !                    \ as all here write it
-  REQ-URL REQ-URL# @ WEB? 0= IF 0 EXIT THEN
-  REQ-URL REQ-URL# @ OWN-DISK? PAGE-ADDRESS OWN-DISK? 0= AND 0=  PAGE-ADDRESS SECURE-URL? REQ-URL REQ-URL# @ SECURE-URL? 0= AND 0= AND ;
-: MAY-SEE? ( -- f ) \ what is from elsewhere may run and be shown, but not be read. domnet.fth knows an exception
-  REQ-HOW @ 1 = 0= IF -1 ELSE REQ-END REQ-END# @ OUR-ORIGIN? THEN ;
-VARIABLE 'ASK-WEB   0 'ASK-WEB !   \ ( url u -- a u ) of domnet.fth: a request with a method, lines and a body; without it only a plain GET goes out
-: BESIDE-IT ( xt -- ) \ what asks changes the address that is typed or loading, and what went wrong with it: both are put back
-  NOTE @ >R NOTE# @ >R NEW-ADDRESS# @ >R PLAIN @ >R  NEW-ADDRESS REQ-KEPT URL-ROOM MOVE  REQ-TEXT-AT TEXT-TO !  0 NOTE# !
-  CATCH  REQ-KEPT NEW-ADDRESS URL-ROOM MOVE  0 TEXT-TO !  R> PLAIN ! R> NEW-ADDRESS# ! R> NOTE# ! R> NOTE !  DUP STOPPED = IF THROW THEN DROP ;
-: ASK-NET  ( -- ) \ all that a page may ask of the world outside. The answer: REQ-CODE, 0 if it may not know, REQ-TEXT, REQ-END
-  REQ-URL REQ-URL# @ 2DUP OWN-DISK? 0= 'ASK-WEB @ AND IF 'ASK-WEB @ EXECUTE ELSE
-    REQ-METHOD REQ-METHOD# @ S" GET" BYTES= 0= IF 2DROP EXIT THEN
-    2DUP ADDRESS! WHAT-IS-AT  NEW-ADDRESS NEW-ADDRESS# @ REQ-END KEPT-URL REQ-END# !  MAY-SEE? IF C8 ELSE DROP 0 0 THEN REQ-CODE ! THEN  REQ-TEXT# ! REQ-TEXT ! ;
-: ITS-SIZE? ( -- ) \ of a picture; no more of it is told
-  REQ-TEXT @ REQ-TEXT# @ + 3 + -4 AND SPARE !  NET-AT NET-ROOM + SPARE-END !
-  REQ-TEXT @ REQ-TEXT# @ ['] PICTURE-OPEN CATCH IF 2DROP 0 0 THEN  REQ-H ! REQ-W !  0 REQ-TEXT# !  REQ-W @ 0= IF 0 REQ-CODE ! THEN ;
-: ANSWER-IN ( -- ) \ the task
-  0 REQ-CODE !  0 REQ-TEXT# !  0 REQ-HEADS# !  0 REQ-W !  0 REQ-H !
-  MAY-ASK? IF ['] ASK-NET BESIDE-IT  REQ-CODE @ REQ-HOW @ 3 = AND IF ITS-SIZE? THEN THEN ;
-: REQ-TASK ( -- ) TASK# @ LOADER# !  ANSWER-IN ;
-: REQ-DONE ( -- ) REQ @ 2 = IF 3 REQ ! THEN ;
-: ?REQUEST ( -- ) \ before the pictures, which use the same task
-  REQ @ 2 = LOADER# @ 0= AND IF 1 REQ ! THEN                              \ somebody else stopped it: once more
-  REQ @ 1 = LOADER# @ 0= AND IF 2 REQ !  ['] REQ-DONE 'LOADED !
-    ['] REQ-TASK S" request" RUN-TASK 0= IF ANSWER-IN REQ-DONE THEN THEN ;
 
 \ --- into the engine, and out of it ---
 VARIABLE BUSY      0 BUSY !        \ a script runs
 VARIABLE OLD-PAUSE                    \ PAUSE of the others
-: SCRIPTS-TURN ( -- ) \ in each PAUSE of a script the viewer has its turn, as while a page is opened. It says stop if somebody wants to go away
-  OLD-PAUSE @ ?DUP IF EXECUTE THEN  IN-TURN @ IF EXIT THEN
-  DUE? IF 1 IN-TURN !  ['] VIEW-TURN CATCH  0 IN-TURN !  THROW THEN
-  WISH @ DUP 0= 0= SWAP 'RESIZE @ = 0= AND LEAVING @ OR IF JS-STOP THEN ;
+: PAUSED   ( -- ) OLD-PAUSE @ ?DUP IF EXECUTE THEN ;
+VARIABLE 'SCRIPTS-TURN   ' PAUSED 'SCRIPTS-TURN !   \ ( -- ) PAUSE while a script runs; domout.fth: the viewer's turn
 \ While the engine makes a word, the dictionary is its room for code. If it pauses then, the others (the viewer, the prompt)
 \ get the dictionary as it was, and the engine gets its own back after
 VARIABLE O-DP   VARIABLE O-LATEST   VARIABLE O-LO   VARIABLE O-SPAN
@@ -264,7 +206,7 @@ VARIABLE O-DP   VARIABLE O-LATEST   VARIABLE O-LO   VARIABLE O-SPAN
   DP @ LATEST @ DP-LO @ DP-SPAN @  O-DP @ DP !  O-LATEST @ LATEST !  O-LO @ DP-LO !  O-SPAN @ DP-SPAN !
   PAUSE  OUTSIDE  DP-SPAN ! DP-LO ! LATEST ! DP !  NATIVE-ON ;
 : WITH-SCRIPT ( .. xt -- .. )
-  OUTSIDE  SPENT @ JS-LIMIT  'PAUSE @ OLD-PAUSE !  ['] SCRIPTS-TURN 'PAUSE !  -1 BUSY !  CATCH  0 BUSY !  OLD-PAUSE @ 'PAUSE !  THROW ;
+  OUTSIDE  SPENT @ JS-LIMIT  'PAUSE @ OLD-PAUSE !  'SCRIPTS-TURN @ 'PAUSE !  -1 BUSY !  CATCH  0 BUSY !  OLD-PAUSE @ 'PAUSE !  THROW ;
 : COMPLAINED ( -- ) \ what was thrown is on the JS stack
   JS> ERROR>S S" Uncaught " A>S SWAP CONCAT S>TEXT TO-LOG ;
 : PAGE[    ( what -- ) PAGE-FN @ KEPT >JS JUNDEF INT>V >JS ;               \ then its arguments, then
@@ -288,25 +230,16 @@ VARIABLE O-DP   VARIABLE O-LATEST   VARIABLE O-LO   VARIABLE O-SPAN
 : SINCE?    ( ticks ms -- f ) HZ 3E8 / * SWAP TICKS SWAP - U> 0= ;
 VARIABLE KEEPS     VARIABLE KEEPS-SINCE                     \ 0: we do not know, 1: the page may move, 2: the script keeps the finger
 : LISTENS? ( -- f ) AWAKE @ OPENING? @ 0= AND ;         \ not while another page comes: then only the viewer
-: CSS-XY   ( -- x y ) 0 XY ZOOM @ /  1 XY ZOOM @ / ;
-: FINGER   ( kind -- ) \ 1 comes, 2 moves, 3 goes, 4 the page moves instead
-  LISTENS? 0= IF DROP EXIT THEN  DUP 1 = IF 1 XY SEEN-H < 0= IF KEEPS ! EXIT THEN  RAPT @ 0= 1 AND KEEPS !  0 KEEPS-SINCE ! THEN
-  DUP 2 > IF FX @ ZOOM @ / FY @ ZOOM @ / ELSE CSS-XY THEN ROT +WAIT ;
-: KEPT?    ( -- -1 | 0 | 1 ) \ a finger that moves: wait a little, no, or yes
-  LISTENS? 0= IF 0 EXIT THEN  KEEPS @ 1- DUP 0< IF
-    KEEPS-SINCE @ 0= IF TICKS 1 OR KEEPS-SINCE ! THEN  KEEPS-SINCE @ C8 SINCE? IF DROP 1 KEEPS ! 0 THEN THEN ;
-: TAPPED   ( x y -- f ) LISTENS? DUP IF DROP ZOOM @ / SWAP ZOOM @ / SWAP 5 +WAIT -1 ELSE NIP NIP THEN ;
-: KEYED    ( c -- f ) LISTENS? DUP IF DROP 0 6 +WAIT -1 ELSE NIP THEN ;
-' FINGER 'FINGER !   ' KEPT? 'KEPT !   ' TAPPED 'TAPPED !   ' KEYED 'KEYED !
 : KEY-NAME ( c -- a u | 0 ) \ those that are no letter
   DUP D = OVER A = OR IF DROP S" Enter" EXIT THEN  DUP 8 = OVER 7F = OR IF DROP S" Backspace" EXIT THEN  DUP 1B = IF DROP S" Escape" EXIT THEN
   DUP 9 = IF DROP S" Tab" EXIT THEN  DUP C8 = IF DROP S" ArrowUp" EXIT THEN  DUP D0 = IF DROP S" ArrowDown" EXIT THEN
   DUP CB = IF DROP S" ArrowLeft" EXIT THEN  DUP CD = IF DROP S" ArrowRight" EXIT THEN  DUP C9 = IF DROP S" PageUp" EXIT THEN
   DUP D1 = IF DROP S" PageDown" EXIT THEN  DUP C7 = IF DROP S" Home" EXIT THEN  DUP CF = IF DROP S" End" EXIT THEN  DROP 0 ;
 CREATE ONE-KEY 0 ,
+VARIABLE 'KEY-LEFT   ' DROP 'KEY-LEFT !                  \ ( c -- ) a key no script took; domout.fth: what the viewer does with it
 : SAY-KEY  ( c -- ) \ what a script leaves alone does what it always does
   DUP 7F > OVER 20 < OR OVER 7F = OR IF DUP KEY-NAME DUP 0= IF 2DROP EXIT THEN ELSE DUP ONE-KEY C! ONE-KEY 1 THEN
-  6 PAGE[ TEXT>V >JS 2 ]PAGE IF DROP EXIT THEN  TYPING @ IF DROP ELSE KEY-DOES THEN ;
+  6 PAGE[ TEXT>V >JS 2 ]PAGE IF DROP EXIT THEN  'KEY-LEFT @ EXECUTE ;
 VARIABLE NO-TAP    0 NO-TAP !      \ a script wanted no more of the finger that has just gone
 : SAY-ONE  ( -- )
   WAIT-1 DUP 6 = IF 2DROP SAY-KEY EXIT THEN
@@ -317,12 +250,10 @@ VARIABLE NO-TAP    0 NO-TAP !      \ a script wanted no more of the finger that 
   KEEPS @ IF 2DROP EXIT THEN  SWAP IF DROP 2 KEEPS ! ELSE 2 = IF 1 KEEPS ! THEN THEN ;
 
 \ --- a page begins, and is over ---
-VARIABLE SEEN-DOC  0 SEEN-DOC !    \ DOC# of the page that we have looked at
 : A-LETTER?  ( c -- f ) 20 OR 61 7B WITHIN ;
 : ON-THERE? ( a u -- f ) \ is there anything like onclick=
   FOR COUNT 6F = IF DUP C@ 6E = OVER 2 - C@ 21 < AND IF DUP BEGIN 1+ DUP C@ A-LETTER? 0= UNTIL  C@ 3D = IF R> 2DROP -1 EXIT THEN THEN THEN NEXT DROP 0 ;
 : HAS-SCRIPTS? ( -- f ) T script FIRST-OF IF -1 ELSE 3 PAGE'S @ 4 PAGE'S @ ON-THERE? THEN ;
-: MAY-RUN? ( -- f ) JS-ROOM @ 0= IF 0 EXIT THEN  SCRIPTS @ DUP 1 = IF DROP PAGE-ADDRESS OWN-DISK? ELSE 2 = THEN ;
 VARIABLE EPOCH                     \ one more with each collection
 : LIVES    ( node -- ) DUP D-OWN DUP IF @ FF AND DUP IF 1- CLASS-AT HOST-LIVE ELSE 2DROP THEN ELSE 2DROP THEN ;
 : EACH-IN  ( root xt -- ) SWAP DUP BEGIN DUP >R 2PICK EXECUTE R> OVER NEXT-IN DUP 0= UNTIL 2DROP DROP ;
@@ -348,36 +279,9 @@ VARIABLE 'DRAWN     ' NO-DRAWER 'DRAWN !                       \ ( -- ) after th
 : RESET-ALL ( -- )
   -1 WAKE-AT !  0 FRAME? !  0 LOOKS? !  0 LOOK-DUE !  0 STEP? !  0 RAPT !  -1 GO-HOW !  0 REQ !  0 #WAITS !  0 KEEPS !
   TICKS CLOCK-LAST !  0 0 CLOCK-MS V!  1 EDITS# +! ;
-: SLEEPS   ( -- ) \ all that the scripts had is over
-  AWAKE @ 0= IF EXIT THEN  0 AWAKE !  REQ @ 2 = LOADER# @ AND IF NO-LOADER THEN  RESET-ALL KEYS-OFF  JS-CLOSE D-OFF ;
-: WAKES    ( -- )
-  OUTSIDE  RESET-ALL  0 LOG# !  D-ON 0= IF S" no room for its scripts" TO-LOG EXIT THEN
-  JS-AT @ JS-ROOM @ NET-ROOM - JS-OPEN  ['] BREATH 'JS-PAUSE !  -1 AWAKE !
-  SET-PAGE IF 0 TELL ELSE SLEEPS THEN ;
-: ?NEW-PAGE ( -- ) DOC# @ SEEN-DOC @ = IF EXIT THEN  DOC# @ SEEN-DOC !  SLEEPS  MAY-RUN? IF HAS-SCRIPTS? IF WAKES THEN THEN ;
 
 \ --- once in each round of the viewer's loop, alone ---
-VARIABLE FRAME-AT   VARIABLE SCROLLED-TO   VARIABLE LOOKED-AT-Y
 : ANSWERED ( -- )
   0 REQ !  7 PAGE[ REQ-CODE @ ARG,  NET-AT REQ-HEADS# @ TEXT>V >JS  REQ-END REQ-END# @ TEXT>V >JS  REQ-TEXT @ REQ-TEXT# @ A>S S>V >JS
   REQ-W @ ARG, REQ-H @ ARG,  7 ]PAGE DROP ;
-: GO-THERE ( -- ) \ no page of the network leads to our disk by itself
-  GO-HOW @ -1 GO-HOW !  DUP 3 = IF DROP STEP-BACK EXIT THEN  DROP  NO-LOADER
-  GO-URL GO-URL# @ URL-PARSE DUP 0= IF 2DROP EXIT THEN
-  2DUP OWN-DISK? PAGE-ADDRESS OWN-DISK? 0= AND IF 2DROP EXIT THEN  ['] OPEN-URL OPEN-WITH ;
-: DOM-TURN ( -- )
-  ?NEW-PAGE  AWAKE @ 0= IF EXIT THEN
-  #WAITS @ IF SAY-ONE THEN
-  REQ @ 3 = IF ANSWERED THEN  ?REQUEST
-  STEP? @ IF 0 STEP? ! 1 TELL THEN
-  WAKE-AT @ -1 = 0= IF MS-HERE WAKE-AT @ < 0= IF -1 WAKE-AT ! 2 TELL THEN THEN
-  VIEW-Y @ SCROLLED-TO SAME! 0= IF 9 TELL THEN
-  FRAME? @ FRAME-AT @ 10 SINCE? AND IF TICKS FRAME-AT !  3 TELL THEN
-  LOOKS? @ IF EDITS# @ LOOKED-AT-Y SAME! 0= LOOK-DUE @ OR IF 0 LOOK-DUE !  8 TELL THEN THEN
-  'DRAWN @ EXECUTE  GO-HOW @ 0< 0= IF GO-THERE THEN ;
-' DOM-TURN 'DOM-TURN !   ' SLEEPS 'DOM-END !
-: LEAVES   ( -- ) AWAKE @ BUSY @ IN-TURN @ OR 0= AND IF A TELL THEN ;   ' LEAVES 'LEAVES !
-: STEPS-BACK ( -- f ) AWAKE @ BUSY @ IN-TURN @ OR 0= AND IF D PAGE[ 1 ]PAGE ELSE 0 THEN ;   ' STEPS-BACK 'BACK !
-: JS-ASK   ( a u -- ) \ at the prompt
-  AWAKE @ 0= IF 2DROP ." no scripts here" CR EXIT THEN  JS-RUN 0= IF ." threw " THEN JS> JS-SAY CR ;
 DECIMAL
