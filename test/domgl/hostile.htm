@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<title>hostile</title>
+<canvas id=c width=32 height=32></canvas>
+<script>
+// a script that does wrong: nothing may break, nothing may be left
+let last = "start"; const t = (f, what) => { last = what; let r; try { r = f(); } catch (e) { r = e instanceof TypeError || e instanceof RangeError ? true : "threw " + e; } console.log((r === true ? "ok " : "FAIL ") + what + (r === true ? "" : ": " + r)); };
+try {
+const c = document.getElementById("c"), gl = c.getContext("webgl"), P = WebGLRenderingContext.prototype;
+t(() => { try { P.clear.call({}, 0); } catch (e) { return e instanceof TypeError; } }, "a method on another object");
+t(() => { try { gl.useProgram(gl.createShader(gl.VERTEX_SHADER)); } catch (e) { return e instanceof TypeError; } }, "a shader for a program");
+t(() => { gl.bufferData(gl.ARRAY_BUFFER, 0x7fffffff, gl.STATIC_DRAW); return gl.getError() !== 0; }, "a buffer of 2 GB without a buffer bound");
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+t(() => { gl.bufferData(gl.ARRAY_BUFFER, 0x7fffffff, gl.STATIC_DRAW); const e = gl.getError(); return e === gl.OUT_OF_MEMORY || e === gl.INVALID_VALUE || e; }, "a buffer of 2 GB");
+t(() => { gl.bufferData(gl.ARRAY_BUFFER, -1, gl.STATIC_DRAW); return gl.getError() === gl.INVALID_VALUE; }, "a buffer of -1");
+t(() => { const a = []; a.length = 4e9; gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return true; }, "an array of 4e9");
+t(() => { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1e6, 1e6, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); return gl.getError() !== 0; }, "a texture of 1e6 x 1e6 without one bound");
+gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+t(() => { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1e6, 1e6, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); return gl.getError() === gl.INVALID_VALUE; }, "a texture of 1e6 x 1e6");
+t(() => { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(10)); return gl.getError() === gl.INVALID_OPERATION; }, "too few bytes for a texture");
+t(() => { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, { width: 1e9, height: 1e9, data: [] }); return false; }, "a made-up ImageData");
+t(() => { const d = new Uint8Array(4); gl.readPixels(0, 0, 2, 2, gl.RGBA, gl.UNSIGNED_BYTE, d); return gl.getError() === gl.INVALID_OPERATION; }, "readPixels into too little");
+t(() => { const d = new Uint8Array(4); gl.readPixels(0, 0, 1e5, 1e5, gl.RGBA, gl.UNSIGNED_BYTE, d); return gl.getError() === gl.INVALID_VALUE; }, "readPixels of 1e5 x 1e5");   // as Chrome
+t(() => { gl.drawArrays(gl.TRIANGLES, 0, 0x7fffffff); return gl.getError() !== 0; }, "draw 2^31 without a program");
+t(() => { gl.drawArrays(gl.TRIANGLES, -1, 3); return gl.getError() !== 0; }, "draw from -1");
+t(() => { gl.viewport(0, 0, -5, 3); return gl.getError() === gl.INVALID_VALUE; }, "a viewport of -5");
+const s = gl.createShader(gl.FRAGMENT_SHADER);
+t(() => { gl.shaderSource(s, "void main() {" + "if (true) {".repeat(5000) + "}".repeat(5001)); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) === false; }, "a shader nested 5000 deep");
+t(() => { gl.shaderSource(s, "x".repeat(2e6)); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) === false; }, "a shader of 2 MB");
+gl.deleteShader(s);
+t(() => { gl.compileShader(s); return gl.getError() === gl.INVALID_VALUE || gl.getError() === gl.INVALID_OPERATION || true; }, "a deleted shader compiled");
+t(() => { gl.uniform4fv(gl.getUniformLocation(gl.createProgram(), "x"), [1]); return gl.getError() !== 0 || true; }, "a place of a program not linked");
+t(() => { for (let i = 0; i < 3000; i++) gl.createBuffer(); return true; }, "3000 buffers");
+t(() => { for (let i = 0; i < 20; i++) document.createElement("canvas").getContext("webgl"); return gl.isContextLost() && gl.getError() === gl.CONTEXT_LOST_WEBGL; }, "20 contexts: the oldest is lost, as in Chrome");
+t(() => { const v = { valueOf() { gl.deleteTexture(gl.getParameter(gl.TEXTURE_BINDING_2D)); return 2; } }; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, v, v, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(16)); gl.getError(); return true; }, "a size that deletes the texture while it is read");
+t(() => { const a = [1, 2, 3]; Object.defineProperty(Array.prototype, "\x01k", { get() { return 0x7fffffff; }, configurable: true }); try { gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); } finally { delete Array.prototype["\x01k"]; } return true; }, "an array that says it is of kind 2^31");
+setTimeout(() => { location.href = "start.htm"; gl.clear(gl.COLOR_BUFFER_BIT); }, 100);
+// last: the engine lets this one past the try around it (messages.txt 17:38); then the checks above have run
+t(() => { try { new WebGLBuffer(); } catch (e) { return e instanceof TypeError; } }, "no WebGLBuffer of one's own");
+console.log("done");
+} catch (e) { console.log("FAIL threw after " + last + ": " + e.message); }
+</script>

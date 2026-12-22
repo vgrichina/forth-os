@@ -50,9 +50,11 @@ VARIABLE NEXT-LINK                                \ which one goes when all are 
 : OPEN?    ( -- f ) TCP-STATE @ 0= 0= TCP-OURS @ LINK @ = AND ;
 : ITS-WIRE ( -- ) LINK 4 + @ IF TLS @ ELSE BARE THEN WIRE ! ;
 : HANG-UP  ( -- ) OPEN? IF ITS-WIRE STREAM-CLOSE TCP-HANG-UP THEN 0 LINK ! ;
+: ANY-LINK ( -- f ) -1 ;
+VARIABLE 'LINK-OK?  ' ANY-LINK 'LINK-OK? !         \ ( -- f ) asked of a link before we use it again, see web/ownnet.fth
 : FITS?    ( -- f ) \ does it lead to the host of the address, and is it still good?
   OPEN?  LINK 4 + @ URL-SECURE? = AND  LINK 8 + @ URL-PORT = AND  LINK C + @ URL-HOST NIP = AND
-  IF LINK 10 + URL-HOST SAME?  ITS-WIRE STREAM-IDLE? AND ELSE 0 THEN ;
+  IF LINK 10 + URL-HOST SAME?  ITS-WIRE STREAM-IDLE? AND  'LINK-OK? @ EXECUTE AND ELSE 0 THEN ;
 : LINK-UP  ( -- reused? )
   OUR-IP @ 0= IF S" not joined to a network" COMPLAIN THEN
   TCP-DO  #TCP FOR R@ 1- USE-LINK FITS? IF R> DROP -1 EXIT THEN
@@ -186,11 +188,14 @@ VARIABLE ROOM-AT   VARIABLE ROOM#   VARIABLE ROOM-USED   0 ROOM# !
   R> = 0= IF S" it is larger than its room" COMPLAIN THEN ;
 : WEB-URL  ( -- ) \ PAGE-URL, taken apart
   PAGE-URL URL-PARSE 2DUP PAGE-URL! NIP 0= URL-WEB? 0= OR IF S" not an address of the web" COMPLAIN THEN ;
+: ANY-HOP  ( url u -- f ) 2DROP -1 ;
+VARIABLE 'HOP-OK?   ' ANY-HOP 'HOP-OK? !          \ ( url u -- f ) asked of each redirect before we follow it, see web/ownnet.fth
 : REDIRECT? ( -- f ) \ then PAGE-URL is the new one
   HTTP-CODE @ DUP 12D 130 WITHIN SWAP 133 135 WITHIN OR 0= IF 0 EXIT THEN
   PAGE-URL S" location" HTTP-FIELD DUP 0= IF 2DROP 2DROP 0 EXIT THEN
   URL-SECURE? >R  URL-JOIN DUP 0= IF S" it sends us nowhere" COMPLAIN THEN
-  R> URL-WEB? AND URL-SECURE? 0= AND IF S" it leads from https to plain http" COMPLAIN THEN  PAGE-URL! -1 ;
+  R> URL-WEB? AND URL-SECURE? 0= AND IF S" it leads from https to plain http" COMPLAIN THEN
+  2DUP 'HOP-OK? @ EXECUTE 0= IF S" it leads where we may not go" COMPLAIN THEN  PAGE-URL! -1 ;
 : GETTING  ( -- )
   B FOR WEB-URL TALK REDIRECT? 0= IF TAKE-BODY R> DROP EXIT THEN LEAVE-BODY 0 ANYBODY? ! NEXT S" too many redirects" COMPLAIN ;
 : ASKING-PLAIN ( -- ) WEB-URL MINE# @ MINE-ROOM > IF S" too many lines for the head" COMPLAIN THEN TALK TAKE-BODY ;

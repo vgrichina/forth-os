@@ -84,10 +84,10 @@ VARIABLE CHAIN                     \ jumps to the end of a?.b
 : ENV-VAR ( n -- ) 8 * 8 + ~N ;                            \ where it is in its environment
 : VAR-ADDR ( var -- ) DUP 10 + @ ENV-VAR  18 + @ 14 + @ ~N ;                                    \ of one that is captured
 : JCELL@  ( a -- ) V@ >JS ;           \ a cell of a module changes: not JCONST, which jsarm.fth reads once when it compiles
-: MODULE? ( var -- f ) C + @ 20 AND ;                      \ a cell of a module, see jsmods.fth: its address is at 10
+: CELL-VAR? ( var -- f ) C + @ 20 AND ;                      \ a cell of a module, see jsmods.fth: its address is at 10
 : CAPTURED? ( var -- f ) C + @ 21 AND ;
-: VAR@,   ( var -- ) DUP MODULE? IF 10 + @ ~N ~ JCELL@ EXIT THEN  DUP CAPTURED? IF VAR-ADDR ~ JVAR@ ELSE 10 + @ ~N ~ LOCAL@ THEN ;
-: VAR!,   ( var -- ) DUP MODULE? IF ~ JS> 10 + @ ~N ~ V! EXIT THEN  DUP CAPTURED? IF VAR-ADDR ~ JVAR! ELSE 10 + @ ~N ~ LOCAL! THEN ;   \ value ->
+: VAR@,   ( var -- ) DUP CELL-VAR? IF 10 + @ ~N ~ JCELL@ EXIT THEN  DUP CAPTURED? IF VAR-ADDR ~ JVAR@ ELSE 10 + @ ~N ~ LOCAL@ THEN ;
+: VAR!,   ( var -- ) DUP CELL-VAR? IF ~ JS> 10 + @ ~N ~ V! EXIT THEN  DUP CAPTURED? IF VAR-ADDR ~ JVAR! ELSE 10 + @ ~N ~ LOCAL! THEN ;   \ value ->
 : EARLY-HOLES ( scope -- ) \ those that may be used too early start with a hole
   4 + @ BEGIN DUP WHILE
     DUP C + @ DUP 3 AND 0<> SWAP 20 AND 0= AND OVER 8 + @ LEXICAL? AND OVER GLOBAL-VAR? 0= AND IF ~ JHOLE DUP VAR!, THEN @ REPEAT DROP ;

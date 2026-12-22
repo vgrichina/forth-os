@@ -575,7 +575,7 @@ VARIABLE END                       \ of its cells
     MORE-ROOM?  IP @ LABEL PLACE  OPERAND DEAD @ IF OPERAND? IF OPERAND DROP THEN ELSE CELL  DEAD @ IF COLDS THEN THEN REPEAT
   END @ LABEL PLACE DEAD @ 0= IF H-EXIT THEN  COLDS ;
 : AGAIN-FROM-0 ( -- ) 0 BEGIN DUP END @ U< WHILE 0 OVER LABEL !  DUP LABEL 4 + DUP @ -2 AND SWAP !  4 + REPEAT DROP ;
-: ALL-THERE? ( -- f ) 0 BEGIN DUP END @ U< WHILE DUP LABEL DUP @ 0<> SWAP 4 + @ 1 AND 0= AND IF DROP 0 EXIT THEN 4 + REPEAT DROP -1 ;
+: CODE-THERE? ( -- f ) 0 BEGIN DUP END @ U< WHILE DUP LABEL DUP @ 0<> SWAP 4 + @ 1 AND 0= AND IF DROP 0 EXIT THEN 4 + REPEAT DROP -1 ;
 : AS-CELLS ( -- ) CELLS0 W0 @ END @ BYTES  W0 @ END @ + DP !  SEMIS EXECUTE ;   \ a jump to nowhere: we failed, cells don't
 : ARM     ( -- ) \ what END-CELLS does for a word that starts at W0
   AT-OFF DUP CELLS#MAX U< 0= SLOT# @ LOCALS# U< 0= OR CORO? OR IF DROP SEMIS EXECUTE EXIT THEN   \ generators: TABLE, behind EXIT
@@ -584,7 +584,7 @@ VARIABLE END                       \ of its cells
   END !  W0 @ CELLS0 END @ BYTES  SLOT# @ N-LOCALS !  KINDS0 KINDS> !  LOCALS# FOR %ANY R@ 1- 4 * ANYS + ! NEXT  SCAN
   0 BEGIN PASS CHANGED @ WHILE AGAIN-FROM-0
     1+ DUP 6 = IF KINDS0 BEGIN DUP KINDS> @ U< WHILE %ANY OVER ! 4 + REPEAT DROP THEN REPEAT DROP         \ enough: nothing is known
-  ALL-THERE? 0= IF AS-CELLS EXIT THEN  W0 @ HERE SYNC ;
+  CODE-THERE? 0= IF AS-CELLS EXIT THEN  W0 @ HERE SYNC ;
 ' ARM 'TRANSLATE !
 : JS-ARM  ;                        \ nothing between this one and jsgen.fth is found from now on
 S" JS-ARM" FIND !

@@ -190,8 +190,9 @@ each node, else to the lines. "Behind the page" are nodes, styles, boxes and lin
 
 ### Scripts
 
-`SCRIPTS` is the switch: 0 no script runs, 1 those of pages on our own disk, and so it begins, 2 all. **Leave it at 1 for the network until scripts run
-inside, see ISOLATION.md**: until then a fault in the engine is a fault in the system. A page without scripts costs nothing. Without memory
+`SCRIPTS` is the switch: 0 no script runs, 1 those of pages on our own disk, and so it begins, 2 those of the network too, but
+only in a box of `web/pageinside.fth`, behind the wall of ISOLATION.md (`web/boxview.fth`: the box paints the page, fingers and keys go in;
+without it they do not run), 3 all of them here, for tests: then a fault in the engine is a fault in the system. A page without scripts costs nothing. Without memory
 for the engine (`JS-AT JS-ROOM`, set by whoever loads the files) none runs either.
 
     2 SCRIPTS !                        from the next page on

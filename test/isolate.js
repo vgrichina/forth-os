@@ -33,20 +33,21 @@ async function table(name, say) {
   await say(': DUMP ( a n -- ) FOR DUP @ OVER 4 + @ OR IF DUP X @ - U. DUP @ U. DUP 4 + @ U. THEN 8 + NEXT DROP ;', '');
   await say(`NEW S" 5 D00000 ! D00000 @ . CREATE Q 9 , : S 0 SWAP FOR R@ + NEXT ; 10 S ." GO`, '5 88 1');
   const [box, origin, end, size, number, pool0, vectors, ttbr, asid] = await hex("X @ U. ORIGIN U. X @ 408 + @ U. X @ 414 + @ U. X @ 400 + @ U. MOULD 1000 - U. VECTORS U. X @ 110 + @ U. X @ 114 + @ U.");
-  const P = 4096n, G = 1n << 32n, pa = o => (o + origin) % G, d = {}, v = await hex('X @ 800 + 100 DUMP X @ 1000 + ' + ((size - (end - 0xE0000n) - 0x1000n) / 8n).toString(16) + ' DUMP');
+  const P = 4096n, G = 1n << 32n, pa = o => (o + origin) % G, d = {}, v = await hex('X @ 800 + 100 DUMP X @ 1000 + ' + ((size - 0x1000n) / 8n).toString(16) + ' DUMP');
   for (let i = 0; i < v.length; i += 3) d[v[i]] = v[i + 1] | v[i + 2] << 32n;
   // bits: 0-1 a page or a table, 2-4 which memory: 1 is ours, cached; 6 EL0 may, 7 read only, 8-9 shared by all cores, 10 used, 11 not global, 53 EL1 and 54 EL0 may not run it
-  const bit = n => 1n << BigInt(n), page = 3n | bit(2) | bit(8) | bit(9) | bit(10) | bit(11), RW = page | bit(6) | bit(53) | bit(54), RX = page | bit(6) | bit(7) | bit(53), GATE = page | bit(7) | bit(54);
-  const bads = [], seen = { rw: 0, rx: 0, shared: 0 }, first = (origin - P) >> 21n, tables = (size - (end - 0xE0000n) - 0x2000n) / P; let links = 0;
+  const bit = n => 1n << BigInt(n), page = 3n | bit(2) | bit(8) | bit(9) | bit(10) | bit(11), RW = page | bit(6) | bit(53) | bit(54), RX = page | bit(6) | bit(7) | bit(53), RO = RX | bit(54), GATE = page | bit(7) | bit(54);
+  const bads = [], seen = { rw: 0, rx: 0, ro: 0, shared: 0 }, first = (origin - P) >> 21n, tables = (size - 0x2000n) / P, used = new Set(); let links = 0;
+  const pooled = e => { const a = e & 0xFFFFF000n; if (a < pa(pool0 + P) || a >= pa(pool0 + 0x8000000n) || used.has(a)) return -1n; used.add(a); return a; };      // a page of the pool, each once
   check(ttbr === pa(box + 0x800n) && asid === number << 16n && number > 0n && number < 9n, 'TTBR0 is its own table, with its number');
   for (const [k, e] of Object.entries(d)) { const at = BigInt(k);
     if (at < 0x1000n) { links++; if (at !== 0x800n + (origin >> 30n) * 8n || e !== (pa(box + 0x1000n) | 3n)) bads.push(['level 1', at, e]); }
     else if (at < 0x2000n) { links++; const i = (at - 0x1000n) / 8n - first % 512n; if (i < 0n || i >= tables || e !== (pa(box + 0x2000n + i * P) | 3n)) bads.push(['level 2', at, e]); }
-    else { const o = (first << 21n) + (at - 0x2000n) / 8n * P - origin, own = pa(box + size - end + o), is = (a, b) => o >= a && o < b;
+    else { const o = (first << 21n) + (at - 0x2000n) / 8n * P - origin, is = (a, b) => o >= a && o < b;
       const data = is(0xE1000n, 0xF1000n) || is(0xF2000n, 0x100000n) || is(0x108000n, 0x10A000n) || is(0x110000n, end), code = is(0x400000n, 0xC00000n);
       if (o === -P && e === (pa(-P) | RX) || o === 0n && e === (pa(pool0) | RX | bit(54)) || o === vectors && e === (pa(vectors) | GATE)) seen.shared++;
-      else if (data && e === (own | RW)) seen.rw++; else if (code && e === (own | RX)) seen.rx++; else bads.push([o, e]); } }
-  check(!bads.length && links === Number(tables) + 1 && seen.shared === 3 && seen.rw > 9 && seen.rx > 1, `every entry, all 64 bits: ${seen.rw} to write, ${seen.rx} to run, ${seen.shared} shared, ${links} tables`, bads.slice(0, 5).map(b => b.map(x => x.toString(16)).join()).join(' ') + JSON.stringify(seen) + links);
+      else { const own = pooled(e); if ((data || code) && e === (own | RW)) seen.rw++; else if (code && e === (own | RX)) seen.rx++; else if ((data || code) && e === (own | RO)) seen.ro++; else bads.push([o, e]); } } }
+  check(!bads.length && links === Number(tables) + 1 && seen.shared === 3 && seen.rw > 4 && seen.rw + seen.ro > 9 && seen.rx > 1, `every entry, all 64 bits: ${seen.rw} to write, ${seen.rx} to run, ${seen.ro} read only, ${seen.shared} shared, ${links} tables, each page of the pool once`, bads.slice(0, 5).map(b => b.map(x => x.toString(16)).join()).join(' ') + JSON.stringify(seen) + links);
 }
 const checker = name => (ok, what, more = '') => { failed |= !ok; console.log(ok ? 'ok  ' : 'FAIL', name + ':', what, ok ? '' : more); };
 // All registers, over the way in and out. The code is made here, goes in as numbers, and is called by GOTO
@@ -90,9 +91,9 @@ async function buffers(name, say) {
   let seed = 20261221; const rnd = n => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed >>> 4) / 2 ** 28 * n); }, pick = l => l[rnd(l.length)];
   const edges = [0n, 0x1000n, 0xA0000n, 0x10B000n, 0x400000n, 0xC00000n, end, 0x20000000n, 0x7FFFFFFFn, 0x80000000n, W - 1n, W - 0x1000n, ...regions.flat()];
   const number = () => ((rnd(3) ? pick(edges) + BigInt(pick([0, 0, 1, -1, 4, -4, 0x100, -0x100, 0xFFF, -0xFFF, 0x1000, -0x1000])) : BigInt(rnd(2 ** 28)) << BigInt(rnd(5))) + W) % W, length = a => { const k = rnd(6), t = pick([...regions.flat()]); return ((k < 2 ? t - a + BigInt(rnd(3) - 1) : k < 4 ? BigInt(rnd(0x210)) : k < 5 ? number() : BigInt(rnd(0x2000))) + W) % W; };
-  const back = BigInt('0x' + (await say('CREATE ROOM1 400 ALLOT NEW X @ 410 + @ U.', undefined)).trim()), h = x => x.toString(16).toUpperCase(), bad = []; let yes = 0, count = 0;
+  await say('CREATE ROOM1 400 ALLOT NEW', undefined); const h = x => x.toString(16).toUpperCase(), bad = []; let yes = 0, count = 0;
   for (let k = 0; k < 120; k++) { const line = [], want = [];
-    for (let i = 0; i < 5; i++) { const a = number(), n = length(a); count++; line.push(`${h(a)} ${h(n)} X @ BOX-AT U.`); want.push(writable(a, n) ? h((a + back) % W) : '0'); if (writable(a, n)) yes++;
+    for (let i = 0; i < 5; i++) { const a = number(), n = length(a); count++; const one = writable(a, n) && (a & 0xFFFn) + n <= 0x1000n; line.push(`${h(a)} ${h(n)} X @ BOX-AT 0= 0= .`); want.push(one ? '-1' : '0'); if (one) yes++;
       if (n <= 0x400n || !readable(a, n)) { line.push(`${h(a)} ROOM1 ${h(n)} X @ BOX> .`); want.push(readable(a, n) ? '-1' : '0'); }
       if (n <= 0x400n || !writable(a, n)) { line.push(`ROOM1 ${h(a)} ${h(n)} X @ >BOX .`); want.push(writable(a, n) ? '-1' : '0'); } }
     const cut = async (l, w) => { const r = (await say(l.join(' '), undefined)).trim().split(/\s+/); w.forEach((x, i) => { if (r[i] !== x) bad.push(l[i] + ' -> ' + r[i] + ', ' + x); }); };
@@ -103,7 +104,7 @@ async function buffers(name, say) {
 async function system(name, say) {
   const check = checker(name);
   await say('NEW S" HERE FFF + -1000 AND DP ! CREATE EP 1000 ALLOT 5 EP ! 1 EP 4 + ! EP EXECUTE" GO', undefined);
-  await say(': RUN-XT RUN-IS 4 - ; RUN-XT CONSTANT RUN1 X @ 100 + @ PHYS -1000 AND CONSTANT EP : BACK X @ 410 + @ + ;', '');
+  await say(': RUN-XT RUN-IS 4 - ; RUN-XT CONSTANT RUN1 X @ 100 + @ PHYS -1000 AND CONSTANT EP : BACK DUP ORIGIN + C RSHIFT 8 * X @ 40C + @ + @ -1000 AND PHYS SWAP FFF AND + ;', '');
   await say(': FILLP ( w -- ) 100 FOR DUP EP 400 + R@ 1- 8 * + BACK 2DUP ! D4001FE1 SWAP 4 + ! DROP 20 + NEXT DROP EP 400 + BACK DUP 800 + SYNC ;', '');
   await say(': ONEP ( k -- f ) 8 * EP 400 + + DUP ORIGIN + X @ 100 + ! 0 X @ 104 + ! 240 X @ 108 + ! 1F X @ 40 + ! 0 X @ 44 + ! 0 X @ 130 + !', '');
   await say('HZ C8 / X @ RUN1 EXECUTE ?DUP IF NIP 8 + EXIT THEN X @ 130 + @ 560000FF = IF X @ 100 + @ PHYS SWAP 8 + = IF 1 ELSE 2 THEN EXIT THEN DROP X @ 130 + @ 1A RSHIFT DUP 2 U< SWAP 18 = OR IF 0 ELSE 3 THEN ;', '');
@@ -162,7 +163,7 @@ async function test(name, m) {
   await say('NEW S" CODE J D2800008 D4000001 ; 5 J" GO X @ KILL-INSIDE NEW S" 0 0 1F ASK . 0 0 20 ASK . 0 0 FFFFFFFF ASK . 3 0 3 ASK . 9000000 4 3 ASK ." GO', /2 1 1 1 1 1 1$|2 -1 -1 -1 -1 -1 1$/, 'requests that nobody answers, and prints from where nothing is');
   // its table: each page is its own, or one of the three that all may read
   await say(': LOWS ( box -- end first ) DUP 408 + @ SWAP 40C + @ ; VARIABLE BADS VARIABLE OWN VARIABLE SHARED', '');
-  await say(': KIND ( low high -- ) OVER 0= IF 2DROP EXIT THEN OVER -1000 AND PHYS X @ - X @ 414 + @ U< IF DROP FFF AND DUP F47 = SWAP FC7 = OR IF 1 OWN +! ELSE 1 BADS +! THEN EXIT THEN', '');
+  await say(': KIND ( low high -- ) OVER 0= IF 2DROP EXIT THEN OVER -1000 AND PHYS MOULD - 7FFF000 U< IF DROP FFF AND DUP F47 = SWAP FC7 = OR IF 1 OWN +! ELSE 1 BADS +! THEN EXIT THEN', '');
   await say('OVER FFF AND F87 = OVER 400000 = AND IF 2DROP 1 SHARED +! EXIT THEN OVER FFF AND FC7 = 0= IF 1 BADS +! THEN 2DROP 1 SHARED +! ;', '');
   await say(': SEEN-ALL 0 BADS ! 0 OWN ! 0 SHARED ! X @ LOWS 1000 ORIGIN + -1000 + C RSHIFT 1- 8 * + SWAP C RSHIFT 1+ FOR DUP @ OVER 4 + @ KIND 8 + NEXT DROP BADS @ . SHARED @ . OWN @ X @ 434 + @ = . ; NEW SEEN-ALL', '0 3 -1', 'its table has its own pages, the VM, the core and the way out');
   await table(name, say);
@@ -192,10 +193,13 @@ async function test(name, m) {
   await say('100 BUFFER PAD0 : ADD ( x y box -- r ) DROP + ; : LOOK ( a n box -- r ) >R DUP >R PAD0 SWAP R> R> SWAP >R BOX> IF PAD0 R@ TYPE THEN R> ;', '');
   await say(`NEW ' ADD 4 X @ PORT ' LOOK 5 X @ PORT S" 3 4 4 ASK . : P 73 C00000 C! 69 C00001 C! C00000 2 5 ASK . ; P" GO`, 'si7 2 1', 'ports are words of ours');
   await say('VARIABLE V 1234 V ! V C00100 4 X @ >BOX . V 400000 4 X @ >BOX . V BFFFFE 4 X @ >BOX . V 0 4 X @ >BOX . V 10B000 4 X @ >BOX . V FFFFFFFE 4 X @ >BOX . V 1000000 4 X @ >BOX .', '-1 0 0 0 0 0 0', '>BOX writes to its data and nowhere else');
-  await say('C00000 0 X @ BOX-AT . C00000 -1 X @ BOX-AT . C00000 400001 X @ BOX-AT . C00000 400000 X @ BOX-AT 0= . C00000 400000 X @ BOX-AT 3FFFFC + @ .', '0 0 0 0 0', 'BOX-AT knows its end');
+  await say('C00000 0 X @ BOX-AT . C00000 -1 X @ BOX-AT . C00800 801 X @ BOX-AT . FFF000 1000 X @ BOX-AT 0= . FFFFFC 4 X @ BOX-AT 0= . FFFFFE 4 X @ BOX-AT .', '0 0 0 0 0 0', 'BOX-AT knows its end, and gives one page at most');
   await buffers(name, say);
   await say('NEW V C00100 4 X @ >BOX .', '-1');
   await say('S" C00100 @ U. MEMORY U. U." GO', '1234 400000 C00000 1', 'and it finds what we wrote');
+  // copies share pages until one writes: then that one has its own
+  await say('VARIABLE Y X @ COPY-INSIDE Y ! S" 5678 C00100 ! C00100 @ U." Y @ TELL-INSIDE DROP 100 Y @ RUN-INSIDE . S" C00100 @ U." GO C00100 V 4 Y @ BOX> DROP V @ U. Y @ KILL-INSIDE', '5678 1 1234 1 5678', 'a copy writes into its own page, the other one sees its old data');
+  await say('X @ COPY-INSIDE Y ! V 9 OVER ! C00100 4 Y @ >BOX . S" C00100 @ U." GO C00100 V 4 Y @ BOX> DROP V @ U. Y @ KILL-INSIDE', '-1 1234 1 9', 'and so do we when we write into a copy');
   await say('1800000 X @ LARGER-INSIDE X @ KILL-INSIDE X ! S" C00100 @ U. MEMORY U. 17FFFFC DUP @ U. 5 SWAP !" GO', '1234 C00000 0 1', 'a larger copy has the data, and more');
   await say(`NEW S" CREATE BUF 100 ALLOT : EARS BEGIN C00000 100 HEAR ." GO`, /1$/);
   await say('NEW S" : EARS BEGIN C00000 100 HEAR C00000 SWAP TYPE AGAIN ; EARS" GO S" one" GO S" two" GO', '1 one1 two1', 'a program that hears messages itself');

@@ -2,7 +2,7 @@
 \ and has one of its own, the large one, where only browser.fth comes, too.
 INCLUDE /sys/reside.fth
 HEX
-S" wifi pcie wifi wpa wlan net time gzip url http page fetch " 0 HOUSE-IN
+S" wifi pcie wifi wpa wlan net time gzip url http ownnet page fetch " 0 HOUSE-IN
 : GONE?     ( -- f ) \ is the last word there still ours?
   2 NOTE-OF @ 8 + S" BROWSER-PIXELS" ROT COUNT 3F AND ROT OVER = IF SAME? 0= ELSE 2DROP DROP -1 THEN ;
 : ?GONE     ( -- ) 2 NOTE-OF @ IF GONE? IF 0 2 NOTE-OF ! THEN THEN ;   ?GONE
@@ -16,7 +16,7 @@ S" wifi pcie wifi wpa wlan net time gzip url http page fetch " 0 HOUSE-IN
 \ if there are words for the GPU
 : BROWSER-FILES ( -- a u )
   S" GPU-OPEN" FIND IF
-    S" web gl crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 canvas64 path2d canvas2d pictures view canvas tiles js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods domjs dom domcanvas domnet scripts session "
-  ELSE S" web crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 canvas64 path2d canvas2d pictures view canvas js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods domjs dom domcanvas domnet scripts session " THEN ;
+    S" web gl glsl64 glslpre glsl glsla4 glslgpu webgl glalone crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 canvas64 path2d canvas2d pictures view canvas tiles js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods domjs dom domout domcanvas domgl domnet domapi jsinside pageinside boxview scripts session "
+  ELSE S" web crypto crypto64 random x509 tls html text page letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 canvas64 path2d canvas2d pictures view canvas js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods domjs dom domout domcanvas domnet domapi jsinside pageinside boxview scripts session " THEN ;
 VARIABLE DISK-AT                  \ the newest word when ON-WIFI runs
 BROWSER-FILES ON-WIFI

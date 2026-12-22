@@ -33,11 +33,17 @@ const MEANT_OF = `text KEEP html, change MARGIN layout, text PLAIN html, css LET
   jpeg SURE png, jpeg OPENED png, jpeg ROW-Y png, gif SURE png, gif ZEROS jpeg, gif OPENED png, gif ROW-Y png, vp8 SURE png, vp8 ZEROS jpeg,
   webp ZEROS jpeg, webp SURE png, webp SPARE png, webp G-NEXT gif, webp OPENED png, webp ROW-Y png, svg ZEROS jpeg, svg LETTER? html,
   svg NAME-AT html, pictures SPARE png,
-  dom NOTE text, dom PLAIN html, dom SPARE png, dom IN-TURN view, dom SEEN-H view, domnet HOLDS? dom, domnet NEW-LINE dom, domnet HEAD http, domcanvas BOXED? change`.split(/,\s+/).map(s => s.split(' ')).concat([['webp', 'H,', 'vp8']]);
-{ const made = new Map(), bad = [], list = fs.readFileSync('phone/sys/browse.fth', 'latin1').match(/S" [^"]* (?=")/g).slice(0, 2).flatMap(s => s.split(/\s+/).slice(2));
-  for (const n of list) { const f = ['web/', 'phone/web/', 'phone/wifi/', 'forth/'].map(d => d + n + '.fth').find(fs.existsSync); if (!f) continue; const mine = makes(f);
-    for (const w of new Set(words(f))) { const by = made.get(w) || [], js = /^js/; if (js.test(by[by.length - 1]) && /^(js|dom)/.test(n)) continue;   // the engine means its own words, the DOM those of the engine
+  dom NOTE text, dom PLAIN html, dom SPARE png, dom IN-TURN view, dom SEEN-H view, domnet HOLDS? dom, domnet NEW-LINE dom, domnet HEAD http, domcanvas BOXED? change, domgl NEEDS domcanvas,
+  domout NOTE text, domout PLAIN html, domout SPARE png, domout IN-TURN view, domout TOUCHED dom, domout OUTSIDE dom, domout BREATH dom, domout TELL dom,
+  domout #WAITS dom, domout ANSWERED dom, ownnet LAST-PART url, pageinside READY jsinside, pageinside OPENED jsinside, pageinside 2SWAP jsheap,
+  boxview MORE view, boxview WIDEST layout, boxview WINDOW-H domout`.split(/,\s+/).map(s => s.split(' ')).concat([['webp', 'H,', 'vp8']]);
+{ const api = new Set(fs.readFileSync('forth/inside.fth', 'latin1').match(/\nSHOWN ([^;]*);/)[1].split(/\s+/).filter(Boolean)),
+    GL = new Set(["glsl64", "glslpre", "glsl", "glsla4", "glslgpu", "webgl"]), made = new Map(), bad = [], list = fs.readFileSync('phone/sys/browse.fth', 'latin1').match(/S" [^"]* (?=")/g).slice(0, 2).flatMap(s => s.split(/\s+/).slice(2));
+  for (const n of list) { if (n === "glalone") { for (const [w, by] of made) if (GL.has(by[by.length - 1]) && !/^(GLSL-|UNIFORM-AT$|WG-)/.test(w)) { const b = by.filter(x => !GL.has(x)); if (b.length) made.set(w, b); else made.delete(w); } }   // GLSL-ALONE hides them
+    const f = ['web/', 'phone/web/', 'phone/wifi/', 'forth/'].map(d => d + n + '.fth').find(fs.existsSync); if (!f) continue; const mine = makes(f);
+    for (const w of new Set(words(f))) { const by = made.get(w) || [], js = /^js/; if (js.test(by[by.length - 1]) && /^(js|dom)/.test(n) || GL.has(n) && GL.has(by[by.length - 1])) continue;   // the engine means its own words, the DOM those of the engine
       if (by.length && !mine.has(w) && /^(?=.*[A-F])[0-9A-F]{1,3}$/.test(w)) bad.push(`${n}: ${w} is a word of ${by.join(", ")}, not a number`);   // as C0, CE, D2 were
+      if (by.length && !mine.has(w) && api.has(w)) bad.push(`${n}: ${w} of ${by.join(', ')}, not of forth/inside.fth`);   // tls.fth had a PORT, domcanvas.fth a >BOX: no page box
       if (by.length > 1 && !mine.has(w) && !MEANT_OF.some(m => m[0] === n && m[1] === w && m[2] === by[by.length - 1])) bad.push(`${n}: ${w} of ${by.join(', ')}`); }
     for (const w of mine) made.set(w, [...made.get(w) || [], n]); }
   { const kw = new Set(words("web/jslex.fth").filter((_, i, w) => w[i - 1] === "KEYWORD:")); for (const [w, by] of made) if (kw.has(w) && by.some(b => !/^js/.test(b)) && list.slice(list.indexOf("jslex")).some(n => !/^js/.test(n) && fs.existsSync(`web/${n}.fth`) && words(`web/${n}.fth`).includes(w))) bad.push(`${w}: a keyword of jslex hides that of ${by.join(", ")}`); }

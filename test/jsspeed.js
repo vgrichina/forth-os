@@ -29,6 +29,12 @@ const PROGRAMS = {
     function f(){for(let i=0;i<list.length;i++){const p=list[i];if(!p.step())p.reset(320,200,i);n++}return list.length}`, '2000'],
   pixels: [`const D=typeof Uint8ClampedArray==='undefined'?new Array(4*160*100).fill(0):new Uint8ClampedArray(4*160*100);let t=0;
     function f(){t++;for(let y=0,p=0;y<100;y++)for(let x=0;x<160;x++,p+=4){const v=x*x+y*y+t*8;D[p]=v&255;D[p+1]=(v>>2)&255;D[p+2]=(x^y)&255;D[p+3]=255}return D[3]}`, '255'],
+  // web/sparks.htm's frame with 2000 sparks (GLSL's demo hit the script time limit there), without the GL calls
+  sparks: [`const N=2000,pos=new Float32Array(N*2),heat=new Float32Array(N),vel=new Float32Array(N*2);for(let i=0;i<N;i++){pos[i*2]=i%97/48.5-1;pos[i*2+1]=i%89/44.5-1}
+    let fx=.3,fy=-.2,pull=1,ms=0;
+    function f(){ms+=16;const dt=.016;for(let i=0;i<N;i++){const k=i*2;let dx=fx-pos[k],dy=fy-pos[k+1];const d=Math.hypot(dx,dy)+.05;
+      const g=pull?2/d:0;vel[k]+=(dx/d*g-pos[k]*.3+Math.sin(ms/900+i)*.2)*dt;vel[k+1]+=(dy/d*g-pos[k+1]*.3+Math.cos(ms/700+i)*.2)*dt;
+      vel[k]*=.985;vel[k+1]*=.985;pos[k]+=vel[k]*dt;pos[k+1]+=vel[k+1]*dt;heat[i]=Math.min(1,Math.hypot(vel[k],vel[k+1]))}return heat.length}`, '2000'],
   alive: ['const keep=[];for(let i=0;i<1e5;i++)keep.push({a:i,b:[i]});function f(){let g=0;for(let i=0;i<2e5;i++){g+={x:i}.x&1}return g}', '100000'],
 };
 const WORDS = `VARIABLE T-BEST   VARIABLE T-MEM

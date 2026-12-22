@@ -26,7 +26,8 @@
  ],
  "microtasks": [
   "1",
-  "2"
+  "2",
+  "3"
  ],
  "deep": [
   "also: CPU fault: RangeError: Maximum call stack size exceeded js",
@@ -37,23 +38,23 @@
  "flood": [
   "ended with: Uncaught the script was stopped js"
  ],
- "canvas": [
-  "18",
-  "19",
-  "20",
-  "21",
-  "22",
-  "23",
-  "24",
-  "25",
-  "26",
-  "27",
-  "28",
-  "29",
-  "30",
-  "31",
-  "32",
-  "33",
-  "tree"
+ "apis": [
+  "2"
+ ],
+ "forawait": [
+  "also: CPU fault: RangeError: Stack overflow js",
+  "0 js",
+  "tree js"
+ ],
+ "bomb": [
+  "3"
+ ],
+ "modules": [
+  "also: CPU fault: RangeError: Stack overflow js",
+  "0 js",
+  "1 js",
+  "2 js",
+  "3 js",
+  "tree js"
  ]
 }
