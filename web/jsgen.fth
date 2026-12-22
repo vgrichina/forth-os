@@ -33,7 +33,7 @@ VARIABLE NESTING                   \ in how many try bodies we are
 : STATE?, ( entry -- ) \ is G-STATE one of these?
   ~ G-STATE ~ @ DUP @ OVER 8 + @ = IF @ ~N ~ = ELSE DUP @ ~N 8 + @ 1+ ~N ~ WITHIN THEN ;
 : TABLE,  ( off -- ) \ behind the end of the word: from here to the right place. A try body is entered again before it jumps itself
-  CORO? 0= IF DROP EXIT THEN  LANDS  NESTING @ 0= IF ~ DROP THEN
+  CORO? 0= IF DROP EXIT THEN  LANDS  NESTING @ 0= IF ~ DROP ~ JIN THEN
   STATES @ @ BEGIN DUP WHILE EACH DUP STATE?, UNLESS SWAP 4 + @ JUMP LANDS NEXT-ONE REPEAT DROP
   ~ JLOST NESTING @ IF 1 ~N THEN ;
 : INNER   ( node xt -- xt' states ) \ a word in the middle of another one: xt makes its cells. Ours move behind it
