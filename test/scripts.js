@@ -48,14 +48,16 @@ const NET = '<!DOCTYPE html><title>Net</title><body style="margin:0;background:#
       down(...xy); await sleep(1500); const d = glass(); shot("balls-held", d); down(); await sleep(200); t = await many(); say(n === "12 balls" && t === "13 balls", "balls: a finger makes one more", n, t);
       // a drag on a canvas that listens is the script's from the first touch: moves and the finger that goes, the page stays where it is
       await ask("globalThis.moves = 0, globalThis.ups = 0, document.querySelector('canvas').addEventListener('pointermove', () => moves++), addEventListener('pointerup', () => ups++), 1");
-      const y0 = await word("VIEW-Y @ U."); for (let i = 0; i <= 8; i++) { down(xy[0], xy[1] + 300 - i * 75); await sleep(80); } await sleep(300); down(); await sleep(500);
+      const y0 = await word("VIEW-Y @ U."); for (let i = 0; i <= 8; i++) { down(xy[0], xy[1] + 300 - i * 75); await sleep(80); } await sleep(300); down(); await until(async () => { await sleep(200); return await ask("ups") !== "0"; }, 8000);
       const mv = (await ask("moves + ' ' + ups")).split(" ").map(Number), y1 = await word("VIEW-Y @ U."); say(y0 === y1 && mv[0] >= 4 && mv[1] === 1, "balls: a drag on the canvas goes to the script, not the page", y0, y1, mv.join(" "));
       const f = async () => +await ask("frames"); await ask("globalThis.frames = 0, (function f() { frames++; requestAnimationFrame(f); })()"); const t0 = Date.now(), f0 = await f(); await sleep(3000); const f1 = await f(); console.log("     here:", ((f1 - f0) * 1000 / (Date.now() - t0)).toFixed(0), "pictures a second with", t); console.log("     " + (await line(".CONSOLE")).replace(/\s+/g, " ")); }
     // the cube by WebGL, from the start page: in its middle a face, not the page
     await tap(108, 1860); await sleep(300); say(await link("cube.htm"), "cube: a link"); await until(async () => { await sleep(100); return await word("AWAKE @ U.") !== "0"; }, 8000); await sleep(1500);
     { const a = glass(); await sleep(500); const c = glass(); shot("cube", c); t = await ask("document.getElementById('say').textContent"); const m = px(c, 540, 680);
       if (t === 'This browser has no WebGL.') say(m === '16,24,40', 'cube: no WebGL here (the emulated GPU has none of the memory of its shaders), and the page says so', t);
-      else say(!a.equals(c) && /error 0$/.test(t) && m !== '16,24,40', 'cube: it turns, by WebGL', t, m); console.log('     ' + (await line('.CONSOLE')).replace(/\s+/g, ' ')); }
+      else say(!a.equals(c) && /error 0$/.test(t) && m !== '16,24,40', 'cube: it turns, by WebGL', t, m);
+      // the text after the script is the page's own line end, not what lies behind the page (the end of the text moved up with the tree)
+      const tail = await ask("[...document.body.childNodes].filter(n => n.nodeType === 3).map(n => n.data.length).join(' ') + ' ' + /^(\\s*)$/.test(document.body.lastChild.data)"); say(/^(1 )+true$/.test(tail), 'cube: no more text than the page has', tail); console.log('     ' + (await line('.CONSOLE')).replace(/\s+/g, ' ')); }
     // the network
     await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,251,232' && await word('AWAKE @ U.') === '0', 'scripts: a page of the network runs none', px(b, 1000, 1000));
     await line('3 SCRIPTS !'); await to('http://qnet.test/web/net.htm'); await sleep(500); b = await still(); say(px(b, 1000, 1000) === '255,0,0', 'scripts: with 3 SCRIPTS ! it would, here', px(b, 1000, 1000)); await line('1 SCRIPTS !');
