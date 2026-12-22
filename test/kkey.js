@@ -55,18 +55,18 @@ const builder = paper.slice(paper.indexOf('60 BUFFER UPDATE'),paper.indexOf('VAR
 const fbink = require('./fbink-fixture');
 const fallback = `DECIMAL
 : FBINK-FALLBACK
-  PAPER-SENDER SEND @ ['] EIPS = KKEY-TEST
+  FB @ >R 0 FB ! PAPER-SENDER R> FB ! SEND @ ['] EIPS = KKEY-TEST
   S" FBINK CASE fallback" FOR COUNT SERIAL NEXT DROP 13 SERIAL 10 SERIAL
   0 1 1 REQUEST 0 1 3 REQUEST 0 1 2 REQUEST
   1 FBINK-MOCK-EXISTS ! PAPER-SENDER SEND @ ['] EIPS = FBINK-MOCK-CHECKS @ 1 = AND KKEY-TEST
-  0 PAPER-SENDER-CHECKED ! ;
+  0 PAPER-SENDER-CHECKED ! 0 KDRV-LAB-LOCK ! ;
 FBINK-FALLBACK
 `;
 const key = fs.readFileSync('forth/evdev.fth','utf8').split('\\ Probe only event devices')[0];
 const bar = ': COLOR ATTR ! ;\n' + fs.readFileSync('build/nc.fth','utf8').match(/: KEYBAR[^]*?(?=: SHOW)/)[0];
 run('node', ['tools/cross.js','build/kkey-test.img', ...'core boot js lang'.split(' ').map(f=>`forth/${f}.fth`),
   'web-os/host.fth','build/ltext.fth','forth/font.fth','web-os/screen.fth','forth/console.fth',
-  write('build/kkpaper.fth','HEX\n'+builder+stub+sender+request+render), 'build/keycaps.fth', write('build/kkev.fth',key+bar),
+  write('build/kkpaper.fth','HEX\n'+builder+stub+sender+"\n' KKEY-RECORD-SEND SEND !\n"+request+render), 'build/keycaps.fth', write('build/kkev.fth',key+bar),
   write('build/kkcheck.fth', require('./kkey-fixture')+require('./paper-fixture')+fallback+fbink.lines+`DECIMAL
 : THEME-TEST
   ['] KKEY-RECORD-SEND SEND ! 7 ATTR ! PAGE 65 PUT

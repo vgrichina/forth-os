@@ -117,7 +117,7 @@ UI-PIPE-WORD BYE
 `;
 run('node', ['tools/cross.js','build/kui-test.img', ...'core boot js lang'.split(' ').map(f => `forth/${f}.fth`),
   'web-os/host.fth','forth/text.fth','forth/font.fth','web-os/screen.fth','forth/console.fth',
-  write('build/kui-stub.fth', stub + 'HEX\n' + labDriver + request + evdev),
+  write('build/kui-stub.fth', stub), write('build/kuidrv.fth', 'HEX\n' + labDriver + request + evdev),
   write('build/kui-js.fth', '0 VP !\n' + ui), write('build/kuichk.fth', test)]);
 const result = require('child_process').spawnSync('node', ['vm/js.js','build/kui-test.img'], {input:'', timeout:60000, encoding:'utf8'});
 console.log(result.stdout || '');

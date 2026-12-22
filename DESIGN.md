@@ -186,6 +186,8 @@ Write vm/<cpu>.hex with the same 24 opcodes, that CPU's CODE words and
 drivers for its console and disk. build.sh lists the files that make up
 each system.
 
+On Kindle, DIRECT is the default display backend, with automatic fallback to FBINK and then EIPS if FBINK is missing.
+
 ## ARM
 
 A REPL over serial on QEMU's virt board, with Ctrl-C and CPU faults as errors:

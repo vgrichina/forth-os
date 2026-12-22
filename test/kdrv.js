@@ -69,14 +69,22 @@ CODE IOCTL const a=pop(),req=pop(),fd=pop();
   if(req===0x4600) { for(const [off,n] of [[0,1236],[4,1648],[8,1248],[12,3296],[16,0],[20,0],[24,8],[28,1],[136,3]]) M[(a+off)>>2]=n; push(0); }
   else if(req===0x4602) { M[(a+20)>>2]=4113408; M[(a+44)>>2]=1248; push(0); }
   else {
-    const calls=J.kdrvCalls||0, [idx,step]=${JSON.stringify(sequence)}[calls],vectors=${JSON.stringify(expected)},marker=vectors[idx].slice(24,28);
-    if(req!==[0x4060462e,0x40044637,0xc008462f|0][step]) throw Error('KDRV ioctl sequence');
-    const want=step===0?vectors[idx]:[...marker,...(step===2?[0,0,0,0]:[])];
-    if(a%4 || ((req>>>16)&0x3fff)!==want.length) throw Error('KDRV ioctl size/alignment');
-    for(let i=0;i<want.length;i++) if(B[a+i]!==want[i]) throw Error('KDRV ioctl bytes '+idx+'/'+step+'/'+i);
-    if(step===2) M[(a+4)>>2]=1;
-    (J.events ||= []).push(['ioctl',idx,step]); J.kdrvCalls=calls+1;
-    push(idx===21&&step===2?-5:step===1?10:0);
+    if(J.fallbackMode) {
+      J.fallbackCalls.push(req>>>0);
+      if(J.fallbackMode===2 && req===0x40044637) J.time=(J.time||0)+2001;
+      const sendFailure=J.fallbackMode===1||J.fallbackMode===4;
+      const completionFailure=J.fallbackMode===3&&req===(0xc008462f|0);
+      push(sendFailure?-25:completionFailure?-5:0);
+    } else {
+      const calls=J.kdrvCalls||0, [idx,step]=${JSON.stringify(sequence)}[calls],vectors=${JSON.stringify(expected)},marker=vectors[idx].slice(24,28);
+      if(req!==[0x4060462e,0x40044637,0xc008462f|0][step]) throw Error('KDRV ioctl sequence');
+      const want=step===0?vectors[idx]:[...marker,...(step===2?[0,0,0,0]:[])];
+      if(a%4 || ((req>>>16)&0x3fff)!==want.length) throw Error('KDRV ioctl size/alignment');
+      for(let i=0;i<want.length;i++) if(B[a+i]!==want[i]) throw Error('KDRV ioctl bytes '+idx+'/'+step+'/'+i);
+      if(step===2) M[(a+4)>>2]=1;
+      (J.events ||= []).push(['ioctl',idx,step]); J.kdrvCalls=calls+1;
+      push(idx===21&&step===2?-5:step===1?10:0);
+    }
   } ;
 CODE SYSCALL const nr=pop(),args=Array.from({length:6},()=>pop()).reverse();
   const [a,b,c,d,e,f]=args; let ret=0;
@@ -85,9 +93,10 @@ CODE SYSCALL const nr=pop(),args=Array.from({length:6},()=>pop()).reverse();
   else if(nr===0xb4) { if(a!==7||b!==0x800000||c!==2056704||d||e||f) throw Error('pread args'); events.push(['pread']); ret=c; }
   else if(nr===0xb5) { if(a!==7||d||f) throw Error('pwrite args'); if(c===64) { if(B.slice(b,b+c).some(x=>x)) throw Error('square pixels'); } else if(b!==0x800000+e) throw Error('row source'); events.push(['write',e,c]); ret=c; }
   else if(nr===0x14) ret=123;
+  else if(nr===0x21) { if(String.fromCharCode(...B.slice(a,B.indexOf(0,a)))!=="/mnt/us/libkh/bin/fbink"||b||c) throw Error("FBINK access"); ret=J.fallbackMode===2||J.fallbackMode===4?-2:0; }
   else if(nr===0x68) { if(a||c||M[b>>2]||M[(b+4)>>2]||M[(b+8)>>2]!==2||M[(b+12)>>2]) throw Error('timer args'); events.push(['timer']); }
-  else if(nr===2) { events.push(['fork']); ret=99; }
-  else if(nr===0x72) { if(a!==99||c!==1||d||e||f) throw Error('wait4 args'); M[b>>2]=0; ret=J.waitSuccess?99:0; }
+  else if(nr===2) { events.push(['fork']); if(J.fallbackMode) J.fallbackProcesses++; ret=99; }
+  else if(nr===0x72) { if(a!==99||c!==(J.fallbackMode?0:1)||d||e||f) throw Error('wait4 args'); M[b>>2]=0; ret=J.fallbackMode||J.waitSuccess?99:0; }
   else if(nr===0x25) { if(a!==99||b!==9) throw Error('kill args'); events.push(['kill']); }
   else throw Error('unexpected syscall '+nr);
   push(ret); ;
@@ -95,6 +104,8 @@ CODE SYSCALL const nr=pop(),args=Array.from({length:6},()=>pop()).reverse();
 CODE KDRV-CALLS -- (J.kdrvCalls||0) ;
 CODE KDRV-WAIT-SUCCESS J.waitSuccess=true; ;
 CODE KDRV-WAIT-STALL J.waitSuccess=false; ;
+CODE KDRV-MOCK-FAIL mode -- {J.fallbackMode=mode; J.fallbackCalls=[]; J.fallbackProcesses=0;} ;
+CODE KDRV-MOCK-CHECK mode -- {const want=mode===1||mode===4?[0x4060462e]:mode===2?[0x4060462e,0x40044637]:[0x4060462e,0x40044637,0xc008462f]; if(JSON.stringify(J.fallbackCalls)!==JSON.stringify(want)) throw Error("fallback ioctl sequence "+JSON.stringify(J.fallbackCalls)); if(J.fallbackProcesses!==2) throw Error("fallback must retry and remain selected");} ;
 `;
 const check = `CODE KDRV-VERIFY { const want=${JSON.stringify(recorded)}; const got=J.events; if(JSON.stringify(got)!==JSON.stringify(want)) {const i=want.findIndex((e,i)=>JSON.stringify(e)!==JSON.stringify(got[i])); throw Error('KDRV event '+i+' expected '+JSON.stringify(want[i])+' got '+JSON.stringify(got[i])+' lengths '+want.length+'/'+got.length); } } ;
 : KDRV-ASSERT 0= IF S" KDRV assertion" ERROR THEN SP@ S0 = 0= IF S" KDRV stack" ERROR THEN ;
@@ -115,9 +126,8 @@ MARKER @ 5 = KDRV-ASSERT
 KDRV-FLIGHT# @ 2 = KDRV-ASSERT KDRV-DRAIN
 KDRV-CALLS 15 = KDRV-ASSERT KDRV-PENDING @ 0= KDRV-ASSERT
 -1 MARKER ! 16 16 64 64 1 0 KDRV-BUILD KDRV-ASSERT MARKER @ 1 = KDRV-ASSERT
-SEND @ ' FBINK = KDRV-ASSERT
-PAPER-BACKEND DIRECT PAPER-SENDER SEND @ ' HWTCON = KDRV-ASSERT
-MAP-PAPER 0 1 1 REQUEST 1 1 3 REQUEST 0 35 2 REQUEST
+SEND @ ' HWTCON = KDRV-ASSERT
+MAP-PAPER PAPER-SENDER SEND @ ' HWTCON = KDRV-ASSERT 0 1 1 REQUEST 1 1 3 REQUEST 0 35 2 REQUEST
 104 PAPER-LEFT ! 184 PAPER-RIGHT ! 0 3 3 PAPER-REQUEST
 PAPER-BACKEND FBINK PAPER-SENDER SEND @ ' FBINK = KDRV-ASSERT
 PAPER-BACKEND EIPS PAPER-SENDER SEND @ ' EIPS = KDRV-ASSERT
@@ -143,6 +153,24 @@ KDRV-WAIT-SUCCESS KDRV-FIRST KDRV-PENDING @ 0= KDRV-ASSERT
 TICKS ' KDRV-FIRST CATCH 0< SWAP TICKS SWAP - 2000 = AND KDRV-ASSERT
 KDRV-PENDING @ 1 = KDRV-ASSERT ' DIRECT CATCH 0< KDRV-ASSERT
 KDRV-VERIFY
+: KDRV-TEST-SESSION
+  0 KDRV-PENDING ! 0 KDRV-FLIGHT# ! 0 KDRV-LAB-LOCK ! 0 PAPER-SENDER-CHECKED !
+  0 KDRV-SEEDED ! 0 KDRV-ANNOUNCED ! ['] HWTCON SEND ! MAP-PAPER PAPER-SENDER
+  SEND @ ['] HWTCON = KDRV-ASSERT ;
+KDRV-TEST-SESSION 1 KDRV-MOCK-FAIL
+0 1 3 REQUEST SEND @ ' FBINK = KDRV-ASSERT KDRV-LAB-LOCK @ 1 = KDRV-ASSERT
+KDRV-PENDING @ 0= KDRV-ASSERT KDRV-FLIGHT# @ 0= KDRV-ASSERT
+0 1 1 REQUEST 1 KDRV-MOCK-CHECK
+KDRV-TEST-SESSION 2 KDRV-MOCK-FAIL
+0 1 1 REQUEST SEND @ ' EIPS = KDRV-ASSERT KDRV-LAB-LOCK @ 1 = KDRV-ASSERT
+0 1 1 REQUEST 2 KDRV-MOCK-CHECK
+KDRV-TEST-SESSION 3 KDRV-MOCK-FAIL
+0 1 2 REQUEST SEND @ ' FBINK = KDRV-ASSERT KDRV-LAB-LOCK @ 1 = KDRV-ASSERT
+0 1 1 REQUEST 3 KDRV-MOCK-CHECK
+KDRV-TEST-SESSION 4 KDRV-MOCK-FAIL
+0 1 1 REQUEST SEND @ ' EIPS = KDRV-ASSERT KDRV-LAB-LOCK @ 1 = KDRV-ASSERT
+0 1 1 REQUEST 4 KDRV-MOCK-CHECK
+." KDRV fallback tests passed" CR
 ." KDRV passed: 66 ioctl calls, 64 square writes, 2 mapping modes, 2000 ms deadline" CR BYE
 `;
 fs.writeFileSync('build/kdrvchk.fth', stub + driver + check);
@@ -152,4 +180,7 @@ const result = spawnSync('node', ['vm/js.js', 'build/kdrv-test.img'], {input:'',
 console.log(result.stdout || '');
 if (result.stderr) console.error(result.stderr);
 if (result.error) throw result.error;
-if (result.status || !result.stdout.includes('KDRV passed: 66 ioctl calls, 64 square writes, 2 mapping modes, 2000 ms deadline')) throw Error('KDRV failed');
+for (const reason of ['Paper backend: FBINK - DIRECT send ioctl', 'Paper backend: EIPS - DIRECT wait >2s', 'Paper backend: FBINK - DIRECT completion ioctl', 'Paper backend: EIPS - DIRECT send ioctl']) {
+  if (result.stdout.split(reason).length !== 2) throw Error('missing or repeated fallback announcement: '+reason);
+}
+if (!result.stdout.includes('KDRV fallback tests passed') || result.status || !result.stdout.includes('KDRV passed: 66 ioctl calls, 64 square writes, 2 mapping modes, 2000 ms deadline')) throw Error('KDRV failed');
