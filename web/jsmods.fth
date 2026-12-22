@@ -47,7 +47,13 @@ const record = url => { const m = { url, fn: undefined, names: undefined, rows: 
     p: undefined, gen: undefined, cells: undefined, local: undefined, ind: undefined, stars: undefined, nsCell: 0, ns: false, meta: undefined, error: undefined, m1: 0, m2: 0, m3: 0 };
   m.ready = sure(new Promise((ok, bad) => { m.ok = ok; m.bad = bad; })); return m; };
 const get = url => { let m = all[url]; if (m) return m; m = all[url] = record(url);
-  const n = asked.length; asked.push(m); if (!$.hostFetch(url, n)) arrived(n, undefined, "nothing loads modules here"); return m; };
+  const n = asked.length; asked.push(m); if (url.slice(0, 5).toLowerCase() === "data:") arrived(n, dataText(url), "not a text"); else if (!$.hostFetch(url, n)) arrived(n, undefined, "nothing loads modules here"); return m; };
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const dataText = url => { const c = url.indexOf(","); if (c < 0) return; const head = url.slice(5, c).toLowerCase(); let s = url.slice(c + 1); // data:[type][;base64],text
+  try { if (!head.endsWith(";base64")) return decodeURIComponent(s);
+    s = decodeURIComponent(s); let bits = 0, n = 0, out = "";
+    for (let i = 0; i < s.length; i++) { const v = B64.indexOf(s[i]); if (v < 0) { if (" \t\r\n=".includes(s[i])) continue; return; } bits = bits << 6 | v; n += 6; if (n >= 8) { n -= 8; out += String.fromCharCode(bits >> n & 255); } }
+    return decodeURIComponent(escape(out)); } catch (e) { return; } };
 const arrived = (n, text, why) => { const m = asked[n]; if (!m || m.state) return; asked[n] = undefined;
   if (text === undefined) fail(m, new TypeError(`Failed to fetch dynamically imported module: ${m.url}` + (why === undefined ? "" : ` (${why})`))); else parse(m, `${text}`); };
 const parse = (m, text) => { // rows: 4 values each, see jsparse.fth
