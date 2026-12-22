@@ -5,10 +5,6 @@
 TEXT{ DOM-JS
 (function ($) { "use strict";
 const G = globalThis, O = Object, HTMLS = ["HTMLElement", "HTMLUnknownElement"];
-{ const def = (o, k, value) => { if (!(k in o)) O.defineProperty(o, k, { value, writable: true, configurable: true }); }, digit = c => c > 47 && c < 58 ? c - 48 : c > 96 && c < 123 ? c - 87 : c > 64 && c < 91 ? c - 55 : 99;   // until the engine has them: jsmore.fth's
-def(G, "encodeURIComponent", s => { let r = ""; const h = n => { r += "%" + n.toString(16).toUpperCase().padStart(2, "0"); }; s = String(s); for (let i = 0; i < s.length; i++) { const c = s.charAt(i); let k = s.charCodeAt(i); if ("-_.!~*'()".includes(c) || digit(k) < 99) { r += c; continue; } if (k >= 0xD800 && k < 0xDC00) k = 65536 + (k - 0xD800) * 1024 + s.charCodeAt(++i) - 0xDC00; if (k < 128) h(k); else { if (k < 2048) h(192 | k >> 6); else { if (k < 65536) h(224 | k >> 12); else { h(240 | k >> 18); h(128 | k >> 12 & 63); } h(128 | k >> 6 & 63); } h(128 | k & 63); } } return r; });
-def(G, "decodeURIComponent", s => { let r = ""; for (let i = 0; i < s.length; i++) if (s[i] === "%") { r += String.fromCharCode(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; } else r += s[i]; return r; });
-}
 // the classes of elements, each with its names if they are others than the class says
 for (const s of ("Media Anchor=a Area Audio Video BR Base Body Button Canvas DList=dl Data DataList Details Dialog Div Embed FieldSet Font Form FrameSet HR Head Heading=h1,h2,h3,h4,h5,h6 Html IFrame Image=img Input LI Label Legend Link Map Menu Meta Meter Mod=del,ins OList=ol Object OptGroup " +
   "Option Output Paragraph=p Param Picture Pre=pre,listing,xmp Progress Quote=q,blockquote Script Select Slot Source Span Style Table TableCaption=caption TableCell=td,th TableCol=col,colgroup TableRow=tr TableSection=tbody,thead,tfoot Template TextArea Time Title Track UList=ul").split(" ")) {
