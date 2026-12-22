@@ -136,7 +136,7 @@ for (const C of [WeakRef, FinalizationRegistry]) { put(C.prototype, Symbol.toStr
 })
 }TEXT
 LIB: WEAK-HELP
-: P-SECRET S"  weak" A>S 1 OVER C + C! S>V ;   0 M: secret                 \ a private name, as those with # are
+: P-SECRET S"  weak" A>S 1 OVER C + C! 4000000 OVER FLAG! S>V ;   0 M: secret                 \ a private name, as those with # are
 : P-STASH \ (object, secret, value)
   1 ARG DROP 0 ARG DROP 2DUP SHAPE FIND-IN IF SWAP PLACE>A NIP ELSE SWAP %WC ADD-PROP THEN >R 2 ARG R> V! UNDEF ;   3 M: stash
 : P-STASHED \ (object, secret, else)
@@ -144,7 +144,7 @@ LIB: WEAK-HELP
 : LOAD-WEAKS ( -- ) MADE-LIB HELPER WEAK-HELP HELPER WEAKS OURS ;   ' LOAD-WEAKS GLOBAL LAZY: WeakMap WeakSet WeakRef FinalizationRegistry ;
 TEXT{ SYMREG
 (function ($) { "use strict"; const byName = new Map(), names = new Map();
-$.methods(Symbol, { for(k) { k = String(k); let s = byName.get(k); if (s === undefined) { s = Symbol(k); byName.set(k, s); names.set(s, k); } return s; },
+$.methods(Symbol, { for(k) { k = `${k}`; let s = byName.get(k); if (s === undefined) { s = Symbol(k); byName.set(k, s); names.set(s, k); } return s; },
   keyFor(s) { if (typeof s !== "symbol") throw new TypeError($.say(s) + " is not a symbol"); return names.get(s); } });
 })
 }TEXT

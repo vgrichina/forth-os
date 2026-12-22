@@ -105,7 +105,8 @@ CODE STITCHER
     blocks.sort((p, q) => p.from - q.from || q.to - p.to);
 
     let out = '', V = ['e0'], Q = [], alive = true;
-    const name = () => names[names.push('e' + (names.length + 1)) - 1];
+    const name = () => { if (names.length > 3000) throw Error('too large');     /* a Worker in a page has 500 KB of stack for all */
+      return names[names.push('e' + (names.length + 1)) - 1]; };
     const set = x => { const e = name(); out += `${e}=${x};`; return e; };
     const take = () => V.pop() || set('M[S>>2];S+=4');
     const spill = e => `M[(S-=4)>>2]=${e};`;

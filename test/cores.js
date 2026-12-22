@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node test/cores.js [cores]: forth/cores.fth on QEMU's board, after ./build.sh. PSCI stands in for what starts a core on the
 // phone. First on an emulated Cortex-A53, then, on a Mac with ARM, on its real cores, which reorder memory as a phone does.
+require('./ends');
 const { spawn, execFileSync } = require('child_process'), fs = require('fs');
 process.chdir(__dirname + '/../forth');
 const only = process.argv.slice(2), sleep = ms => new Promise(r => setTimeout(r, ms));

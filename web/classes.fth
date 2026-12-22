@@ -1,6 +1,7 @@
 \ classes.fth: the common classes of Tailwind, for css.fth, see ../BROWSER.md. Many pages have no other style, and it comes from a
 \ script, which we do not run. If a page names that script, these count, before its own sheets. Needs css.fth.
 HEX
+-1 OF-PAGE !
 NATIVE-ON
 : CLASSES-TEXT ( -- a u ) S" *{box-sizing:border-box;border:0 solid #e5e7eb}body,h1,h2,h3,h4,h5,h6,p,pre,dl,dd,hr,figure,blockquote{margin:0}html{line-height:1.5}
 h1,h2,h3,h4,h5,h6{font-size:1em;font-weight:400}a{color:inherit;text-decoration:none}ol,ul,menu{list-style:none;margin:0;padding:0}
@@ -76,4 +77,5 @@ VARIABLE FILL>   VARIABLE TILDE-A   VARIABLE TILDE-U   VARIABLE DOLLAR-A   VARIA
   HUES BEGIN NEXT-WORD DUP WHILE TILDE-U ! TILDE-A !  NEXT-WORD DROP SHADES REPEAT 2DROP 2DROP ;
 ' UTILITIES 'CLASSES !
 NATIVE-OFF
+0 OF-PAGE !
 DECIMAL

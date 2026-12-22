@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node test/store.js [usb] [store] [net]: the store of large files, forth/store.fth, on the emulated phone: tools/put.js and what may go
 // wrong on the line; what is kept and what is not; models from a server that breaks off or lies. After: phone/build.sh fake
+require('./ends');
 const { spawn } = require('child_process'), fs = require('fs'), zlib = require('zlib'), crypto = require('crypto');
 const { phone, computer, until, sleep } = require('./phone.js'), { wire } = require('./usb.js'), { frame } = require('../tools/port.js'), { put } = require('../tools/put.js');
 process.chdir(__dirname + '/..');

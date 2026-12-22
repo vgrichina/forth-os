@@ -77,7 +77,10 @@ VARIABLE 'NO-MEMORY                        \ throws
     DUP PT @ ?DUP IF FFFFFFF OVER AND SWAP 10000000 AND IF + ELSE DROP 1+ THEN
     ELSE 2DUP RUN-AT? IF NIP R> DROP -1 EXIT THEN 1+ THEN
   REPEAT R> DROP 2DROP 0 ;
-: FIND-RUN ( k -- p -1 | 0 ) DUP NEAR @ HEAP# @ LOOK IF NIP -1 ELSE 0 HEAP# @ LOOK THEN ;
+VARIABLE LOW                       \ no page below it is free. Pages of small things go low, long runs from NEAR on: they find room
+: FIND-RUN ( k -- p -1 | 0 )
+  DUP 1 = IF LOW @ HEAP# @ LOOK DUP IF OVER 1+ LOW ! THEN EXIT THEN
+  DUP NEAR @ HEAP# @ LOOK IF NIP -1 ELSE 0 HEAP# @ LOOK THEN ;
 : COUNT-IT ( n -- ) SINCE +!  SINCE @ MARKING @ SWEEPING @ OR IF 4000 ELSE ENOUGH @ THEN U> IF 2 WANT-GC ! 1 JCTX ! THEN ;   \ a step each 16 KB
 
 : THREAD-ON ( a class -- ) 4 * FREES + 2DUP @ SWAP 4 + ! ! ;
@@ -91,7 +94,7 @@ VARIABLE SW-P   VARIABLE SW-C   VARIABLE SW-SIZE   VARIABLE SW-LIVE
   NEXT DROP
   SW-LIVE @ IF R> DROP  SW-C @ 4 * DONE + DUP @ SW-P @ PNEXT !  SW-P @ 1+ SWAP !  SW-C @ 1+ SW-P @ PT !
     1000 SW-LIVE @ SW-SIZE @ * - COUNT-IT
-  ELSE R> SW-C @ 4 * FREES + !  0 SW-P @ PT ! THEN ;
+  ELSE R> SW-C @ 4 * FREES + !  0 SW-P @ PT !  SW-P @ LOW @ UMIN LOW ! THEN ;
 : SWEEP-ONE ( class -- f ) \ a page that waits for it, if there is one
   DUP 4 * TODO + DUP @ ?DUP 0= IF 2DROP 0 EXIT THEN
   1- DUP PNEXT @ ROT !  SWAP SWEEP-PAGE -1 ;
@@ -99,14 +102,14 @@ VARIABLE LG-AT   -1 LG-AT !         \ the next page where a large thing may be d
 : LARGE-ONE ( -- f ) \ sweeps the large thing at LG-AT, or steps over a page that is none: more to do?
   LG-AT @ DUP 0< IF DROP 0 EXIT THEN  DUP HEAP# @ U< 0= IF DROP -1 LG-AT ! 0 EXIT THEN
   DUP PT @ DUP 10000000 AND IF  FFFFFFF AND ( p k )
-    OVER >PAGE DUP @ DUP 100 AND IF 100 - SWAP ! ELSE 2DROP 2DUP SWAP PT SWAP 4 * ERASE THEN +
+    OVER >PAGE DUP @ DUP 100 AND IF 100 - SWAP ! ELSE 2DROP 2DUP SWAP PT SWAP 4 * ERASE  OVER LOW @ UMIN LOW ! THEN +
   ELSE DROP 1+ THEN  LG-AT ! -1 ;
 : SWEEP-LARGE ( -- ) BEGIN LARGE-ONE 0= UNTIL ;
 : SWEEP-ALL ( -- ) SWEEP-LARGE #SIZES FOR BEGIN R@ 1- SWEEP-ONE 0= UNTIL NEXT ;
 : NEED-RUN ( k -- p )
   DUP FIND-RUN IF NIP EXIT THEN  MARKING @ IF 'GC-FINISH @ EXECUTE THEN  SWEEP-ALL  FIND-RUN 0= IF NO-MEMORY THEN ;
 : NEW-PAGE ( class -- )
-  1 NEED-RUN  DUP 1+ NEAR !  SW-P !  SW-C !
+  1 NEED-RUN  SW-P !  SW-C !
   SW-C @ 1+ SW-P @ PT !  SW-C @ 4 * DONE + DUP @ SW-P @ PNEXT !  SW-P @ 1+ SWAP !
   SW-P @ >PAGE  1000 SW-C @ SIZE-OF U/MOD NIP FOR DUP DEAD SW-C @ SIZE-OF + NEXT DROP  1000 COUNT-IT ;
 : REFILL  ( class -- )
@@ -194,7 +197,7 @@ VARIABLE NO-BARRIER  0 NO-BARRIER ! \ for tests, which must fail then
 VARIABLE RS-AT   -1 RS-AT !         \ the next page of a search in steps for what the full mark stack lost, or -1
 : GC-END  ( -- ) RS-AT @ 0< 0= IF 1 LOST ! THEN  -1 RS-AT !  \ a search that GC-FINISH cuts short is done again here, at once
   BEGIN LOST @ WHILE 0 LOST ! ['] RESCUE EACH-THING REPEAT
-  'FORGET-DEAD @ EXECUTE  0 LG-AT !  0 MARKING !  0 GREYING !
+  'FORGET-DEAD @ EXECUTE  0 LG-AT !  0 LOW !  0 MARKING !  0 GREYING !
   #SIZES FOR R@ 1- 4 * DUP DONE + DUP @ SWAP 0 SWAP !  OVER TODO + !  FREES + 0 SWAP ! NEXT
   0 SINCE !  1 #GCS +!
   HEAP# @ C LSHIFT ALIVE @ - 1 RSHIFT  ALIVE @ 100000 MAX UMIN 10000 MAX ENOUGH ! ;
@@ -242,4 +245,4 @@ VARIABLE FREE-AT   VARIABLE FREE-END
 : OPEN-PAGES ( -- ) \ all that is left
   FREE-END @ FREE-AT @ - 1008 U/MOD NIP 1- HEAP# !
   FREE-AT @ PT0 !  PT0 @ HEAP# @ 8 * ERASE  PT0 @ HEAP# @ 8 * + FFF + -1000 AND HEAP0 !
-  0 NEAR !  0 SINCE !  0 WANT-GC !  0 SWEEPING !  0 MARKING !  -1 LG-AT !  -1 RS-AT !  0 #GCS !  0 GC-WORST !  0 GC-ALL !  HEAP# @ C LSHIFT 1 RSHIFT 400000 UMIN ENOUGH ! ;
+  0 NEAR !  0 LOW !  0 SINCE !  0 WANT-GC !  0 SWEEPING !  0 MARKING !  -1 LG-AT !  -1 RS-AT !  0 #GCS !  0 GC-WORST !  0 GC-ALL !  HEAP# @ C LSHIFT 1 RSHIFT 400000 UMIN ENOUGH ! ;

@@ -4,7 +4,7 @@ HEX
 : R,      ( first n away step-1 -- ) SWAP 2SWAP SWAP , , , , ;
 CREATE LETTERS
  0C0 17 20 0 R,  D8 7 20 0 R,  100 2F 1 1 R,  410 20 20 0 R,  400 10 50 0 R,  391 11 20 0 R,  3A3 9 20 0 R,  132 5 1 1 R,  139 F 1 1 R,  14A 2D 1 1 R,  178 1 -79 0 R,
- 179 5 1 1 R,  181 1 D2 0 R,  182 3 1 1 R,  186 1 CE 0 R,  187 1 1 0 R,  189 2 CD 0 R,  18B 1 1 0 R,  18E 1 4F 0 R,  18F 1 CA 0 R,  190 1 CB 0 R,  191 1 1 0 R,
+ 179 5 1 1 R,  181 1 0D2 0 R,  182 3 1 1 R,  186 1 0CE 0 R,  187 1 1 0 R,  189 2 CD 0 R,  18B 1 1 0 R,  18E 1 4F 0 R,  18F 1 CA 0 R,  190 1 CB 0 R,  191 1 1 0 R,
  193 1 CD 0 R,  194 1 CF 0 R,  196 1 D3 0 R,  197 1 D1 0 R,  198 1 1 0 R,  19C 1 D3 0 R,  19D 1 D5 0 R,  19F 1 D6 0 R,  1A0 5 1 1 R,  1A6 1 DA 0 R,  1A7 1 1 0 R,
  1A9 1 DA 0 R,  1AC 1 1 0 R,  1AE 1 DA 0 R,  1AF 1 1 0 R,  1B1 2 D9 0 R,  1B3 3 1 1 R,  1B7 1 DB 0 R,  1B8 1 1 0 R,  1BC 1 1 0 R,  1C4 1 2 0 R,  1C7 1 2 0 R,
  1CA 1 2 0 R,  1CD F 1 1 R,  1DE 11 1 1 R,  1F1 1 2 0 R,  1F4 1 1 0 R,  1F6 1 -61 0 R,  1F7 1 -38 0 R,  1F8 27 1 1 R,  220 1 -82 0 R,  222 11 1 1 R,  23A 1 2A2B 0 R,
@@ -141,7 +141,7 @@ const expand = $.expand = (t, m, s, at, groups, names) => { // $1, $& and the ot
     else if (c === "<" && names !== undefined) { const e = t.indexOf(">", from); if (e < 0) r += "$<"; else { const g = names[sub(t, from, e)]; if (g !== undefined) r += String(g); from = e + 1; } }
     else { r += "$"; from = i + 1; } }
   return r + t.slice(from); };
-const replace = (s, x, y, all) => { s = String(s); x = String(x); const f = typeof y === "function"; if (!f) y = String(y);
+const replace = (s, x, y, all) => { s = `${s}`; x = `${x}`; const f = typeof y === "function"; if (!f) y = `${y}`;
   const n = x.length; let i = find(s, x, 0), from = 0, r = ""; if (i < 0) return s;
   do { r += sub(s, from, i) + (f ? String($call(y, undefined, x, i, s)) : expand(y, x, s, i, [])); from = i + n; if (!all) break; i = i + (n || 1) > s.length ? -1 : find(s, x, i + (n || 1)); } while (i >= 0);
   return r + s.slice(from); };
@@ -162,7 +162,7 @@ $.collate = (a, b, numeric, base) => { // letters first, then accents, then smal
     if (x !== y) { const p = x.toLowerCase(), q = y.toLowerCase(); if (p !== q) return rank(p) < rank(q) ? -1 : 1; size = size || (x === p ? -1 : 1); }
     i++; j++; } };
 methods(S, {
-  split(x, n) { here(this, "split"); const f = via(x, Symbol.split); if (f) return $call(f, x, this, n); const s = String(this); n = n === undefined ? 4294967295 : n >>> 0; const t = String(x);
+  split(x, n) { here(this, "split"); const f = via(x, Symbol.split); if (f) return $call(f, x, this, n); const s = `${this}`; n = n === undefined ? 4294967295 : n >>> 0; const t = `${x}`;
     return n === 0 ? [] : x === undefined ? [s] : pieces(s, t, n > 0x7fffffff ? 0x7fffffff : n); },
   replace(x, y) { here(this, "replace"); const f = via(x, Symbol.replace); return f ? $call(f, x, this, y) : replace(this, x, y, false); },
   replaceAll(x, y) { here(this, "replaceAll"); if ($.isPattern(x) && !String(x.flags).includes("g")) throw new TypeError("replaceAll must be called with a global RegExp");

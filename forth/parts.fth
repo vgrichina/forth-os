@@ -7,7 +7,7 @@
 \ phone/build.sh safe makes an image that ends with SAFE in place of START-UP: it loads none by itself.
 HEX
 \ 0 name, 4 its length, 8: 0 not tried, 1 good, 2 failed; C length and 10 start of what it said
-CREATE PART-LIST  C 60 * ALLOT   PART-LIST C 60 * ERASE
+CREATE PART-LIST  18 60 * ALLOT   PART-LIST 18 60 * ERASE     \ 24 at most
 VARIABLE PART#   VARIABLE THIS     \ how many, and the one being loaded
 VARIABLE TEXT-END
 : PART-AT  ( i -- a ) 60 * PART-LIST + ;

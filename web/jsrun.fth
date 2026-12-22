@@ -18,7 +18,7 @@ VARIABLE ARGS-V  0 ,   VARIABLE REST-V  0 ,               \ made before the fram
 : JREST   ( n from -- n ) 2DUP - 0 MAX DUP NEW-ARRAY >R IF 2DUP R@ TAKE-ARGS THEN DROP  R> O>V REST-V V! ;
 ROOT ARRAY-VALUES                  \ the built-in function that makes an array's iterator
 : JARGS   ( n -- n )
-  NEW-OBJECT >R  DUP IF DUP 0 R@ TAKE-ARGS THEN  DUP %INT R@ $LENGTH @ %WC PUT
+  NEW-OBJECT 4000000 OVER FLAG! >R  DUP IF DUP 0 R@ TAKE-ARGS THEN  DUP %INT R@ $LENGTH @ %WC PUT
   ARRAY-VALUES @ O>V R@ $ITERATOR @ %WC PUT  R> O>V ARGS-V V! ;
 : JARGSV  ( -- ) ARGS-V V@ >JS ;   : JRESTV ( -- ) REST-V V@ >JS ;
 : ARGS-OF ( -- n ) \ array -> its elements, as arguments
@@ -106,6 +106,16 @@ VARIABLE KN-O   VARIABLE KN-P   VARIABLE KN-K
   TOP V@ NULLISH? IF JDROP EXIT THEN  D PROXIED DROP  TOP V@ >OBJECT O>V TOP V!  TOP @ 7 OWN-KEYS O>V >JS  0 BEGIN DUP TOP @ LENGTH < WHILE
     DUP 8 * TOP @ ELEMS + 8 + V@ >JS  2 PICKV JOVER JAT   ( i ; object source keys key value )
     JS> TOP>KEY %WEC JSP@ 18 - @ DEFINE  1+ REPEAT DROP J2DROP ;
+: ITEM@   ( i o -- v ) ELEMS SWAP 8 * + 8 + V@ ;               \ of an array without holes
+: CLONE   ( v -- v' ) \ a new copy of a literal of constants, as jsgen's BUILD made it: arrays and plain objects of data
+  DUP %OBJ = 0= IF EXIT THEN DROP
+  DUP C@ %ARRAY = IF 0 NEW-ARRAY >R
+    0 BEGIN 2DUP SWAP LENGTH < WHILE 2DUP SWAP ITEM@ RECURSE R@ APPEND 1+ REPEAT 2DROP R> O>V EXIT THEN
+  DUP 3 OWN-KEYS NEW-OBJECT >R                            ( o keys )
+  0 BEGIN 2DUP SWAP LENGTH < WHILE
+    2DUP SWAP ITEM@ DROP S>KEY >R  2PICK R@ SWAP OWN 2DROP V@  RECURSE R> %WEC R@ DEFINE 1+ REPEAT
+  2DROP DROP R> O>V ;
+: JCLONE  ( -- ) TOP V@ CLONE TOP V! ;                     \ blueprint -> a new one
 : JOBJREST ( n -- ) \ object n keys -> a new object with all but these
   NEW-OBJECT O>V >JS  DUP 1+ PICKV JCOPYPROPS  JS> DROP SWAP              ( new n )
   FOR TOP>KEY OVER REMOVE DROP NEXT  O>V TOP V! ;
@@ -154,7 +164,7 @@ VARIABLE CL-A   VARIABLE 'GUARD
   REPEAT 2DROP ;
 : GUARD   ( a xt -- n ) \ -1: it threw, THROWN has it; else what xt says. All in the JS stack from a on belongs to xt
   SWAP >R JSP@ >R FP@ >R ARGC# @ >R  CATCH DUP JS-THROWS = IF DROP
-    R> ARGC# ! R> FP! R> R> CLOSE-OPEN JSP!  -1
+    UNDEF NEWT V!  R> ARGC# ! R> FP! R> R> CLOSE-OPEN JSP!  -1     \ new.target of a constructor that threw before it took it
   ELSE THROW  R> R> R> R> 2DROP 2DROP THEN ;   ' GUARD 'GUARD !
 : SLOT    ( n -- a ) 8 * FP@ + ;
 : JTRY    ( slot xt -- n ) \ the body of a try shares our frame, from slot on places are its own

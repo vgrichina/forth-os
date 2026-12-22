@@ -143,23 +143,45 @@ VARIABLE 'COND     : COND   ( node -- ) 'COND @ EXECUTE DROPPED ;           \ a 
 : ITEMS   ( list -- ) BEGIN DUP WHILE EACH ?DUP IF EXPR ELSE ~ JHOLE V-DEPTH @ 1+ DEEP THEN NEXT-ONE REPEAT DROP ;
 : SPREADS? ( list -- f ) BEGIN DUP WHILE EACH ?DUP IF @ N-SPREAD = IF DROP -1 EXIT THEN THEN NEXT-ONE REPEAT ;
 : LENGTH-OF ( list -- n ) 0 SWAP BEGIN DUP WHILE SWAP 1+ SWAP NEXT-ONE REPEAT DROP ;
+VARIABLE 'APPENDS   VARIABLE 'PROPS
 : ARRAY,  ( list -- ) \ the first ones together, the others one by one
   0 SWAP BEGIN DUP IF OVER 20 < ELSE 0 THEN DUP IF DROP EACH ?DUP IF @ N-SPREAD = 0= ELSE -1 THEN THEN WHILE            ( n list )
     EACH ?DUP IF EXPR ELSE ~ JHOLE V-DEPTH @ 1+ DEEP THEN  SWAP 1+ SWAP NEXT-ONE REPEAT
-  SWAP DUP ~N ~ JARRAY  NEGATE 1+ V-DEPTH +!
-  BEGIN DUP WHILE EACH ?DUP 0= IF ~ JHOLE ~ JAPPEND ELSE
-    DUP @ N-SPREAD = IF .A EXPR ~ JSPREAD ELSE EXPR ~ JAPPEND THEN DROPPED THEN NEXT-ONE REPEAT DROP ;
-: G-ARR   .A ARRAY, ;   N-ARR GEN
+  SWAP DUP ~N ~ JARRAY  NEGATE 1+ V-DEPTH +!  'APPENDS @ EXECUTE ;
+: REST?   ( list list xt -- list 0 | -1 ) \ a word long already: the rest of a literal goes to a word of its own. A script may have one of 100 KB
+  AT-OFF 10000 U> CORO? 0= AND IF INNER DROP E, DROP -1 ELSE 2DROP 0 THEN ;
+: APPENDS ( list -- ) \ array -> array
+  BEGIN DUP WHILE  DUP 'APPENDS @ REST? IF EXIT THEN  EACH ?DUP 0= IF ~ JHOLE ~ JAPPEND ELSE
+    DUP @ N-SPREAD = IF .A EXPR ~ JSPREAD ELSE EXPR ~ JAPPEND THEN DROPPED THEN NEXT-ONE REPEAT DROP ;   ' APPENDS 'APPENDS !
 : FUNC,   ( info -- ) \ the function made from it here
   CUR-DESC @ OVER 1C + !  ~N ENV-CODE ~ JFUNC ;
 : G-FUNC  .A FUNC, ;   N-FUNC GEN
 : PLAIN-KEY? ( node -- f ) \ a name, and no index
   DUP @ N-STR = IF .A S>KEY INDEX? 0= ELSE DROP 0 THEN ;
+\ A literal of 16 constants or more is data: made once as a blueprint, each time copied (CLONE). Code would be 20 times longer
+: LEAVES  ( node -- n ) \ how many constants; -1: something else is in it
+  DUP @ DUP N-NUM = OVER N-STR = OR SWAP N-CONST = OR IF DROP 1 EXIT THEN
+  DUP @ N-NOT = IF .A @ N-NUM = IF 1 ELSE -1 THEN EXIT THEN
+  DUP @ N-ARR = IF .A 0 SWAP BEGIN DUP WHILE EACH          ( n list item|0 )
+      DUP IF DUP @ N-SPREAD = IF DROP 0 THEN THEN  ?DUP 0= IF 2DROP -1 EXIT THEN
+      RECURSE DUP 0< IF NIP NIP EXIT THEN  ROT + SWAP NEXT-ONE REPEAT DROP EXIT THEN
+  DUP @ N-OBJ = IF .A 0 SWAP BEGIN DUP WHILE EACH          ( n list prop )
+      DUP .C 22F AND IF DROP 2DROP -1 EXIT THEN  DUP .A PLAIN-KEY? 0= IF DROP 2DROP -1 EXIT THEN
+      DUP .A .A $PROTO @ SAME-TEXT? IF DROP 2DROP -1 EXIT THEN
+      .B RECURSE DUP 0< IF NIP NIP EXIT THEN  ROT + SWAP NEXT-ONE REPEAT DROP EXIT THEN
+  DROP -1 ;
+: BUILD   ( node -- v )
+  DUP @ N-NUM = OVER @ N-CONST = OR IF 4 + V@ EXIT THEN  DUP @ N-STR = IF .A S>V EXIT THEN
+  DUP @ N-NOT = IF .A 4 + V@ TRUTH 0= 0= 1+ %BOOL EXIT THEN
+  DUP @ N-ARR = IF .A 0 NEW-ARRAY >R BEGIN DUP WHILE EACH RECURSE R@ APPEND NEXT-ONE REPEAT DROP R> O>V EXIT THEN
+  .A NEW-OBJECT >R BEGIN DUP WHILE EACH DUP .B RECURSE ROT .A .A S>KEY %WEC R@ DEFINE NEXT-ONE REPEAT DROP R> O>V ;
+: DATA?   ( node -- node f ) DUP LEAVES 10 < 0= ;
+: G-ARR   DATA? IF BUILD CONST,V ~ JCLONE ELSE .A ARRAY, THEN ;   N-ARR GEN
 : METHOD, ( node -- ) EXPR ~ JHOME ;                       \ object -> object function
 : NAMED,  ( prop -- prop ) \ object key function -> the same. If the key was not known when this was read, the function gets its name now
   DUP .B ?DUP IF UNNAMED? IF DUP .C ACC? ~N ~ JNAMED THEN THEN ;
-: G-OBJ
-  .A DUP LENGTH-OF ~N ~ JOBJECT  V-DEPTH @ 1+ DEEP  BEGIN DUP WHILE EACH      ( list prop )
+: PROPS   ( list -- ) \ object -> object
+  BEGIN DUP WHILE  DUP 'PROPS @ REST? IF EXIT THEN  EACH      ( list prop )
     DUP .C %SPREAD AND IF .B EXPR ~ JCOPYPROPS DROPPED ELSE
     DUP .C %DEFAULTED AND IF S" Invalid shorthand property initializer" SYNTAX THEN
     DUP .C %METH AND IF
@@ -167,7 +189,8 @@ VARIABLE 'COND     : COND   ( node -- ) 'COND @ EXECUTE DROPPED ;           \ a 
     DUP .A @ N-STR = IF DUP .A .A $PROTO @ SAME-TEXT? ELSE 0 THEN IF .B EXPR ~ JPROTO DROPPED ELSE
     DUP .A PLAIN-KEY? IF ~ JDUP V-DEPTH @ 1+ DEEP DUP .B EXPR .A .A S>KEY OWN-IC 1 OVER 18 + ! ~N ~ JSET ~ JDROP DROPPED DROPPED ELSE
       DUP .A EXPR DUP .C %COMPUTED AND IF ~ JKEY THEN DUP .B EXPR NAMED, DROP %WEC ~N ~ JDEF DROPPED DROPPED
-    THEN THEN THEN THEN NEXT-ONE REPEAT DROP ;   N-OBJ GEN
+    THEN THEN THEN THEN NEXT-ONE REPEAT DROP ;   ' PROPS 'PROPS !
+: G-OBJ   DATA? IF BUILD CONST,V ~ JCLONE EXIT THEN  .A DUP LENGTH-OF ~N ~ JOBJECT  V-DEPTH @ 1+ DEEP  PROPS ;   N-OBJ GEN
 : G-TPL   ( node -- ) \ texts and values, one after the other
   DUP .A SWAP .B  0 >R BEGIN                              ( texts exprs )
     SWAP EACH S>V CONST,V V-DEPTH @ 1+ DEEP  NEXT-ONE NEXT-ONE SWAP  R> 1+ >R  DUP WHILE EACH EXPR NEXT-ONE R> 1+ >R REPEAT 2DROP

@@ -72,7 +72,7 @@ const pFix = p => { const f = trap(p, "preventExtensions"), t = target(p); if (!
 const pFixed = p => { const f = trap(p, "isExtensible"), t = target(p); if (!f) return fixed(t); const r = !$call(f, handler(p), t); if (r !== fixed(t)) bad("isExtensible", "trap result does not reflect extensibility of proxy target (which is '" + !fixed(t) + "')"); return r; };
 const pDefine = (p, k, desc) => { const f = trap(p, "defineProperty"), t = target(p); if (!f) return apply(t, k, descOf(desc)); if (!$call(f, handler(p), t, k, desc)) return false;
   const old = own(t, k), d = descOf(desc), hard = d.c === 0;
-  if (old ? !fits(old, d) || hard && (old[0] & 4 || old[0] & 1 && d.w === 0) : fixed(t) || hard) bad("defineProperty", "trap returned truish for " + (old ? "a property " + nameOf(k) + " that is incompatible with the existing one in the proxy target" : "adding property " + nameOf(k) + " that the proxy target cannot have")); return true; };
+  if (old ? !fits(old, d) || hard && old[0] & 4 || !(old[0] & 12) && old[0] & 1 && d.w === 0 : fixed(t) || hard) bad("defineProperty", "trap returned truish for " + (old ? "a property " + nameOf(k) + " that is incompatible with the existing one in the proxy target" : "adding property " + nameOf(k) + " that the proxy target cannot have")); return true; };
 const must = (p, k, d) => { if (!pDefine(p, k, d)) bad("defineProperty", "trap returned falsish for property " + nameOf(k)); };
 $.proxyDefine = pDefine;
 $.setOps([pGet, pOwn, pSet, pHas, pDelete, pKeys,

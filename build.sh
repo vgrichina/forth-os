@@ -15,7 +15,7 @@ arm() {
   node ../tools/cross.js ../build/forth64.img core.fth boot.fth arm64.fth "$@"
   (dd if=../build/bootvm64 bs=4096 conv=sync 2>/dev/null; cat ../build/forth64.img) > "$out"
 }
-arm ../build/virt.img lang.fth virt.fth console.fth trap.fth tasks.fth stitch64.fth stitch.fth start.fth
+arm ../build/virt.img lang.fth virt.fth console.fth trap.fth tasks.fth stitch64.fth stitch.fth inside.fth start.fth
 arm ../build/phone.bin lang.fth phone.fth text.fth font.fth glass.fth touch.fth usb.fth console.fth trap.fth keys.fth \
   stitch64.fth stitch.fth show.fth
 node ../tools/bootimg.js ../build/phone.bin ../build/phone.img

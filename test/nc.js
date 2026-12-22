@@ -2,6 +2,7 @@
 // Drive the commander with QEMU key events and check the text on screen.
 // Run ./build.sh first. Each group is its own QEMU, all run at once.
 // nc.js keys...  types those keys instead and prints the screen; wait5 waits 5 s.
+require('./ends');
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 process.chdir(__dirname + '/..');
