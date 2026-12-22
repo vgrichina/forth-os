@@ -84,6 +84,8 @@ A record of the paint list, the order is the order to paint in:
             and with 18 its corners are round: how much, in the upper half which ones; 1C then has room for the pixels behind them
          6  a gradient; 18 where its colors are, 1C round corners
          7  the shadow of a box; 14 color, 18 round corners, 1C how soft. The next record is the box, there it is not painted
+         8  begin an opacity group, 14 opacity (0..FF), 18 scratch address, 1C scratch bytes available
+         9  finish the innermost opacity group and mix its pixels with the saved backdrop
     A color has 7 bits each and 6 for how much shows through where that is not all. A picture (3) that lies behind a box is followed by a
     record of kind 0 with the place of one tile of it.
     The first record is the paper: the whole strip in the color of the page.
@@ -163,7 +165,7 @@ All say PAUSE every row or so, and an SVG between its elements and in its rows, 
 - `relative` in the middle of a line moves letters only up and down. A window that covers all the glass (as a cookie question does) is left out on long pages.
 - One radius for all round corners of a box; 50% makes a pill, not an ellipse. A soft shadow has square corners before it gets soft: seen at pills.
 - Only the first shadow and the first picture behind a box, no `inset`, no `background-size` in pixels. Radial, conic and repeating gradients are their first color.
-- `content` only as text, no `attr()` and counters. No animation; an icon made by a mask shows nothing. `opacity` fades each part by itself, not the box as a whole.
+- `content` only as text, no `attr()` and counters. No animation; an icon made by a mask shows nothing. `opacity` composites a box and its contents together in the paint strip. Fixed or sticky descendants painted in separate passes and rounded clipping at group boundaries have limitations.
 - No AVIF, no `data:` pictures, no motion in pictures; an SVG that needs text, masks or clip paths looks wrong. No colored emoji.
 - More than 30 boxes in each other, hex: from there on only the text.
 

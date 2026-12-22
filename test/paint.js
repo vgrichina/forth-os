@@ -153,6 +153,7 @@ fs.writeFileSync(DIR + '/list.fth', LAYOUT);
 // --- web/view.fth with a page made up here: a row of 20 CSS pixels for each number; row i is the link i of the page ---
 fs.writeFileSync(DIR + '/nofiles.fth', 'HEX : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n');
 fs.writeFileSync(DIR + '/rows.fth', `HEX NATIVE-ON
+CREATE WINDOW-SHAPE 9 , 10 ,
 VARIABLE ZOOM  VARIABLE CSS-W  VARIABLE LAID# 0 LAID# !  VARIABLE OVER# 0 OVER# !  VARIABLE #STUCK 0 #STUCK !  VARIABLE EYE-Y  VARIABLE EYE-H  : STUCK-AT 0 ;  : STUCK-BY ;  : BURIED? DROP 0 ;
 : ROW ( -- n ) 14 ZOOM @ * ;   : #ROWS 100 ;
 : LAYOUT CSS-W ! 1 LAID# +! WEB-END PAINT-END ! ;   : PAGE-H #ROWS ROW * ;   : PAGE-W CSS-W @ ZOOM @ * ;
