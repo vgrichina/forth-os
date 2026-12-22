@@ -68,13 +68,17 @@ CODE R>D D360FC09 3100053F 54000060 9E670000 D65F03C0 1E620000 ;
 CODE RGET D360FC02 8B204283 8B110281 2940A829 3100085F 54000281 B9400462 6B09005F 54000281 37F8012A 3780006A F86A6860 D65F03C0
   B9400863 8B030283 12003D4A F86A6860 D65F03C0 B9401022 B9400BA9 6B09005F 540000E1 B9400C2A F86A6A80 D65F03C0 31000C5F
   52800062 54FFFD80 52828130 B940BBA9 8B090289 D61F0120 ;
-\ X0 object, X1 value, W17, see JSET: lsr x2,x0,#32; add x3,x20,w0,uxtw; add x11,x20,x17; ldp w9,w10,[x11,#4]; cmn w2,#2; b.ne
-\   9f; ldr w2,[x3,#4]; cmp w2,w9; b.ne 9f; tbnz w10,#30,2f; tbnz w10,#16,3f; str x1,[x3,x10]; ret; 3: ldr w3,[x3,#8]; add
-\   x3,x20,x3; and w10,w10,#0xffff; str x1,[x3,x10]; ret; 2: ldr w2,[x11,#16]; ldr w9,[x29,#8]; cmp w2,w9; b.ne 9f; and
-\   w10,w10,#0xffff; str x1,[x3,x10]; ldr w2,[x11,#12]; str w2,[x3,#4]; ret; 9: SLOWI(22,10)
-CODE RSET D360FC02 8B204283 8B11028B 2940A969 3100085F 540002C1 B9400462 6B09005F 54000261 37F0012A 3780006A F82A6861 D65F03C0
-  B9400863 8B030283 12003D4A F82A6861 D65F03C0 B9401162 B9400BA9 6B09005F 540000C1 12003D4A F82A6861 B9400D62 B9000462
-  D65F03C0 5282C150 B940BBA9 8B090289 D61F0120 ;
+\ X0 object, X1 value, W17, see JSET. While the collector greys (JCTX+16) it is the slow word, with the barrier: ldr
+\   w9,[x29,#16]; cbnz w9,9f; lsr x2,x0,#32; add x3,x20,w0,uxtw; add x11,x20,x17; ldp w9,w10,[x11,#4]; cmn w2,#2; b.ne 9f; ldr
+\   w2,[x3,#4]; cmp w2,w9; b.ne 9f; tbnz w10,#30,2f; tbnz w10,#16,3f; str x1,[x3,x10]; ret; 3: ldr w3,[x3,#8]; add x3,x20,x3;
+\   and w10,w10,#0xffff; str x1,[x3,x10]; ret; 2: ldr w2,[x11,#16]; ldr w9,[x29,#8]; cmp w2,w9; b.ne 9f; and w10,w10,#0xffff;
+\   str x1,[x3,x10]; ldr w2,[x11,#12]; str w2,[x3,#4]; ret; 9: SLOWI(22,10)
+CODE RSET B94013A9 35000389 D360FC02 8B204283 8B11028B 2940A969 3100085F 540002C1 B9400462 6B09005F 54000261 37F0012A 3780006A
+  F82A6861 D65F03C0 B9400863 8B030283 12003D4A F82A6861 D65F03C0 B9401162 B9400BA9 6B09005F 540000C1 12003D4A F82A6861
+  B9400D62 B9000462 D65F03C0 5282C150 B940BBA9 8B090289 D61F0120 ;
+\ W17: where a value is that a store overwrites while the collector greys. GREY-AT (slow word 38) gets it; RSLOW keeps the
+\   pools, X0-X3 and X9-X11 X16 X17 are lost: SLOWI(38,40)
+CODE RGREY 5284C510 B940BBA9 8B090289 D61F0120 ;
 \ X0 object, X1 key -> X0. A double that is an integer becomes one: lsr x2,x1,#32; cmn w2,#1; b.eq 1f; cmn w2,#16; b.hs 9f;
 \   fmov d0,x1; fcvtzs w2,d0; scvtf d1,w2; fcmp d0,d1; b.ne 9f; orr x1,x2,#0xffffffff00000000; 1: lsr x2,x0,#32; cmn w2,#2;
 \   b.ne 9f; add x3,x20,w0,uxtw; ldr w9,[x3,#12]; add x9,x20,x9; ldr w10,[x9,#4]; cmp w1,w10; b.hs 5f; add x9,x9,w1,uxtw #3;
@@ -96,6 +100,7 @@ CODE RTRUE D360FC09 11002529 71001D3F 54000122 340002E9 7100093F 540001C9 71000D
   12800000 D65F03C0 52826230 B940BBB1 8B110291 D61F0220 ;
 : SAFE+   ( -- ) BEGIN -1 UNTIL SAFE ;                     \ the head of a loop is where Forth looks after its timer
 1D CONSTANT #AT!   1F CONSTANT #GLOBAL!   20 CONSTANT #NUM   21 CONSTANT #NEG   22 CONSTANT #INV   23 CONSTANT #SAFE   24 CONSTANT #HOLE?   25 CONSTANT #HOLE!?
+: GREY-AT ( a -- ) DUP 4 + @ POINTER? IF @ GREY ELSE DROP THEN ;   26 CONSTANT #GREY-AT   ' GREY-AT #GREY-AT SLOW!
 ' JAT! #AT! SLOW!   ' RSLOW 1E SLOW!   ' JGLOBAL! #GLOBAL! SLOW!   ' JNUM #NUM SLOW!   ' JNEG #NEG SLOW!   ' J~ #INV SLOW!   ' SAFE+ #SAFE SLOW!   ' JHOLE? #HOLE? SLOW!   ' JHOLE!? #HOLE!? SLOW!
 \ a word of the core or in cells, its xt in w17, see THREAD in stitch64.fth
 CODE BACK B840471E ;
@@ -450,9 +455,14 @@ VARIABLE LN                        \ a local
 : LOAD9   ( off -- ) %ANY 1 NEW-R 9 ROT LDX, VR PUSH-V ;
 : STORE9  ( off -- ) >R  VA WHERE @ 3 = IF VA REG @ 9 R> STD, ELSE VA 1 IN-X 9 R> STX, THEN 1DONE ;
 : H-VAR@  FAR? IF ANY-WORD EXIT THEN  ROOMY C2 IN-MINE LOAD9 ;   2 FOR: JVAR@
-: H-VAR!  FAR? IF ANY-WORD EXIT THEN  1OP C2 IN-MINE STORE9 ;   2 FOR: JVAR!
+\ While the collector greys (JCTX+16), a store into the heap gives what it overwrites to the barrier first
+: GREYING, ( -- ) A 1D 10 LDW,  A 0 CMPI, NE JUMPS, ;              \ to the cold code: its words have the barrier
+: GREY9{  ( off -- off patch ) \ X9 the environment: cbz w10 over sub x17,x9,x20; mov w10,#off; add w17,w17,w10; bl RGREY
+  A 1D 10 LDW,  HERE 0 ,  CB140131 ,  A 2PICK MOVW,  0B0A0231 ,  ['] RGREY BL, ;
+: }GREY9  ( patch -- ) HERE OVER - 3 LSHIFT 3400000A OR SWAP ! ;  \ X9 was made again: the call does not keep it
+: H-VAR!  FAR? IF ANY-WORD EXIT THEN  1OP C2 DUP IN-MINE SWAP GREY9{ ROT IN-MINE }GREY9 STORE9 ;   2 FOR: JVAR!
 : H-FREE@ FAR? IF ANY-WORD EXIT THEN  ROOMY C2 IN-OUTER LOAD9 ;   2 FOR: JFREE@
-: H-FREE! FAR? IF ANY-WORD EXIT THEN  1OP C2 IN-OUTER STORE9 ;   2 FOR: JFREE!
+: H-FREE! FAR? IF ANY-WORD EXIT THEN  1OP C2 DUP IN-OUTER SWAP GREY9{ ROT IN-OUTER }GREY9 STORE9 ;   2 FOR: JFREE!
 
 \ --- properties. X10: the object, X11: near what the place remembers, see >IC in jsval.fth ---
 : ?OBJ    ( v -- ) DUP 3 IN-X  SWAP @ %O = 0= IF DUP HI, 2 IS, NE JUMPS, THEN  A SWAP ADDR, ;
@@ -470,12 +480,12 @@ VARIABLE LN                        \ a local
   DONE VR PUSH-V VA PUSH-V ;   1 FOR: JGETM      \ the method, and the object stays
 : FROM,   ( v x-code -- reg code ) \ to store: what register, and str x or d
   OVER WHERE @ 3 = IF 4000000 OR SWAP REG @ SWAP ELSE SWAP 2 IN-X SWAP THEN ;
-: H-SET   C1 IC !  2OPS BEGINS  VA SHAPE,  VB F8206800 FROM, >R A 0 R> I3,  ['] RSET 2 0 0 ENDS-AS 1DONE VB PUSH-V ;   1 FOR: JSET
+: H-SET   C1 IC !  2OPS BEGINS GREYING,  VA SHAPE,  VB F8206800 FROM, >R A 0 R> I3,  ['] RSET 2 0 0 ENDS-AS 1DONE VB PUSH-V ;   1 FOR: JSET
 : NOW?    ( -- ) \ has nothing changed since? X11 is the place
   B IC @ ADRP,  0 10 IC@,  2 1D 8 LDW,  0 2 CMPW, NE JUMPS, ;
 : H-GLOBAL@ C1 IC !  ROOMY BEGINS NOW?  0 C IC@,  %ANY 1 NEW-R DUP 14 0 F8606800 I3,  HI, 9 IS, EQ JUMPS,  1708 0 ENDS-VR  37F VR ! VR PUSH-V ;
   1 FOR: JGLOBAL@
-: H-GLOBAL! C1 IC !  1OP BEGINS NOW?  0 8 IC@,  0 0 CMPI, EQ JUMPS,  0 C IC@,  VA F8206800 FROM, >R 14 0 R> I3,
+: H-GLOBAL! C1 IC !  1OP BEGINS GREYING, NOW?  0 8 IC@,  0 0 CMPI, EQ JUMPS,  0 C IC@,  VA F8206800 FROM, >R 14 0 R> I3,
   1F09 1 0 0 ENDS-AS DONE VA PUSH-V ;   1 FOR: JGLOBAL!
 
 \ --- elements ---
@@ -496,7 +506,7 @@ VARIABLE LN                        \ a local
   DUP TYPED, VC 0 IN-D  2PICK 7 = IF 0 SWAP 1E624000 I2, 0 B ROT BC205800 I3, DROP ELSE B ROT FC205800 I3, DROP THEN ;
 : H-AT    2OPS  VB NUMBER? VA @ %O AND AND 0= IF ['] RAT 37F BY-CALL EXIT THEN
   BEGINS VA TYPED ?DUP IF T@, ELSE ELEMENT,  37F 1 NEW-R DUP B 8 LDX,  HI, 9 IS, EQ JUMPS, THEN  ['] RAT 2 ENDS-VR PUT2 ;   0 FOR: JAT
-: H-AT!   ROOMY VC POP-V VB POP-V VA POP-V  VC LOADED VB LOADED VA LOADED  BEGINS
+: H-AT!   ROOMY VC POP-V VB POP-V VA POP-V  VC LOADED VB LOADED VA LOADED  BEGINS GREYING,
   VB NUMBER? VA @ %O AND AND VA TYPED AND IF VA TYPED T!, ELSE
   VB NUMBER? VA @ %O AND AND IF ELEMENT,
     2 B 0 LDW, 2 0 CMPI, LT JUMPS,                         \ frozen

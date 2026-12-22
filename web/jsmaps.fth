@@ -41,7 +41,7 @@ HEX
 : HOLES-BEFORE ( i entries -- n ) 18 + 0 ROT FOR OVER 4 + @ %HOLE = - SWAP 10 + SWAP NEXT NIP ;
 : IT-FOLLOW ( it -- ) \ to the entries that there are now
   BEGIN DUP 28 + @ DUP 8 + V@ %MINE = WHILE               ( it old new )
-    OVER 10 + @ IF 0 3PICK 18 + ! ELSE 2PICK 18 + @ DUP 3PICK HOLES-BEFORE - 3PICK 18 + ! THEN  NIP OVER 28 + ! REPEAT 2DROP DROP ;
+    OVER 10 + @ IF 0 3PICK 18 + ! ELSE 2PICK 18 + @ DUP 3PICK HOLES-BEFORE - 3PICK 18 + ! THEN  NIP OVER 28 + HP! REPEAT 2DROP DROP ;
 : M-STEP  ( it -- a|0 ) \ the next entry
   DUP 14 + @ %OBJ = 0= IF DROP 0 EXIT THEN  DUP IT-FOLLOW
   BEGIN DUP 18 + @ OVER 10 + @ 28 + @ < WHILE  DUP 18 + @ OVER 10 + @ M-ENTRY  1 2PICK 18 + +!                               ( it a )

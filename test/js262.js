@@ -8,13 +8,14 @@
 //     host       objects, functions and values that Forth words give to scripts (web/jshost.fth)
 //     damage=N   N damaged scripts: none may fault, or write outside of the engine's memory
 //     stress=N   collect garbage at each safe point, or at every N-th, and spoil what is free
+//     steps=N    collect in steps of N things (default -1: of about 1 ms; 0: all at once) (with stress: one step at each such safe point); barrier=0 without the barrier
 //     fuzz=N     N programs by chance (test/js262-fuzz.js), seed=N
 //     only=TEXT  only cases with this in their name     v    show each that fails
 process.env.TZ = 'UTC'; process.on('unhandledRejection', () => {});
 const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
 const args = process.argv.slice(2), opt = (n, d) => { const a = args.find(a => a.startsWith(n + '=')); return a ? a.slice(n.length + 1) : d; };
-const cpus = args.filter(a => /^(js|arm|x86)$/.test(a)), verbose = args.includes('v'), stress = +opt('stress', 0), damage = +opt('damage', 0), fuzz = +opt('fuzz', 0), only = opt('only', '');
+const cpus = args.filter(a => /^(js|arm|x86)$/.test(a)), verbose = args.includes('v'), stress = +opt('stress', 0), steps = +opt('steps', -1), barrier = opt('barrier', '1'), damage = +opt('damage', 0), fuzz = +opt('fuzz', 0), only = opt('only', '');
 if (!cpus.length) cpus.push('js', 'arm', 'x86');
 const dirs = args.filter(a => a.includes('/'));
 
@@ -116,7 +117,7 @@ const WORDS = `40000 CONSTANT GAP   VARIABLE MEM   2000000 CONSTANT MEM#   VARIA
 : SUM ( a n -- n ) 2 RSHIFT 0 SWAP FOR OVER @ XOR DUP 5 LSHIFT + SWAP 4 + SWAP NEXT NIP ;
 : OUTSIDE ( -- n ) MEM @ GAP - GAP SUM MEM @ ROOM-NOW @ + GAP SUM XOR HERE GAP SUM XOR ;
 : CASE1 ( n a u -- ) OVER 1+ C@ 2A = 2PICK 2 + C@ 62 = AND IF MEM# 1 LSHIFT ELSE MEM# THEN ROOM-NOW !   \\ /*big*/ ones get twice the room
-  ROT 1 EMIT . CR  MEM @ ROOM-NOW @ JS-OPEN  STRESSED STRESS !  1388 JS-LIMIT
+  ROT 1 EMIT . CR  MEM @ ROOM-NOW @ JS-OPEN  STRESSED STRESS !  STEPPED GC-STEPS !  1388 JS-LIMIT
   HOST-THINGS HERE >R OUTSIDE >R  JS-RUN JS-JOBS 2 EMIT IF JS> ." = " ELSE JS> ." ! " THEN JS-SAY CR
   OUTSIDE R> = 0= IF 3 EMIT ." outside!" CR THEN  HERE R> = 0= IF 3 EMIT ." HERE!" CR THEN ;
 : CASE ( n a u -- ) >R >R 5A5A5A SWAP R> R> CASE1 5A5A5A = 0= IF 3 EMIT ." stack!" CR THEN ;
@@ -130,7 +131,7 @@ async function run(cpu, cases) { // -> of each: { out, end } or { dead }
     const body = bufs.map((b, i) => { head.writeUInt32LE(at, 8 + 4 * i); const n = (b.length + 8) & ~3, r = Buffer.alloc(4 + n); r.writeUInt32LE(b.length); b.copy(r, 4); at += r.length; return r; });
     let cur = null; const base = from;
     const mem = 0x800000, data = Buffer.concat([head, ...body]); if (data.length > mem - 0x40000) throw Error('too much for one go');
-    const out = await boot(cpu, `${stress.toString(16)} CONSTANT STRESSED\n` + HOSTWORDS + WORDS.replace(': CASE1', `DATA 800000 + MEM !\n: CASE1`) + 'CASES', data, s => {
+    const out = await boot(cpu, `${stress.toString(16)} CONSTANT STRESSED ${(steps >>> 0).toString(16)} CONSTANT STEPPED${barrier === '0' ? ' 1 NO-BARRIER !' : ''}\n` + HOSTWORDS + WORDS.replace(': CASE1', `DATA 800000 + MEM !\n: CASE1`) + 'CASES', data, s => {
       if (s[0] === '\x01') { cur = res[base + parseInt(s.slice(1), 16) - base] = { out: [] }; from = Math.max(from, parseInt(s.slice(1), 16)); return; }
       if (!cur) return;
       if (s[0] === '\x04') { (cur.lost ||= []).push(s.slice(1)); return; }
@@ -187,7 +188,7 @@ if (require.main === module) (async () => {
         else if (c.want.end === null ? 0 : end !== want && end !== '= [thing]' && want !== '= [thing]') why = `${g.end}, not ${c.want.end}`; }
       else if (c.neg ? !g.end.startsWith('! ' + c.neg) : g.end[0] !== '=' || c.async && !g.out.includes('Test262:AsyncTestComplete')) why = g.end + ' ' + (c.async ? g.out.join('|') : '');
       if (why) bad.push(c.name + ' -> ' + why.slice(0, 300)); });
-    say(cpu, s.name + (stress ? ' stress' : ''), s.cases.length - bad.length, s.cases.length, bad);
+    say(cpu, s.name + (stress ? ' stress' : '') + (steps >= 0 ? ' steps=' + steps : '') + (barrier === '0' ? ' NO BARRIER' : ''), s.cases.length - bad.length, s.cases.length, bad);
   } }
   if (damage) { const pick = a => a[rnd(a.length)];
     const hurt = () => { let s = pick(ANY); for (let k = 1 + rnd(4); k--;) { const a = rnd(s.length + 1), b = Math.min(s.length, a + rnd(12)), t = pick(ANY), c = rnd(t.length + 1);

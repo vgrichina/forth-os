@@ -30,12 +30,12 @@ VARIABLE 'JS-ERROR                 \ ( a u which -- ) makes the error and throws
 : LAY     ( s t at -- ) \ the flat text s into t, from there on
   OVER WIDE? IF 2* + C + OVER C + SWAP ROT DUP LEN SWAP WIDE? IF 2* BYTES ELSE WIDEN THEN
   ELSE + C + OVER C + SWAP ROT LEN BYTES THEN ;
-VARIABLE FL-T   VARIABLE FL-TO     \ the new text; how far it is free
+VARIABLE FL-T   VARIABLE FL-TO   VARIABLE FL-B     \ the new text; how far it is free; where our part of the mark stack begins
 : FLAT?   ( s -- f ) C@ %ROPE = 0= ;
 : FLATTENED ( s -- s' ) DUP FLAT? 0= IF DUP C + @ 0= IF 8 + @ THEN THEN ;
 : FLAT    ( s -- s ) \ a rope becomes one piece. On the mark stack: parts on the left, and where they end
   FLATTENED DUP FLAT? IF EXIT THEN
-  DUP LEN OVER WIDE? NEW-TEXT FL-T !  DUP LEN FL-TO !  MS0 @ MS> !       ( rope )
+  DUP LEN OVER WIDE? NEW-TEXT FL-T !  DUP LEN FL-TO !  MS> @ FL-B !       ( rope )   \ above what marking in steps keeps there
   DUP BEGIN
     FLATTENED BEGIN DUP FLAT? 0= WHILE                                      ( .. rope, ends at FL-TO )
       DUP C + @ FLATTENED DUP FLAT? IF
@@ -44,8 +44,9 @@ VARIABLE FL-T   VARIABLE FL-TO     \ the new text; how far it is free
         MS> @ 8 + MS-END @ U> IF S" String too long" JS-RANGEERROR THEN
         OVER 8 + @ MS> @ !  FL-TO @ OVER LEN - MS> @ 4 + !  8 MS> +!  NIP THEN
     REPEAT  FL-T @  FL-TO @ 2PICK LEN -  LAY
-    MS> @ MS0 @ U> WHILE -8 MS> +!  MS> @ @  MS> @ 4 + @ FL-TO !
-  REPEAT  FL-T @ OVER 8 + !  0 SWAP C + !  FL-T @ ;
+    MS> @ FL-B @ U> WHILE -8 MS> +!  MS> @ @  MS> @ 4 + @ FL-TO !
+  REPEAT  FL-T @ OVER 8 + HP!  0 SWAP C + HP!  FL-T @ ;
+\ (CONCAT, MADE: what ALLOC gives may be marked already, made while marking: the head is ORed in, not stored)
 : CONCAT  ( s s -- s )
   OVER LEN 0= IF NIP EXIT THEN  DUP LEN 0= IF DROP EXIT THEN
   2DUP LEN SWAP LEN + DUP 10000000 > IF S" Invalid string length" JS-RANGEERROR THEN   ( a b n )
@@ -53,7 +54,7 @@ VARIABLE FL-T   VARIABLE FL-TO     \ the new text; how far it is free
   OVER 20 < IF
     NEW-TEXT >R  OVER FLAT R@ 0 LAY  FLAT SWAP LEN R@ SWAP LAY R>
   ELSE
-    10 %ROPE ALLOC >R  IF 1000003 R@ ! THEN  R@ 4 + !  R@ C + ! R@ 8 + ! R> THEN ;
+    10 %ROPE ALLOC >R  IF R@ @ 1000000 OR R@ ! THEN  R@ 4 + !  R@ C + ! R@ 8 + ! R> THEN ;
 : A>S     ( a u -- s ) DUP 0 NEW-TEXT >R  R@ C + SWAP BYTES R> ;           \ of characters of one byte
 VARIABLE U-AT                       \ where in UTF-8
 : U-NEXT  ( -- c ) \ a wrong byte is FFFD, or itself?
@@ -99,7 +100,7 @@ VARIABLE T-HASH   \ ( thing -- n )
   FLAT DUP @ 1000000 AND IF EXIT THEN  >LATIN  ['] HASH T-HASH !  ATOMS ROOMY
   DUP HASH BEGIN                                          ( s h )
     ATOMS @ 4 + @ 1- AND  DUP 4 * ATOMS @ + 10 + @ DUP WHILE                ( s h x )
-    DUP 1 > IF 2PICK OVER SAME-TEXT? IF NIP NIP EXIT THEN THEN DROP 1+ REPEAT 2DROP
+    DUP 1 > IF 2PICK OVER SAME-TEXT? IF NIP NIP DUP GREY EXIT THEN THEN DROP 1+ REPEAT 2DROP
   DUP @ 1000000 OR OVER !  DUP ATOMS @ PUT-IN ;
 
 \ --- names: a key is one cell, 2n+1 for the index n, or an even address: an atom, or a symbol ---
@@ -150,7 +151,7 @@ VARIABLE KF
   DUP C + @ 2* 2 +  8 BEGIN 2DUP U> WHILE 2* REPEAT NIP KTABLE-NEW          ( t new )
   OVER 4 + @ FOR OVER R@ 8 * + 8 + DUP @ 2 > OVER @ 0< OR IF DUP 4 + @ SWAP @ 2PICK KSET ELSE DROP THEN NEXT NIP ;
 : KPUT    ( place key t -- t' ) DUP 8 + @ 4 * OVER 4 + @ 3 * U< 0= IF KGROW THEN DUP >R KSET R> ;
-: KDEL    ( key t -- ) TUCK KFIND  2 SWAP !  -1 SWAP C + +! ;
+: KDEL    ( key t -- ) TUCK KFIND  DUP @ DUP 2 > OVER 1 AND 0= AND IF GREY ELSE DROP THEN  2 SWAP !  -1 SWAP C + +! ;
 : BUILD-TABLE ( sh -- )
   8 BEGIN OVER PLACES @ 2* OVER U> WHILE 2* REPEAT KTABLE-NEW  OVER                        ( sh t s )
   BEGIN DUP BEFORE @ WHILE 2DUP DUP PLACE @ SWAP NEWKEY @ ROT KSET  BEFORE @ REPEAT DROP  SWAP KTABLE ! ;
@@ -167,7 +168,7 @@ VARIABLE S-P   VARIABLE S-B   VARIABLE S-K   VARIABLE S-A
   S-A ! S-K ! S-B ! S-P !  S-B @ ?DUP 0= IF S-P @ THEN S-K @ S-A @ SH-MIX
   BEGIN SHAPES @ 4 + @ 1- AND  DUP 4 * SHAPES @ + 10 + @ DUP WHILE          ( h x )
     DUP 1 > IF DUP NEWKEY @ S-K @ =  OVER BEFORE @ S-B @ = AND  OVER PROTO @ S-P @ = AND  OVER PLACE @ 18 RSHIFT S-A @ = AND
-      IF NIP -1 EXIT THEN THEN DROP 1+ REPEAT NIP ;
+      IF NIP DUP GREY -1 EXIT THEN THEN DROP 1+ REPEAT NIP ;   \ GREY: SHAPES does not keep it
 : NEW-SHAPE ( -- sh ) \ from S-P S-B S-K S-A
   20 %SHAPE ALLOC  S-P @ OVER PROTO !  S-B @ OVER BEFORE !  S-K @ OVER NEWKEY !  S-A @ 18 LSHIFT OVER PLACE ! ;
 : KNOW    ( sh -- ) ['] SH-HASH T-HASH !  SHAPES ROOMY  SHAPES @ PUT-IN ;
@@ -177,7 +178,7 @@ VARIABLE S-P   VARIABLE S-B   VARIABLE S-K   VARIABLE S-A
   NEW-SHAPE                                               ( sh new )
   OVER PLACES @ 2DUP SWAP PLACE +!  1+ OVER PLACES !
   OVER SFLAGS @ 30 AND OVER SFLAGS !
-  OVER KTABLE @ ?DUP IF >R 0 ROT KTABLE !  DUP PLACE @ OVER NEWKEY @ R> KPUT OVER KTABLE ! ELSE NIP THEN
+  OVER KTABLE @ ?DUP IF >R 0 ROT KTABLE HP!  DUP PLACE @ OVER NEWKEY @ R> KPUT OVER KTABLE ! ELSE NIP THEN
   DUP KNOW ;
 
 \ --- objects ---
@@ -202,7 +203,7 @@ NAME: $CONFIGURABLE configurable   NAME: $NEXT next   NAME: $DONE done   NAME: $
 ROOT $TOPRIMITIVE   ROOT $ITERATOR   ROOT $HASINSTANCE   ROOT $TAG   ROOT $ASYNCITERATOR   \ symbols
 
 : MADE    ( sh n kind -- o ) \ an object with n places
-  OVER 10 LSHIFT OR >R 8 * 10 + R@ FF AND ALLOC  R> OVER !  TUCK 4 + !  EMPTY @ OVER C + ! ;
+  OVER 10 LSHIFT OR >R 8 * 10 + R@ FF AND ALLOC  R> OVER FLAG!  TUCK 4 + !  EMPTY @ OVER C + ! ;
 : PLACE>A ( place o -- a ) \ its lower 24 bits count
   SWAP FFFFFF AND  2DUP SWAP CAP < IF 8 * + 10 + ELSE OVER CAP - 8 * SWAP 8 + @ + 8 + THEN ;
 : NEW-VALUES ( n -- e ) DUP 8 * 8 + %VALUES ALLOC TUCK 4 + ! ;
@@ -210,7 +211,7 @@ ROOT $TOPRIMITIVE   ROOT $ITERATOR   ROOT $HASINSTANCE   ROOT $TAG   ROOT $ASYNC
   TUCK CAP - DUP 0< IF 2DROP EXIT THEN                    ( o i )
   OVER 8 + @ ?DUP IF 4 + @ OVER > IF 2DROP EXIT THEN THEN
   2* 4 MAX NEW-VALUES                                     ( o new )
-  OVER 8 + @ ?DUP IF DUP 8 + 2PICK 8 + ROT 4 + @ VCOPY THEN  SWAP 8 + ! ;
+  OVER 8 + @ ?DUP IF DUP 8 + 2PICK 8 + ROT 4 + @ VCOPY THEN  SWAP 8 + HP! ;
 : OF-ITS-OWN ( o -- ) \ its shape becomes a table that no other object has
   DUP DICT? IF DROP EXIT THEN  DUP SHAPE                  ( o sh )
   DUP KTABLE @ 0= IF DUP BUILD-TABLE THEN
@@ -218,7 +219,7 @@ ROOT $TOPRIMITIVE   ROOT $ITERATOR   ROOT $HASINSTANCE   ROOT $TAG   ROOT $ASYNC
   DUP BEGIN DUP BEFORE @ ?DUP WHILE NIP REPEAT NEWKEY @ S-K !
   NEW-SHAPE                                               ( o sh new )
   OVER KTABLE @ KGROW OVER KTABLE !  OVER PLACES @ OVER PLACES !
-  SWAP SFLAGS @ 1 OR OVER SFLAGS !  SWAP 4 + ! ;
+  SWAP SFLAGS @ 1 OR OVER SFLAGS !  SWAP 4 + HP! ;
 : NAMELESS ( o -- n ) SHAPE NEWKEY @ 9 RSHIFT ;           \ of one with its own table: how many places have no name
 : MAKE-PROTO ( o -- ) \ others will look into it: changes have to be known. It gets a shape of its own, that no place knows
   DUP @ 1000000 AND IF DROP ELSE 1000000 OVER FLAG! OF-ITS-OWN THEN ;
@@ -243,8 +244,8 @@ VARIABLE AP-A
   OVER DICT? IF
     OVER SHAPE >R  R@ PLACES @ R@ KTABLE @ C + @ 2* 10 + > IF OVER TIGHTEN THEN
     DUP INDEX? IF 4 R@ SFLAGS FLAG! THEN
-    R@ PLACES @ SWAP OVER AP-A @ 18 LSHIFT OR SWAP R@ KTABLE @ KPUT R@ KTABLE !  1 R> PLACES +!
-  ELSE OVER SHAPE SWAP AP-A @ ADD-NAME DUP PLACES @ 1- >R OVER 4 + ! R> THEN                ( o place )
+    R@ PLACES @ SWAP OVER AP-A @ 18 LSHIFT OR SWAP R@ KTABLE @ KPUT R@ KTABLE HP!  1 R> PLACES +!
+  ELSE OVER SHAPE SWAP AP-A @ ADD-NAME DUP PLACES @ 1- >R OVER 4 + HP! R> THEN                ( o place )
   2DUP SWAP ROOM-FOR SWAP PLACE>A ;
 : SET-ATTR ( attr key o -- ) DUP TOUCH DUP OF-ITS-OWN SHAPE KTABLE @ KFIND 4 + DUP @ FFFFFF AND ROT 18 LSHIFT OR SWAP ! ;
 
@@ -337,12 +338,12 @@ VARIABLE HOLDER                    \ who had it
     2DUP OWN IF >R >R HOLDER ! DROP R> R> -1 EXIT THEN  SHAPE PROTO @ REPEAT NIP ;
 
 \ --- elements ---
-: HOLES   ( a n -- ) >R >R 0 %HOLE R> R> VFILL ;
+: HOLES   ( a n -- ) 2DUP GREY-VALUES >R >R 0 %HOLE R> R> VFILL ;
 : MORE-ELEMS ( n o -- ) \ room for n
   2DUP ELEMS 4 + @ > 0= IF 2DROP EXIT THEN
   >R R@ ELEMS 4 + @ DUP 1 RSHIFT + 4 + MAX NEW-VALUES     ( new )
   R@ ELEMS DUP 8 + 2PICK 8 + ROT 4 + @ VCOPY              ( new )
-  R@ ELEMS 4 + @ 2DUP 8 * + 8 + 2PICK 4 + @ ROT - HOLES  R> C + ! ;
+  R@ ELEMS 4 + @ 2DUP 8 * + 8 + 2PICK 4 + @ ROT - HOLES  R> C + HP! ;
 : ARRAY?  ( o -- f ) C@ %ARRAY = ;
 : LENGTH  ( o -- n ) 10 + @ ;                              \ of an array: below 2^31 here
 : THROW-S ( s which -- ) \ an error with this text

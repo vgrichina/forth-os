@@ -12,6 +12,7 @@ VARIABLE G-WHAT                    \ why it stopped: 0 yield, 1 await, 2 yield* 
 : SAVE-FRAME ( o -- ) \ from FP to here
   JSP@ FP@ - 3 RSHIFT                                     ( o n )
   OVER 18 + @ DUP IF 4 + @ THEN OVER U< IF 2DUP NEW-VALUES %MINE ROT 18 + V! THEN
+  OVER 18 + @ DUP 8 + SWAP 4 + @ GREY-VALUES   \ what it had may live on only in black things now
   DUP %INT 3PICK 30 + V!  SWAP 18 + @ 8 + SWAP            ( to n )
   FP@ 2PICK 2PICK VCOPY  OVER 8 - 4 + @ OVER - >R  8 * + UNDEF ROT R> VFILL ;
 : JCORO   ( proto|0 -- ) \ makes the object: -> object

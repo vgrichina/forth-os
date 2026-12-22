@@ -50,7 +50,7 @@ ROOT ARRAY-VALUES                  \ the built-in function that makes an array's
 : SET-PROTO ( proto|0 o -- ) \ the caller has looked whether it may
   DUP SHAPE PROTO @ 2PICK = IF 2DROP EXIT THEN
   OVER BEGIN DUP WHILE 2DUP = IF S" Cyclic __proto__ value" JS-TYPEERROR THEN SHAPE PROTO @ REPEAT DROP
-  OVER IF OVER MAKE-PROTO THEN  BUMP DUP OF-ITS-OWN SHAPE PROTO ! ;
+  OVER IF OVER MAKE-PROTO THEN  BUMP DUP OF-ITS-OWN SHAPE PROTO HP! ;
 : JPROTO  ( -- ) \ object value -> object: { __proto__: value }
   JS> DUP %OBJ = IF DROP TOP @ SET-PROTO ELSE NULL V= IF 0 TOP @ SET-PROTO THEN THEN ;
 

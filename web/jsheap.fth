@@ -47,8 +47,11 @@ VARIABLE HEAP0   VARIABLE HEAP#   VARIABLE PT0
 VARIABLE NEAR                      \ where to look for a free page next
 VARIABLE SINCE                     \ bytes given out since the last collection
 VARIABLE ENOUGH                    \ and when it is time for one
-VARIABLE WANT-GC                   \ it is
-VARIABLE ALIVE                     \ bytes found alive
+VARIABLE WANT-GC                   \ it is: 1 all of it now, 2 a step
+VARIABLE SWEEPING   0 SWEEPING !  \ a collection in steps sweeps what is left of the last one, before it marks
+VARIABLE MARKING   0 MARKING !    \ a collection in steps is under way: things are born marked, stores grey what they overwrite
+VARIABLE GC-STEPS  -1 GC-STEPS !         \ 0: all in one stop; -1 in steps of about 1 ms; n (tests): steps of n things
+VARIABLE 'GC-FINISH                    \ ( -- ) ends the marking at once
 VARIABLE STRESS   0 STRESS !       \ for tests: collect at each safe point, and spoil what is free
 VARIABLE #GCS
 : >PAGE   ( p -- a ) C LSHIFT HEAP0 @ + ;
@@ -75,7 +78,7 @@ VARIABLE 'NO-MEMORY                        \ throws
     ELSE 2DUP RUN-AT? IF NIP R> DROP -1 EXIT THEN 1+ THEN
   REPEAT R> DROP 2DROP 0 ;
 : FIND-RUN ( k -- p -1 | 0 ) DUP NEAR @ HEAP# @ LOOK IF NIP -1 ELSE 0 HEAP# @ LOOK THEN ;
-: COUNT-IT ( n -- ) SINCE +!  SINCE @ ENOUGH @ U> IF 1 WANT-GC ! 1 JCTX ! THEN ;
+: COUNT-IT ( n -- ) SINCE +!  SINCE @ MARKING @ SWEEPING @ OR IF 4000 ELSE ENOUGH @ THEN U> IF 2 WANT-GC ! 1 JCTX ! THEN ;   \ a step each 16 KB
 
 : THREAD-ON ( a class -- ) 4 * FREES + 2DUP @ SWAP 4 + ! ! ;
 : SPOIL   ( a class -- ) STRESS @ IF SIZE-OF 3 RSHIFT 1- >R 8 + >R BADBAD BADBAD R> R> VFILL ELSE 2DROP THEN ;
@@ -92,9 +95,16 @@ VARIABLE SW-P   VARIABLE SW-C   VARIABLE SW-SIZE   VARIABLE SW-LIVE
 : SWEEP-ONE ( class -- f ) \ a page that waits for it, if there is one
   DUP 4 * TODO + DUP @ ?DUP 0= IF 2DROP 0 EXIT THEN
   1- DUP PNEXT @ ROT !  SWAP SWEEP-PAGE -1 ;
-: SWEEP-ALL ( -- ) #SIZES FOR BEGIN R@ 1- SWEEP-ONE 0= UNTIL NEXT ;
+VARIABLE LG-AT   -1 LG-AT !         \ the next page where a large thing may be dead, or -1: they are all swept
+: LARGE-ONE ( -- f ) \ sweeps the large thing at LG-AT, or steps over a page that is none: more to do?
+  LG-AT @ DUP 0< IF DROP 0 EXIT THEN  DUP HEAP# @ U< 0= IF DROP -1 LG-AT ! 0 EXIT THEN
+  DUP PT @ DUP 10000000 AND IF  FFFFFFF AND ( p k )
+    OVER >PAGE DUP @ DUP 100 AND IF 100 - SWAP ! ELSE 2DROP 2DUP SWAP PT SWAP 4 * ERASE THEN +
+  ELSE DROP 1+ THEN  LG-AT ! -1 ;
+: SWEEP-LARGE ( -- ) BEGIN LARGE-ONE 0= UNTIL ;
+: SWEEP-ALL ( -- ) SWEEP-LARGE #SIZES FOR BEGIN R@ 1- SWEEP-ONE 0= UNTIL NEXT ;
 : NEED-RUN ( k -- p )
-  DUP FIND-RUN IF NIP EXIT THEN  SWEEP-ALL  FIND-RUN 0= IF NO-MEMORY THEN ;
+  DUP FIND-RUN IF NIP EXIT THEN  MARKING @ IF 'GC-FINISH @ EXECUTE THEN  SWEEP-ALL  FIND-RUN 0= IF NO-MEMORY THEN ;
 : NEW-PAGE ( class -- )
   1 NEED-RUN  DUP 1+ NEAR !  SW-P !  SW-C !
   SW-C @ 1+ SW-P @ PT !  SW-C @ 4 * DONE + DUP @ SW-P @ PNEXT !  SW-P @ 1+ SWAP !
@@ -105,22 +115,26 @@ VARIABLE SW-P   VARIABLE SW-C   VARIABLE SW-SIZE   VARIABLE SW-LIVE
   DUP 10000000 U> IF NO-MEMORY THEN  DUP COUNT-IT  FFF + C RSHIFT DUP NEED-RUN   ( k p )
   2DUP + NEAR !  OVER 10000000 OR OVER PT !
   SWAP 1- FOR 20000000 R@ OR OVER R@ + PT ! NEXT  >PAGE ;
+: SPACE-OF ( a -- n ) PAGE-OF PT @ DUP 10000000 AND IF C LSHIFT ELSE FF AND 1- SIZE-OF THEN ;
+VARIABLE ALIVE                     \ bytes found alive
+: BLACK?  ( a -- f ) \ made now, is it marked? While marking all are; while large ones wait for LG-AT, those after it
+  MARKING @ IF DROP -1 EXIT THEN  PAGE-OF DUP PT @ 10000000 AND 0= LG-AT @ 0< OR IF DROP 0 EXIT THEN  LG-AT @ U< 0= ;
 : ALLOC   ( n kind -- a ) \ at least n bytes, all 0 but the first cell
   >R  DUP 400 U> IF DUP F + -10 AND SWAP LARGE ELSE
     F + 4 RSHIFT CLASSES + C@ DUP 4 * FREES +  DUP @ 0= IF OVER REFILL THEN
     DUP @ DUP 4 + @ ROT !  SWAP SIZE-OF SWAP THEN                          ( size a )
-  SWAP 3 RSHIFT OVER >R >R >R 0 0 R> R> VFILL R>  R> OVER ! ;
+  SWAP 3 RSHIFT OVER >R >R >R 0 0 R> R> VFILL R>  R> OVER BLACK? IF 100 OR OVER SPACE-OF ALIVE +! THEN OVER ! ;
 
 \ --- marking ---
 VARIABLE MS0   VARIABLE MS>   VARIABLE MS-END     \ things marked whose contents were not looked at
+: MS-TOP  ( -- a ) STRESS @ GC-STEPS @ AND IF MS0 @ 100 + ELSE MS-END @ THEN ;   \ tests in steps fill it soon, and must find again what it lost
 VARIABLE LOST                      \ there was no room for some: they have 200
 VARIABLE ROOTS   0 ROOTS !         \ variables with an address in the heap, or 0
 : ROOT    ( "name" -- ) CREATE HERE 0 , ROOTS @ , ROOTS ! ;
-: SPACE-OF ( a -- n ) PAGE-OF PT @ DUP 10000000 AND IF C LSHIFT ELSE FF AND 1- SIZE-OF THEN ;
 : MARK    ( a -- )
   DUP @ DUP 100 AND IF 2DROP EXIT THEN  2DUP 100 OR SWAP !  OVER SPACE-OF ALIVE +!
   FF AND 3 < IF DROP EXIT THEN
-  MS> @ MS-END @ U< IF MS> @ ! 4 MS> +! ELSE DUP @ 200 OR SWAP ! 1 LOST ! THEN ;
+  MS> @ MS-TOP U< IF MS> @ ! 4 MS> +! ELSE DUP @ 200 OR SWAP ! 1 LOST ! THEN ;
 : ?MARK   ( a|0 -- ) ?DUP IF MARK THEN ;
 : MARK-VALUES ( a n -- ) FOR DUP 4 + @ POINTER? IF DUP @ ?MARK THEN 8 + NEXT DROP ;
 : MARK-LIST ( a -- ) DUP 8 + SWAP 4 + @ MARK-VALUES ;
@@ -136,14 +150,17 @@ CREATE SCANS 10 4 * ALLOT          \ for each kind below 10 who marks what it ha
 1C CONSTANT %HOST                  \ an object with something of others in it, see jshost.fth
 VARIABLE 'SCAN-HOST                \ ( a -- )
 : SCAN    ( a -- ) DUP @ FF AND DUP F > IF %HOST = IF DUP 'SCAN-HOST @ EXECUTE THEN SCAN-OBJECT ELSE 4 * SCANS + @ EXECUTE THEN ;
-: DRAIN-FORTH ( -- ) BEGIN MS> @ MS0 @ U> WHILE -4 MS> +!  MS> @ @ SCAN REPEAT ;
+VARIABLE BUDGET                    \ how many things DRAIN-SOME may still look at
+: DRAIN-FORTH ( -- ) BEGIN MS> @ MS0 @ U> BUDGET @ AND WHILE -1 BUDGET +!  -4 MS> +!  MS> @ @ SCAN REPEAT ;
 S" DRAIN-FAST" FIND CONSTANT DRAIN-FAST?   \ js64.fth has it in machine code, for all kinds but the rare ones; its xt is read late
-CREATE GCB 20 ALLOT   0 GCB 18 + !  \ for it: HEAP0 PT0 MS0 MS> MS-END ALIVE LOST SIZES
+CREATE GCB 24 ALLOT   0 GCB 18 + !  \ for it: HEAP0 PT0 MS0 MS> MS-END ALIVE LOST SIZES BUDGET
 VARIABLE NO-FAST  0 NO-FAST !   \ for tests: the one in Forth
-: DRAIN   ( -- ) DRAIN-FAST? 0= NO-FAST @ OR IF DRAIN-FORTH EXIT THEN
-  BEGIN HEAP0 @ GCB !  PT0 @ GCB 4 + !  MS0 @ GCB 8 + !  MS> @ GCB C + !  MS-END @ GCB 10 + !  ALIVE @ GCB 14 + !  SIZES GCB 1C + !
-    GCB DRAIN-FAST? 4 + @ EXECUTE  GCB C + @ MS> !  GCB 14 + @ ALIVE !  GCB 18 + @ IF 1 LOST !  0 GCB 18 + ! THEN
-  ?DUP WHILE SCAN REPEAT ;
+: DRAIN-SOME ( n -- ) BUDGET !  DRAIN-FAST? 0= NO-FAST @ OR IF DRAIN-FORTH EXIT THEN
+  BEGIN HEAP0 @ GCB !  PT0 @ GCB 4 + !  MS0 @ GCB 8 + !  MS> @ GCB C + !  MS-TOP GCB 10 + !  ALIVE @ GCB 14 + !  SIZES GCB 1C + !
+    BUDGET @ GCB 20 + !  GCB DRAIN-FAST? 4 + @ EXECUTE  GCB 20 + @ BUDGET !
+    GCB C + @ MS> !  GCB 14 + @ ALIVE !  GCB 18 + @ IF 1 LOST !  0 GCB 18 + ! THEN
+  ?DUP WHILE SCAN  BUDGET @ IF -1 BUDGET +! THEN REPEAT ;
+: DRAIN   ( -- ) -1 DRAIN-SOME ;
 : RESCUE  ( a -- ) DUP @ 200 AND IF DUP @ 200 - OVER ! SCAN DRAIN ELSE DROP THEN ;
 VARIABLE EACH-XT
 : EACH-CELL ( a size -- ) \ in a page
@@ -168,22 +185,48 @@ VARIABLE SP-FROM   VARIABLE RP-FROM \ where a script began
 : MARK-ROOTS ( -- )
   JS0 @ JSP@ OVER - 3 RSHIFT MARK-VALUES  SP@ SP-FROM @ MARK-STACK  RP@ RP-FROM @ MARK-STACK
   ROOTS @ BEGIN ?DUP WHILE DUP @ ?MARK 4 + @ REPEAT  'MARK-MORE @ EXECUTE ;
-: SWEEP-LARGE ( -- )
-  0 BEGIN DUP HEAP# @ U< WHILE
-    DUP PT @ DUP 10000000 AND IF  FFFFFFF AND ( p k )
-      OVER >PAGE DUP @ DUP 100 AND IF 100 - SWAP ! ELSE 2DROP 2DUP SWAP PT SWAP 4 * ERASE THEN +
-    ELSE DROP 1+ THEN
-  REPEAT DROP ;
-VARIABLE GC-WORST   VARIABLE GC-ALL     \ TICKS the longest one took, and all together
-: COLLECT ( -- ) \ only at a safe point
-  TICKS >R  SWEEP-ALL
-  #SIZES FOR R@ 1- 4 * DUP DONE + DUP @ SWAP 0 SWAP !  OVER TODO + !  FREES + 0 SWAP ! NEXT
-  0 ALIVE !  0 LOST !  MS0 @ MS> !  MARK-ROOTS DRAIN
+\ A collection in steps marks what was alive when it began (the roots then), and what is made meanwhile. A store into
+\ the heap that overwrites an address gives it to MARK first (V! HP! GREY-VALUES), so nothing that was reachable then
+\ is lost by being moved behind what is marked already. Pages are swept after it, when they are needed
+VARIABLE NO-BARRIER  0 NO-BARRIER ! \ for tests, which must fail then
+: GREYING ( -- a ) JCTX 10 + ;      \ -1 while stores must grey; machine code looks there, too
+: GC-START ( -- ) SWEEP-ALL  0 ALIVE !  0 LOST !  MS0 @ MS> !  0 SWEEPING !  1 MARKING !  NO-BARRIER @ 0= GREYING !  MARK-ROOTS ;
+VARIABLE RS-AT   -1 RS-AT !         \ the next page of a search in steps for what the full mark stack lost, or -1
+: GC-END  ( -- ) RS-AT @ 0< 0= IF 1 LOST ! THEN  -1 RS-AT !  \ a search that GC-FINISH cuts short is done again here, at once
   BEGIN LOST @ WHILE 0 LOST ! ['] RESCUE EACH-THING REPEAT
-  'FORGET-DEAD @ EXECUTE  SWEEP-LARGE
-  0 WANT-GC !  0 SINCE !  1 #GCS +!
-  HEAP# @ C LSHIFT ALIVE @ - 1 RSHIFT  ALIVE @ 100000 MAX UMIN 10000 MAX ENOUGH !
-  TICKS R> - DUP GC-ALL +!  GC-WORST @ MAX GC-WORST ! ;
+  'FORGET-DEAD @ EXECUTE  0 LG-AT !  0 MARKING !  0 GREYING !
+  #SIZES FOR R@ 1- 4 * DUP DONE + DUP @ SWAP 0 SWAP !  OVER TODO + !  FREES + 0 SWAP ! NEXT
+  0 SINCE !  1 #GCS +!
+  HEAP# @ C LSHIFT ALIVE @ - 1 RSHIFT  ALIVE @ 100000 MAX UMIN 10000 MAX ENOUGH ! ;
+: GC-FINISH  ( -- ) MARKING @ 0= IF GC-START THEN DRAIN GC-END  GC-STEPS @ 0= IF SWEEP-LARGE THEN ;
+: SOON    ( -- t ) GC-STEPS @ 0< IF HZ 3E8 / ELSE -1 THEN TICKS + ;   \ when a step ends: in 1 ms; for tests in steps of n, after one page
+: A-WHILE ( -- ) SOON BEGIN 80 DRAIN-SOME  MS> @ MS0 @ = OVER TICKS - 0< OR UNTIL DROP ;
+: SWEPT?  ( -- f ) \ sweeps for a while: are all pages swept, so that marking may begin?
+  SOON  BEGIN LARGE-ONE WHILE DUP TICKS - 0< IF DROP 0 EXIT THEN REPEAT  #SIZES FOR BEGIN R@ 1- SWEEP-ONE WHILE DUP TICKS - 0< IF DROP R> DROP 0 EXIT THEN REPEAT NEXT DROP -1 ;
+: RESCUE1 ( a -- ) DUP @ 200 AND IF DUP @ 200 - OVER ! SCAN ELSE DROP THEN ;
+: RESCUE-SOME ( -- f ) \ looks for what was lost a while, a page at a time: is none left?
+  RS-AT @ 0< IF LOST @ 0= IF -1 EXIT THEN  0 LOST !  0 RS-AT ! THEN  ['] RESCUE1 EACH-XT !
+  SOON  RS-AT @ BEGIN DUP HEAP# @ U< WHILE
+    DUP PT @ DUP 10000000 AND IF OVER >PAGE RESCUE1  FFFFFFF AND + ELSE
+      ?DUP IF 1- SIZE-OF OVER >PAGE SWAP EACH-CELL THEN 1+ THEN
+    BEGIN MS> @ MS0 @ = 0= WHILE 80 DRAIN-SOME OVER TICKS - 0< IF RS-AT ! DROP 0 EXIT THEN REPEAT
+    OVER TICKS - 0< IF RS-AT ! DROP 0 EXIT THEN
+  REPEAT 2DROP -1 RS-AT !  0 ;
+: GC-STEP    ( -- ) 0 SINCE !  MARKING @ 0= IF 1 SWEEPING !  SWEPT? IF GC-START THEN EXIT THEN
+  GC-STEPS @ DUP 0< IF DROP A-WHILE ELSE DRAIN-SOME THEN  MS> @ MS0 @ = IF RESCUE-SOME IF GC-END THEN THEN ;
+\ the barrier. Outside a collection in steps it costs a test
+: GREY    ( a|0 -- ) GREYING @ IF ?MARK ELSE DROP THEN ;              \ what a weak table gives back
+: HP!     ( a|0 addr -- ) GREYING @ IF DUP @ ?MARK THEN ! ;           \ a field of the heap with an address or 0
+: IN-PAGES? ( a -- f ) HEAP0 @ - HEAP# @ C LSHIFT U< ;
+\ V! from here on: all files after this one store values with the barrier. Only into the pages: what a value in a block
+\ is, is right. The JS stack and the constants were roots when it began; a place above JSP may hold an old address
+: V!      ( v a -- ) GREYING @ IF DUP IN-PAGES? IF DUP 4 + @ POINTER? IF DUP @ ?MARK THEN THEN THEN V! ;
+: GREY-VALUES ( a n -- ) GREYING @ IF MARK-VALUES ELSE 2DROP THEN ; \ before they are overwritten
+VARIABLE GC-WORST   VARIABLE GC-ALL     \ TICKS the longest stop took, and all together
+: TIMED   ( xt -- ) TICKS >R EXECUTE  TICKS R> - DUP GC-ALL +!  GC-WORST @ MAX GC-WORST ! ;
+: ALL-NOW ( -- ) ['] GC-FINISH TIMED ;   ' ALL-NOW 'GC-FINISH !   \ when memory runs out while marking: a stop, too
+: COLLECT ( -- ) \ only at a safe point
+  WANT-GC @ 1 = GC-STEPS @ 0= OR IF ['] GC-FINISH ELSE ['] GC-STEP THEN TIMED  0 WANT-GC ! ;
 
 \ --- the memory: JS stack, mark stack, then other places, then pages ---
 VARIABLE FREE-AT   VARIABLE FREE-END
@@ -199,4 +242,4 @@ VARIABLE FREE-AT   VARIABLE FREE-END
 : OPEN-PAGES ( -- ) \ all that is left
   FREE-END @ FREE-AT @ - 1008 U/MOD NIP 1- HEAP# !
   FREE-AT @ PT0 !  PT0 @ HEAP# @ 8 * ERASE  PT0 @ HEAP# @ 8 * + FFF + -1000 AND HEAP0 !
-  0 NEAR !  0 SINCE !  0 WANT-GC !  0 #GCS !  0 GC-WORST !  0 GC-ALL !  HEAP# @ C LSHIFT 1 RSHIFT 400000 UMIN ENOUGH ! ;
+  0 NEAR !  0 SINCE !  0 WANT-GC !  0 SWEEPING !  0 MARKING !  -1 LG-AT !  -1 RS-AT !  0 #GCS !  0 GC-WORST !  0 GC-ALL !  HEAP# @ C LSHIFT 1 RSHIFT 400000 UMIN ENOUGH ! ;
