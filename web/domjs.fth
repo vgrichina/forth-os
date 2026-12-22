@@ -5,6 +5,10 @@
 TEXT{ DOM-JS
 (function ($) { "use strict";
 const G = globalThis, O = Object, HTMLS = ["HTMLElement", "HTMLUnknownElement"];
+{ const def = (o, k, value) => { if (!(k in o)) O.defineProperty(o, k, { value, writable: true, configurable: true }); }, digit = c => c > 47 && c < 58 ? c - 48 : c > 96 && c < 123 ? c - 87 : c > 64 && c < 91 ? c - 55 : 99;   // until the engine has them: jsmore.fth's
+def(G, "encodeURIComponent", s => { let r = ""; const h = n => { r += "%" + n.toString(16).toUpperCase().padStart(2, "0"); }; s = String(s); for (let i = 0; i < s.length; i++) { const c = s.charAt(i); let k = s.charCodeAt(i); if ("-_.!~*'()".includes(c) || digit(k) < 99) { r += c; continue; } if (k >= 0xD800 && k < 0xDC00) k = 65536 + (k - 0xD800) * 1024 + s.charCodeAt(++i) - 0xDC00; if (k < 128) h(k); else { if (k < 2048) h(192 | k >> 6); else { if (k < 65536) h(224 | k >> 12); else { h(240 | k >> 18); h(128 | k >> 12 & 63); } h(128 | k >> 6 & 63); } h(128 | k & 63); } } return r; });
+def(G, "decodeURIComponent", s => { let r = ""; for (let i = 0; i < s.length; i++) if (s[i] === "%") { r += String.fromCharCode(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; } else r += s[i]; return r; });
+}
 // the classes of elements, each with its names if they are others than the class says
 for (const s of ("Media Anchor=a Area Audio Video BR Base Body Button Canvas DList=dl Data DataList Details Dialog Div Embed FieldSet Font Form FrameSet HR Head Heading=h1,h2,h3,h4,h5,h6 Html IFrame Image=img Input LI Label Legend Link Map Menu Meta Meter Mod=del,ins OList=ol Object OptGroup " +
   "Option Output Paragraph=p Param Picture Pre=pre,listing,xmp Progress Quote=q,blockquote Script Select Slot Source Span Style Table TableCaption=caption TableCell=td,th TableCol=col,colgroup TableRow=tr TableSection=tbody,thead,tfoot Template TextArea Time Title Track UList=ul").split(" ")) {
@@ -52,12 +56,13 @@ const console = { log: say(0), info: say(0), debug: say(0), dir: say(0), dirxml:
   count(n = "default") { counts[n] = (counts[n] || 0) + 1; $.log(0, n + ": " + counts[n]); }, countReset(n = "default") { counts[n] = 0; },
   time(n = "default") { times[n] = $.now(); }, timeLog(n = "default") { $.log(0, n + ": " + ($.now() - times[n]) + " ms"); }, timeEnd(n = "default") { console.timeLog(n); delete times[n]; } };
 for (const k of O.keys(console)) console[k] = console[k].bind(console);
+const first = e => e instanceof Error ? e.name + ": " + e.message : show(e);   // as Chrome logs what nobody caught: without the stack
 let reporting = false;
 const report = e => { // an error that nobody caught
   if (!reporting) { reporting = true;
     try { const ev = new KINDS.ErrorEvent("error", { cancelable: true, error: e, message: "Uncaught " + (e instanceof Error ? e.name + ": " + e.message : show(e)), filename: here }); if (!dispatch(G, ev)) return; }
-    catch (x) { $.log(2, "Uncaught " + show(x)); } finally { reporting = false; } }
-  $.log(2, "Uncaught " + show(e)); };
+    catch (x) { $.log(2, "Uncaught " + first(x)); } finally { reporting = false; } }
+  $.log(2, "Uncaught " + first(e)); };
 
 // --- events ---
 const NONE = O.freeze([]);
@@ -709,7 +714,7 @@ all({ MessageChannel, MessagePort, PerformanceObserver, ShadowRoot, Intersection
 
 // --- what dom.fth says ---
 let size = $.view(0) + "x" + $.view(1);
-const forsaken = (promise, reason) => { if (dispatch(G, new G.PromiseRejectionEvent("unhandledrejection", { cancelable: true, promise, reason }))) $.log(2, "Uncaught (in promise) " + show(reason)); };
+const forsaken = (promise, reason) => { if (dispatch(G, new G.PromiseRejectionEvent("unhandledrejection", { cancelable: true, promise, reason }))) $.log(2, "Uncaught (in promise) " + first(reason)); };
 if (G.pxjobs) G.pxbad = forsaken;                                            // jsmore.fth
 return (what, a, b, c, d, e, f) => { depth = 1; try {
   switch (what) {
