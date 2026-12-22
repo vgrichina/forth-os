@@ -228,11 +228,14 @@ ROOT POW-FUNC   VARIABLE 'MATHS    \ in jsmath.fth
   0 3FF00000 ROT BEGIN DUP WHILE                          ( x z n )
     DUP 1 AND IF >R 2OVER F* R> THEN  1 RSHIFT DUP IF >R 2SWAP 2DUP F* 2SWAP R> THEN REPEAT DROP 2NIP ;
 : JPOW    ( -- ) \ exact by multiplying, or else as fdlibm does it
-  NUMBERS  TOP V@ %INT = IF DUP 0< 0= IF
+  12 BIGOP? IF EXIT THEN  NUMBERS  TOP V@ %INT = IF DUP 0< 0= IF
       2ND V@ V>F 2DUP 2DUP FLOOR F= ROT ROT 3PICK POWER                     ( n whole? z )
       ROT IF 2DUP FABS 0 43400000 F< ELSE 0 THEN 3PICK 3 < OR IF F>V 2ND V! JDROP DROP EXIT THEN 2DROP THEN THEN DROP
   POW-FUNC @ 0= IF 'MATHS @ EXECUTE THEN
   JS> JS> POW-FUNC @ O>V >JS JUNDEF >JS >JS 2 CALL ;
+: NO-BIGS ( -- ) S" BigInt is not supported" JS-SYNTAXERROR ;
+VARIABLE 'BIGS   ' NO-BIGS 'BIGS !  \ jsbig.fth's loader
+: JBIG    ( -- ) BIG-OP @ 0= IF 'BIGS @ EXECUTE THEN  14 BIG1 ;            \ the text of a literal like 10n -> its BigInt
 VARIABLE 'REGEXP                   \ in jsregexp.fth
 : JREGEXP ( -- ) 'REGEXP @ EXECUTE ;
 : JRESULT ( -- ) \ value this -> what the constructor of a derived class returns

@@ -85,8 +85,11 @@ VARIABLE QA   VARIABLE QU
 : B>A     ( -- a u ) \ the same as bytes
   ARENA> @ B> @ OVER - 1 RSHIFT  DUP 0 BEGIN 2DUP U> WHILE  ARENA> @ OVER 2* + C@ OVER ARENA> @ + C! 1+ REPEAT 2DROP ;
 : DIGS+   ( radix -- ) BEGIN C0 DUP AS-DIGIT 2PICK < OVER 5F = OR WHILE DUP 5F = IF DROP ELSE B+ THEN 1 P+ REPEAT 2DROP ;
+VARIABLE BIG-TOK   VARIABLE NT0    \ a BigInt? Then TOKN is its text. Where the number began
+: BIG-LIT ( -- )
+  B0 NT0 @ BEGIN DUP P @ < WHILE DUP CHAR DUP 5F = IF DROP ELSE B+ THEN 1+ REPEAT DROP  B>S ATOM S>V TOKN V!  -1 BIG-TOK !  1 P+ ;
 : NUMBER-TOK ( -- )
-  2 TOK !  B0
+  2 TOK !  0 BIG-TOK !  P @ NT0 !  B0
   C0 30 = IF C1 20 OR DUP 78 = IF DROP 10 ELSE DUP 6F = IF DROP 8 ELSE 62 = 2 AND THEN THEN ELSE 0 THEN  ?DUP IF
     2 P+ DUP DIGS+ B>A DUP 0= IF S" digits missing" SYNTAX THEN ROT RADIX>D DROP
   ELSE
@@ -95,7 +98,7 @@ VARIABLE QA   VARIABLE QU
       65 B+ 1 P+ C0 DIGIT? 0= IF C0 B+ 1 P+ THEN A DIGS+ THEN THEN
     B>A OVER + PARSE-DECIMAL DROP
   THEN F>V TOKN V!
-  C0 6E = IF S" BigInt is not supported" SYNTAX THEN  C0 LETTER? IF S" a name behind a number" SYNTAX THEN ;
+  C0 6E = IF BIG-LIT THEN  C0 LETTER? IF S" a name behind a number" SYNTAX THEN ;
 
 \ --- strings, templates, regular expressions ---
 : ESCAPE  ( -- ) \ behind a \: one character more in B, or none
