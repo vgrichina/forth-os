@@ -4,6 +4,7 @@ forth-os on a Nexus 5X
   line work, too. The volume keys show and hide the keyboard. A long press
   of the power key restarts the phone into its bootloader.
 
+  guide.fth     how this system works, in nine chapters, each with a demo
   beer.fth      a beer: tip the phone and drink
   vader.fth     the Imperial March, on the speaker and the vibration motor
   tracker.fth   music tracker with a demo song, a tap leaves

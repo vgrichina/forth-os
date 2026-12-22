@@ -29,7 +29,7 @@ node ../tools/cross.js $G/forth.img core.fth boot.fth arm64.fth lang.fth phone.f
 cd ..
 
 put() { d=$1; shift; for f; do [ ! -f "$f" ] || files="$files $d/=$f"; done; }
-files="$(ls phone/*.fth) phone/readme.txt disk/hello.fth disk/demo.mod disk/teapot.fth disk/mandel.fth disk/paint.fth disk/orbs.fth"
+files="$(ls phone/*.fth) phone/readme.txt disk/guide.fth disk/hello.fth disk/demo.mod disk/teapot.fth disk/mandel.fth disk/paint.fth disk/orbs.fth"
 put sys phone/sys/*.fth forth/light.fth forth/louder.fth forth/nfc.fth forth/photo.fth forth/camera.fth forth/voice.fth forth/say.fth forth/matmul.fth forth/nn.fth forth/nap.fth forth/heat.fth build/nc/write.fth disk/sys/keep.fth disk/sys/cp.fth disk/sys/see.fth disk/sys/nc.fth disk/sys/mod.fth disk/sys/ray.fth demos/*.fth
 put say build/say/words.bin build/say/words.txt            # made by tools/words.js, if it was run
 put new phone/new/*.fth
