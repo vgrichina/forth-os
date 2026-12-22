@@ -22,7 +22,7 @@ for (const f of [...['phone', 'phone/new', 'phone/games', 'demos'].flatMap(d => 
 // The browser's files are loaded one after another, in this order, and many a short name is made twice: then those after
 // it get the newer one. Which one is meant has to be said here. grid.fth had a G-LEFT, too, as letters.fth: no letter
 // could be painted on the phone any more
-const MEANT_OF = `text KEEP html, change MARGIN layout, text PLAIN html, css LETTER? html, rules ROOM? css, rules FOR-ALL css, rules LOOSE css, rules NAME-AT html,
+const MEANT_OF = `text KEEP html, change MARGIN layout, text PLAIN html, css LETTER? html, canvas64 V-ON paint64, canvas2d G-H letters, domcanvas MORE view, rules ROOM? css, rules FOR-ALL css, rules LOOSE css, rules NAME-AT html,
   rules CELLS> html, rules W! css, rules KEPT html, layout ROOM? css, layout W! css, layout CELLS> html, layout LETTER? html,
   layout HOW html, grid ITEM? layout, grid MEASURE layout, grid MARGIN layout, grid MOVED layout, grid ITEMS layout, places CELLS> html,
   places KIND-OF layout, places MARGIN layout, places MOVED layout, places BOXES layout, places W! css, places WIDEST layout,
@@ -33,11 +33,12 @@ const MEANT_OF = `text KEEP html, change MARGIN layout, text PLAIN html, css LET
   jpeg SURE png, jpeg OPENED png, jpeg ROW-Y png, gif SURE png, gif ZEROS jpeg, gif OPENED png, gif ROW-Y png, vp8 SURE png, vp8 ZEROS jpeg,
   webp ZEROS jpeg, webp SURE png, webp SPARE png, webp G-NEXT gif, webp OPENED png, webp ROW-Y png, svg ZEROS jpeg, svg LETTER? html,
   svg NAME-AT html, pictures SPARE png,
-  dom NOTE text, dom PLAIN html, dom SPARE png, dom IN-TURN view, dom SEEN-H view, domnet HOLDS? dom, domnet NEW-LINE dom, domnet HEAD http`.split(/,\s+/).map(s => s.split(' ')).concat([['webp', 'H,', 'vp8']]);
+  dom NOTE text, dom PLAIN html, dom SPARE png, dom IN-TURN view, dom SEEN-H view, domnet HOLDS? dom, domnet NEW-LINE dom, domnet HEAD http, domcanvas BOXED? change`.split(/,\s+/).map(s => s.split(' ')).concat([['webp', 'H,', 'vp8']]);
 { const made = new Map(), bad = [], list = fs.readFileSync('phone/sys/browse.fth', 'latin1').match(/S" [^"]* (?=")/g).slice(0, 2).flatMap(s => s.split(/\s+/).slice(2));
   for (const n of list) { const f = ['web/', 'phone/web/', 'phone/wifi/', 'forth/'].map(d => d + n + '.fth').find(fs.existsSync); if (!f) continue; const mine = makes(f);
     for (const w of new Set(words(f))) { const by = made.get(w) || [], js = /^js/; if (js.test(by[by.length - 1]) && /^(js|dom)/.test(n)) continue;   // the engine means its own words, the DOM those of the engine
       if (by.length > 1 && !mine.has(w) && !MEANT_OF.some(m => m[0] === n && m[1] === w && m[2] === by[by.length - 1])) bad.push(`${n}: ${w} of ${by.join(', ')}`); }
     for (const w of mine) made.set(w, [...made.get(w) || [], n]); }
+  { const kw = new Set(words("web/jslex.fth").filter((_, i, w) => w[i - 1] === "KEYWORD:")); for (const [w, by] of made) if (kw.has(w) && by.some(b => !/^js/.test(b)) && list.slice(list.indexOf("jslex")).some(n => !/^js/.test(n) && fs.existsSync(`web/${n}.fth`) && words(`web/${n}.fth`).includes(w))) bad.push(`${w}: a keyword of jslex hides that of ${by.join(", ")}`); }
   failed |= bad.length > 0; console.log(bad.length ? 'FAIL' : 'ok  ', 'names of the browser', bad.join('; ')); }
 process.exit(failed);

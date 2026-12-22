@@ -39,6 +39,7 @@ VARIABLE T0  VARIABLE ENDS  VARIABLE ACTS  VARIABLE DOWN 0 DOWN !  VARIABLE GOES
 : GO-ACT ( n -- ) DROP GOES @ COUNT ['] OPEN-URL OPEN-WITH ;
 : ONE-ACT ( -- ) \\ kind x y. 1: a finger, first down, then up, 2: a key, 3: to another page, 0: the end
   ACTS @ @ DUP 0= IF DROP EXIT THEN
+  DUP 4 = IF DROP C ACTS +! EXIT THEN
   DUP 3 = IF DROP ACTS @ 4 + @ GOES ! C ACTS +! 0 ['] GO-ACT WHEN-ALONE EXIT THEN
   1 = IF DOWN @ IF 0 DOWN ! C ACTS +! ELSE ACTS @ 4 + @ ZOOM @ * TOUCHES ! ACTS @ 8 + @ ZOOM @ * TOUCHES 4 + ! 1 DOWN ! THEN ELSE ACTS @ 4 + @ DO-KEY C ACTS +! THEN ;
 VARIABLE UP                           \\ do scripts run already? The time of a page counts from then
@@ -53,7 +54,7 @@ VARIABLE GAP   ${hex(50 * slow)} GAP !         \\ ms between two acts: a slow ma
 ${process.env.BEFORE || ''}
 ${process.env.HAND ? process.env.HAND : pages.map((p, i) => { const act = p.act || [];
   return act.filter(a => a[0] === 'go').map(a => `HERE S" http://127.0.0.1:1234/${a[1]}" DUP C, S, ALIGN CONSTANT GO${i}\n`).join('') +
-    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * slow)} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! PAGE`; }).join('\n')}
+    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'wait' ? '4 , 0 , 0 ,' : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * slow)} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! PAGE`; }).join('\n')}
 CR ." END " .S CR 4 EMIT BYE
 `;
 function run(cpu, id, pages) { // -> what it printed

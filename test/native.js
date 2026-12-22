@@ -86,7 +86,7 @@ q.stderr.on('data', d => got += d);
 q.on('close', () => {
   got = got.replace(/\r/g, '');
   fs.writeFileSync(dir + '/out', got);
-  const missing = [`${N + 70} words, 0 bad\n`, js ? 'CPU fault:' : 'CPU fault: write to', ...x86 ? ['Stack overflow\n-1 Stack overflow\n-1'] : [], ...fs.readFileSync('../test/native.out', 'utf8').trim().split('\n')].filter(s => !got.includes(s));
+  const missing = [`${N + 72} words, 0 bad\n`, js ? 'CPU fault:' : 'CPU fault: write to', ...x86 ? ['Stack overflow\n-1 Stack overflow\n-1'] : [], ...fs.readFileSync('../test/native.out', 'utf8').trim().split('\n')].filter(s => !got.includes(s));
   if (missing.length) console.log(got.slice(-1500));
   console.log(missing.length ? 'FAIL' : 'PASS', cpu, 'native code', (got.match(/.* times as fast/) || [])[0], missing.join(' | '));
   process.exitCode = missing.length ? 1 : 0;
