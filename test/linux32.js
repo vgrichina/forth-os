@@ -33,6 +33,10 @@ cat > /usr/sbin/eips <<'END'
 echo "eips $# <$1> <$2>"
 END
 chmod +x /usr/sbin/eips
+mkdir -p /usr/bin
+printf '#!/bin/sh\ncase "$2" in activeContext) echo :0:app://test.App;; *) echo 0;; esac\n' >/usr/bin/lipc-get-prop
+printf '#!/bin/sh\necho "lipc $*"\n' >/usr/bin/lipc-set-prop
+chmod +x /usr/bin/lipc-get-prop /usr/bin/lipc-set-prop
 echo abcdef >/sample
 dd if=/dev/zero of=/fb bs=1248 count=1648 2>/dev/null
 : >/updates
@@ -122,7 +126,7 @@ run(process.env.TURN_SH || '../forth-os-arm/build/live/small.sh',
   'timeout 65 qemu-system-arm -M virt -cpu max -m 256 -nographic -nic none -no-reboot -kernel build/vmlinuz-lts -initrd build/linux.gz -append'.split(' ')
   .concat('console=ttyAMA0 rdinit=/init quiet'), {stdio:['ignore',fd,fd]});
 const s = fs.readFileSync(log,'latin1');
-for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>', '1000 0 ', 'abcdef6  ok', '-1 ', 'CPU fault', '77 ', '^C', 'RAW','RESTORED', 'crash restored', 'stall restored', 'DONE', '4321 '])
+for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>', '1000 0 ', 'abcdef6  ok', '-1 ', 'CPU fault', '77 ', '^C', 'RAW','RESTORED', 'crash restored', 'stall restored', 'DONE', '4321 ', 'lipc com.lab126.appmgrd start app://test.App', 'lipc com.lab126.powerd preventScreenSaver 0'])
   if (!s.includes(ok)) throw Error('missing ' + ok + ' in ' + log);
 if (s.includes('fb write')) throw Error('fb write in ' + log);
 
