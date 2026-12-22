@@ -58,21 +58,33 @@ async function main() {
     }
   }); } finally { server.kill(); }
 }
-// arm: cube, plasma and small on the emulated ARM, the whole browser in one image: DOM, JavaScript, webgl.fth with glslcpu.fth
-// drawing (test/gpusoft.fth stands for the GPU). Time stands still in the pages but for their frames, devicePixelRatio is 1; after K frames each reads
-// 12 x 12 pixels, and Chrome does the same with the same page.   test/domgl.js arm [cube|plasma|small ..]
+// arm: our pages and known demos on the emulated ARM, the whole browser in one image: DOM, JavaScript, webgl.fth with glslcpu.fth
+// drawing (test/gpusoft.fth stands for the GPU). Time stands still in the pages but for their frames, devicePixelRatio is 1, Math.random
+// the same each time; after K frames each reads 12 x 12 pixels of its first canvas, and Chrome does the same with the same page from the
+// same server.   test/domgl.js arm [cube|plasma|small|mdn|toy|crate|sparks|wire|stencil ..]
+// mdn: MDN's tutorial "Using textures in WebGL" (sample6 of github.com/mdn/dom-examples, CC0) with gl-matrix 2.8.1 (MIT, its licence in
+// the file) from here and not from cdnjs; its three modules as one classic script, as the DOM runs no type=module yet; mdn-modules: as
+// it is, only when asked. The others are ours, written as such demos are.
 async function arm() {
-  const { entries, bytes } = require('./dom/server.js'), { chrome } = require('./glsl.js'), src = f => fs.readFileSync(f, 'latin1'), hex = n => '0' + n.toString(16).toUpperCase();
+  const { entries, bytes, serve } = require('./dom/server.js'), { chrome } = require('./glsl.js'), src = f => fs.readFileSync(f, 'latin1'), hex = n => '0' + n.toString(16).toUpperCase();
   const own = process.arch === 'arm64' && process.platform === 'darwin', A = D + '/arm'; fs.mkdirSync(A, { recursive: true });
   const look = k => `<script>(() => { let t = 0, n = 0, q = []; const said = window.said = [], log = console.log; console.log = (...a) => { said.push(a.join(' ')); log(...a); };
-  try { performance.now = () => t; } catch (e) {} try { Object.defineProperty(window, 'devicePixelRatio', { value: 1 }); } catch (e) {} window.requestAnimationFrame = f => { q.push(f); return q.length; };
-  const look = () => { const c = document.getElementById("c"), gl = c.getContext("webgl"), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(4), s = [];
+  try { performance.now = () => t; } catch (e) {} let seed = 1; Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647; try { Object.defineProperty(window, 'devicePixelRatio', { value: 1 }); } catch (e) {} window.requestAnimationFrame = f => { q.push(f); return q.length; };
+  const look = () => { const c = document.querySelector("canvas"), gl = c.getContext("webgl"), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(4), s = [];
     for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) { gl.readPixels(Math.floor((i + .5) * w / 12), Math.floor((j + .5) * h / 12), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); s.push(d[0], d[1], d[2], d[3]); }
     console.log("@pixels " + w + " " + h + " " + s.join(",")); };
   const step = () => { const l = q; q = []; t += 40; n++; for (const f of l) f(t); if (n === ${k}) look(); else setTimeout(step, 0); };
   setTimeout(step, 50); try { console.log("@window " + window.innerWidth + " " + window.innerHeight + " " + (window.devicePixelRatio || 1)); } catch (e) { console.log("@window 0 360 640"); } })();</script>`;
-  const PAGES = [['cube', 'web/cube.htm', 6, ''], ['small', 'test/domgl/small.htm', 21, ''], ['plasma', 'web/plasma.htm', 3, '<style>canvas { width: 160px !important; height: 120px !important }</style>']]
-    .filter(p => !only.length || only.includes(p[0])).map(([name, f, k, more]) => ({ name, html: src(f).replace('<script>', more + look(k) + '<script>') }));
+  const M = 'test/domgl/mdn6/', cdn = h => h.replace('https://cdnjs.cloudflare.com/ajax/libs/gl-matrix/2.8.1/', ''),
+    mdn = { 'gl-matrix-min.js': src(M + 'gl-matrix-min.js'), 'cubetexture.png': { body: fs.readFileSync(M + 'cubetexture.png') } }, sized = (w, h) => `<style>canvas { width: ${w}px !important; height: ${h}px !important }</style>`, small = sized(160, 120);  // as our CSS has no height: 100% and other vh yet
+  const tries = h => JSON.parse(process.env.TRY || '[]').reduce((h, [a, b]) => h.replace(a, b), h);   // TRY='[["text", "other"], ..]': changes to try in the pages
+  const PAGES = [['cube', 'web/cube.htm', 6, ''], ['small', 'test/domgl/small.htm', 21, ''], ['plasma', 'web/plasma.htm', 3, small],
+    ['mdn', M + 'index.html', 10, '', { 'demo.js': tries(['init-buffers', 'draw-scene', 'webgl-demo'].map(n => src(M + n + '.js').replace(/^(import|export) .*$/gm, '')).join('\n')), ...mdn },
+      h => cdn(h).replace('<script src="webgl-demo.js" type="module">', '<script src="demo.js" defer>')],
+    ['mdn-modules', M + 'index.html', 10, '', { 'webgl-demo.js': src(M + 'webgl-demo.js'), 'init-buffers.js': src(M + 'init-buffers.js'), 'draw-scene.js': src(M + 'draw-scene.js'), ...mdn }, cdn],
+    ['toy', 'test/domgl/classic-toy.htm', 4, small], ['crate', 'test/domgl/classic-textured.htm', 8, sized(300, 300)], ['sparks', 'web/sparks.htm', 12, sized(360, 400)],
+    ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
+    .filter(p => only.length ? only.includes(p[0]) : !['mdn', 'mdn-modules'].includes(p[0])).map(([name, f, k, more, files, fix = h => h]) => ({ name, files, html: tries(fix(src(f))).replace(/<script\b/, more + look(k) + '$&') }));
   // the image: as test/dom.js makes it for arm, and the WebGL of the phone with glslcpu.fth for the GPU, first, as gl.fth on the phone (html.fth
   // has another PARSE); names of its own it hides
   const soft = src('test/gpusoft.fth').split(/^(?=\\ --- after glslcpu)/m), web = (...l) => l.map(f => [f, src(`web/${f}.fth`)]), engine = (...l) => l.map(f => [f, 'NATIVE-ON\n' + src(`web/${f}.fth`)]);
@@ -106,17 +118,20 @@ CR ." END " .S CR 4 EMIT BYE
   const img = A + '/forth.img'; execFileSync('node', ['tools/cross.js', img, ...'core boot arm64 lang virt text font console trap room tasks stitch64 stitch'.split(' ').flatMap(f => [...f === 'text' ? [A + '/quiet.fth'] : [], `forth/${f}.fth`]), A + '/vars.fth', A + '/load.fth', 'forth/start.fth']);
   const vm = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(vm); fs.writeFileSync(img, Buffer.concat([vm, fs.readFileSync(img)]));
   const t0 = Date.now(), q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53'], '-kernel', img, '-device', `loader,file=${A}/data,addr=${0x4C000000},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
-  const stop = () => q.kill('SIGKILL'); process.on('exit', stop); const b = [], wind = setTimeout(stop, (+process.env.TIME || 900) * 1000); let end;
-  fs.writeFileSync(A + '/live', ''); for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); fs.appendFileSync(A + '/live', x); if (x.includes(4)) return stop(); if (end || / \? line [0-9A-F]/.test(x)) { clearTimeout(end); end = setTimeout(stop, 1500); } });
+  const stop = () => q.kill('SIGKILL'); process.on('exit', stop); const b = [], wind = setTimeout(stop, (+process.env.TIME || 900) * 1000); let end, tail = '';
+  fs.writeFileSync(A + '/live', ''); for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); fs.appendFileSync(A + '/live', x); if (x.includes(4)) return stop(); tail = (tail + x.toString('latin1')).slice(-300); if (end || / \? line [0-9A-F]/.test(tail)) { clearTimeout(end); end = setTimeout(stop, 1500); } });
   const out = await new Promise(done => q.on('close', () => { clearTimeout(wind); process.off('exit', stop); done(Buffer.concat(b).toString('latin1').replace(/\r/g, '')); }));
   w('out', out); console.log(`arm: ${((Date.now() - t0) / 1000).toFixed(0)} s, build/domgl-test/arm/out`);
   const parts = out.split(/\nPAGE http:\S+\n/); if (parts.length < 2) { say(false, 'arm: it does not load', out.slice(-800)); return; }
   const said = PAGES.map((p, i) => { const t = parts[i + 1] || ''; return { t, log: [...t.matchAll(/\x01([^\x02]*)\x02/g)].map(m => m[1]) }; });
   // Chrome, the same pages in a frame of the size that the box has; without antialias, as we have none
   const SHARP = '<script>HTMLCanvasElement.prototype.getContext = (g => function (t, o) { return g.call(this, t, { ...o, antialias: false }); })(HTMLCanvasElement.prototype.getContext);</script>';
-  const theirs = []; await chrome(async ask => { for (const [i, p] of PAGES.entries()) { const win = said[i].log.find(l => l.startsWith('@window '))?.split(' ') || [0, 360, 640];
-    await ask(`(() => { document.body.innerHTML = ''; const f = document.createElement('iframe'); f.style = 'border: 0; width: ${win[1]}px; height: ${win[2]}px'; f.srcdoc = ${JSON.stringify(p.html.replace('<script>', SHARP + '<script>'))}; document.body.append(f); return 0; })()`);
-    let l; for (let n = 0; n < 200 && !(l = await ask(`(document.querySelector('iframe').contentWindow.said || []).slice()`)).some(s => s.startsWith('@pixels')); n++) await sleep(100); theirs.push(l); } });
+  const all = entries(PAGES.map(p => ({ ...p, html: p.html.replace(/<script\b/, SHARP + '$&') }))); all.set('', { status: 200, type: 'html', body: '<!DOCTYPE html><body style="margin: 0">' });
+  const srv = require("http").createServer(serve(all, () => srv.address().port)); await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const theirs = []; try { await chrome(async ask => { await ask(`location.href = 'http://127.0.0.1:${srv.address().port}/'`); await sleep(500);
+    for (const [i, p] of PAGES.entries()) { const win = said[i].log.find(l => l.startsWith('@window '))?.split(' ') || [0, 360, 640];
+    await ask(`(() => { document.body.innerHTML = ''; const f = document.createElement('iframe'); f.style = 'border: 0; width: ${win[1]}px; height: ${win[2]}px'; f.src = '/${p.name}/'; document.body.append(f); return 0; })()`);
+    let l; for (let n = 0; n < 200 && !(l = await ask(`(document.querySelector('iframe').contentWindow.said || []).slice()`)).some(s => s.startsWith('@pixels')); n++) await sleep(100); theirs.push(l); } }); } finally { srv.close(); }
   for (const [i, p] of PAGES.entries()) {
     const ours = said[i].log, px = l => l.find(s => s.startsWith('@pixels '))?.split(' '), a = px(ours), c = px(theirs[i]);
     const KNOWN = /Uncaught TypeError: Failed to construct .URL.: Invalid URL/;   // no decodeURIComponent in joined2 12942e7: messages.txt, 17:27

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<title>wire</title>
+<style>body { margin: 0; background: #000 } canvas { width: 240px; height: 240px; display: block }</style>
+<canvas></canvas>
+<script>
+// as wireframe demos are written: a cube's edges by gl.LINES and indices, a circle by LINE_LOOP, a Lissajous curve by LINE_STRIP
+const c = document.querySelector("canvas"), gl = c.getContext("webgl"); c.width = c.height = 240;
+const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; }, p = gl.createProgram();
+gl.attachShader(p, sh(gl.VERTEX_SHADER, "attribute vec3 a; uniform mat4 m; void main() { gl_Position = m * vec4(a, 1.0); }"));
+gl.attachShader(p, sh(gl.FRAGMENT_SHADER, "precision mediump float; uniform vec4 k; void main() { gl_FragColor = k; }")); gl.linkProgram(p); gl.useProgram(p);
+const at = gl.getAttribLocation(p, "a"), m = gl.getUniformLocation(p, "m"), k = gl.getUniformLocation(p, "k");
+const cube = [], ring = [], curve = [];
+for (let i = 0; i < 8; i++) cube.push(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1);
+for (let i = 0; i < 48; i++) ring.push(Math.cos(i / 48 * 2 * Math.PI) * 0.9, Math.sin(i / 48 * 2 * Math.PI) * 0.9, 0);
+for (let i = 0; i <= 200; i++) curve.push(Math.sin(i / 200 * 6 * Math.PI) * 0.8, Math.sin(i / 200 * 4 * Math.PI + 0.5) * 0.8, 0);
+const edges = []; for (let i = 0; i < 8; i++) for (const b of [1, 2, 4]) if (!(i & b)) edges.push(i, i | b);
+const buf = a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return b; };
+const cb = buf(cube), rb = buf(ring), lb = buf(curve), eb = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(edges), gl.STATIC_DRAW);
+const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const turn = (a, b) => { const s = 0.4, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+  return [s * ca, s * sa * sb, -s * sa * cb * 0.1, 0, 0, s * cb, s * sb * 0.1, 0, s * sa, -s * ca * sb, s * ca * cb * 0.1, 0, 0, 0, 0, 1]; };
+const draw = (b, mode, n, mat, col, el) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 0, 0);
+  gl.uniformMatrix4fv(m, false, mat); gl.uniform4fv(k, col); el ? gl.drawElements(mode, n, gl.UNSIGNED_BYTE, 0) : gl.drawArrays(mode, 0, n); };
+function frame(ms) {
+  gl.viewport(0, 0, 240, 240); gl.clearColor(0, 0, 0.1, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  draw(lb, gl.LINE_STRIP, 201, flat, [0.3, 0.6, 1, 1]); draw(rb, gl.LINE_LOOP, 48, flat, [1, 0.8, 0.2, 1]);
+  draw(cb, gl.LINES, edges.length, turn(ms / 900, ms / 1300 + 0.4), [0.4, 1, 0.4, 1], true);
+  requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script>
