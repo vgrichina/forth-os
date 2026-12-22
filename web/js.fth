@@ -14,7 +14,7 @@ VARIABLE LIMIT                     \ ms for each from outside
   S" Symbol.hasInstance" NEW-SYMBOL $HASINSTANCE !  S" Symbol.toStringTag" NEW-SYMBOL $TAG !
   S" Symbol.asyncIterator" NEW-SYMBOL $ASYNCITERATOR !  S" Symbol.match" NEW-SYMBOL $MATCH ! ;
 : AREAS   ( n -- ) \ of all the memory: for code and what belongs to it
-  DUP 2 RSHIFT DUP SPACE-FOR DUP CODE0 ! DUP CODE> ! + CODE-END !
+  DUP 2 RSHIFT ARCH @ 1 = IF OVER 3 RSHIFT + THEN  DUP SPACE-FOR DUP CODE0 ! DUP CODE> ! + CODE-END !  \ x86 stitches into separate pages
   5 RSHIFT  DUP SPACE-FOR DUP IC0 ! DUP IC> ! OVER + IC-END !  DUP 2* DUP SPACE-FOR DUP INFO0 ! DUP INFO> ! + INFO-END !
   DUP 4 * DUP SPACE-FOR DUP ARENA ! DUP ARENA> ! + ARENA-END !
   1 RSHIFT DUP SPACE-FOR DUP CONST0 ! DUP CONST> ! OVER + CONST-END !  DUP SPACE-FOR DUP LIST0 ! DUP LIST> ! + LIST-END !

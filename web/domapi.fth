@@ -245,8 +245,28 @@ def(P, "togglePopover", function (f) { const show = f === undefined ? !open.has(
 })();
 (() => { "use strict"; const get = fetch, U = URL, d = document;   // modules (import(), es-module-shims): their text comes as a script would fetch it
   const load = (url, n, $) => { get(url).then(r => r.ok ? r.text() : Promise.reject(new TypeError("HTTP " + r.status))).then(t => $.loaded(n, t), e => $.failed(n, String(e && e.message || e))); };
-  const resolve = (spec, base) => { if (!/^(\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(spec)) return undefined; try { return new U(spec, base === undefined ? d.baseURI : base).href; } catch (e) { return undefined; } };   // undefined: jsmods says why
-  return $ => (k, a, b) => k ? resolve(String(a), b) : load(a, b, $); })()
+  const imports = { __proto__: null }, scopes = { __proto__: null };
+  const url = (s, base) => { try { return new U(s, base).href; } catch (e) { return undefined; } };
+  const urlLike = (s, base) => /^(\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(s) ? url(s, base) : undefined;
+  const object = x => x !== null && typeof x === "object" && !Array.isArray(x);
+  const add = (to, from, base) => { if (!object(from)) return;
+    for (const k of Object.keys(from)) { if (!k) continue; const key = urlLike(k, base) ?? k; if (key in to) continue;
+      const v = typeof from[k] === "string" ? urlLike(from[k], base) : undefined;
+      to[key] = v === undefined || key.endsWith("/") && !v.endsWith("/") ? null : v; } };
+  const register = text => { const m = JSON.parse(text), base = d.baseURI; if (!object(m)) throw new TypeError("Import map must be an object");
+    if ("imports" in m && !object(m.imports) || "scopes" in m && !object(m.scopes)) throw new TypeError("Import map imports and scopes must be objects");
+    if (object(m.scopes)) for (const k of Object.keys(m.scopes)) if (!object(m.scopes[k])) throw new TypeError("Import map scope must be an object");
+    add(imports, m.imports, base);
+    if (object(m.scopes)) for (const k of Object.keys(m.scopes)) { const key = url(k, base); if (key !== undefined) { if (!(key in scopes)) scopes[key] = { __proto__: null }; add(scopes[key], m.scopes[k], base); } } };
+  const match = (map, spec) => { if (spec in map) return map[spec]; let best = "";
+    for (const k in map) if (k.endsWith("/") && spec.startsWith(k) && k.length > best.length) best = k;
+    if (!best) return undefined; const v = map[best]; if (v === null) return null;
+    const r = url(spec.slice(best.length), v); return r !== undefined && r.startsWith(v) ? r : null; };
+  const resolve = (spec, base) => { if (base === undefined) base = d.baseURI; const normalized = urlLike(spec, base), key = normalized ?? spec;
+    const list = Object.keys(scopes).filter(k => k === base || k.endsWith("/") && base.startsWith(k)).sort((a, b) => b.length - a.length);
+    for (const k of list) { const r = match(scopes[k], key); if (r !== undefined) return r; }
+    const r = match(imports, key); return r === undefined ? normalized : r; };
+  return $ => (k, a, b) => k === 2 ? register(a) : k === 1 ? resolve(String(a), b) : load(a, b, $); })()
 }TEXT
 : API-LOADED ( -- v ) 1 ARG V>TEXT 0 ARG V>INT JS-LOADED UNDEF ;
 : API-FAILED ( -- v ) 1 ARG V>TEXT 0 ARG V>INT JS-NOT-LOADED UNDEF ;
@@ -264,6 +284,8 @@ DOM-LIB LIB !
 : X-MARK  'ATTR- IF 0 N-ARG 1 I-ARG DUP 0< IF DROP S" =i" 'ATTR- EXECUTE ELSE IF S" 1" ELSE S" 0" THEN ROT S" =i" 'ATTR-SET EXECUTE DROP THEN TOUCHED THEN UNDEF ;   2 M: mark
 : X-MODULE \ (text or undefined, url) -> a promise: a <script type=module> of domjs.fth, by jsmods.fth
   MODS-READY MOD-START @ O>V >JS JUNDEF 0 ARG >JS 1 ARG >JS 2 JS-CALL IF JS> ELSE JTHROW THEN ;   2 M: module
+: X-IMPORTMAP \ (text): register in the page's resolver
+  API-FN @ 0= IF S" no import map resolver" JS-TYPEERROR THEN API-FN @ KEPT >JS JUNDEF 2 INT>V >JS 0 ARG >JS 2 JS-CALL IF JS> ELSE JTHROW THEN ;   1 M: importMap
 \ --- a picture that a script loads and does not put in the page (new Image()): its pixels as a canvas of canvas2d.fth, which
 \ texImage2D and drawImage find by the element. Only if they are here ---
 S" K-MAKE" MAYBE CONSTANT 'K-MAKE   S" K-GONE" MAYBE CONSTANT 'K-GONE   S" CANVAS-OF" MAYBE CONSTANT 'CANVAS-OF   S" NO-CANVAS-ANY" MAYBE CONSTANT 'NO-CANVAS

@@ -35,16 +35,19 @@ async function browser(port, body) {
     await within(20000, 'Chrome answers', new Promise((ok, no) => { ws.onopen = ok; ws.onerror = ws.onclose = () => no(Error('no way to Chrome')); }));
     let id = 0;
     ws.onmessage = e => { const m = JSON.parse(e.data);
-      if (m.id) { const [ok, no] = wait.get(m.id); m.error ? no(Error(m.error.message)) : ok(m.result); }
+      if (m.id) { const w = wait.get(m.id); if (!w) return; const [ok, no, method] = w; m.error ? no(Error(method + ': ' + m.error.message)) : ok(m.result); }
       if (m.method === 'Runtime.exceptionThrown') log.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
       if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') log.push(m.params.args.map(a => a.value ?? a.description).join(' '));
       if (m.method === 'Network.requestWillBeSent') log.urls.add(m.params.request.url); };
     log.urls = new Set();
     ws.onclose = () => { for (const [, no] of wait.values()) no(Error('Chrome is gone')); };
-    const send = (method, params = {}) => within(120000, method, new Promise((ok, no) => { if (ws.readyState !== 1) return no(Error('Chrome is gone')); wait.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params })); }));
+    const send = (method, params = {}, ms = 120000) => {
+      const n = ++id;
+      return within(ms, method, new Promise((ok, no) => { if (ws.readyState !== 1) return no(Error('Chrome is gone')); wait.set(n, [ok, no, method]); ws.send(JSON.stringify({ id: n, method, params })); })).finally(() => wait.delete(n));
+    };
     for (const d of ['Runtime', 'Page', 'Network']) await send(d + '.enable');
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });      // or the Mac hides the window, and a hidden page draws nothing
-    const js = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+    const js = async (expression, ms) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, ms)).result.value;
     const key = async (k, up = true) => {
       const ctrl = /^ctrl-/.test(k), name = ctrl ? k.slice(5) : k, e = { code: code(name), key: name.length === 1 ? name : code(name), modifiers: ctrl ? 2 : 0 };
       if (ctrl) await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: 'ControlLeft', key: 'Control', modifiers: 2 });
@@ -54,7 +57,7 @@ async function browser(port, body) {
     const keys = async s => { for (const k of s.split(' ').filter(Boolean)) { await (/^wait/.test(k) ? sleep(+k.slice(4)) : key(k)); await sleep(15); } };
     const type = async text => { for (const c of text) await key(c); await key('ret'); };
     const click = async (x, y) => { for (const t of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type: t, x, y, button: 'left', buttons: t === 'mousePressed' ? 1 : 0, clickCount: 1 }); };
-    const screen = async () => { const b = Buffer.from(await js(`window.mem ? btoa(String.fromCharCode(...new Uint8Array(mem, 0x118000, 4000))) : ''`) || '', 'base64');
+    const screen = async ms => { const b = Buffer.from(await js(`window.mem ? btoa(String.fromCharCode(...new Uint8Array(mem, 0x118000, 4000))) : ''`, ms) || '', 'base64');
       let s = ''; for (let i = 0; i < b.length / 2; i++) { const c = b[i * 2]; s += (c < 32 ? CP[c] : c < 127 ? String.fromCharCode(c) : c > 127 ? HI[c - 128] : ' ') + (i % 80 === 79 ? '\n' : ''); } return s; };
     const shot = async name => { const { data } = await send('Page.captureScreenshot'); fs.mkdirSync('build/shots', { recursive: true }); fs.writeFileSync(`build/shots/${name}.png`, data, 'base64'); };
     const see = async (what, ...want) => { let s, missing;

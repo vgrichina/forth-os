@@ -72,7 +72,8 @@ VARIABLE 'ASK-WEB   0 'ASK-WEB !   \ ( url u -- a u ) of domnet.fth: a request w
 \ --- into the engine ---
 : SCRIPTS-TURN ( -- ) \ in each PAUSE of a script the viewer has its turn, as while a page is opened. It says stop if somebody wants to go away
   OLD-PAUSE @ ?DUP IF EXECUTE THEN  IN-TURN @ IF EXIT THEN
-  DUE? IF 1 IN-TURN !  ['] VIEW-TURN CATCH  0 IN-TURN !  THROW THEN
+  \ On the JS VM the script is suspended while the host draws. Do not charge that viewer time to its script budget.
+  DUE? IF TICKS >R 1 IN-TURN !  ['] VIEW-TURN CATCH  0 IN-TURN !  TICKS R> - ARCH @ 3 = AND T-LAST +!  THROW THEN
   WISH @ DUP 0= 0= SWAP 'RESIZE @ = 0= AND LEAVING @ OR IF JS-STOP THEN ;
 ' SCRIPTS-TURN 'SCRIPTS-TURN !
 

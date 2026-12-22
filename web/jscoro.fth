@@ -27,7 +27,7 @@ VARIABLE G-VALUE   0 ,
 : JSTOP   ( state what -- ) \ value -> the same: here we stop
   G-WHAT !  JS> G-VALUE V!  FP@ @ 3 INFO-SLOT @ >R  %INT R@ 10 + V!  R> SAVE-FRAME  G-VALUE V@ >JS ;
 
-: ENTER-AT ( n xt -- ) EXECUTE ;                \ JIN is at the start of its TABLE,
+: ENTER-AT ( n xt -- ) EXECUTE ;                \ JIN is at the start of its TABLE, after the threaded return address
 : RESUME  ( o mode -- ) \ value -> value: goes on until it stops again. A function with 10 of -2 is through
   G-MODE !  JS> G-SENT V!  DUP 20 + @ INFO >R             ( o   R: info )
   DUP 30 + @ DUP R@ 8 + @ + 8 * JSP@ + JCTX 4 + @ >  RP@ JCTX C + @ U< OR IF TOO-DEEP THEN                     ( o n )

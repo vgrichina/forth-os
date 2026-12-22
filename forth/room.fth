@@ -3,8 +3,9 @@
 HEX
 \ Where a dictionary may be, from and to: below the stacks; a game's own place; the houses of Wi-Fi and
 \ Bluetooth, see phone/sys/reside.fth; the hardware page's; the phone's big one, see ramdisk.fth; the browser's house
+\ A PC with enough RAM has no phone framebuffer here, so its large dictionary runs up to the browser.
 CREATE ROOMS 0 , E0000 ,  400000 , 2A00000 ,  2A00000 , 2B00000 ,  2B00000 , 2C00000 ,  2C00000 , 2D00000 ,
-  2D00000 , 337F000 ,  4000000 , 4800000 ,  0 , 0 ,
+  2D00000 , 337F000 ARCH @ 1 = RAM-KB @ 10400 U< 0= AND C81000 AND + ,  4000000 , 4800000 ,  0 , 0 ,
 VARIABLE DP-LO                     \ where the one starts that we are in
 VARIABLE DP-SPAN   0 DP-SPAN !     \ its size but the last 100 bytes, so that all who look stop there; 0: none
 : FIND-ROOM ( -- ) \ where is HERE? A program may have set DP

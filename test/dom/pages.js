@@ -158,7 +158,7 @@ const pol = trustedTypes.createPolicy("x", { createHTML: s => s + "!" }); const 
 L("attrs", d.attributes.getNamedItem("id").value, d.attributes.item(0).name, d.attributes instanceof NamedNodeMap, d.attributes.length);
 setTimeout(() => { for (const l of A.sort()) L(l); }, 500);
 `), { ms: 4000 }),
-// for await over an async generator (the js machine's stack is too small for it now)
+// for await over an async generator, including suspension and resumption of its body
 p('forawait', js(`async function* g() { yield 1; yield await Promise.resolve(2); }
 (async () => { const l = []; for await (const v of g()) l.push(v); console.log("gen", l.join()); })();`)),
 // modules: import() of data:, blob: and a file of the page, and one that is not there; their text comes through the page's fetch
@@ -168,6 +168,10 @@ import(URL.createObjectURL(new Blob(["export const c = 7; export { default as d 
 import("./one.js").then(m => Z("file", m.one, m.two, typeof m.default), e => Z("file", N(e)));
 import("./nothere.js").then(m => Z("missing", "loaded"), e => Z("missing", N(e)));
 setTimeout(() => { for (const l of A.sort()) console.log(l); }, 500);`), { ms: 1500, files: { 'one.js': 'import { two } from "./two.js"; export const one = 1; export { two };', 'two.js': 'export const two = 2; export default 3;' } }),
+// Import maps: bare names, longest prefix, URL keys, nested scope fallback and a blocked name.
+p('importmaps', `<script type=importmap>{"imports":{"lib":"./global.js","pkg/":"./pkg/","pkg/deep/":"./deep/","./alias.js":"./global.js","blocked":null},"scopes":{"./scope/":{"lib":"./scoped.js"},"./scope/nested/":{"pkg/":"./nested/"}}}</script><script type=module>import a from "lib"; import b from "pkg/deep/item.js"; import c from "./alias.js"; import d from "./scope/nested/main.js"; console.log("map", a,b,c,d,HTMLScriptElement.supports("importmap")); try { await import("blocked"); } catch(e) { console.log("blocked", e.name); }</script>`, { ms: 3000, waitLoad: true, want: ['map global deep global scoped/nested true', 'blocked TypeError'], files: {
+  'global.js': 'export default "global";', 'scoped.js': 'export default "scoped";', 'pkg/item.js': 'export default "pkg";', 'deep/item.js': 'export default "deep";', 'nested/item.js': 'export default "nested";',
+  'scope/nested/main.js': 'import a from "lib"; import b from "pkg/item.js"; export default a + "/" + b;' } }),
 // <script type=module>: inline and from a file, after the classic ones and in order with defer, before DOMContentLoaded; nomodule does not run.
 // new Image(): its size before it is in the page, and its pixels for a canvas
 p('modscripts', `<script type=module>import { two } from "./two.js"; console.log("inline module", two, typeof document.currentScript, import.meta.url.startsWith(location.href.split("#")[0]));</script>

@@ -656,5 +656,12 @@
    "its pixels 255,255,255,255 117,93,129,255 253,224,82,255"
   ],
   "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><script type=\"module\">import { two } from \"./two.js\"; console.log(\"inline module\", two, typeof document.currentScript, import.meta.url.startsWith(location.href.split(\"#\")[0]));</script>\n<script nomodule=\"\">console.log(\"nomodule ran\")</script><script defer=\"\" src=\"d.js\"></script><script type=\"module\" src=\"m.js\"></script><script type=\"module\">throw new Error(\"thrown\")</script>\n<script>console.log(\"classic\", HTMLScriptElement.supports(\"module\")); document.addEventListener(\"DOMContentLoaded\", () => console.log(\"DOMContentLoaded\"));</script><script>addEventListener(\"load\", () => { const i = new Image(), log = console.log; i.onerror = () => log(\"image error\");\ni.onload = () => { log(\"image\", i.width, i.height, i.naturalWidth, i.naturalHeight, i.complete, i.isConnected); const c = document.createElement(\"canvas\"); c.width = c.height = 256; const x = c.getContext(\"2d\"); x.drawImage(i, 0, 0);\n  log(\"its pixels\", [[10, 10], [128, 128], [200, 60]].map(([a, b]) => x.getImageData(a, b, 1, 1).data.join()).join(\" \")); }; i.src = \"cube.png\"; });</script></body></html>"
+ },
+ "importmaps": {
+  "log": [
+   "map global deep global scoped/nested true",
+   "blocked TypeError"
+  ],
+  "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><script type=\"importmap\">{\"imports\":{\"lib\":\"./global.js\",\"pkg/\":\"./pkg/\",\"pkg/deep/\":\"./deep/\",\"./alias.js\":\"./global.js\",\"blocked\":null},\"scopes\":{\"./scope/\":{\"lib\":\"./scoped.js\"},\"./scope/nested/\":{\"pkg/\":\"./nested/\"}}}</script><script type=\"module\">import a from \"lib\"; import b from \"pkg/deep/item.js\"; import c from \"./alias.js\"; import d from \"./scope/nested/main.js\"; console.log(\"map\", a,b,c,d,HTMLScriptElement.supports(\"importmap\")); try { await import(\"blocked\"); } catch(e) { console.log(\"blocked\", e.name); }</script></body></html>"
  }
 }
