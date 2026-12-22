@@ -215,6 +215,12 @@ calls of dom.fth would become a port to review, and 10000 calls a frame would co
 3. GET, GO, LINK with the origin outside, and the own network refused. No cookies, no WebGL, no storage, no frames.
 4. The review of these ports by somebody else, and a page with an engine full of holes (test/jsinside.js has it) that tries each port.
 
+**Built so far** (web/pageinside.fth, test/pageinside.js): the mould of a page, `html` to `paint64` and the engine in one box, its places moved
+up (WEB-AT 1800000, letters 3000000), 1.5 s on the emulator's board; a copy for each page, 0.14 ms. Fonts go into the mould, the page's text into the copy.
+Three words of the box answer in 40 bytes at 3200000, which we copy out before we look at them: FONT-IN, PAGE-IN (width and height, clamped by us) and
+TILE-IN, which paints a rectangle whose size we chose to 3201000, at most 1 MB; we copy it row by row to where we want it. All 15 pages of test/layout:
+same size and not one pixel different from PAINT-TO outside. Not yet: `dom`, INPUT, LOG, RANDOM, `tiles.fth` asking the box, the phone.
+
 After 4 the switch `SCRIPTS` may be 2 for pages in a box, and only for these. WebGL (I5b) comes after that, then cookies (I5c). Pages without scripts may stay as they are
 at first, but the reason to move them is the same: their HTML, CSS and pictures are read by code with all rights today.
 

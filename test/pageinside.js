@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+// A page behind the wall: web/pageinside.fth on the board of the emulator. Run ./build.sh first. TCG=1: on a Cortex-A53.
+// Each page of test/layout is laid out and painted outside, and in a copy of the page mould, which gives it back in tiles:
+// the size and every pixel of 360 x 720 have to be the same.
+const fs = require('fs'), { spawn } = require('child_process'); process.chdir(__dirname + '/..');
+const { font } = require('./layout.js'), sleep = ms => new Promise(r => setTimeout(r, ms));
+const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t)) - 1, hex = n => '0' + (n >>> 0).toString(16).toUpperCase();
+const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jsgen jslib jspre jshost js'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
+const WEB = 'html letters css rules classes layout grid places paint paint64'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
+const JSIN = add(fs.readFileSync('web/jsinside.fth')), PAGEIN = add(fs.readFileSync('web/pageinside.fth'));
+const FONT = add(font(c => c === 32 || c === 160 ? 300 : 300 + c * 7 % 4 * 100)), MONO = add(font(() => 600));
+const STUB = add('HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\nCREATE FONT 1000 ALLOT  FONT 1000 ERASE\n');
+const names = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')).sort();
+const PAGES = names.map(f => add(fs.readFileSync('test/layout/' + f)));
+const lines = [], say = (l, want, what) => lines.push([l, want, what]);
+say(': T ( i -- a u ) 8 * AT.. + DUP @ AT.. + SWAP 4 + @ ;  : FILE# T ;  : RESOLVE ;  : FETCH ;', '');
+say(`VARIABLE X ${hex(JSIN)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
+say(`: TEXT> ( box -- ) X ! ${ENGINE.map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' TEXT> 'ENGINE-TEXT !`, '');
+say(`: WEB> ( box -- ) X ! ${WEB.map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' WEB> 'PAGE-TEXT !`, '');
+say(': TIMED ( xt -- ) TICKS >R EXECUTE TICKS R> - HZ F4240 / / DECIMAL . HEX ." us" ;', '');
+say(": MADE PAGE-MOULD BOX? . ; ' MADE TIMED", /^-1 \d+ us$/, 'the page mould: html .. paint64 and the engine, loaded and opened inside');
+say(`${hex(FONT)} T 0 FONT-INSIDE . ${hex(MONO)} T 2 FONT-INSIDE .`, '-1 -1', 'two fonts go into the mould');
+say("VARIABLE PB  : COPY PAGE-BOX PB ! ; ' COPY TIMED  PB @ KILL-INSIDE", /^\d+ us$/, 'a copy of it');
+// outside: the same files, where the browser's are on the phone; the same fonts
+say('2D00000 DP !', ''); for (const i of [STUB, ...WEB]) say(`${hex(i)} FILE# EVALUATE HEX`, '');
+say(`${hex(FONT)} FILE# 0 FONT+ . ${hex(MONO)} FILE# 2 FONT+ .`, '-1 -1');
+const DEFS = add(`HEX
+3400000 CONSTANT OURS  3600000 CONSTANT THEIRS  VARIABLE TX  VARIABLE TY  VARIABLE TOK  : TW ( -- w ) 168 TX @ - 78 MIN ;  : TH ( -- h ) 2D0 TY @ - 64 MIN ;
+: TILES ( -- ok? ) -1 TOK !  0 TY ! BEGIN TY @ 2D0 < WHILE  0 TX ! BEGIN TX @ 168 < WHILE  TX @ TY @ TW TH  TY @ 5A0 * TX @ 4 * + THEIRS +  5A0 PB @ TILE> TOK @ AND TOK !  78 TX +! REPEAT  64 TY +! REPEAT  TOK @ ;
+: DIFF ( -- n ) 0 3F480 FOR R@ 1- 4 * DUP OURS + @ SWAP THEIRS + @ = 0= - NEXT ;  : INK ( -- n ) 0 3F480 FOR R@ 1- 4 * OURS + @ FFFFFFFF = 0= - NEXT ;  : US ( t -- ) TICKS SWAP - HZ F4240 / / DECIMAL . HEX ;
+: ONE ( i -- ) THEIRS FD200 ERASE  DUP FILE# PARSE 1 ZOOM ! 168 LAYOUT  OURS 5A0 168 2D0 0 0 PAINT-TO  PAGE-W PAGE-H ROT  PAGE-BOX PB !  TICKS >R  FILE# 1 168 PB @ SHOW-PAGE ." shown " .  R> US  TICKS >R TILES ." tiles " .  R> US  PAGE-SIZE ROT = ." same height " .  = ." same width " .  ." ink " INK DECIMAL . HEX ." differ " DIFF .  PB @ KILL-INSIDE ;
+`);
+say(`${hex(DEFS)} FILE# EVALUATE`, '');
+PAGES.forEach((p, i) => say(`${hex(p)} ONE`, /^shown -1 \d+ tiles -1 \d+ same height -1 same width -1 ink \d+ differ 0$/, names[i]));
+say('THE-PAGE-MOULD @ KILL-INSIDE .INSIDE', /^1  mould/, 'all boxes are gone but the mould of all');
+
+let failed = 0, good = 0;
+const head = Buffer.alloc(8 * texts.length); let at = head.length;
+const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt32LE(t.length, 8 * i + 4); const b = Buffer.concat([t, Buffer.alloc(4 + (-t.length & 3))]); at += b.length; return b; });
+(async () => {
+  fs.writeFileSync('build/pageinside.bin', Buffer.concat([head, ...body]));
+  const cpu = process.env.TCG || process.platform !== 'darwin' || process.arch !== 'arm64' ? ['-cpu', 'cortex-a53'] : ['-cpu', 'host', '-accel', 'hvf'];
+  const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', '512', ...cpu, '-kernel', 'build/virt.img', '-device', 'loader,file=build/pageinside.bin,addr=0x50000000,force-raw=on', '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
+  q.on('exit', (c, sig) => { console.log('FAIL the emulator ended:', c, sig); process.exit(1); });
+  process.on('exit', () => q.kill('SIGKILL')); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
+  let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
+  while (!got.includes('\n')) await sleep(5); await sleep(300);
+  for (const [l, want, what] of [['HEX 50000000 PHYS CONSTANT AT..', ''], ...lines]) {
+    for (const part of l.split('\n')) {
+      got = ''; q.stdin.write(part + '\r'); const max = process.env.TCG ? 300000 : 60000, t = Date.now();
+      while (!/ ok\r\n$/.test(got) && Date.now() - t < max) { await sleep(2); if (/\?( line \S+ )?\r\n$|fault.*\r\n$/.test(got)) { await sleep(200); if (!/ ok\r\n$/.test(got)) break; } }
+      if (Date.now() - t >= max) got += '[no end]';
+    }
+    const s = got.replace(l.split('\n').pop(), '').replace(/\r/g, '').replace(/ ok\n$/, '').trim();
+    if (want === undefined) { console.log('    ', what + ':', s); continue; }
+    const ok = typeof want === 'string' ? s === want : want.test(s);
+    if (!ok || what) { console.log(ok ? 'ok  ' : 'FAIL', what || l.slice(0, 100), ok ? s.replace(/^-1 /, '').replace(/^shown -1 /, '') : '-> ' + JSON.stringify(s.slice(-400))); failed += !ok; good += ok; }
+    if (!ok && !what) process.exit(1);
+  }
+  console.log(good, 'good,', failed ? failed + ' failed' : 'none failed'); process.exit(failed ? 1 : 0);
+})();
