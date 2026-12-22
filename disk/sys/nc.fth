@@ -116,17 +116,18 @@ VARIABLE END                \ of the text at BUF
 VARIABLE USERPOS
 : KEEP    VGA USER FA0 MOVE POS @ USERPOS ! ;
 : RESTORE USER VGA FA0 MOVE USERPOS @ POS ! 7 COLOR 1 ECHO ! DECIMAL ;
-: PAUSE   0 ECHO ! CR 70 COLOR ."  Press any key " 7 COLOR KEY DROP ;
+: ANY-KEY 0 ECHO ! CR 70 COLOR ."  Press any key " 7 COLOR KEY DROP ;
 : SAY     ( a u -- ) \ the command about to run, as if typed there
   RESTORE POS @ 50 MOD IF CR THEN .PATH 3E EMIT TYPE CR ;
 : GUARDED EVAL ?STACK ;
 : RUN     ( a u -- )
   DIR @ CWD !  ['] GUARDED CATCH IF S0 SP! THEN  0 STATE !
-  7 COLOR KEEP PAUSE REFRESH ;
+  7 COLOR KEEP ANY-KEY REFRESH ;
 
 \ --- actions ---
 : DIR?    ( -- f ) THIS C@ 3 < ;
-: LOAD    ( -- a u ) DIR @ WD !  THIS 1+ Z LOOKUP FETCH ;   \ it may have been written since READDIR
+: LOAD    ( -- a u ) \ a file of the store is described: it may have 100 MB
+  ALSO @ IF DIR @ ALSO @ CLUSTER = IF THIS ENTRY ALSO 4 + @ EXECUTE EXIT THEN THEN  DIR @ WD !  THIS 1+ Z LOOKUP FETCH ;   \ it may have been written since READDIR
 : OPEN
   DIR? IF THIS CHDIR EXIT THEN
   THIS 1+ Z + 4 - S" .fth" SAME? IF
@@ -142,7 +143,7 @@ VARIABLE USERPOS
   TIB 100 ACCEPT DUP TO# !  IF TIB ELSE OTHER DIR @ OTHER THEN TO !  -1 ;
 : COPY-TO S" Copy " ASK IF COPY REFRESH THEN ;
 : MOVE-TO S" Move " ASK IF RENMOV REFRESH THEN ;
-: TRY     ( xt -- ) N @ IF CATCH IF PAUSE REFRESH THEN ELSE DROP THEN ;
+: TRY     ( xt -- ) N @ IF CATCH IF ANY-KEY REFRESH THEN ELSE DROP THEN ;
 : COMMAND K @ UNGET ! TIB 100 ACCEPT ?DUP IF TIB SWAP 2DUP SAY RUN THEN ;
 : BY      ( key n -- ) SWAP K? AND GO ;
 : F1       POINT @ ?DUP IF EXECUTE THEN ;

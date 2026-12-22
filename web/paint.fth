@@ -1,0 +1,271 @@
+\ paint.fth: draws what is in PAINT-LIST, see layout.fth, into memory, with the letters of letters.fth.
+\   PAINT-TO ( a line w h x y -- )  the page's rectangle at x y: 4 bytes a pixel, R G B FF, `line` bytes from one line
+\                                   to the next; a and line are multiples of 4
+\ All is cut to that rectangle, so that a page can be drawn in strips or in tiles.
+HEX  NATIVE-ON
+\ --- the two inner parts work on BOX, cells: to, its line, w, h, color, from, its line. w and h are not 0 ---
+CREATE BOX 1C ALLOT
+: BOX-LINE  ( -- a ) BOX 4 + ;
+: BOX-W     ( -- a ) BOX 8 + ;
+: BOX-H     ( -- a ) BOX C + ;
+: BOX-INK   ( -- a ) BOX 10 + ;                                  \ as 4 bytes in memory
+: BOX-FROM  ( -- a ) BOX 14 + ;                                  \ a byte a pixel, FF is all ink
+: BOX-PITCH ( -- a ) BOX 18 + ;
+: FILL-PLAIN ( box -- )
+  @ BOX-H @ FOR  BOX-INK @ OVER BOX-W @ FOR 2DUP ! 4 + NEXT 2DROP  BOX-LINE @ + NEXT DROP ;
+VARIABLE HOW                       \ much ink
+: MIX-BYTE  ( to from -- )
+  C@ HOW @ *  OVER C@ FF HOW @ - * +  DUP 80 + 8 RSHIFT + 80 + 8 RSHIFT  SWAP C! ;             \ / FF, rounded
+: MIX       ( to ink -- )
+  DUP FF = IF DROP BOX-INK @ SWAP ! EXIT THEN  HOW !
+  4 FOR DUP R@ 1- + BOX-INK R@ 1- + MIX-BYTE NEXT DROP ;
+: BLEND-PLAIN ( box -- )
+  @ BOX-FROM @  BOX-H @ FOR                                     ( to from )
+    2DUP BOX-W @ FOR DUP C@ ?DUP IF >R OVER R> MIX THEN  1+ SWAP 4 + SWAP NEXT 2DROP
+    BOX-PITCH @ + SWAP BOX-LINE @ + SWAP NEXT 2DROP ;
+VARIABLE 'FILL    ' FILL-PLAIN 'FILL !
+VARIABLE 'BLEND   ' BLEND-PLAIN 'BLEND !                         \ others for some CPUs, see paint64.fth
+
+\ --- cutting ---
+VARIABLE TO   VARIABLE ALL-W   VARIABLE ALL-H   VARIABLE AT-X   VARIABLE AT-Y              \ what PAINT-TO was given
+VARIABLE R-X   VARIABLE R-Y   VARIABLE R-W   VARIABLE R-H       \ what a record says
+VARIABLE CUT-X   VARIABLE CUT-Y                                 \ so much is missing at the left and at the top
+: CUT       ( at size all -- missing at' size' ) \ to 0 .. all
+  >R 3FFFFFFF MIN OVER + R@ MIN 0 MAX  OVER 0 MIN NEGATE ROT 0 MAX R> MIN ROT OVER - 0 MAX ;
+: AREA      ( x y w h -- f ) \ of the page, to BOX. Is any of it to be seen?
+  ROT AT-Y @ - SWAP ALL-H @ CUT BOX-H ! SWAP CUT-Y !  BOX-LINE @ * >R
+  SWAP AT-X @ - SWAP ALL-W @ CUT BOX-W ! SWAP CUT-X !  4 * R> + TO @ + BOX !
+  BOX-W @ 0= BOX-H @ 0= OR 0= ;
+: AS-INK    ( color -- cell ) DUP 10 RSHIFT FF AND  OVER FF00 AND OR  SWAP FF AND 10 LSHIFT OR  FF000000 OR ;
+VARIABLE ALPHA#    FF ALPHA# !     \ of FILL-AREA
+: INK!      ( color -- ) \ 00RRGGBB; the highest byte: how much one sees through it
+  DUP 18 RSHIFT FF XOR ALPHA# !  AS-INK BOX-INK ! ;
+1000 CONSTANT COV#   CREATE COV COV# ALLOT                       \ how much ink, for one row
+: SAME-INK  ( c n -- ) COV SWAP COV# MIN FOR 2DUP C! 1+ NEXT 2DROP ;
+: COV-ROWS  ( rows -- ) BOX-H !  COV BOX-FROM !  0 BOX-PITCH !  BOX-W @ COV# MIN BOX-W !  BOX 'BLEND @ EXECUTE ;    \ all as COV
+: FILL-AREA ( x y w h -- )
+  AREA IF ALPHA# @ FF = IF BOX 'FILL @ EXECUTE ELSE ALPHA# @ BOX-W @ SAME-INK  BOX-H @ COV-ROWS THEN THEN ;
+
+\ --- round corners. OUTER is the box, INNER what a border leaves of it: w, h, radius ---
+CREATE OUTER C ALLOT   CREATE INNER C ALLOT   VARIABLE CORNERS   \ 1 top left, 2 top right, 4 bottom right, 8 bottom left
+VARIABLE SH-X   VARIABLE SH-Y   VARIABLE RING                    \ where that box is; how thick the border is, 0: it is full
+: OFF-MID   ( at size r -- d side ) \ twice how far a pixel's middle is outside the middle of the circle; 0: not there. side 0: the first
+  >R  OVER R@ < IF DROP R> SWAP - 2* 1- 0 EXIT THEN  R> - - 2* 1+ 0 MAX 1 ;
+: COVER     ( x y shape -- c ) \ how much of this pixel is in it, FF: all
+  >R  2DUP R@ 4 + @ U< SWAP R@ @ U< AND 0= IF 2DROP R> DROP 0 EXIT THEN
+  R@ 4 + @ R@ 8 + @ OFF-MID  ROT R@ @ R@ 8 + @ OFF-MID  ROT 2* OR                       ( dy dx which )
+  2 LSHIFT 4821 SWAP RSHIFT CORNERS @ AND F AND 0= IF 2DROP R> DROP FF EXIT THEN
+  2DUP 0= SWAP 0= OR IF 2DROP R> DROP FF EXIT THEN  DUP * SWAP DUP * +
+  R> 8 + @ >R  R@ 2* 1+ DUP * SWAP - FF * R> 3 LSHIFT / 0 MAX FF MIN ;
+: COV-AT    ( x y -- c ) \ of the page
+  SH-Y @ - SWAP SH-X @ - SWAP  2DUP OUTER COVER
+  RING @ ?DUP IF >R ROT R@ - ROT R> - INNER COVER - 0 MAX ELSE NIP NIP THEN  ALPHA# @ DUP FF = IF DROP ELSE * FF / THEN ;
+: SHAPE!    ( radius ring -- ) \ for R-X R-Y R-W R-H; the corners are in the bits from 10000
+  RING !  DUP 10 RSHIFT CORNERS !  FFFF AND 3FF MIN R-W @ R-H @ MIN 2 / MIN 0 MAX OUTER 8 + !  R-X @ SH-X !  R-Y @ SH-Y !
+  R-W @ DUP OUTER ! RING @ 2* - 0 MAX INNER !  R-H @ DUP OUTER 4 + ! RING @ 2* - 0 MAX INNER 4 + !  OUTER 8 + @ RING @ - 0 MAX INNER 8 + ! ;
+VARIABLE EDGE                      \ so large are the four parts with the corners
+VARIABLE P-X   VARIABLE P-Y        \ the first pixel of a row, on the page
+: ROW-AT    ( -- ) CUT-X @ P-X +!  CUT-Y @ P-Y +! ;
+: COV-ROW   ( -- ) \ to COV for the BOX-W pixels from P-X P-Y
+  COV P-X @ BOX-W @ COV# MIN FOR 2DUP P-Y @ COV-AT SWAP C! 1+ SWAP 1+ SWAP NEXT 2DROP ;
+: CORNER    ( x y -- )
+  2DUP P-Y ! P-X !  EDGE @ DUP AREA IF ROW-AT
+    BOX-H @ FOR COV-ROW 1 COV-ROWS  BOX-LINE @ BOX +!  1 P-Y +! NEXT THEN ;
+: ALL-CORNERS ( -- )
+  R-X @ R-Y @ CORNER  R-X @ R-W @ + EDGE @ - R-Y @ CORNER
+  R-X @ R-Y @ R-H @ + EDGE @ - CORNER  R-X @ R-W @ + EDGE @ - R-Y @ R-H @ + EDGE @ - CORNER ;
+: ROUND-FILL ( radius -- )
+  0 SHAPE!  OUTER 8 + @ EDGE !  ALL-CORNERS
+  R-X @ R-Y @ EDGE @ + R-W @ R-H @ EDGE @ 2* - FILL-AREA
+  R-X @ EDGE @ + R-Y @ R-W @ EDGE @ 2* - EDGE @ FILL-AREA  R-X @ EDGE @ + R-Y @ R-H @ + EDGE @ - R-W @ EDGE @ 2* - EDGE @ FILL-AREA ;
+: ROUND-FRAME ( radius thickness -- )
+  R-W @ R-H @ MIN 2 / MIN DUP >R SHAPE!  OUTER 8 + @ R@ MAX R-W @ R-H @ MIN 2 / MIN EDGE !  ALL-CORNERS
+  R-X @ EDGE @ + R-Y @ R-W @ EDGE @ 2* - R@ FILL-AREA  R-X @ EDGE @ + R-Y @ R-H @ + R@ - R-W @ EDGE @ 2* - R@ FILL-AREA
+  R-X @ R-Y @ EDGE @ + R@ R-H @ EDGE @ 2* - FILL-AREA  R-X @ R-W @ + R@ - R-Y @ EDGE @ + R> R-H @ EDGE @ 2* - FILL-AREA ;
+
+\ Pictures and gradients are drawn row by row, and what is outside or seen through them is mixed back
+CREATE ROW-WAS COV# 2* ALLOT
+: MIXED?    ( -- f ) ALPHA# @ FF = 0=  OUTER 8 + @ CORNERS @ AND 0= 0=  OR  BOX-W @ COV# 2 / > 0= AND ;
+: CELLS-TO  ( from to n -- ) FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;
+: ROW-ROUND? ( -- f ) ALPHA# @ FF = 0=  P-Y @ SH-Y @ - DUP OUTER 8 + @ <  SWAP OUTER 4 + @ OUTER 8 + @ - < 0= OR OR ;
+: KEEP-ROW  ( to -- ) ROW-WAS BOX-W @ CELLS-TO ;
+: MIX2      ( back front c -- p ) \ two of the three at once
+  DUP 7 RSHIFT + >R  2DUP FF00FF AND R@ * SWAP FF00FF AND 100 R@ - * + 8 RSHIFT FF00FF AND ROT ROT
+  FF00 AND 8 RSHIFT R@ * SWAP FF00 AND 8 RSHIFT 100 R> - * + FF00 AND OR FF000000 OR ;
+: ROW-BACK  ( to -- )
+  COV-ROW  BOX-W @ FOR BOX-W @ R@ - DUP COV + C@ DUP FF = IF 2DROP ELSE
+    >R 2DUP 4 * + SWAP 4 * ROW-WAS + @ OVER @ R> MIX2 SWAP ! THEN NEXT DROP ;
+
+\ --- the records ---
+VARIABLE THIN
+: FRAME     ( thickness -- )
+  DUP R-W @ MIN R-H @ MIN THIN !
+  R-X @ R-Y @ R-W @ THIN @ FILL-AREA   R-X @ R-Y @ R-H @ + THIN @ - R-W @ THIN @ FILL-AREA
+  R-X @ R-Y @ THIN @ R-H @ FILL-AREA   R-X @ R-W @ + THIN @ - R-Y @ THIN @ R-H @ FILL-AREA DROP ;
+: LETTER    ( g -- )
+  >R  R-X @ R@ G-LEFT @ +  R-Y @ R@ G-TOP @ +  R@ G-W @  R@ G-H @  AREA IF
+    R@ G-W @ DUP BOX-PITCH !  CUT-Y @ * CUT-X @ + R@ G-INK + BOX-FROM !  BOX 'BLEND @ EXECUTE THEN  R> DROP ;
+VARIABLE R-FACE   VARIABLE R-SIZE
+VARIABLE 'AN-EMOJI                 \ ( a -- ) see PIXELS-ON
+: A-LETTER  ( unicode face size -- ) >R OVER F000 - DUP #EMOJIS @ U< IF EMOJI-AT 'AN-EMOJI @ EXECUTE 2DROP R> DROP EXIT THEN DROP R> GLYPH-OF LETTER ;
+: LETTERS   ( a count -- )
+  FOR  R-X @ R-SIZE @ - AT-X @ ALL-W @ + > IF R> 2DROP EXIT THEN                \ the rest is beyond the right edge
+    DUP W@ R-FACE @ R-SIZE @
+    R-X @ R-SIZE @ 2* + AT-X @ < 0= IF >R 2DUP R@ A-LETTER R> THEN ADVANCE R-X +!  2 + NEXT DROP ;
+
+\ --- pictures: R G B A, the colors already times A, of any size. They fill R-W R-H; larger ones are smooth ---
+VARIABLE 'PIXELS                   \ ( node -- a w h | 0 ) if we have them
+: NO-PIXELS DROP 0 ;   ' NO-PIXELS 'PIXELS !
+VARIABLE S-FROM   VARIABLE S-WIDE  \ the first pixel, and how many in a row
+VARIABLE S-X   VARIABLE S-Y   VARIABLE S-W   VARIABLE S-H       \ the part that is shown
+VARIABLE X-AT   VARIABLE X-STEP   VARIABLE Y-AT   VARIABLE Y-STEP     \ there, in 1/10000 of a pixel
+: FITTED-IN ( fit -- ) \ 1: the box is full, the rest cut off; 2, 3: all of it is in the box; 0: stretched
+  DUP 1 = IF DROP
+    S-H @ R-W @ * R-H @ / 1 MAX S-W @ MIN  S-W @ R-H @ * R-W @ / 1 MAX S-H @ MIN
+    S-H @ OVER - 2 / S-Y ! S-H !  S-W @ OVER - 2 / S-X ! S-W ! EXIT THEN
+  IF S-W @ R-H @ * S-H @ / 1 MAX R-W @ MIN  S-H @ R-W @ * S-W @ / 1 MAX R-H @ MIN
+    R-H @ OVER - 2 / R-Y +! R-H !  R-W @ OVER - 2 / R-X +! R-W ! THEN ;
+: STEPS     ( from size to missing -- at step ) >R SWAP 10 LSHIFT SWAP /  SWAP 10 LSHIFT OVER R> * + OVER 1 RSHIFT +  SWAP ;
+: OVER!     ( to p -- )
+  DUP 18 RSHIFT DUP FF = IF DROP SWAP ! EXIT THEN  DUP 0= IF 2DROP DROP EXIT THEN
+  DUP 7 RSHIFT + 100 SWAP - >R  OVER @ DUP FF00FF AND R@ * 8 RSHIFT FF00FF AND  SWAP 8 RSHIFT FF00FF AND R> * FF00FF00 AND OR + FF000000 OR SWAP ! ;
+: SOURCE-ROW ( y -- a ) S-WIDE @ * 4 * S-FROM @ + ;
+: NEAREST   ( to -- ) \ a row
+  Y-AT @ 10 RSHIFT SOURCE-ROW  X-AT @  BOX-W @ FOR                                  ( to row x )
+    2DUP 10 RSHIFT 4 * + @ >R  X-STEP @ +  ROT DUP R> OVER! 4 + ROT ROT NEXT 2DROP DROP ;
+VARIABLE MUCH   VARIABLE ROW1   VARIABLE ROW2   VARIABLE DEEPER   VARIABLE LEFT1   VARIABLE RIGHT1   VARIABLE LAST-X
+: BETWEEN2  ( p q n -- p' ) \ n of 100 is q; two colors at once
+  MUCH !  2DUP FF00FF AND MUCH @ * SWAP FF00FF AND 100 MUCH @ - * + 8 RSHIFT FF00FF AND ROT ROT
+  8 RSHIFT FF00FF AND MUCH @ * SWAP 8 RSHIFT FF00FF AND 100 MUCH @ - * + FF00FF00 AND OR ;
+: FROM-TWO  ( x -- p ) 4 * DUP ROW1 @ + @ SWAP ROW2 @ + @ DEEPER @ BETWEEN2 ;
+: HALF-LESS ( at first -- at' ) 10 LSHIFT SWAP 8000 - MAX ;
+: SMOOTH    ( to -- ) \ a row, each from the four around it
+  Y-AT @ S-Y @ HALF-LESS DUP 8 RSHIFT FF AND DEEPER !
+  10 RSHIFT DUP SOURCE-ROW ROW1 !  1+ S-Y @ S-H @ + 1- MIN SOURCE-ROW ROW2 !  -1 LAST-X !
+  X-AT @  BOX-W @ FOR                                                               ( to x )
+    DUP S-X @ HALF-LESS DUP 10 RSHIFT DUP LAST-X @ = IF DROP ELSE
+      DUP LAST-X !  DUP FROM-TWO LEFT1 !  1+ S-X @ S-W @ + 1- MIN FROM-TWO RIGHT1 ! THEN
+    8 RSHIFT FF AND LEFT1 @ RIGHT1 @ ROT BETWEEN2  ROT DUP >R SWAP OVER! R> 4 + SWAP X-STEP @ + NEXT 2DROP ;
+: PIXELS-ON ( a w h fit -- )
+  >R S-H ! DUP S-W ! S-WIDE ! S-FROM !  0 S-X ! 0 S-Y !  R> FITTED-IN
+  R-X @ R-Y @ R-W @ R-H @ AREA 0= IF EXIT THEN
+  S-X @ S-W @ R-W @ CUT-X @ STEPS X-STEP ! X-AT !  S-Y @ S-H @ R-H @ CUT-Y @ STEPS Y-STEP ! Y-AT !
+  R-X @ P-X ! R-Y @ P-Y ! ROW-AT  MIXED?
+  BOX @ BOX-H @ FOR                                                                     ( mixed? to )
+    OVER IF ROW-ROUND? ELSE 0 THEN DUP >R IF DUP KEEP-ROW THEN
+    DUP X-STEP @ Y-STEP @ MIN 10000 < IF SMOOTH ELSE NEAREST THEN  R> IF DUP ROW-BACK THEN
+    1 P-Y +!  Y-STEP @ Y-AT +!  BOX-LINE @ + NEXT 2DROP ;
+: AN-EMOJI  ( a -- ) \ an em on a side, in the middle of its 1.25 em, and of the letters' height
+  R-X @ >R R-Y @ >R R-W @ >R R-H @ >R  R-SIZE @ DUP R-W ! R-H !  R-SIZE @ 8 / R-X +!  R-FACE @ R-SIZE @ TALL-AS R-SIZE @ - 2 / R-Y +!
+  EMOJI-S DUP 0 PIXELS-ON  R> R-H ! R> R-W ! R> R-Y ! R> R-X ! ;   ' AN-EMOJI 'AN-EMOJI !
+: ITS-SHAPE ( record -- ) DUP 14 + @ 8 RSHIFT FF AND FF XOR ALPHA# !  1C + @ 0 SHAPE! ;
+: PICTURE   ( record -- ) \ or its gray place
+  DUP ITS-SHAPE  R-W @ 1- FFFF U< R-H @ 1- FFFF U< AND IF DUP 18 + @ 'PIXELS @ EXECUTE ?DUP IF >R ROT 14 + @ 3 AND R> SWAP PIXELS-ON EXIT THEN THEN
+  14 + @ 8 AND IF EXIT THEN                                    \ a canvas on which nothing was drawn
+  EEEEEE INK! R-X @ R-Y @ R-W @ R-H @ FILL-AREA  BBBBBB INK! 1 FRAME ;
+CREATE ALL-OF 14 ALLOT             \ TO AT-X AT-Y ALL-W ALL-H as PAINT-TO was given them
+: AREA>     ( a -- ) TO @ OVER !  AT-X @ OVER 4 + !  AT-Y @ OVER 8 + !  ALL-W @ OVER C + !  ALL-H @ SWAP 10 + ! ;
+: >AREA     ( a -- ) DUP @ TO !  DUP 4 + @ AT-X !  DUP 8 + @ AT-Y !  DUP C + @ ALL-W !  10 + @ ALL-H ! ;
+: NARROW    ( -- ) \ nothing beside R-X R-Y R-W R-H is touched
+  AT-X @ >R  R-X @ R@ MAX DUP AT-X !  R-X @ R-W @ + ALL-W @ R@ + MIN OVER - 0 MAX ALL-W !  R> - 4 * TO +!
+  AT-Y @ >R  R-Y @ R@ MAX DUP AT-Y !  R-Y @ R-H @ + ALL-H @ R@ + MIN OVER - 0 MAX ALL-H !  R> - BOX-LINE @ * TO +! ;
+
+\ What a box with round corners cuts off: the pixels in its corners are kept, and mixed back when no more is cut to it
+VARIABLE KEPT-AT   0 KEPT-AT !     \ 0, or where, 4 bytes each
+VARIABLE BACK?   CREATE CLIP-BOX 14 ALLOT                        \ x y w h, radius and corners
+: ONE-KEPT  ( x y a -- )
+  >R  2DUP P-Y ! P-X !  EDGE @ DUP AREA IF ROW-AT
+    BOX @ R@  BOX-H @ FOR                                                               ( to kept )
+      BACK? @ IF COV-ROW  BOX-W @ FOR R@ 1- DUP COV + C@ DUP FF = IF 2DROP ELSE
+          HOW ! 4 * >R  DUP R@ + @ ROT DUP R> + DUP @ SWAP >R ROT SWAP HOW @ MIX2 R> ! SWAP THEN NEXT
+      ELSE 2DUP BOX-W @ CELLS-TO THEN
+      BOX-W @ 4 * +  SWAP BOX-LINE @ + SWAP  1 P-Y +! NEXT 2DROP THEN R> DROP ;
+: ALL-KEPT  ( -- )
+  R-X @ >R R-Y @ >R R-W @ >R R-H @ >R  CLIP-BOX DUP @ R-X ! DUP 4 + @ R-Y ! DUP 8 + @ R-W ! DUP C + @ R-H !  FF ALPHA# !
+  10 + @ 0 SHAPE!  OUTER 8 + @ EDGE !  4 FOR
+    R@ 1- DUP 1 AND IF R-W @ EDGE @ - ELSE 0 THEN R-X @ +  OVER 2 AND IF R-H @ EDGE @ - ELSE 0 THEN R-Y @ +
+    ROT EDGE @ DUP * 4 * * KEPT-AT @ + ONE-KEPT NEXT  R> R-H ! R> R-W ! R> R-Y ! R> R-X ! ;
+: CLIP-END  ( -- ) KEPT-AT @ IF -1 BACK? !  ALL-KEPT  0 KEPT-AT ! THEN ;
+: ONLY-IN   ( record -- )
+  CLIP-END  ALL-OF >AREA NARROW
+  DUP 18 + @ FFFF AND 1 41 WITHIN OVER 1C + @ AND IF
+    DUP 4 + CLIP-BOX 4 CELLS-TO  DUP 18 + @ CLIP-BOX 10 + !  1C + @ KEPT-AT !  0 BACK? ! ALL-KEPT ELSE DROP THEN ;
+
+\ --- a picture behind a box; the record after it says where: x y w h, 14: once ---
+CREATE AREA0 14 ALLOT   VARIABLE B-A   VARIABLE B-W   VARIABLE B-H   VARIABLE ONCE?   VARIABLE TILES#
+: BEHIND    ( record -- )
+  DUP 30 + @ 1 7FFF WITHIN OVER 2C + @ 1 7FFF WITHIN AND 0= IF DROP EXIT THEN
+  DUP 18 + @ 'PIXELS @ EXECUTE ?DUP 0= IF DROP EXIT THEN  B-H ! B-W ! B-A !
+  AREA0 AREA>  NARROW  DUP ITS-SHAPE  20 +  DUP 14 + @ ONCE? !  DUP C + @ R-W !  DUP 10 + @ R-H !  400 TILES# !
+  DUP 4 + @ SWAP 8 + @                                                                 ( x y )
+  ONCE? @ 0= IF AT-Y @ OVER - R-H @ MOD DUP 0< IF R-H @ + THEN AT-Y @ SWAP - NIP
+    SWAP AT-X @ OVER - R-W @ MOD DUP 0< IF R-W @ + THEN AT-X @ SWAP - NIP SWAP THEN
+  BEGIN DUP R-Y !  OVER
+    BEGIN R-X !  B-A @ B-W @ B-H @ 0 PIXELS-ON  -1 TILES# +!
+      R-X @ R-W @ +  ONCE? @ 0=  TILES# @ 0 > AND  OVER AT-X @ ALL-W @ + < AND WHILE REPEAT DROP
+    R-H @ +  ONCE? @ 0=  TILES# @ 0 > AND  OVER AT-Y @ ALL-H @ + < AND WHILE REPEAT 2DROP  AREA0 >AREA ;
+
+\ --- gradients: 18: 1, sides (0: by angle), number of colors, x and y of its direction (2 each); each color and its place ---
+CREATE COLORS 400 ALLOT            \ from one end to the other, as pixels of a picture
+VARIABLE G-AT   VARIABLE G-X   VARIABLE G-Y   VARIABLE G-T
+: G-STOP    ( i -- a ) 8 * G-AT @ + 10 + ;
+: SEEN-OF   ( color -- alpha ) 18 RSHIFT FF XOR ;
+: G-MIX     ( c1 c2 part -- pixel ) \ part of FF is c2; a color one does not see has that of the other
+  >R  OVER SEEN-OF 0= IF NIP DUP FF000000 OR SWAP THEN  DUP SEEN-OF 0= IF DROP DUP FF000000 OR THEN
+  OVER SEEN-OF OVER SEEN-OF OVER - R@ * FF / +  ROT AS-INK ROT AS-INK R> MIX2      ( alpha ink )
+  OVER >R  0 SWAP ROT MIX2 FFFFFF AND  R> 18 LSHIFT OR ;
+: G-COLOR   ( place -- pixel )
+  0 BEGIN DUP 1+ G-AT @ 8 + @ < IF 2DUP 1+ G-STOP 4 + @ < 0= ELSE 0 THEN WHILE 1+ REPEAT          ( place i )
+  2DUP G-STOP 4 + @ <  OVER 1+ G-AT @ 8 + @ = OR IF NIP G-STOP @ DUP 0 G-MIX EXIT THEN
+  DUP >R G-STOP 4 + @ - FF *  R@ 1+ G-STOP 4 + @ R@ G-STOP 4 + @ - /  R@ G-STOP @ R> 1+ G-STOP @ ROT G-MIX ;
+: SIGNED    ( n -- n' ) FFFF AND DUP 8000 AND IF 10000 - THEN ;
+: SHORTER   ( n -- n' ) 1000 * R-W @ R-H @ MAX / ;
+: DIRECTION ( -- ) \ to G-X G-Y; into a corner: so that the middle color is in the two others
+  G-AT @ 4 + @ ?DUP IF
+      DUP A AND IF DUP 5 AND IF R-H @ SHORTER ELSE 1000 THEN OVER 8 AND IF NEGATE THEN ELSE 0 THEN G-X !
+      DUP 5 AND IF DUP A AND IF R-W @ SHORTER ELSE 1000 THEN SWAP 1 AND IF NEGATE THEN ELSE DROP 0 THEN G-Y !
+    ELSE G-AT @ C + @ DUP SIGNED G-X !  10 RSHIFT SIGNED G-Y ! THEN
+  G-X @ ABS R-W @ * G-Y @ ABS R-H @ * + 40 / 1 MAX  G-X @ 40000 * OVER / G-X !  G-Y @ 40000 * SWAP / G-Y ! ;
+: G-ROW     ( to t -- ) BOX-W @ FOR 2DUP 0 MAX FFFFFF MIN 10 RSHIFT 4 * COLORS + @ OVER! G-X @ + SWAP 4 + SWAP NEXT 2DROP ;
+: GRADED    ( record -- )
+  R-W @ 1 20000 WITHIN R-H @ 1 20000 WITHIN AND 0= IF DROP EXIT THEN
+  DUP 18 + @ G-AT !  ITS-SHAPE  R-X @ R-Y @ R-W @ R-H @ AREA 0= IF EXIT THEN
+  FF ALPHA# @ >R ALPHA# !  100 FOR R@ 1- DUP 186A0 * FF / G-COLOR SWAP 4 * COLORS + ! NEXT  R> ALPHA# !  DIRECTION
+  CUT-X @ 2* 1+ R-W @ - G-X @ *  CUT-Y @ 2* 1+ R-H @ - G-Y @ * + -2 AND 2 / 800000 + G-T !  R-X @ P-X !  R-Y @ P-Y !  ROW-AT
+  BOX @ MIXED? BOX-H @ FOR                                                              ( to mixed? )
+    DUP IF ROW-ROUND? ELSE 0 THEN IF OVER KEEP-ROW OVER G-T @ G-ROW OVER ROW-BACK ELSE
+      G-T @ 0 MAX FFFFFF MIN 10 RSHIFT 4 * COLORS + @  G-X @ 0= OVER 18 RSHIFT FF = AND IF ROT DUP >R BOX-W @ FOR 2DUP ! 4 + NEXT 2DROP R> SWAP ELSE DROP OVER G-T @ G-ROW THEN THEN
+    1 P-Y +!  G-Y @ G-T +!  SWAP BOX-LINE @ + SWAP NEXT 2DROP ;
+
+\ --- a shadow: 18 radius, 1C how soft. The box in the record after it hides its middle ---
+VARIABLE SOFT
+: PROFILE   ( d -- 0..100 ) \ d pixels inside of an edge
+  SOFT @ + 0 MAX 80 * SOFT @ / 100 MIN  DUP DUP * SWAP 2* 300 SWAP - * 10 RSHIFT ;
+: BESIDE    ( at size -- 0..100 ) OVER - 1- PROFILE SWAP PROFILE + 100 - 0 MAX ;
+VARIABLE HID-X   VARIABLE HID-W   VARIABLE HID-Y   VARIABLE HID-H   VARIABLE LAST-F
+: SHADED    ( record -- )
+  DUP 1C + @ ?DUP 0= IF 18 + @ ROUND-FILL EXIT THEN  SOFT !
+  R-X @ SOFT @ - R-Y @ SOFT @ - R-W @ SOFT @ 2* + R-H @ SOFT @ 2* + AREA 0= IF DROP EXIT THEN
+  BOX-W @ COV# MIN BOX-W !  CUT-X @ SOFT @ - CUT-X !  CUT-Y @ SOFT @ - CUT-Y !             \ now from the edges of the shadow
+  ROW-WAS BOX-W @ FOR BOX-W @ R@ - CUT-X @ + R-W @ BESIDE FF MIN OVER C! 1+ NEXT DROP
+  DUP 18 + @ FFFF AND >R  DUP 24 + @ R@ + R-X @ - CUT-X @ - HID-X !  DUP 2C + @ R> 2* - 0 MAX HID-W !
+  DUP 28 + @ R-Y @ - HID-Y !  30 + @ HID-H !  -1 LAST-F !
+  BOX-H @ FOR
+    CUT-Y @ R-H @ BESIDE  CUT-Y @ HID-Y @ - HID-H @ U< IF 1000 OR THEN  DUP LAST-F @ = IF DROP ELSE
+      DUP LAST-F !  DUP 1000 AND IF HID-W @ ELSE 0 THEN SWAP FFF AND ALPHA# @ * MUCH !                 ( hidden )
+      BOX-W @ FOR R@ 1- 2DUP HID-X @ - SWAP U< IF 0 ELSE DUP ROW-WAS + C@ MUCH @ * 10 RSHIFT THEN SWAP COV + C! NEXT DROP THEN
+    1 COV-ROWS  BOX-LINE @ BOX +!  1 CUT-Y +! NEXT ;
+: DRAW      ( record -- )
+  DUP 4 + @ R-X !  DUP 8 + @ R-Y !  DUP C + @ R-W !  DUP 10 + @ R-H !
+  DUP 14 + @ INK!  DUP C@
+  DUP 1 = IF OVER 18 + @ ?DUP IF ROUND-FILL ELSE R-X @ R-Y @ R-W @ R-H @ FILL-AREA THEN THEN
+  DUP 2 = IF OVER 1+ C@ R-FACE !  OVER 2 + W@ R-SIZE !  OVER DUP 18 + @ SWAP 1C + @ LETTERS THEN
+  DUP 3 = IF OVER DUP 14 + @ 4 AND IF BEHIND ELSE PICTURE THEN THEN
+  DUP 4 = IF OVER DUP 1C + @ SWAP 18 + @ ?DUP IF SWAP ROUND-FRAME ELSE FRAME THEN THEN
+  DUP 5 = IF OVER ONLY-IN THEN  DUP 6 = IF OVER GRADED THEN  7 = IF SHADED ELSE DROP THEN ;
+: PAINT-TO  ( a line w h x y -- )
+  AT-Y ! AT-X ! ALL-H ! ALL-W ! BOX-LINE ! TO !
+  ALL-OF AREA>  0 KEPT-AT !
+  OVER# @ 0= IF FFFFFF INK!  AT-X @ AT-Y @ ALL-W @ ALL-H @ FILL-AREA THEN                 \ what stays on the glass goes over the page
+  AT-Y @ ALL-H @ PAINT-LIST FOR DUP DRAW 20 + NEXT DROP  CLIP-END ;
+NATIVE-OFF

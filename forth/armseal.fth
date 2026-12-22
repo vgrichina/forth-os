@@ -82,9 +82,15 @@ VARIABLE PP-LO   VARIABLE PP-HI   VARIABLE PP-PA
     4 + @  DUP @ 5 = 0= IF DUP >R ['] SEALED-REPLACE SWAP R> EXECUTE ELSE DROP THEN
   THEN ;
 
+: SEAL-NO-COREVIEW ( -- )
+  S" CORE-VIEW" FIND ?DUP IF
+    4 + @ EXECUTE DUP @ IF 0 SWAP !  0 0 1FFFF8 PTE!  SEAL-TLBI ELSE DROP THEN
+  THEN ;
+
 : ARM-SEAL ( -- )
   ARM-SEALED @ IF EXIT THEN
   SEAL-NO-REPLACE
+  SEAL-NO-COREVIEW
   -1000 PAGE-ROX                                    \ VM (bootvm64) code: RO + RX
   0  BOOT-SRC @ BOOT-SRC# @ + -1000 AND  SEAL-RANGE \ core.fth + whole ROM pages: RO + RX
   10B000 PAGE-ROX                                   \ exception VECTORS: RO + RX

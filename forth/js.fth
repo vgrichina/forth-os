@@ -56,7 +56,7 @@ CODE STITCHER
   const native = x => x > 63 && at(x) === 5, text = x => native(x) ? source(x) : '';
   const own = x => /\br\b/.test(text(x)) && !J.parse(text(x));   /* moves the return stack */
   J.go = x => native(x) ? word(x).f() : run(x);
-  J.tick = () => { const x = at(0); put(0, 0); run(x); };
+  J.tick = () => { const x = M[BELL]; M[BELL] = 0; run(x); };
 
   /* the cells that can be reached, in order: x, its operand, or where it jumps to */
   const read = start => {
@@ -78,14 +78,17 @@ CODE STITCHER
       n.x = -1;
       for (const m of body) if (!m.x) { m.x = 2; m.to = list[i + 1]; }
       return [n, ...body]; }); };
+  const long = new Set();                       /* not short: so nobody looks again and again */
   const short = (x, outer) => {
     const cells = native(x) ? text(x) ? 0 : at(x - 4) : x;
-    if (!cells || outer.includes(cells)) return;
-    const body = expand(cells, [...outer, cells]);
+    if (!cells || long.has(cells) || outer.includes(cells)) return;
+    let body;
+    try { body = expand(cells, [...outer, cells]); } catch (e) { return; }     /* a text among the cells */
     let deep = 0;
-    return body.length < 40 && body.every(n => {
+    const ok = body.length < 40 && body.every(n => {
       deep += (n.x === 10) - (n.x === 11);
-      return deep >= (n.x === 12) && n.x !== cells && !own(n.x); }) && body; };
+      return deep >= (n.x === 12) && n.x !== cells && !own(n.x); });
+    return ok ? body : void long.add(cells); };
 
   J.text = (cells, xt, links) => {
     const list = expand(cells, [cells]), labels = [], blocks = [], names = [];
@@ -102,7 +105,8 @@ CODE STITCHER
     blocks.sort((p, q) => p.from - q.from || q.to - p.to);
 
     let out = '', V = ['e0'], Q = [], alive = true;
-    const name = () => names[names.push('e' + (names.length + 1)) - 1];
+    const name = () => { if (names.length > 3000) throw Error('too large');     /* a Worker in a page has 500 KB of stack for all */
+      return names[names.push('e' + (names.length + 1)) - 1]; };
     const set = x => { const e = name(); out += `${e}=${x};`; return e; };
     const take = () => V.pop() || set('M[S>>2];S+=4');
     const spill = e => `M[(S-=4)>>2]=${e};`;
@@ -130,7 +134,7 @@ CODE STITCHER
       if (i === list.length) break;
       if (l) { V = [...l.V]; Q = [...l.Q]; alive = true; }
       for (const b of blocks.filter(b => b.from === i))
-        out += b.loop ? `B${i}:for(;;){if(M[0]){s=S;J.tick();}\n` : `F${b.to}:{`;
+        out += b.loop ? `B${i}:for(;;){if(M[BELL]){s=S;J.tick();}\n` : `F${b.to}:{`;
       const { x, arg, to } = list[i], jump = () => { meet(to.i); out += to.i > i ? `break F${to.i};` : `continue B${to.i};`; };
       const p = J.parse(ops[x] || text(x));
       if (x === 0) { flush(); out += 'return;'; alive = false; }

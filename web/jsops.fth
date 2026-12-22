@@ -1,0 +1,85 @@
+\ jsops.fth: what js64.fth has as machine code, in Forth for the other machines: see there and JS.md
+HEX
+: SLOW    ( n -- ) 4 * JCTX + 40 + @ EXECUTE ;
+: U>BITS  ( v -- n -1 | 0 ) DUP %INT = IF DROP -1 ELSE DUP DOUBLE? IF F>BITS -1 ELSE 2DROP 0 THEN THEN ;
+: LOCAL   ( n -- a ) 8 * FP@ + ;
+: LOCAL@  ( n -- ) LOCAL V@ >JS ;
+: LOCAL!  ( n -- ) JS> ROT LOCAL V! ;
+: LOCAL=  ( n -- ) TOP V@ ROT LOCAL V! ;
+: JINT    ( n -- ) %INT >JS ;
+: JCONST  ( a -- ) V@ >JS ;
+: JUNDEF  0 %UNDEF >JS ;
+: JDROP   -8 JSP+ ;
+: JDUP    TOP V@ >JS ;
+: JOVER   2ND V@ >JS ;
+: J2DUP   JOVER JOVER ;
+: JSWAP   JS> JS> 2SWAP >JS >JS ;
+: JNIP    JS> TOP V! ;
+: JROT    JS> JS> JS> >R >R >JS >JS R> R> >JS ;
+: JUNROT  JS> JS> JS> 2SWAP >R >R >R >R >JS R> R> >JS R> R> >JS ;
+
+: INTS?   ( -- f ) 2ND 4 + @ TOP 4 + @ AND -1 = ;
+: NUMS?   ( -- f ) 2ND 4 + @ NUMBER? TOP 4 + @ NUMBER? AND ;
+: JGIVE   ( v -- ) 2ND V!  -8 JSP+ ;                    \ in place of two
+: FLOATS  ( -- d d ) 2ND V@ V>F TOP V@ V>F ;
+: SAME-SIGN? ( a b r -- f ) >R R@ XOR SWAP R> XOR AND 0< 0= ;       \ of a+b
+: J+      INTS? IF 2ND @ TOP @ 2DUP + >R R@ SAME-SIGN? R> SWAP IF %INT JGIVE EXIT THEN DROP THEN
+          NUMS? IF FLOATS F+ JGIVE ELSE 0 SLOW THEN ;
+: J-      INTS? IF 2ND @ TOP @ 2DUP - >R -1 XOR R@ SAME-SIGN? R> SWAP IF %INT JGIVE EXIT THEN DROP THEN
+          NUMS? IF FLOATS F- JGIVE ELSE 1 SLOW THEN ;
+: J*      NUMS? IF FLOATS F* F>V JGIVE ELSE 2 SLOW THEN ;
+: J/      NUMS? IF FLOATS F/ F>V JGIVE ELSE 3 SLOW THEN ;
+: J%      INTS? IF 2ND @ TOP @ OVER 0< 0= OVER 0 > AND IF U/MOD DROP %INT JGIVE EXIT THEN 2DROP THEN 4 SLOW ;
+: BITS2   ( -- a b -1 | 0 ) NUMS? IF 2ND V@ U>BITS DROP TOP V@ U>BITS ELSE 0 THEN ;
+: J&      BITS2 IF AND %INT JGIVE ELSE 5 SLOW THEN ;
+: J|      BITS2 IF OR %INT JGIVE ELSE 6 SLOW THEN ;
+: J^      BITS2 IF XOR %INT JGIVE ELSE 7 SLOW THEN ;
+: J<<     BITS2 IF 1F AND LSHIFT %INT JGIVE ELSE 8 SLOW THEN ;
+: J>>     BITS2 IF 1F AND SHR %INT JGIVE ELSE 9 SLOW THEN ;
+: J>>>    BITS2 IF 1F AND RSHIFT DUP 0< IF U>F ELSE %INT THEN JGIVE ELSE A SLOW THEN ;
+: J++     TOP V@ %INT = OVER 7FFFFFFF = 0= AND IF 1+ TOP ! ELSE DROP B SLOW THEN ;
+: J--     TOP V@ %INT = OVER 80000000 = 0= AND IF 1- TOP ! ELSE DROP C SLOW THEN ;
+: J2DROP  -10 JSP+ ;
+: J<      INTS? IF 2ND @ TOP @ < J2DROP EXIT THEN  NUMS? IF FLOATS F< J2DROP EXIT THEN  D SLOW ;
+: J>      INTS? IF TOP @ 2ND @ < J2DROP EXIT THEN  NUMS? IF FLOATS 2SWAP F< J2DROP EXIT THEN  E SLOW ;
+: J<=     INTS? IF TOP @ 2ND @ < 0= J2DROP EXIT THEN  NUMS? IF FLOATS 2OVER 2OVER F< >R F= R> OR J2DROP EXIT THEN  F SLOW ;
+: J>=     INTS? IF 2ND @ TOP @ < 0= J2DROP EXIT THEN  NUMS? IF FLOATS 2SWAP 2OVER 2OVER F< >R F= R> OR J2DROP EXIT THEN  10 SLOW ;
+: J===    INTS? IF 2ND @ TOP @ = J2DROP EXIT THEN  NUMS? IF FLOATS F= J2DROP EXIT THEN  11 SLOW ;
+: J==     INTS? IF 2ND @ TOP @ = J2DROP EXIT THEN  NUMS? IF FLOATS F= J2DROP EXIT THEN  12 SLOW ;
+: JTRUTH  TOP V@ DUP -1 = SWAP -6 = OR IF 0= 0= JDROP ELSE DROP 13 SLOW THEN ;
+: JBOOL   ( f -- ) 1 AND %BOOL >JS ;
+
+: HIT     ( ic o shape -- ic a | ic 0 ) \ where the property is
+  2PICK 4 + @ = 0= IF DROP 0 EXIT THEN
+  OVER 8 + @ DUP 0< IF 2DROP DUP 10 + @ JCTX 8 + @ = IF DUP C + @ ELSE 0 THEN EXIT THEN
+  DUP 10000 AND IF FFFF AND SWAP 8 + @ THEN + ;
+: HIT@    ( ic -- ic a | ic 0 )
+  TOP V@ DUP %OBJ = IF DROP DUP 4 + @ HIT ELSE %STR = IF 3 HIT ELSE DROP 0 THEN THEN ;
+: JGET    ( ic -- ) HIT@ ?DUP IF V@ TOP V! DROP ELSE 14 SLOW THEN ;
+: JGETM   ( ic -- ) HIT@ ?DUP IF V@ TOP V@ 2SWAP TOP V! >JS DROP ELSE 15 SLOW THEN ;
+: JSET    ( ic -- )
+  2ND V@ %OBJ = 0= IF DROP 16 SLOW EXIT THEN                                ( ic o )
+  2DUP 4 + @ SWAP 4 + @ = 0= IF DROP 16 SLOW EXIT THEN
+  OVER 8 + @ DUP 40000000 AND IF
+    2PICK 10 + @ JCTX 8 + @ = 0= IF 2DROP 16 SLOW EXIT THEN
+    FFFF AND OVER + TOP V@ ROT V!  SWAP C + @ DUP GREY SWAP 4 + HP! JNIP EXIT THEN
+  DUP 10000 AND IF FFFF AND SWAP 8 + @ THEN +  TOP V@ ROT V! DROP JNIP ;
+: JGLOBAL@ ( ic -- ) DUP 10 + @ JCTX 8 + @ = IF DUP C + @ DUP 4 + @ %HOLE = 0= IF V@ >JS DROP EXIT THEN DROP THEN 17 SLOW ;
+
+: JAT     TOP V@ %INT = 2ND 4 + @ %OBJ = AND IF                              ( i )
+    2ND @ C + @ 2DUP 4 + @ U< IF OVER 8 * + 8 + V@ DUP %HOLE = 0= IF JGIVE DROP EXIT THEN 2DROP ELSE DROP THEN
+  THEN DROP 18 SLOW ;
+: JAT!    2ND V@ %INT = JSP@ 14 - @ %OBJ = AND IF                            ( i )
+    JSP@ 18 - @ C + @ 2DUP 4 + @ U< OVER @ 0< 0= AND IF
+      OVER 8 * + 8 + DUP 4 + @ %HOLE = 0= IF TOP V@ ROT V! DROP TOP V@ JSP@ 18 - V! J2DROP EXIT THEN THEN DROP
+  THEN DROP 19 SLOW ;
+
+: JCALL   ( n -- )
+  DUP 2 + 8 * JSP@ SWAP - V@ %OBJ = IF DUP C@ 12 = IF 10 + @ EXECUTE EXIT THEN THEN DROP 1A SLOW ;
+: JSAFE   JCTX @ 1- DUP JCTX ! 1 < IF 1C SLOW THEN ;
+: JENTER  ( n info -- )
+  JIN    2DUP @ SWAP - DUP 0< IF 8 * JSP+ ELSE FOR JUNDEF NEXT THEN  NIP
+  FP@ >R  JSP@ OVER @ 2 + 8 * - FP!  R> JINT
+  DUP 4 + @ FOR JUNDEF NEXT
+  8 + @ 8 * JSP@ + JCTX 4 + @ >  RP@ JCTX C + @ < OR IF 1B SLOW THEN  JSAFE ;
+: JRET    ( n -- ) JOUT  TOP V@ FP@ V!  4 * FP@ + @  FP@ 8 + JSP!  FP! ;

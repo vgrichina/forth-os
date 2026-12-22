@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path'), c = fs.constants;
 const TEST = process.env.PHONE_PORT;                // a test has its own line and locks; a test without a line must not get the phone
 if (TEST !== undefined && !/^\/dev\/tty/.test(TEST)) throw Error('PHONE_PORT is no line: ' + TEST);
 const PORT = TEST || '/dev/cu.usbmodemFORTH1', mine = '/tmp/forth-os-' + path.basename(PORT);
-const LOCK = mine + '.name';
+const LOCK = mine + '.name';                     // who has reserved it: one for all worktrees, too
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const holder = () => { try { const [n, t] = fs.readFileSync(LOCK, 'utf8').split('\n'); return Date.now() - t < 20 * 60e3 ? n : null; } catch { return null; } };
 const me = () => { const i = process.argv.indexOf('-n'); return (i > 0 ? process.argv.splice(i, 2)[1] : process.env.PHONE) || ''; };

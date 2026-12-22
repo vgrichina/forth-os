@@ -1,6 +1,6 @@
 // bootvm for JavaScript: Forth VM for Node and for web pages. No drivers.
 // This file is the source, there is nothing to build. The same image as for the other
-// CPUs, in 128 MB of shared memory at offset 0, and only what is used costs any:
+// CPUs, in 256 MB of shared memory at offset 0, and only what is used costs any:
 //   node vm/js.js build/js.img [disk]
 //   <script src="js.js" data-image="js.img">
 //
@@ -13,10 +13,10 @@
 // in the scope of vm(), so it can use everything below, and change it.
 'use strict';
 
-function vm(mem, tell) {            // tell(js): the main thread runs it
+function vm(mem, tell, core) {      // tell(js): the main thread runs it. core: see below
   const M = new Int32Array(mem), B = new Uint8Array(mem);                     // cells and bytes
   const D = new DataView(mem);      // for @ and !: any address, and one outside is an error
-  let t = 0, s = 0xF0000, r = 0x100000, ip;      // top of stack, rest, return stack, IP
+  let t = 0, [job, s, r] = core || [0, 0xF0000, 0x100000], ip;      // top of stack, rest, return stack, IP
   const at = a => D.getInt32(a, true), put = (a, n) => D.setInt32(a, n, true);
   const push = n => { put(s -= 4, t); t = n | 0; };
   const pop = () => { const n = t; t = at(s); s += 4; return n; };
@@ -42,6 +42,8 @@ function vm(mem, tell) {            // tell(js): the main thread runs it
   // If JavaScript's own stack is full, that happens only 50 calls of run() further out
   const UNWIND = {};
   let fault = 0, error, depth = 0;
+
+  const BELL = job ? 0x10B0FC >> 2 : 0;       // where an interrupt is left; a core gets none
 
   // run the cell x and all it calls. Machine code calls this for words that are not.
   // M and D here instead of at() and put(), as V8 makes twice as fast code of that
@@ -81,7 +83,7 @@ function vm(mem, tell) {            // tell(js): the main thread runs it
             else { M[(r -= 4) >> 2] = ip; ip = x; }                           // a word
         }
         if (!ip) { ip = back; depth--; return; }
-        if (x = M[0]) M[0] = 0;                // an interrupt: somebody left an xt in cell 0
+        if (x = M[BELL]) M[BELL] = 0;                // an interrupt: somebody left an xt in cell 0
         else { x = M[ip >> 2]; ip += 4; }
       }
     } catch (e) {
@@ -92,6 +94,9 @@ function vm(mem, tell) {            // tell(js): the main thread runs it
     }
   };
 
+  // Another core: a Worker more on the same memory runs the word at job with its own stacks, and never returns
+  if (job) return run(job);
+
   // The header, as on the other CPUs
   if (at(0) !== 0x48545246) throw Error('no FRTH image');
   put(0, 0); put(24, 3); put(28, B.length / 1024 - 1024);               // ARCH, RAM-KB
@@ -101,17 +106,17 @@ function vm(mem, tell) {            // tell(js): the main thread runs it
 // The two threads
 {
   const start = (image, worker) => {
-    const mem = new SharedArrayBuffer(128 << 20);
+    const mem = new SharedArrayBuffer(256 << 20);
     new Uint8Array(mem).set(image);
     return worker(mem);
   };
   if (typeof process === 'object') {
     const { Worker, isMainThread, workerData, parentPort } = require('worker_threads');
-    if (!isMainThread) vm(workerData, js => parentPort.postMessage(js));
+    if (!isMainThread) vm(workerData[0], js => parentPort.postMessage(js), workerData[1]);
     else start(require('fs').readFileSync(process.argv[2]), mem => {
-      const box = new Worker(__filename, { workerData: mem });
-      Object.assign(globalThis, { mem, box });
-      box.on('message', globalThis.eval);
+      const go = core => new Worker(__filename, { workerData: [mem, core] })
+        .on('message', js => { try { globalThis.eval(js); } catch (e) { console.error('not in Node: ' + e.message); } });
+      Object.assign(globalThis, { mem, go, box: go() });
     });
   } else if (typeof document === 'object') {
     const { src, dataset } = document.currentScript;
@@ -121,10 +126,11 @@ function vm(mem, tell) {            // tell(js): the main thread runs it
         .then(() => { sessionStorage.again = 1; location.reload(); });
       onpageshow = e => e.persisted && setTimeout(() => location.reload());      // at a reload Chrome may bring this page back
     } else delete sessionStorage.again, fetch(dataset.image).then(f => f.arrayBuffer()).then(image => start(new Uint8Array(image), mem => {
-      const box = new Worker(src);
-      Object.assign(globalThis, { mem, box });
-      box.onmessage = e => globalThis.eval(e.data);
-      box.postMessage(mem);
+      const go = core => { const w = new Worker(src); w.onmessage = e => globalThis.eval(e.data); w.postMessage([mem, core]); return w; };
+      Object.assign(globalThis, { mem, go, source: src, box: go() });
     }));
-  } else onmessage = e => vm(e.data, postMessage);
+  } else if (typeof registerProcessor === 'function') {     // a third kind of thread: sound. Its work comes as text, too
+    registerProcessor('forth', class extends AudioWorkletProcessor {
+      constructor({ processorOptions: [text, mem] }) { super(); this.process = (0, eval)(text)(mem); } });
+  } else onmessage = e => vm(e.data[0], postMessage, e.data[1]);
 }

@@ -14,8 +14,8 @@ HEX
 VARIABLE 'MORE   VARIABLE 'SPILL   VARIABLE UNPACK-MAX   10000000 UNPACK-MAX !
 
 \ --- check sums ---
-\ As CRC-ON of emmc.fth: the CPU has an instruction for it. Never runs on x86
-CODE CRC-ARM 28C102E1 8B010281 710022D6 54000083 F8408422 9AC24C00 17FFFFFC 310022D6 540000A0 38401422 1AC24000 710006D6 17FFFFFC 2A0003F6 ;
+\ As CRC-ON of emmc.fth: the CPU has an instruction for it. ARM only; a page cannot even read that line
+: ARM-CRC ( -- a u ) ARCH @ 2 = IF S" CODE CRC-ARM 28C102E1 8B010281 710022D6 54000083 F8408422 9AC24C00 17FFFFFC 310022D6 540000A0 38401422 1AC24000 710006D6 17FFFFFC 2A0003F6 ;" ELSE S" : CRC-ARM 2DROP ;" THEN ;   ARM-CRC EVALUATE
 CREATE CRC-TABLE 400 ALLOT
 : CRC-TABLE! ( -- ) 100 FOR R@ 1- 8 FOR DUP 1 AND IF 1 RSHIFT EDB88320 XOR ELSE 1 RSHIFT THEN NEXT CRC-TABLE R@ 1- 4 * + ! NEXT ;
 CRC-TABLE!
@@ -34,7 +34,7 @@ VARIABLE ALL#   VARIABLE PACKED   VARIABLE CHECK  \ ... with other members; 0 1 
   OUT# @ SPILLED @ - ?DUP IF  DUP MEMBER# +!  DUP ALL# +!
     ALL# @ UNPACK-MAX @ > IF S" it is too large unpacked" COMPLAIN THEN  WINDOW SPILLED @ + SWAP
     PACKED @ IF 2DUP CHECK @ ROT ROT PACKED @ 1 = IF ADLER+ ELSE CRC+ THEN CHECK ! THEN
-    OUT# @ SPILLED !  'SPILL @ EXECUTE THEN
+    OUT# @ SPILLED !  'SPILL @ EXECUTE PAUSE THEN
   OUT# @ 8000 = IF 0 OUT# ! 0 SPILLED ! THEN ;
 : OUT-C    ( c -- ) OUT# @ DUP WINDOW + ROT SWAP C!  1+ DUP OUT# ! 8000 = IF SPILL THEN ;
 : CELLS+   ( from to n -- from to ) FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT ;
@@ -62,6 +62,10 @@ VARIABLE BITS   VARIABLE BIT#
   Z-AT @ @ BIT# @ LSHIFT BITS @ OR BITS !  1F BIT# @ - 3 RSHIFT Z-AT +!  BIT# @ 18 OR BIT# ! ;
 : TAKE     ( n -- bits ) DUP NEGATE BIT# +!  BITS @ 2DUP SWAP RSHIFT BITS !  1 ROT LSHIFT 1- AND ;
 : BITS>    ( n -- bits ) REFILL TAKE ;            \ up to 18
+\ the same for webp.fth: crypto.fth, css.fth and gpu.fth have a BITS, BITS> and TAKE of their own, and come between
+: Z-FROM   ( a u -- ) OVER + Z-END ! Z-AT !  0 BITS ! 0 BIT# ! 1 PAST ! ;       \ nothing comes after it
+: Z-PEEK   ( -- bits ) REFILL BITS @ ;   : Z-PASS ( n -- ) DUP NEGATE BIT# +!  BITS @ SWAP RSHIFT BITS ! ;
+: Z-TAKE   ( n -- bits ) TAKE ;   : Z-BITS> ( n -- bits ) BITS> ;
 : END?     ( -- f ) PAST @ 3 LSHIFT BIT# @ > ;    \ have we used what is not there?
 
 \ --- Huffman codes. A table: for 10 bits symbol * 10 + length; how many of each length; symbols in order ---

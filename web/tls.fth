@@ -231,15 +231,15 @@ CREATE KEPT 210 ALLOT                             \ the key of the server's cert
   0 ALERT# !  CATCH ?DUP 0= IF -1 EXIT THEN  BREAK-OFF  DUP REFUSED = 0= IF THROW THEN DROP 0 ;
 : TLS-CLOSE ( -- )
   PHASE @ IF 0 PHASE @ 2 4 WITHIN OURS? AND END-IT THEN ;
-VARIABLE PORT
+VARIABLE TLS-PORT
 : START    ( -- )
   HOST$ GET$ GOOD-NAME? 0= 0 S" not a name of a server" REFUSE-IF
   PRIVATE 20 RANDOM OUR-RANDOM 40 RANDOM AND 0= 0 S" no good random numbers" REFUSE-IF
   OUR-RANDOM 20 + 20 ID$ PUT$
-  HOST$ GET$ PORT @ TCP-DIAL 0= 0 S" no connection" REFUSE-IF
+  HOST$ GET$ TLS-PORT @ TCP-DIAL 0= 0 S" no connection" REFUSE-IF
   TCP-OURS @ ON-TCP !  1 PHASE !  HELLO GREET ;
 : OPENING  ( host u port loose? -- ok? )
-  TLS-CLOSE  LOOSE ! PORT ! HOST$ PUT$
+  TLS-CLOSE  LOOSE ! TLS-PORT ! HOST$ PUT$
   0 HS# ! 0 MSG# ! 0 DATA# ! 0 THEIRS ! 0 ANSWERED !
   ['] START GUARDED ;
 : BY-HAND  ( -- ) GET-LIMIT @ LIMIT ;

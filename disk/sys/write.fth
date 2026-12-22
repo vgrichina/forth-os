@@ -28,7 +28,7 @@ VARIABLE HINT  2 HINT !     \ no free cluster below this
   BEGIN DUP LIVE? WHILE DUP LINK 0 ROT LINK! REPEAT DROP 2 HINT ! ;
 
 \ --- the directory in BUF, as EACH left it ---
-: REMOVE  ( entry -- ) \ free its clusters and close the gap
+: UNLIST  ( entry -- ) \ free its clusters and close the gap
   DUP CLUSTER UNLINK  DUP 20 + SWAP
   BEGIN DUP BUF > IF DUP 15 - C@ F = ELSE 0 THEN WHILE 20 - REPEAT
   2DUP - >R  OVER DIR-END @ SWAP - MOVE  DIR-END @ R@ - R> ERASE ;
@@ -73,7 +73,7 @@ VARIABLE ENTRY>                \ where entries go
   DUP 1- 5E U< 0= IF S" BAD NAME" ERROR THEN
   2DUP FOUND DUP IF DUP B + C@ 11 AND IF S" READ ONLY" ERROR THEN THEN ;
 : STORE    ( a u path u -- ) \ the data must not be at BUF
-  TARGET ?DUP IF REMOVE THEN
+  TARGET ?DUP IF UNLIST THEN
   DUP LEN ! NAME 400 ERASE NAME SWAP MOVE
   ENT 20 ERASE ALIAS STAMP RESERVE
   DUP ENT 1C + !
@@ -86,6 +86,6 @@ VARIABLE ENTRY>                \ where entries go
   PARSE-NAME  ADV SRC @ >IN @ +  SRC# @ >IN @ - 0 MAX  SRC# @ >IN !
   2SWAP WRITE-FILE ;
 : DISCARD ( path u -- )
-  TARGET ?DUP 0= IF ERROR THEN REMOVE 2DROP SAVE-DIR ;
+  TARGET ?DUP 0= IF ERROR THEN UNLIST 2DROP SAVE-DIR ;
 : RM      PARSE-NAME ['] DISCARD SAFELY ;
 DECIMAL

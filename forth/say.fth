@@ -4,8 +4,9 @@
 \     HUSH                            stops it, typed over USB meanwhile; so does any key
 \     90 SAY-PACE !  140 SAY-PITCH !  percent of the usual speed; Hz, 118 is usual
 \     SOUNDS-OF lighthouse            how it would say that. SAY-SOUNDS ( a u -- ) says such signs
-\ Words are looked up in /say/words.bin, see tools/words.js, where it lies on the disk in memory; without
-\ it, or if they are not in it, by some rules. After sound64.fth, ramdisk.fth and sys/write.fth.
+\ Words are looked up in /say/words.bin, see tools/words.js, where it lies on the disk in memory, or if it is not
+\ there in the store, as words (node tools/put.js build/say/words.bin); without it, or if they are not in it, by
+\ some rules. After sound64.fth, ramdisk.fth and sys/write.fth.
 \ Samples reach half of what is possible, as TUNE's do; how loud that is, LOUDER has set.
 HEX
 NATIVE-ON
@@ -219,9 +220,11 @@ VARIABLE WORDS-AT                  \ where it is, or 0
   DUP 1C + @ SWAP CLUSTER DUP >R  OVER 1- 0 MAX CLUS# @ 200 * / FOR
     DUP LINK OVER 1+ = 0= IF R> R> 2DROP 2DROP 0 EXIT THEN 1+ NEXT DROP
   R> 2 - CLUS# @ * DATA @ + 9 LSHIFT DISK + SWAP ;
+: WORDS?   ( a -- ) DUP S" WRDS" DROP 4 SAME? IF WORDS-AT ! ELSE DROP THEN ;
+: WORDS-FILE ( -- ) 0 WD !  S" say" FOUND IF S" /say/words.bin" PARENT FOUND ?DUP IF IN-PLACE IF WORDS? THEN THEN THEN ;
 : OPEN-WORDS ( -- )
-  0 WORDS-AT !  S" /say/words.bin" PARENT FOUND ?DUP IF IN-PLACE IF
-    DUP S" WRDS" DROP 4 SAME? IF WORDS-AT ! ELSE DROP THEN THEN THEN ;
+  0 WORDS-AT !  WORDS-FILE  WORDS-AT @ IF EXIT THEN
+  S" MODEL" FIND ?DUP IF 4 + @ S" words" ROT EXECUTE IF WORDS? ELSE DROP THEN THEN ;
 : BLOCK-OF ( i -- a ) 4 * C + WORDS-AT @ + @ WORDS-AT @ + ;
 : ORDER-OF ( a u b v -- n ) \ <0: a comes before b
   ROT 2DUP SWAP - >R MIN FOR                                               ( a b )

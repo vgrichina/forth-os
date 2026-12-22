@@ -7,9 +7,39 @@
 HEX
 NATIVE-ON
 800000 CONSTANT WEB-AT             \ room for pages: texts, trees, lines
-1FF0000 CONSTANT WEB-END
+17F0000 CONSTANT WEB-END             \ behind it: buffers of text.fth, from 17F8000 to 1FF0000 what makes pictures, and pictures.fth
+
+\ --- two pages. The variables of a page lie in one block: so the page on the glass and the one that is being made behind it can
+\ change places, in each turn that others have meanwhile. See get.fth, "beside the old page" ---
+VARIABLE OPENING?   0 OPENING? !   \ -1: a page is being opened, 1: the one at hand is laid out anew; the viewer has its turns
+VARIABLE TWIN   0 TWIN !           \ the other block has 0 nothing, 1 a page that is over, 2 a whole one
+VARIABLE UNMADE   0 UNMADE !       \ it was stopped, and no page is whole: SHOW-PAGE makes the tree once more
+VARIABLE TWIN-AT   VARIABLE TWIN-TO           \ with 2: here the new one is made, behind the old; and there it goes when it is done
+800 CONSTANT TWIN#   CREATE TWIN-A TWIN# ALLOT   TWIN-A TWIN# ERASE   CREATE TWIN-B TWIN# ALLOT
+VARIABLE TWIN>   TWIN-A TWIN> !
+VARIABLE OF-PAGE   -1 OF-PAGE !    \ do variables go there?
+: PAGE-ROOM ( n "name" -- ) TWIN> @ CONSTANT  TWIN> +!  TWIN> @ TWIN-A TWIN# + > IF S" TWIN# IS TOO SMALL" ERROR THEN ;
+: VARIABLE ( "name" -- ) OF-PAGE @ IF 4 PAGE-ROOM ELSE VARIABLE THEN ;
+: TRADE    ( -- )
+  TWIN-B TWIN-A TWIN> @ OVER - 2 RSHIFT FOR OVER @ OVER @ >R OVER ! 4 + SWAP R> OVER ! 4 + SWAP NEXT 2DROP ;
+0 OF-PAGE !   VARIABLE BREATHS   VARIABLE #TREES   0 #TREES !   VARIABLE UNPAUSED   0 UNPAUSED !   -1 OF-PAGE !
+9 CONSTANT CANNOT-GO               \ thrown when a page is not to be had, or not wanted any more
+: BREATH   ( -- ) \ said in all that takes long: PAUSE each 8th time. Nobody needs what the letters, addresses or decoders had before
+  1 BREATHS +!  BREATHS @ 7 AND UNPAUSED @ OR IF EXIT THEN  PAUSE  OPENING? @ IF HASTE @ IF CANNOT-GO THROW THEN THEN ;
+
 VARIABLE WEB>   WEB-AT WEB> !      \ free from here. PARSE puts its nodes there, but does not move it
-VARIABLE NODES   VARIABLE #NODES
+VARIABLE LISTS                     \ behind the boxes of layout.fth: records to paint start here
+VARIABLE PAINT-END   0 PAINT-END ! \ and end here; 0: this tree is not laid out
+VARIABLE 'GIVE-WAY   0 'GIVE-WAY ! \ ( -- ) ends what runs beside us and needs the page as it is, see view.fth
+: GIVE-WAY ( -- ) 'GIVE-WAY @ ?DUP IF EXECUTE THEN ;
+: OVER-NOW ( -- ) \ the page at hand is no more, a new tree or layout begins
+  GIVE-WAY  0 PAINT-END !  OPENING? @ TWIN @ 0= AND IF 1 TWIN !  TWIN-A TWIN-B TWIN# MOVE THEN ;
+: FREE-FROM ( a -- ) \ here the text ends that the next tree is made of; an old page there stays whole
+  3 + -4 AND  TWIN @ 2 = IF DUP TWIN-AT @ U< IF TWIN-TO ! TWIN-AT @ THEN THEN WEB> ! ;
+: ASIDE    ( -- a | 0 ) \ room for 4 MB behind the page at hand, which stays whole then; 0: there is not so much
+  WEB-END 408000 -  DUP LISTS @ 80000 + U<  PAINT-END @ 0= OR IF DROP 0 THEN ;
+VARIABLE HANDLES                   \ of change.fth, or 0: no program changes this page
+VARIABLE NODES   VARIABLE #NODES   VARIABLE TREE#   \ the last: another number for each tree that PARSE makes
 : NODE     ( n -- a ) C * NODES @ + ;
 : TREE-END ( -- a ) #NODES @ NODE ;
 : CHILD    ( n -- n ) 1+ ;
@@ -17,8 +47,13 @@ VARIABLE NODES   VARIABLE #NODES
 : TAG-OF   ( n -- tag ) NODE C@ ;
 : FLAGS-OF ( n -- flags ) NODE 1+ C@ ;
 : PLACE-OF ( n -- a ) NODE 4 + @ ; \ 0: made up, it has no text
-\ Flags of a text: 1 no entities in it, 2 ends with its blanks, 4 ends at ]]>.
-\ Of an element: 8 SVG, 10 MathML. While the tree is built 80: is still open
+VARIABLE EXTRA                     \ are there nodes for ::before and ::after? See rules.fth
+CREATE KEPT 40 ALLOT   VARIABLE #KEPT   0 #KEPT !      \ variables that hold a node; they get its new number when those come or go
+: KEEPER   ( i -- a ) 8 * KEPT + ;
+: KEEP     ( a -- ) #KEPT @ 8 < IF #KEPT @ 8 * KEPT + !  1 #KEPT +! ELSE DROP THEN ;
+: KEEP-UP  ( old new -- ) #KEPT @ FOR OVER R@ 1- 8 * KEPT + 4 + @ = IF DUP R@ 1- 8 * KEPT + @ ! THEN NEXT 2DROP ;
+\ Flags of a text: 1 no entities in it, 2 ends with its blanks, 4 ends at ]]>, 20 its place is a cell with the length, then the text.
+\ 40: such a one, too, made for ::before or ::after. Of an element: 8 SVG, 10 MathML. While the tree is built 80: is still open
 
 \ --- tags are numbers ---
 CREATE TAG-NAMES 400 ALLOT   VARIABLE #TAGS
@@ -41,7 +76,7 @@ TAGS: #document #text #comment #doctype html head body title base basefont bgsou
   frame frameset h1 h2 h3 h4 h5 h6 header hgroup hr i iframe image img input keygen li listing main marquee
   menu nav nobr noembed object ol optgroup option p param plaintext pre rb rp rt rtc ruby s search section
   select small source span strike strong sub summary sup table tbody td textarea tfoot th thead tr track tt
-  u ul var wbr xmp svg math ;
+  u ul var wbr xmp canvas svg math ;
 #TAGS @ CONSTANT HTML-TAGS         \ from here on only inside svg and math
 TAGS: mi mo mn ms mtext annotation-xml foreignobject desc malignmark mglyph ;
 : T        ( "name" -- tag )
@@ -153,6 +188,8 @@ VARIABLE ROOT-NODE                 \ the page
 : >FIRST   14 + ;
 : >LAST    18 + ;
 7 CONSTANT FULL                    \ thrown when there is no more room: the tree ends there
+: ?FULL    ( n -- ) \ after CATCH: the page ends where the room did; but with an old one before it, it gets all the room first
+  DUP FULL = TWIN @ 2 = 0= AND 0= AND THROW ;
 : NEW-NODE ( place flags tag -- node )
   NEW> @ DUP NEW-END @ < 0= IF FULL THROW THEN  1C NEW> +!
   7 FOR 0 OVER ! 4 + NEXT 1C -                     \ ERASE is slow: it is older than the stitcher
@@ -313,6 +350,8 @@ VARIABLE HEAD-EL   VARIABLE FORM-EL
 VARIABLE FRAMES-OK                 \ nothing to see yet, so <frameset> may replace <body>
 VARIABLE QUIRKS
 CREATE TEMPLATES 300 ALLOT   VARIABLE #TEMPLATES   \ the state in each open <template>
+VARIABLE CONTEXT                   \ only what is in an element is being read, see FRAGMENT: the state for that; or 0
+VARIABLE IN-TEMPLATE?              \ and that is a <template>: 1
 : >AS      ( state -- again ) AS ! -1 ;
 : <TAG>?   ( -- f ) TK @ 4 = ;
 : </TAG>?  ( -- f ) TK @ 5 = ;
@@ -328,9 +367,12 @@ CREATE STATE-IN \ which state an element means
   #OPEN @ BEGIN 1- DUP 1 > WHILE
     DUP OPEN@ C@  DUP T template = #TEMPLATES @ AND IF 2DROP #TEMPLATES @ 1- TEMPLATES + C@ AS ! EXIT THEN
     STATE-OF ?DUP IF AS ! DROP EXIT THEN REPEAT DROP
+  CONTEXT @ ?DUP IF #TEMPLATES @ IF DROP TEMPLATES C@ THEN AS ! EXIT THEN
   HEAD-EL @ IF @PAST-HEAD ELSE @HEAD THEN AS ! ;
 : END-TEMPLATE ( -- )
   0 IMPLIED  T template SHUT-TO  DROP-FORMATS  #TEMPLATES @ 1- 0 MAX #TEMPLATES !  STATE-AGAIN ;
+
+: OPEN-TEMPLATE? ( -- f ) #TEMPLATES @ IN-TEMPLATE? @ > ;
 
 : IN-START ( -- again ) SKIP-WHITE IF 0 EXIT THEN  1 QUIRKS !  @HTML >AS ;
 : OF-TOP?  ( -- f ) TAG @ IN{ head body html br } ;
@@ -355,7 +397,7 @@ CREATE STATE-IN \ which state an element means
     TAG @ IN{ html head } IF 0 EXIT THEN THEN
   </TAG>? IF
     TAG @ T head = IF SHUT @PAST-HEAD AS ! 0 EXIT THEN
-    TAG @ T template = IF #TEMPLATES @ IF END-TEMPLATE THEN 0 EXIT THEN
+    TAG @ T template = IF OPEN-TEMPLATE? IF END-TEMPLATE THEN 0 EXIT THEN
     OF-TOP? 0= IF 0 EXIT THEN THEN
   SHUT @PAST-HEAD >AS ;
 : IN-NOSCRIPT ( -- again ) \ in the head
@@ -390,10 +432,12 @@ CREATE STATE-IN \ which state an element means
   DUP FORMAT-AT DUP 0< IF DROP ELSE FORMATS #FORMATS CUT-OUT THEN
   DUP OPEN? IF OPEN-AT SHUT-ONE ELSE DROP THEN ;
 : HIDDEN-INPUT? ( -- f ) TOK @ S" type" ATTR-AT IF 6 = IF S" hidden" SAME? ELSE DROP 0 THEN ELSE 0 THEN ;
-: PUT-FOREIGN ( flags -- ) \ 8 svg, 10 math; a title there counts as desc
-  TAG-CODE @ DUP HTML-TAGS < IF T title = IF T desc ELSE FF THEN THEN
-  2DUP T foreignobject T malignmark WITHIN SWAP 8 = = 0= IF DROP FF THEN    \ those two only count in svg, the rest in math
-  TOK @ ROT ROT NEW-NODE PUT-OPEN  LONE @ IF SHUT THEN ;
+: FOREIGN-TAG ( flags tag -- flags tag ) \ 8 svg, 10 math; a title there counts as desc, and only svg in svg is known by its number
+  2DUP T svg = SWAP 8 = AND IF EXIT THEN
+  DUP HTML-TAGS < IF T title = IF T desc ELSE FF THEN THEN
+  2DUP T foreignobject T malignmark WITHIN SWAP 8 = = 0= IF DROP FF THEN ;  \ those two only count in svg, the rest in math
+: PUT-FOREIGN ( flags -- )
+  TAG-CODE @ FOREIGN-TAG  TOK @ ROT ROT NEW-NODE PUT-OPEN  LONE @ IF SHUT THEN ;
 : BLOCK-START? ( tag -- f ) IN{ address article aside blockquote center details dialog dir div dl fieldset figcaption
   figure footer header hgroup main menu nav ol p search section summary ul } ;
 : BODY-START ( -- )
@@ -458,7 +502,7 @@ CREATE STATE-IN \ which state an element means
   T br = IF REFORMAT T br OPEN-NEW SHUT 0 FRAMES-OK ! 0 EXIT THEN
   ANY-END 0 ;
 : IN-TEMPLATE ( -- again )
-  TK @ 0= IF #TEMPLATES @ IF END-TEMPLATE -1 ELSE 0 THEN EXIT THEN
+  TK @ 0= IF OPEN-TEMPLATE? DUP IF END-TEMPLATE THEN EXIT THEN
   <TAG>? IF
     TAG @ IN-HEAD? IF HEAD-TAG 0 EXIT THEN
     TAG @ DUP T col = IF DROP @COLUMNS ELSE DUP T tr = IF DROP @ROWS ELSE DUP IN{ td th } IF DROP @ROW ELSE
@@ -608,7 +652,7 @@ VARIABLE PUB   VARIABLE PUB#   VARIABLE SYST   VARIABLE SYST#
     TOK @ 0 T #doctype NEW-NODE ROOT-NODE @ APPEND  TOK @ DOCTYPE-AT OLD-PAGE? QUIRKS !  @HTML AS ! THEN 0 EXIT THEN
   FOREIGN? IF IN-FOREIGN ELSE BY-STATE THEN ;
 : BUILD    ( -- )
-  BEGIN CUR 1+ C@ 18 AND IN-FOREIGN? !  TOKEN
+  BEGIN BREATH  CUR 1+ C@ 18 AND IN-FOREIGN? !  TOKEN
     40 BEGIN 1- DUP IF ONE-STEP ELSE 0 THEN WHILE CUR 1+ C@ 18 AND IN-FOREIGN? ! REPEAT DROP  TK @ 0= UNTIL ;
 VARIABLE OUT
 : RECORD   ( node -- ) \ the next one of 12 bytes; >PREV becomes its address, skip: just itself
@@ -616,25 +660,38 @@ VARIABLE OUT
   1 #NODES +!  #NODES @ OUT @ 8 + !  C OUT +! ;
 : FLATTEN  ( -- ) \ in the order of the page, behind the links
   0 #NODES !  NEW> @ OUT !  0 ROOT-NODE @              ( depth node )
-  BEGIN DUP RECORD  DUP >FIRST @ ?DUP IF NIP SWAP 1+ SWAP ELSE
+  BEGIN BREATH  DUP RECORD  DUP >FIRST @ ?DUP IF NIP SWAP 1+ SWAP ELSE
     BEGIN DUP ROOT-NODE @ = IF 0 ELSE DUP >NEXT @ 0= THEN WHILE
       >UP @ SWAP 1- SWAP
       OVER DEEPEST < IF #NODES @ OVER >PREV @ 8 + ! THEN REPEAT
     DUP ROOT-NODE @ = IF 2DROP EXIT THEN  >NEXT @ THEN AGAIN ;
 : CELLS>   ( from to bytes -- ) 2 RSHIFT FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;
+: TREE-FROM ( a u at end -- ) \ of that text, with this room
+  OVER - 28 U/MOD NIP 1C * OVER + NEW-END !  DUP NODES ! NEW> !  OVER + TXT-END !  TXT> !
+  0 #OPEN ! 0 #FORMATS ! 0 #TEMPLATES ! 0 FOSTER ! 0 HEAD-EL ! 0 FORM-EL ! 0 RAW-TAG ! 1 FRAMES-OK ! 0 CONTEXT ! 0 IN-TEMPLATE? !
+  @START AS !
+  0 0 T #document NEW-NODE DUP ROOT-NODE ! OPENS ! 1 #OPEN ! ;
 VARIABLE PLAIN   0 PLAIN !         \ set: the text is no HTML, to be shown as it is
 : PARSE    ( a u -- )
-  OVER + TXT-END !  TXT> !
+  OVER-NOW  1 #TREES +! #TREES @ TREE# !  0 HANDLES !  0 QUIRKS !  0 EXTRA !
+  WEB> @ 3 + -4 AND  WEB-END OVER - 280 < IF S" NO ROOM FOR A PAGE" ERROR THEN  WEB-END TREE-FROM
   TXT> @ C> EF = IF TXT> @ 1+ C> BB = IF 3 TXT> +! THEN THEN        \ a mark for UTF-8
-  WEB> @ 3 + -4 AND DUP NODES ! NEW> !
-  WEB-END NODES @ - 28 U/MOD NIP DUP 10 < IF S" NO ROOM FOR A PAGE" ERROR THEN  1C * NODES @ + NEW-END !
-  0 #OPEN ! 0 #FORMATS ! 0 #TEMPLATES ! 0 FOSTER ! 0 HEAD-EL ! 0 FORM-EL ! 0 QUIRKS ! 0 RAW-TAG ! 1 FRAMES-OK !
-  @START AS !
-  0 0 T #document NEW-NODE DUP ROOT-NODE ! OPENS ! 1 #OPEN !
   PLAIN @ IF T html OPEN-NEW T head OPEN-NEW SHUT T body OPEN-NEW T pre OPEN-NEW
     T plaintext RAW-TAG ! 1 RAW-FLAGS ! @BODY AS ! THEN
-  ['] BUILD CATCH DUP FULL = 0= AND THROW
+  ['] BUILD CATCH ?FULL  0 UNMADE !
   FLATTEN  NEW> @ NODES @ #NODES @ C * CELLS> ;
+CREATE NO-TAG 3C C, 78 C, 3E C, 0 C,
+: CONTEXT-OF ( tag -- state ) \ what the text in such an element is read as
+  DUP IN{ title textarea style xmp iframe noembed noframes script plaintext } IF
+    IN{ title textarea } 1+ RAW-FLAGS !  T plaintext RAW-TAG !  @BODY EXIT THEN
+  DUP T template = IF DROP 1 #TEMPLATES ! 1 IN-TEMPLATE? ! @TEMPLATE DUP TEMPLATE! EXIT THEN
+  DUP T html = IF DROP @HEAD EXIT THEN
+  DUP IN{ head td th } IF DROP 0 ELSE STATE-OF THEN  ?DUP 0= IF @BODY THEN ;
+: FRAGMENT ( a u tag flags from to -- first ) \ innerHTML of such an element: another tree there; what belongs in it starts with that node
+  -1 UNPAUSED !  >R >R ROT >R ROT R> R> R> TREE-FROM  T html OPEN-NEW                          ( tag flags )
+  ?DUP IF NO-TAG SWAP ROT NEW-NODE PUT-OPEN @BODY ELSE CONTEXT-OF THEN  DUP CONTEXT ! AS !
+  ['] BUILD CATCH  0 UNPAUSED !  ?FULL  FLATTEN  NEW> @ NODES @ #NODES @ C * CELLS>
+  2  #NODES @ 2 > IF 2 PLACE-OF NO-TAG = IF 1+ THEN THEN ;
 
 \ --- characters: UTF-8, and what starts with & ---
 : ENTITY,  ( a u code -- ) >R DUP C, S, R> DUP C, 8 RSHIFT C, ;
@@ -722,9 +779,10 @@ VARIABLE FIRST-AT
   >R HOW !  OVER + STOP !  BEGIN DUP STOP @ < WHILE CHAR+ ?DUP IF R@ EXECUTE THEN REPEAT DROP R> DROP ;
 
 \ --- asking the tree ---
-: TEXT-OF  ( n -- a u ) \ the text of a text, as it is in the page
-  DUP PLACE-OF SWAP FLAGS-OF  OVER SWAP
+: TEXT-AT  ( place flags -- a u ) \ the text of a text, as it is in the page
+  DUP 60 AND IF DROP DUP 4 + SWAP @ EXIT THEN  OVER SWAP
   DUP 4 AND IF DROP S" ]]>" TO-STRING ELSE 2 AND IF PAST-WHITE ELSE 1+ 3C TO-CHAR THEN THEN OVER - ;
+: TEXT-OF  ( n -- a u ) DUP PLACE-OF SWAP FLAGS-OF TEXT-AT ;
 : FOR-TEXT ( n xt -- ) >R DUP TEXT-OF ROT FLAGS-OF 1 AND R> DECODED ;   \ xt for each character
 : FOREIGN-NODE? ( n -- f ) FLAGS-OF 18 AND ;
 : NAME-OF  ( n -- a u )
@@ -758,7 +816,7 @@ CREATE UPTO DEEPEST 4 + 4 * ALLOT   VARIABLE DEEP       \ where those end that w
   PUB @ SYST @ OR IF SPACE PUB @ PUB# @ 1 .QUOTED SPACE SYST @ SYST# @ 1 .QUOTED THEN ." >" CR ;
 : .NODE    ( n -- )
   INDENTED  DUP TAG-OF
-  DUP T #comment = IF DROP ." <!-- " PLACE-OF COMMENT-AT DROP 1 ['] EMIT-UTF DECODED ."  -->" CR EXIT THEN
+  DUP T #comment = IF DROP ." <!-- " DUP FLAGS-OF 20 AND IF TEXT-OF ELSE PLACE-OF COMMENT-AT DROP THEN 1 ['] EMIT-UTF DECODED ."  -->" CR EXIT THEN
   T #doctype = IF .DOCTYPE EXIT THEN
   ." <" DUP FOREIGN-NODE? DUP 8 = IF ." svg " THEN 10 = IF ." math " THEN  DUP NAME-OF .LOW ." >" CR  .ATTRS ;
 : .TEXTS   ( n -- n' ) \ neighbours are one text
@@ -821,4 +879,5 @@ VARIABLE MORE   VARIABLE MORE-END
 : FOR-EACH ( xt -- ) >R FIRST BEGIN DUP WHILE R> 2DUP >R >R EXECUTE R> NEXT-ONE REPEAT DROP R> DROP ;
 NATIVE-OFF
 : EACH     ( "word" -- ) ' FOR-EACH ;       \ word ( n -- ) for each chosen node
+0 OF-PAGE !
 DECIMAL

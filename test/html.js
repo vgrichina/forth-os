@@ -4,6 +4,7 @@
 //   html.js one x86|arm file.html ..            the trees of pages
 // build/web has what we compare with; it is fetched once and never goes into git:
 //   parse5 from npm, without its scripts, and the tests of html5lib, which now live in Web Platform Tests.
+require('./ends');
 const { spawn, execFileSync } = require('child_process'), fs = require('fs');
 process.chdir(__dirname + '/..');
 const WEB = 'build/web', DAT = WEB + '/dat/';
@@ -25,7 +26,7 @@ async function fetched() {
 // --- the machines: the system up to the commander, our files, and data in memory ---
 const own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
 const CPU = {
-  x86: { files: 'x86 lang text pc console guard stitch86 stitch ide', data: 0x4000000,
+  x86: { files: 'x86 lang text pc console guard room stitch86 stitch ide', data: 0x4000000,
     qemu: ['qemu-system-i386', '-m', '256'] },
   arm: { files: 'arm64 lang virt console trap stitch64 stitch', data: 0x4C000000,
     qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] } };
@@ -289,7 +290,7 @@ CREATE SOME 9 C, 9 C, 8 C, 6E C, 6E C, 70 C,
 SOME 1 KEYS  SOME 2 KEYS
 CREATE SOME2 D C, CF C, 9 C, D C,  CREATE SOME3 8 C, C7 C,
 S" /web/a.htm" OPEN-PAGE SOME 1 KEYS SOME2 1 KEYS SOME2 1+ 3 KEYS SOME3 2 KEYS
-CREATE AT-ROOM 8 ALLOT  CREATE GONE-TO 100 ALLOT  VARIABLE GONE#  \\ as http.fth has them, with a redirect
+VARIABLE ROOM-USED   CREATE AT-ROOM 8 ALLOT  CREATE GONE-TO 100 ALLOT  VARIABLE GONE#  \\ as http.fth has them, with a redirect
 : PAGE-URL GONE-TO GONE# @ ; : PAGE-URL! DUP GONE# ! GONE-TO SWAP BYTES> ; : REGION AT-ROOM 4 + ! AT-ROOM ! ;
 : MIME S" text/html" ; VARIABLE FAILS : WHY FAILS @ IF S" no answer" ELSE 0 0 THEN ;
 : GET 2DUP TYPE CR 2DROP FAILS @ IF 0 0 EXIT THEN S" http://x.org/new/i.html" PAGE-URL!
@@ -302,7 +303,7 @@ DECIMAL ." #END " SP@ WAS @ = . CR BYE`, disk(), true);
   check(part('BACK') === 'http://disk/web/a.htm\nhttp://disk/web/sub/c.htm\nhttp://disk/b.htm#low', cpu, 'text mode: back, directories, <base>') || console.log(part('BACK'));
   check(/http:\/\/disk\/web\/a.htm/.test(part('GONE')) && /not a page/.test(part('GONE')), cpu, 'text mode: what cannot be opened') || console.log(part('GONE'));
   check(part('TXT').trimEnd() === 'plain <b>text</b> &amp; so\n  on', cpu, 'text mode: plain text') || console.log(part('TXT'));
-  check(part('NET').replace(/ +$/gm, '') === 'http://x.org/old\nfrom afar [1]up\nhttp://x.org/new/i.html\nhttp://x.org/up?q=1\nno answer\nhttp://x.org/new/i.html', cpu, 'text mode: pages from GET') || console.log(part('NET'));
+  check(part('NET').replace(/ +$/gm, '') === 'https://x.org/old\nfrom afar [1]up\nhttp://x.org/new/i.html\nhttp://x.org/up?q=1\nno answer\nhttp://x.org/new/i.html', cpu, 'text mode: pages from GET') || console.log(part('NET'));
   const screens = s.split('\n#SCREEN\n').slice(1).map(x => x.split('\n#')[0].split('\n'));
   const ends = screens.map(l => (l[24] || '').trim().replace(/ +/g, ' '));
   check(screens.length === 6 && /b.htm#low/.test(ends[0]) && /^http:\/\/disk\/web\/b.htm#low/.test(ends[2]) && /Second/.test(ends[3]) && /First & only/.test(ends[4]) && /^http:\/\/disk\/web\/a.htm 19%/.test(ends[5]), cpu, 'text mode: keys') || console.log(screens.map(l => l.join('\n')).join('\n=====\n'), ends);

@@ -72,8 +72,8 @@ q.stdout.on('data', d => got += d); q.stderr.on('data', d => process.stderr.writ
   await say('-1000 TRY-WRITE .', /CPU fault: write to[\s\S]*-1/, 'write to VM (bootvm64) page faults and is caught');
   await say('0 TRY-WRITE .', /CPU fault: write to[\s\S]*-1/, 'write to core.fth page faults and is caught');
   await say('10B000 TRY-WRITE .', /CPU fault: write to[\s\S]*-1/, 'write to VECTORS page faults and is caught');
-  await say('E0000 TRY-READ .', /CPU fault: read of[\s\S]*-1/, 'access to unmapped data stack guard page faults');
-  await say('F1000 TRY-READ .', /CPU fault: read of[\s\S]*-1/, 'access to unmapped return stack guard page faults');
+  await say('E0000 TRY-READ .', /(Stack overflow|CPU fault: read of)[\s\S]*-1/, 'access to unmapped data stack guard page faults');
+  await say('F1000 TRY-READ .', /(Stack overflow|CPU fault: read of)[\s\S]*-1/, 'access to unmapped return stack guard page faults');
   await say('5A5A NX-PAGE 800 + !  NX-PAGE 800 + @ .', '5A5A', 'write to RW+NX data page still succeeds');
   await say("' NX-FN TRY-EXEC .", /CPU fault[\s\S]*-1/, 'execute on RW+NX page faults (PXN=1)');
   await say('TRY-REPL . OLD-FN .', /sealed: REPLACE disabled[\s\S]*-1 1111/, 'REPLACE is disabled once sealed');

@@ -1,0 +1,419 @@
+\ jslib.fth: JavaScript's built-in objects, those that are made in Forth. See JS.md
+HEX
+\ --- lists of built-ins: each word stands in front of its entry ---
+\ 0 the entry before, 4 xt, 8 how many arguments, C what: 0 method, 1 getter, 2 setter of the one before, then the name
+VARIABLE LIB
+: LIB:    ( "name" -- ) CREATE HERE LIB ! 0 , ;            \ a list; the entries that follow go into it
+: ENTRY   ( n what "name" -- ) HERE LIB @ @ , LATEST @ 4 + @ , ROT , SWAP , LIB @ !  PARSE-NAME DUP C, S, ALIGN ;
+: M:      ( n "name" -- ) 0 ENTRY ;                         \ the last word is this method and takes n arguments
+: G:      ( "name" -- ) 0 1 ENTRY ;                        \ is this getter
+: S:      ( "name" -- ) 1 2 ENTRY ;                        \ is this setter; its getter stands before it
+ROOT SYMBOLS                       \ the function Symbol
+: KEY-OF  ( a u -- key ) \ @@name is a symbol
+  2DUP 2 MIN S" @@" BYTES= IF STEP STEP
+    2DUP S" iterator" BYTES= IF 2DROP $ITERATOR @ EXIT THEN  2DUP S" hasInstance" BYTES= IF 2DROP $HASINSTANCE @ EXIT THEN
+    SYMBOLS @ IF A>S ATOM SYMBOLS @ OWN IF DROP @ EXIT THEN S" which symbol?" JS-TYPEERROR THEN
+    S" toPrimitive" BYTES= IF $TOPRIMITIVE @ ELSE $TAG @ THEN EXIT THEN  A>S S>KEY ;
+: ENTRY-FUNC ( entry -- f )
+  DUP 4 + @ SWAP DUP 8 + @ SWAP DUP 10 + COUNT KEY-OF NAME-OF  SWAP C + @ 8 * ACC-NAME  0 NEW-NATIVE ;
+VARIABLE IN-O   VARIABLE IN-S
+: INSTALL ( lib o -- )
+  IN-O !  0 IN-S !  @ BEGIN ?DUP WHILE
+    DUP C + @ 0= IF DUP ENTRY-FUNC O>V 2PICK 10 + COUNT KEY-OF %WC IN-O @ DEFINE ELSE
+    DUP C + @ 2 = IF DUP ENTRY-FUNC IN-S ! ELSE
+      18 %ACC ALLOC >R  2 R@ 4 + !  DUP ENTRY-FUNC O>V R@ 8 + V!  IN-S @ ?DUP IF O>V ELSE UNDEF THEN R@ 10 + V!  0 IN-S !
+      R> %MINE 2PICK 10 + COUNT KEY-OF %C %GS OR IN-O @ DEFINE THEN THEN
+  @ REPEAT ;
+
+\ --- errors ---
+ROOT ERROR-PROTO   ROOT TYPE-PROTO   ROOT RANGE-PROTO   ROOT SYNTAX-PROTO   ROOT REFERENCE-PROTO   ROOT FULL-ERROR
+: ERROR-PROTO-OF ( which -- proto )
+  DUP 0= IF DROP TYPE-PROTO @ EXIT THEN  DUP 1 = IF DROP RANGE-PROTO @ EXIT THEN  2 = IF SYNTAX-PROTO @ ELSE REFERENCE-PROTO @ THEN ;
+\ hidden in each error: where it was made. A list of the functions that run then, or for a SyntaxError script and place
+ROOT $WHERE   ROOT WHERE-FN   VARIABLE W-N
+: GOOD-FRAME? ( fp -- f ) DUP JS0 @ U< 0= OVER JSP@ U< AND IF DUP 4 + @ %OBJ = IF @ C@ %FUNC = EXIT THEN THEN DROP 0 ;
+: BUILT-IN? ( fp -- f ) @ INFO C + @ %NATIVE AND ;
+: UP-FRAME ( fp -- fp' ) \ that of a built-in is not known
+  DUP BUILT-IN? IF DROP 0 EXIT THEN  DUP DUP @ INFO @ 2 + 8 * + @  2DUP U> IF NIP ELSE 2DROP 0 THEN ;
+: FRAMES  ( a -- ) \ the functions that run now; that of a built-in only if it is the last one
+  FP@ DUP GOOD-FRAME? IF DUP BUILT-IN? IF DROP N-UP @ THEN THEN  0 W-N !
+  BEGIN DUP GOOD-FRAME? W-N @ 8 < AND WHILE DUP V@ 3PICK APPEND 1 W-N +! UP-FRAME REPEAT 2DROP ;
+: WHERE-FROM ( o -- o )
+  $WHERE @ 0= IF 0 SYNTAX-AT ! EXIT THEN  0 NEW-ARRAY
+  SYNTAX-AT @ ?DUP IF 0 SYNTAX-AT !  1- >R SCRIPT @ %INT 2PICK APPEND R> %INT 2PICK APPEND ELSE DUP FRAMES THEN
+  O>V 2PICK $WHERE @ 0 PUT ;
+: ERROR-WITH ( proto -- o ) 4 OBJECT-WITH 2000000 OVER FLAG! WHERE-FROM ;                \ the flag says: this is an error
+: NEW-ERROR ( s proto -- o ) ERROR-WITH >R  S>V R@ $MESSAGE @ %WC PUT  R> ;
+: RAISE   ( a u which -- ) >R A>S R> ERROR-PROTO-OF NEW-ERROR O>V JS-THROW ;
+: FULL    ( -- ) 1 WANT-GC ! 1 JCTX ! FULL-ERROR @ O>V JS-THROW ;
+: WITH-MESSAGE ( o i -- ) \ argument i becomes the message
+  ARG 2DUP UNDEF? IF 2DROP DROP EXIT THEN  >JS TOSTR JS> ROT $MESSAGE @ %WC PUT ;
+: NEW-PROTO ( v proto -- proto' ) \ what new.target, on the JS stack, has as its prototype, or else this
+  >R 2DROP JS> DUP %OBJ = IF DROP PROTO-FOR ELSE 2DROP 0 THEN ?DUP IF R> DROP ELSE R> THEN ;
+NAME: $CAUSE cause
+: MAKE-ERROR ( proto -- v )
+  JNEWT UNDEF ROT NEW-PROTO ERROR-WITH DUP 0 WITH-MESSAGE
+  1 ARG OBJECT? IF $CAUSE @ 1 ARG DROP LOOKUP IF 2DROP  1 ARG >JS $CAUSE @ GETV JS> 2PICK $CAUSE @ %WC PUT THEN THEN  O>V ;
+: E-ERROR ERROR-PROTO @ MAKE-ERROR ;   : E-TYPE TYPE-PROTO @ MAKE-ERROR ;   : E-RANGE RANGE-PROTO @ MAKE-ERROR ;
+: E-SYNTAX SYNTAX-PROTO @ MAKE-ERROR ;   : E-REFERENCE REFERENCE-PROTO @ MAKE-ERROR ;
+: PROP>S  ( s o key -- s ) \ the first one if it is undefined
+  SWAP O>V >JS GETV  JS> 2DUP UNDEF? IF 2DROP ELSE >JS TOSTR DROP JS> DROP THEN ;
+: E-TOSTRING ( -- v )
+  THIS OBJECT? 0= IF S" Error.prototype.toString requires that 'this' be an Object" JS-TYPEERROR THEN
+  THIS >OBJECT  S" Error" A>S OVER $NAME @ PROP>S  $EMPTY @ ROT $MESSAGE @ PROP>S  DUP LEN 0= IF DROP S>V EXIT THEN
+  OVER LEN 0= IF NIP S>V EXIT THEN  SWAP S" : " S+ SWAP CONCAT S>V ;
+
+: V>S     ( v -- s ) >JS TOSTR JS> DROP ;
+: SHOW    ( s -- ) FLAT DUP LEN 0 BEGIN 2DUP > WHILE 2PICK OVER CHAR@ DUP 7F > IF DROP 3F THEN EMIT 1+ REPEAT 2DROP DROP ;
+: PRINT   ( -- v ) ARGC 0 BEGIN 2DUP > WHILE DUP IF SPACE THEN DUP ARG V>S SHOW 1+ REPEAT 2DROP CR UNDEF ;
+
+: NOTHING-DONE ( -- v ) UNDEF ;
+VARIABLE LAZY-INFO                 \ see LAZY: below
+: LAZY?   ( a attr -- f ) \ is this property one that waits until somebody asks?
+  %GS AND IF @ 8 + V@ DUP %OBJ = IF DROP INFO LAZY-INFO @ = ELSE 2DROP 0 THEN ELSE DROP 0 THEN ;
+: SET-NEW ( v key o -- ) \ a property of ours comes, unless a script has put something else there
+  2DUP OWN IF LAZY? 0= IF 2DROP 2DROP EXIT THEN THEN  %WC SWAP DEFINE ;
+: NATIVE-AS ( xt n a u flags o -- f ) \ a new function with this name in o
+  >R >R A>S ATOM DUP R> SWAP >R  NEW-NATIVE  DUP O>V R> R> SET-NEW ;
+: TAGGED  ( o a u -- ) A>S S>V ROT $TAG @ %C PUT ;         \ what Object.prototype.toString calls it
+: CLASS-IN ( proto xt n a u o -- f ) \ a constructor
+  >R %MAKER R> NATIVE-AS  2DUP SWAP O>V ROT $PROTOTYPE @ 0 PUT  TUCK O>V ROT $CONSTRUCTOR @ %WC PUT ;
+: CLASS-AS ( proto xt n a u -- f ) GLOBAL @ CLASS-IN ;
+VARIABLE EC-F   VARIABLE EC-P
+: ERROR-CLASS ( parent|0 xt a u proto -- f )
+  EC-P !  2DUP A>S S>V EC-P @ $NAME @ %WC PUT  $EMPTY @ S>V EC-P @ $MESSAGE @ %WC PUT
+  >R >R SWAP EC-F !  EC-P @ SWAP 1 R> R> CLASS-AS  EC-F @ ?DUP IF OVER SET-PROTO THEN ;
+LIB: ERROR-STATICS
+: E-ISERROR 0 ARG OBJECT? IF 0 ARG DROP @ 20000FF AND 2000010 = ELSE 0 THEN 0= 1+ %BOOL ;   1 M: isError
+: SET-ERRORS ( -- )
+  NEW-OBJECT ERROR-PROTO !  0 ['] E-ERROR S" Error" ERROR-PROTO @ ERROR-CLASS  ERROR-STATICS OVER INSTALL      ( f )
+  ERROR-PROTO @ 4 OBJECT-WITH TYPE-PROTO !  DUP ['] E-TYPE S" TypeError" TYPE-PROTO @ ERROR-CLASS DROP
+  ERROR-PROTO @ 4 OBJECT-WITH RANGE-PROTO !  DUP ['] E-RANGE S" RangeError" RANGE-PROTO @ ERROR-CLASS DROP
+  ERROR-PROTO @ 4 OBJECT-WITH SYNTAX-PROTO !  DUP ['] E-SYNTAX S" SyntaxError" SYNTAX-PROTO @ ERROR-CLASS DROP
+  ERROR-PROTO @ 4 OBJECT-WITH REFERENCE-PROTO !  ['] E-REFERENCE S" ReferenceError" REFERENCE-PROTO @ ERROR-CLASS DROP
+  S" out of memory" A>S RANGE-PROTO @ NEW-ERROR FULL-ERROR ! ;
+LIB: ERROR-LIB
+: E-TEXT E-TOSTRING ; 0 M: toString
+
+\ --- what jspre.fth asks for ---
+: BOOL>V  ( f -- v ) 0= 1+ %BOOL ;
+: KEY-ARG ( i -- key ) ARG>JS TOP>KEY ;
+: JROOM   ( n -- ) 8 * JSP@ + JCTX 4 + @ > IF TOO-DEEP THEN ;
+: VIA-PROXY ( op -- v -1 | 0 ) \ the first argument is a Proxy? Then a function of jsproxy.fth does it
+  0 ARG OBJECT? IF 0 ARG DROP PROXY? ELSE 0 THEN IF PROXY-FN 0 ARGC DUP JROOM FOR DUP ARG>JS 1+ NEXT CALL JS> -1 ELSE DROP 0 THEN ;
+LIB: HELP-LIB
+: P-WHEREOF 0 ARG OBJECT? IF $WHERE @ 0 ARG DROP OWN IF DROP V@ EXIT THEN THEN UNDEF ;   1 M: whereOf
+: P-FNSOURCE \ (f): [text, where it begins, script, name] or undefined
+  0 ARG OBJECT? 0= IF UNDEF EXIT THEN  0 ARG DROP DUP C@ %FUNC = 0= IF DROP UNDEF EXIT THEN  INFO DUP 2C + @ 0= IF DROP UNDEF EXIT THEN
+  0 NEW-ARRAY >R  DUP 2C + @ V@ R@ APPEND  DUP 10 + @ %INT R@ APPEND  DUP 2C + @ %INT R@ APPEND
+  20 + @ ?DUP IF S>V ELSE UNDEF THEN R@ APPEND  R> O>V ;   1 M: fnSource
+: P-SCRIPTTEXT 0 ARG>N DUP CONST-CELL? IF V@ ELSE DROP UNDEF THEN ;   1 M: scriptText
+: P-SETWHERE 0 ARG DROP WHERE-FN ! UNDEF ;   1 M: setWhere
+: P-OWN   ( -- v ) \ (o, key): undefined, or [attributes, value], or [attributes, getter, setter]
+  1 VIA-PROXY IF EXIT THEN
+  1 KEY-ARG 0 ARG >OBJECT 2DUP OWN 0= IF 2DROP UNDEF EXIT THEN
+  2DUP LAZY? IF 2DROP  2DUP O>V >JS GETV JDROP  OWN 0= IF UNDEF EXIT THEN ELSE 2SWAP 2DROP THEN  DUP F AND %INT >JS
+  %GS AND IF @ DUP 8 + V@ >JS 10 + V@ >JS 3 ELSE V@ >JS 2 THEN JARRAY JS> ;   2 M: own
+: P-PUT   ( -- v ) E VIA-PROXY IF EXIT THEN  1 KEY-ARG 3 ARG ROT 2 ARG DROP 7 AND 0 ARG DROP DEFINE UNDEF ;   4 M: put
+: P-ACC   ( -- v ) F VIA-PROXY IF EXIT THEN  1 KEY-ARG  18 %ACC ALLOC >R 2 R@ 4 + !  3 ARG R@ 8 + V!  4 ARG R@ 10 + V!
+  R> %MINE ROT 2 ARG DROP 6 AND %GS OR 0 ARG DROP DEFINE UNDEF ;   5 M: acc
+: P-ISOBJ 0 ARG OBJECT? BOOL>V ;   1 M: isObj
+: P-ISARRAY 9 VIA-PROXY IF EXIT THEN  0 ARG OBJECT? IF 0 ARG DROP ARRAY? ELSE 0 THEN BOOL>V ;   1 M: isArray
+: P-KEYS  5 VIA-PROXY IF EXIT THEN  0 ARG DROP 1 ARG DROP OWN-KEYS O>V ;   2 M: keys
+: P-PROTO \ (o): its prototype. (o, prototype): sets it
+  6 VIA-PROXY IF EXIT THEN
+  0 ARG DROP ARGC 2 < IF SHAPE PROTO @ ?DUP IF O>V ELSE NULL THEN EXIT THEN
+  1 ARG OBJECT? IF 1 ARG DROP ELSE 0 THEN  OVER FIXED? IF OVER SHAPE PROTO @ OVER = 0= IF S" Cannot change the prototype: the object is not extensible" JS-TYPEERROR THEN THEN
+  SWAP SET-PROTO UNDEF ;   2 M: proto
+: P-FIX   7 VIA-PROXY IF EXIT THEN  0 ARG DROP DUP OF-ITS-OWN DUP TOUCH 2 OVER SHAPE SFLAGS FLAG! O>V ;   1 M: fix
+: P-FIXED 8 VIA-PROXY IF EXIT THEN  0 ARG DROP FIXED? BOOL>V ;   1 M: fixed
+: D-INTEGER ( d -- d ) 2DUP NAN? IF 2DROP 0 0 ELSE FTRUNC 0 0 F+ THEN ;       \ -0 is 0
+: >INTEGER ( v -- v ) \ of a number: cut off, or infinite
+  DUP %INT = 0= IF D-INTEGER F>V THEN ;
+: P-TOINT 0 ARG>JS POPNUM >INTEGER ;   1 M: toInt
+: V>LENGTH ( v -- v ) \ of a number: 0 to 2^53-1
+  >INTEGER DUP %INT = IF OVER 0< IF 2DROP 0 %INT THEN EXIT THEN
+  2DUP 0 0 F< IF 2DROP 0 %INT EXIT THEN  2DUP -1 433FFFFF F< 0= IF 2DROP -1 433FFFFF THEN ;
+: P-TOLEN 0 ARG>JS POPNUM V>LENGTH ;   1 M: toLen
+: P-TOKEY 0 ARG>JS JKEY JS> ;   1 M: toKey
+
+: LISTED  ( i o -- v ) ELEMS SWAP 8 * + 8 + V@ ;           \ of an array without holes
+: P-METHODS \ (to, from): all functions of the one become methods of the other
+  1 ARG DROP 6 OWN-KEYS  0 BEGIN 2DUP SWAP LENGTH < WHILE \ ( list i )
+    2DUP SWAP LISTED V>KEY >R  R@ 1 ARG DROP OWN IF DROP V@ R@ 0 ARG DROP SET-NEW THEN  R> DROP 1+ REPEAT 2DROP UNDEF ;   2 M: methods
+: P-GETTER \ (to, key, from): the getter goes over
+  1 KEY-ARG DUP 2 ARG DROP OWN IF DROP V@ ROT %C %GS OR 0 ARG DROP DEFINE ELSE DROP THEN UNDEF ;   3 M: getter
+: P-SAME  0 ARG 1 ARG SAME-VALUE BOOL>V ;   2 M: same
+: P-ISPROXY 0 ARG OBJECT? IF 0 ARG DROP PROXY? ELSE 0 THEN BOOL>V ;   1 M: isProxy
+: P-SAY   0 ARG SAY-WHAT S>V ;   1 M: say
+: P-POWER 0 ARG DROP POW-FUNC ! UNDEF ;   1 M: power
+: P-MAKER 0 ARG FUNC? IF 0 ARG DROP INFO MAKER? ELSE 0 THEN BOOL>V ;   1 M: maker
+ROOT JOINING                       \ the arrays that join works on: one inside of itself is empty
+: P-ENTER JOINING @ DUP LENGTH FOR DUP R@ 1- SWAP LISTED 0 ARG V= IF R> 2DROP FALSE EXIT THEN NEXT  0 ARG ROT APPEND TRUE ;   1 M: enter
+: P-LEAVE JOINING @ DUP LENGTH 1- SWAP 2DUP CUT 10 + ! UNDEF ;   0 M: leave
+: QUICK?  ( o -- f ) \ an array with all elements in one block, nothing special
+  DUP ARRAY? IF DUP SHAPE SFLAGS @ 7 AND 0= OVER ELEMS @ 0< 0= AND SWAP DUP LENGTH SWAP ELEMS 4 + @ U> 0= AND ELSE DROP 0 THEN ;
+: P-QUICK 0 ARG DROP QUICK? BOOL>V ;   1 M: quick
+: P-SHIFT 0 ARG DROP 0 OVER LISTED ROT DUP ELEMS 8 +  DUP 1 GREY-VALUES  DUP 8 + SWAP 2PICK LENGTH 1- VCOPY         ( v o )
+  DUP LENGTH 1- SWAP 2DUP CUT 10 + ! DUP %HOLE = IF 2DROP UNDEF THEN ;   1 M: shift
+: P-ADD   \ (o, i, v): a new element, if that is simple
+  0 ARG DROP DUP QUICK? 1 ARG %INT = ROT 0< 0= AND AND IF
+    1 ARG DROP 2DUP SWAP ELEMS 4 + @ U< IF 2 ARG 2SWAP SWAP 2DUP LENGTH < 0= IF OVER 1+ OVER 10 + ! THEN ELEMS SWAP 8 * + 8 + V!
+    ELSE 2 ARG 2SWAP SWAP NEW-INDEX THEN TRUE ELSE DROP FALSE THEN ;   3 M: add
+
+\ --- objects ---
+LIB: OBJECT-LIB
+: O-TAG   ( -- s ) \ what kind is this?
+  THIS NULLISH? IF THIS NIP %UNDEF = IF S" Undefined" ELSE S" Null" THEN A>S EXIT THEN
+  THIS >OBJECT O>V >JS JDUP $TAG @ GETV TOP 4 + @ %STR = IF JS> DROP JDROP EXIT THEN  JDROP JS> DROP
+  DUP PROXY? IF 9 PROXY-FN DUP O>V >JS 1 CALL JS> TRUTH ELSE DUP ARRAY? THEN IF DROP S" Array" ELSE DUP C@ %FUNC = IF DROP S" Function" ELSE
+  DUP C@ %BOXED = IF 14 + @ DUP %STR = IF DROP S" String" ELSE DUP %BOOL = IF DROP S" Boolean" ELSE NUMBER? IF S" Number" ELSE S" Object" THEN THEN THEN ELSE
+  DUP C@ %DATE = IF DROP S" Date" ELSE  DUP C@ %PATTERN = IF DROP S" RegExp" ELSE @ DUP 20000FF AND 2000010 = IF DROP S" Error" ELSE 40000FF AND 4000010 = IF S" Arguments" ELSE S" Object" THEN THEN THEN THEN THEN THEN THEN A>S ;
+: O-TOSTRING S" [object " A>S O-TAG CONCAT S" ]" S+ S>V ;   0 M: toString
+: O-PROTO THIS >OBJECT NEXT-PROTO ?DUP IF O>V ELSE NULL THEN ;   G: __proto__
+: O-PROTO! THIS NULLISH? IF THIS >OBJECT DROP THEN  THIS OBJECT? 0 ARG 2DUP OBJECT? ROT ROT NULL V= OR AND IF
+    THIS DROP PROXY? IF 6 PROXY-FN THIS >JS 0 ARG>JS 2 CALL JDROP ELSE THIS DROP 0 ARG OBJECT? IF 0 ARG DROP ELSE 0 THEN SWAP SET-PROTO THEN THEN UNDEF ;   S: __proto__
+: O-NEW   ( -- v ) \ Object(x), new Object(x)
+  JNEWT TOP V@ OBJECT? IF TOP @ FP@ @ = 0= ELSE 0 THEN IF OBJECT-PROTO @ UNDEF ROT NEW-PROTO 4 OBJECT-WITH O>V EXIT THEN JDROP
+  0 ARG NULLISH? IF NEW-OBJECT ELSE 0 ARG >OBJECT THEN O>V ;
+
+\ --- functions ---
+LIB: FUNCTION-LIB
+: NEED-FUNC ( v -- v ) 2DUP CALLABLE? 0= IF SAY-WHAT S"  is not a function" S+ THROW-TYPEERROR THEN ;
+: PUSH-ARGS ( from -- n ) \ our arguments from there on again
+  ARGC OVER - 0 MAX DUP JROOM  DUP >R FOR DUP ARG>JS 1+ NEXT DROP R> ;
+: F-CALL  THIS NEED-FUNC >JS 0 ARG>JS 1 PUSH-ARGS JCALL JS> ;   1 M: call
+: LIST>JS ( v -- ) \ anything with a length: as an array on the JS stack
+  2DUP NULLISH? IF 2DROP 0 NEW-ARRAY O>V >JS EXIT THEN
+  2DUP OBJECT? 0= IF S" CreateListFromArrayLike called on non-object" JS-TYPEERROR THEN
+  OVER QUICK? IF >JS EXIT THEN
+  >JS JDUP $LENGTH @ GETV POPNUM V>LENGTH %INT = 0= OVER 7FFF > OR IF S" Too many arguments" JS-RANGEERROR THEN
+  0 NEW-ARRAY O>V >JS  0 BEGIN 2DUP > WHILE 1 PICKV DUP 2* 1+ GETV JAPPEND 1+ REPEAT 2DROP  JNIP ;
+: F-APPLY THIS NEED-FUNC >JS 0 ARG>JS 1 ARG LIST>JS JAPPLY JS> ;   2 M: apply
+: F-TOSTRING THIS NEED-FUNC DROP INFO
+  DUP IFLAGS %NATIVE AND IF -1 ELSE DUP 2C + @ @ @ 2000000 AND THEN IF S" function " A>S SWAP 20 + @ ?DUP IF CONCAT THEN S" () { [native code] }" S+ S>V EXIT THEN
+  DUP 2C + @ @ SOURCE!  DUP IFLAGS %ARROW %METHOD OR %CLASS OR AND IF $EMPTY @ ELSE S" function " A>S OVER 20 + @ ?DUP IF CONCAT THEN THEN
+  SWAP DUP 10 + @ SWAP 14 + @ RANGE>S CONCAT S>V ;   0 M: toString
+VARIABLE BOUND-INFO   VARIABLE BOUND-MAKER                 \ all bound functions share these two
+: BOUND   ( f -- array ) 28 + @ ;                          \ function, this, arguments
+: BOUND-CALL ( -- v )
+  NEWT V@ OBJECT? IF NEWT V@ >JS UNDEF NEWT V! ELSE JUNDEF THEN  FP@ @ BOUND
+  0 OVER LISTED >JS  2ND 4 + @ %UNDEF = IF 1 OVER LISTED >JS ELSE JUNDEF THEN
+  DUP LENGTH 2 - DUP JROOM  DUP >R 0 BEGIN 2DUP > WHILE 2PICK OVER 2 + SWAP LISTED >JS 1+ REPEAT 2DROP DROP
+  0 PUSH-ARGS R> +  DUP 2 + 1+ 8 * JSP@ SWAP - V@ DUP %UNDEF = IF 2DROP JCALL ELSE
+    DROP DUP FP@ @ = IF DROP 0 FP@ @ BOUND LISTED DROP THEN CONSTRUCT THEN  JS> ;
+: UNBOUND ( f -- f' ) BEGIN DUP INFO DUP BOUND-INFO @ = SWAP BOUND-MAKER @ = OR WHILE 0 SWAP BOUND LISTED DROP REPEAT ;
+: F-BIND
+  THIS NEED-FUNC DROP DUP INFO MAKER? IF BOUND-MAKER ELSE BOUND-INFO THEN @ 0 NEW-FUNC >R          ( f )
+  0 NEW-ARRAY  2DUP SWAP O>V ROT APPEND  0 ARG 2PICK APPEND  1 BEGIN DUP ARGC < WHILE DUP ARG 3PICK APPEND 1+ REPEAT DROP
+  O>V R@ 28 + V!  2000000 R@ FLAG!  R@ O>V >JS            ( f )
+  O>V >JS JDUP $LENGTH @ GETV JS> DUP NUMBER? IF >INTEGER V>F ARGC 1- 0 MAX N>F F- 2DUP 0 0 F< IF 2DROP 0 0 THEN F>V ELSE 2DROP 0 %INT THEN
+  R@ $LENGTH @ %C PUT  $NAME @ GETV JS> DUP %STR = IF DROP ELSE 2DROP $EMPTY @ THEN  S" bound " A>S SWAP CONCAT S>V R@ $NAME @ %C PUT
+  R> DROP JS> ;   1 M: bind
+: F-HASINSTANCE 0 ARG>JS THIS >JS TOP V@ CALLABLE? IF PLAIN-INSTANCE? ELSE J2DROP 0 THEN BOOL>V ;   1 M: @@hasInstance
+: F-NEW   S" Function: code from text is not supported" JS-TYPEERROR ;
+
+\ --- arrays, and what goes through them ---
+1D CONSTANT %ITER                  \ 10 what it goes through or undefined, 18 where it is, 20 1 indexes 2 both 3 values
+ROOT ITER-PROTO   ROOT ARRAY-ITER-PROTO   ROOT STRING-ITER-PROTO
+: NEW-ITER ( v kind proto -- v ) 3 3 ROOT-SHAPE 3 %ITER MADE >R  %INT R@ 20 + V!  0 %INT R@ 18 + V!  R@ 10 + V!  R> O>V ;
+: IT-RESULT ( v done -- v ) >R NEW-OBJECT >R R@ $VALUE @ %WEC PUT R> R> BOOL>V 2PICK $DONE @ %WEC PUT O>V ;
+LIB: SELF-LIB
+: I-SELF  THIS ;   0 M: @@iterator
+LIB: ITER-LIB
+: LENGTH-V ( o -- n ) \ of anything, at most what fits
+  DUP ARRAY? OVER C@ %TYPED = OR IF 10 + @ ELSE O>V >JS $LENGTH @ GETV POPNUM V>LENGTH %INT = 0= IF DROP 7FFFFFFF THEN THEN ;
+: I-NEXT
+  THIS OBJECT? IF THIS DROP C@ %ITER = ELSE 0 THEN 0= IF S" next method called on incompatible receiver" JS-TYPEERROR THEN
+  THIS DROP DUP 14 + @ %OBJ = 0= IF DROP UNDEF -1 IT-RESULT EXIT THEN       ( it )
+  DUP 18 + @ OVER 10 + @ LENGTH-V < 0= IF UNDEF ROT 10 + V! UNDEF -1 IT-RESULT EXIT THEN
+  1 OVER 18 + +!  DUP 18 + @ 1- OVER 10 + V@ >JS  SWAP 20 + @                ( i kind )
+  DUP 1 = IF DROP %INT 0 IT-RESULT EXIT THEN
+  OVER 2* 1+ GETV 2 = IF %INT >JS JSWAP 2 JARRAY ELSE DROP THEN JS> 0 IT-RESULT ;   0 M: next
+LIB: ARRAY-LIB
+: +V      ( v n -- v ) >R V>F R> N>F F+ F>V ;
+: A-PUSH
+  THIS OBJECT? IF THIS DROP QUICK? ELSE 0 THEN IF
+    ARGC 0 BEGIN 2DUP > WHILE DUP ARG THIS DROP APPEND 1+ REPEAT 2DROP THIS DROP LENGTH %INT EXIT THEN
+  THIS >OBJECT O>V >JS JDUP $LENGTH @ GETV POPNUM V>LENGTH >JS              \ object length
+  -1 433FFFFF TOP V@ ARGC +V V>F F< IF S" too long" JS-TYPEERROR THEN
+  ARGC 0 BEGIN 2DUP > WHILE  J2DUP DUP ARG >JS JAT! JDROP  JS> 1 +V >JS 1+ REPEAT 2DROP
+  $LENGTH @ SETV JS> ;   1 M: push
+: A-POP
+  THIS OBJECT? IF THIS DROP DUP QUICK? SWAP LENGTH 0<> AND ELSE 0 THEN IF
+    THIS DROP DUP LENGTH 1- SWAP 2DUP LISTED DUP %HOLE = 0= IF 2SWAP 2DUP CUT 10 + ! EXIT THEN 2DROP 2DROP THEN
+  THIS >OBJECT O>V >JS JDUP $LENGTH @ GETV POPNUM V>LENGTH 2DUP 0 %INT V= IF >JS $LENGTH @ SETV JS> 2DROP UNDEF EXIT THEN
+  -1 +V >JS  J2DUP JAT  2 PICKV 2 PICKV JDELETE JS> TRUTH 0= IF S" Cannot delete property" JS-TYPEERROR THEN
+  JUNROT $LENGTH @ SETV JDROP JS> ;   0 M: pop
+: A-VALUES THIS >OBJECT O>V 3 ARRAY-ITER-PROTO @ NEW-ITER ;   0 M: values
+LIB: MORE-LIB
+: P-ITERATOR 0 ARG 1 ARG DROP ARRAY-ITER-PROTO @ NEW-ITER ;   2 M: iterator
+: ARRAY-OF ( n proto -- o ) \ n holes
+  SWAP NEW-ARRAY  OVER ARRAY-PROTO @ = IF NIP ELSE SWAP 1 0 ROOT-SHAPE $LENGTH @ %W ADD-NAME OVER 4 + ! THEN ;
+: A-NEW   ( -- v )
+  JNEWT ARRAY-PROTO @ UNDEF ROT NEW-PROTO                 ( proto )
+  ARGC 1 = IF 0 ARG DUP NUMBER? IF
+      DUP %INT = 0= IF 2DUP F>INT IF NIP NIP %INT THEN THEN  OVER 0< OVER %INT = 0= OR IF S" Invalid array length" JS-RANGEERROR THEN
+      DROP SWAP ARRAY-OF O>V EXIT THEN 2DROP THEN
+  0 SWAP ARRAY-OF  0 BEGIN DUP ARGC < WHILE 2DUP ARG ROT APPEND 1+ REPEAT DROP O>V ;
+
+\ --- text ---
+LIB: STRING-LIB
+: THIS-S  ( -- s ) THIS NULLISH? IF S" String.prototype method called on null or undefined" JS-TYPEERROR THEN THIS V>S FLAT ;
+: S-CODE  THIS-S 0 ARG>JS POPNUM >INTEGER %INT = IF 2DUP SWAP LEN U< IF CHAR@ %INT EXIT THEN THEN 2DROP NAN ;   1 M: charCodeAt
+: S-CHAR  THIS-S 0 ARG>JS POPNUM >INTEGER %INT = IF 2DUP SWAP LEN U< IF CHAR@ CHAR>S S>V EXIT THEN THEN 2DROP $EMPTY @ S>V ;   1 M: charAt
+: SUBTEXT ( s from to -- s ) \ of a flat one, both within it
+  2DUP < 0= IF 2DROP DROP $EMPTY @ EXIT THEN  OVER - DUP 3PICK LEN = IF 2DROP EXIT THEN               ( s from n )
+  DUP 1 = IF DROP CHAR@ CHAR>S EXIT THEN
+  2PICK WIDE? OVER SWAP NEW-TEXT >R  2PICK WIDE? IF 2* SWAP 2* SWAP THEN  >R + C + R> R@ C + SWAP BYTES R> ;
+VARIABLE 'FIND   VARIABLE 'HERE    \ in jstext.fth
+: S-ITER  THIS-S CHARS-OF O>V 3 STRING-ITER-PROTO @ NEW-ITER ;   0 M: @@iterator
+: S-VALUE THIS DUP %STR = IF EXIT THEN DUP %OBJ = IF DROP DUP C@ %BOXED = IF 10 + V@ DUP %STR = IF EXIT THEN THEN THEN
+  S" this is no String" JS-TYPEERROR ;   0 M: valueOf
+: S-TOSTRING S-VALUE ;   0 M: toString
+LIB: TEXT-LIB                      \ for jspre.fth
+: P-SUB   0 ARG DROP FLAT 1 ARG DROP 2 ARG DROP SUBTEXT S>V ;   3 M: sub
+: P-FIND  0 ARG DROP FLAT 1 ARG DROP FLAT 2 ARG DROP 'FIND @ EXECUTE %INT ;   3 M: find
+: P-ISAT  0 ARG DROP FLAT 1 ARG DROP FLAT 2 ARG DROP 'HERE @ EXECUTE BOOL>V ;   3 M: isAt
+: TRIMMED ( s how -- s ) \ 1 in front, 2 at the end, 3
+  OVER LEN 0 ROT                                          ( s to from how )
+  DUP 1 AND IF >R BEGIN 2DUP > IF 2PICK OVER CHAR@ SPACE? ELSE 0 THEN WHILE 1+ REPEAT R> THEN
+  2 AND IF SWAP BEGIN 2DUP < IF 2PICK OVER 1- CHAR@ SPACE? ELSE 0 THEN WHILE 1- REPEAT SWAP THEN  SWAP SUBTEXT ;
+: P-TRIM  0 ARG DROP FLAT 1 ARG DROP TRIMMED S>V ;   2 M: trim
+ROOT $STRING-FUNCTION
+ROOT $MATCH
+LIB: STRING-FUNCTIONS
+: S-FROMCODE ARGC 1 NEW-TEXT >R 0 BEGIN DUP ARGC < WHILE DUP ARG>JS POPINT R@ 2PICK CHAR! 1+ REPEAT DROP R> >LATIN S>V ;   1 M: fromCharCode
+: SYM>S   ( symbol -- s ) S" Symbol(" A>S SWAP 4 + @ ?DUP IF CONCAT THEN S" )" S+ ;
+: S-NEW   JNEWT TOP 4 + @ %UNDEF = IF JDROP ARGC 0= IF $EMPTY @ S>V EXIT THEN
+    0 ARG DUP %SYM = IF DROP SYM>S ELSE V>S THEN S>V EXIT THEN
+  STRING-PROTO @ UNDEF ROT NEW-PROTO  ARGC IF 0 ARG V>S ELSE $EMPTY @ THEN S>V >OBJECT                ( proto o )
+  OVER STRING-PROTO @ = IF NIP ELSE SWAP OVER SET-PROTO THEN O>V ;
+
+\ --- numbers, booleans, symbols ---
+: BOXED-THIS ( test -- v ) \ this, or what is in it; test ( hi -- f )
+  >R THIS DUP R@ EXECUTE IF R> DROP EXIT THEN
+  DUP %OBJ = IF OVER C@ %BOXED = IF DROP 10 + V@ DUP R@ EXECUTE IF R> DROP EXIT THEN THEN THEN  R> DROP
+  S" this has the wrong kind" JS-TYPEERROR ;
+LIB: NUMBER-LIB
+: N-VALUE ['] NUMBER? BOXED-THIS ;   0 M: valueOf
+LIB: BOOLEAN-LIB
+: BOOL?   ( hi -- f ) %BOOL = ;
+: B-VALUE ['] BOOL? BOXED-THIS ;   0 M: valueOf
+: B-TOSTRING B-VALUE PRIM>S S>V ;   0 M: toString
+LIB: SYMBOL-LIB
+: SYM?    ( hi -- f ) %SYM = ;
+: Y-VALUE ['] SYM? BOXED-THIS ;   0 M: valueOf
+: Y-TOSTRING Y-VALUE DROP SYM>S S>V ;   0 M: toString
+: Y-DESCRIPTION Y-VALUE DROP 4 + @ ?DUP IF S>V ELSE UNDEF THEN ;   G: description
+: Y-TOPRIMITIVE Y-VALUE ;   1 M: @@toPrimitive
+: BOX-AS  ( v proto -- v ) \ the value, or behind new an object with it
+  JNEWT TOP 4 + @ %UNDEF = IF DROP JDROP EXIT THEN
+  >R 2DUP >OBJECT ROT ROT 2DROP  R> UNDEF ROT NEW-PROTO  2DUP SWAP SHAPE PROTO @ = IF DROP ELSE OVER SET-PROTO THEN O>V ;
+: NUM-NEW   ARGC IF 0 ARG>JS BIG-TOP? IF 13 BIG1 THEN POPNUM ELSE 0 %INT THEN NUMBER-PROTO @ BOX-AS ;
+: B-NEW   0 ARG TRUTH BOOL>V BOOLEAN-PROTO @ BOX-AS ;
+: Y-NEW   JNEWT JS> UNDEF? 0= IF S" Symbol is not a constructor" JS-TYPEERROR THEN
+  0 ARG UNDEF? IF 0 ELSE 0 ARG V>S FLAT THEN  8 %SYMBOL ALLOC TUCK 4 + ! %SYM ;
+
+\ --- Math ---
+LIB: MATH-LIB
+: ARG>D   ( i -- d ) ARG>JS POPNUM V>F ;
+: H-FLOOR 0 ARG DUP %INT = IF EXIT THEN 2DROP 0 ARG>D FLOOR F>V ;   1 M: floor
+: H-CEIL  0 ARG>D FCEIL F>V ;   1 M: ceil
+: H-TRUNC 0 ARG>D FTRUNC F>V ;   1 M: trunc
+: H-ROUND 0 ARG>D 2DUP FLOOR 2OVER 2OVER F- 0 3FE00000 F< IF 2NIP ELSE 2DROP FCEIL THEN F>V ;   1 M: round
+: H-SQRT  0 ARG>D FSQRT F>V ;   1 M: sqrt
+: H-ABS   0 ARG>D 7FFFFFFF AND F>V ;   1 M: abs
+VARIABLE BETTER                    \ ( d d -- f ) is the second better?
+: EXTREME ( d test -- v )
+  BETTER !  0 BEGIN DUP ARGC < WHILE >R                   ( best )
+    R@ ARG>D 2OVER NAN? IF 2DROP ELSE 2DUP NAN? IF 2NIP ELSE 2OVER 2OVER BETTER @ EXECUTE IF 2NIP ELSE 2DROP THEN THEN THEN
+  R> 1+ REPEAT DROP F>V ;
+: MORE>   ( a b -- f ) 2OVER 2OVER F= IF 2DUP F0= IF 0< 0= NIP NIP NIP ELSE 2DROP 2DROP 0 THEN ELSE F< THEN ;
+: LESS>   ( a b -- f ) 2OVER 2OVER F= IF 2DUP F0= IF 0< NIP NIP NIP ELSE 2DROP 2DROP 0 THEN ELSE 2SWAP F< THEN ;
+: H-MAX   INFINITY FNEG ['] MORE> EXTREME ;   2 M: max
+: H-MIN   INFINITY ['] LESS> EXTREME ;   2 M: min
+VARIABLE SEED   2545F491 SEED !
+: RANDOM  ( -- n ) SEED @ DUP D LSHIFT XOR DUP 11 RSHIFT XOR DUP 5 LSHIFT XOR DUP SEED ! ;
+: H-RANDOM RANDOM RANDOM FFFFF AND 3FF00000 OR 0 3FF00000 F- F>V ;   0 M: random
+: H-POW   0 ARG>JS 1 ARG>JS JPOW JS> ;   2 M: pow
+: H-IMUL  0 ARG>JS POPNUM V>BITS 1 ARG>JS POPNUM V>BITS * %INT ;   2 M: imul
+: H-SIGN  0 ARG>D 2DUP NAN? IF F>V EXIT THEN 2DUP F0= 0= IF NIP 80000000 AND 3FF00000 OR 0 SWAP THEN F>V ;   1 M: sign
+LIB: CONSOLE-LIB
+: C-LOG   PRINT ;   0 M: log
+: C-ERROR PRINT ;   0 M: error
+: C-WARN  PRINT ;   0 M: warn
+LIB: TIME-LIB
+VARIABLE T0   0 ,
+: MS-NOW  ( -- d ) LTICKS L>F T0 V@ F- HZ N>F F/ 0 408F4000 F* ;
+: T-NOW   MS-NOW F>V ;   0 M: now
+LIB: GLOBAL-LIB
+: G-PRINT PRINT ;   0 M: print
+: G-ISNAN 0 ARG>D NAN? BOOL>V ;   1 M: isNaN
+: G-ISFINITE 0 ARG>D 2DUP F- F0= BOOL>V ;   1 M: isFinite
+
+\ --- all of them ---
+ROOT THEM
+: HELPER  ( lib -- ) THEM @ INSTALL ;
+: NEW-LIB ( lib a u -- o ) A>S ATOM NEW-OBJECT >R  R@ O>V ROT GLOBAL @ SET-NEW  R@ INSTALL R> ;               \ Math and others
+: WELL-KNOWN ( f symbol|0 a u -- f ) \ Symbol.name
+  A>S ATOM SWAP ?DUP 0= IF 8 %SYMBOL ALLOC S" Symbol." A>S 2PICK CONCAT OVER 4 + ! THEN                 ( f key symbol )
+  %SYM ROT >R 2PICK R> 0 PUT ;
+: SYMBOLS-IN ( f -- ) DUP SYMBOLS !
+  $ITERATOR @ S" iterator" WELL-KNOWN  $HASINSTANCE @ S" hasInstance" WELL-KNOWN  $TOPRIMITIVE @ S" toPrimitive" WELL-KNOWN
+  $TAG @ S" toStringTag" WELL-KNOWN  $ASYNCITERATOR @ S" asyncIterator" WELL-KNOWN  0 S" species" WELL-KNOWN  0 S" unscopables" WELL-KNOWN
+  0 S" isConcatSpreadable" WELL-KNOWN  $MATCH @ S" match" WELL-KNOWN  0 S" matchAll" WELL-KNOWN  0 S" replace" WELL-KNOWN  0 S" search" WELL-KNOWN
+  0 S" split" WELL-KNOWN DROP ;
+ROOT MATH
+: SET-LIB ( -- )
+  LTICKS L>F T0 V!  ['] UNBOUND 'BOUND? !  0 NEW-ARRAY JOINING !  1 CHAR>S S" where" A>S CONCAT HIDDEN $WHERE !
+  NEW-INFO DUP BOUND-INFO ! ['] BOUND-CALL OVER 10 + ! ['] NATIVE-CALL OVER 18 + ! %NATIVE SWAP C + !
+  NEW-INFO DUP BOUND-MAKER ! ['] BOUND-CALL OVER 10 + ! ['] NATIVE-CALL OVER 18 + ! %NATIVE %MAKER OR SWAP C + !
+  SET-ERRORS  ERROR-LIB ERROR-PROTO @ INSTALL
+  OBJECT-LIB OBJECT-PROTO @ INSTALL  OBJECT-PROTO @ ['] O-NEW 1 S" Object" CLASS-AS DROP
+  FUNCTION-LIB FUNCTION-PROTO @ INSTALL  FUNCTION-PROTO @ ['] F-NEW 1 S" Function" CLASS-AS DROP
+  $HASINSTANCE @ FUNCTION-PROTO @ OWN IF DROP @ DUP USUAL-HAS !  O>V $HASINSTANCE @ 0 FUNCTION-PROTO @ DEFINE THEN
+  NEW-OBJECT ITER-PROTO !  SELF-LIB ITER-PROTO @ INSTALL
+  ITER-PROTO @ 4 OBJECT-WITH DUP ARRAY-ITER-PROTO ! ITER-LIB SWAP INSTALL  ITER-PROTO @ 4 OBJECT-WITH DUP STRING-ITER-PROTO ! ITER-LIB SWAP INSTALL
+  ARRAY-LIB ARRAY-PROTO @ INSTALL  ARRAY-PROTO @ ['] A-NEW 1 S" Array" CLASS-AS DROP
+  S" values" A>S ATOM ARRAY-PROTO @ OWN IF DROP V@ OVER ARRAY-VALUES ! $ITERATOR @ %WC ARRAY-PROTO @ DEFINE THEN
+  STRING-LIB STRING-PROTO @ INSTALL  STRING-PROTO @ ['] S-NEW 1 S" String" CLASS-AS DUP $STRING-FUNCTION ! STRING-FUNCTIONS SWAP INSTALL
+  NUMBER-LIB NUMBER-PROTO @ INSTALL  NUMBER-PROTO @ ['] NUM-NEW 1 S" Number" CLASS-AS DROP
+  BOOLEAN-LIB BOOLEAN-PROTO @ INSTALL  BOOLEAN-PROTO @ ['] B-NEW 1 S" Boolean" CLASS-AS DROP
+  SYMBOL-LIB SYMBOL-PROTO @ INSTALL  SYMBOL-PROTO @ ['] Y-NEW 0 S" Symbol" CLASS-AS SYMBOLS-IN
+  MATH-LIB S" Math" NEW-LIB MATH !  CONSOLE-LIB S" console" NEW-LIB DROP  TIME-LIB S" performance" NEW-LIB DROP
+  GLOBAL-LIB GLOBAL @ INSTALL
+  GLOBAL @ O>V S" globalThis" A>S ATOM %WC GLOBAL @ DEFINE  UNDEF $UNDEFINED @ 0 GLOBAL @ DEFINE
+  NAN S" NaN" A>S ATOM 0 GLOBAL @ DEFINE  INFINITY S" Infinity" A>S ATOM 0 GLOBAL @ DEFINE ;
+
+\ --- more of it is in other files. Some comes only when a script asks for one of its names ---
+VARIABLE LIBS   0 LIBS !           \ 0 the entry before, 4 xt
+: +LIB    ( xt -- ) HERE LIBS @ , SWAP , LIBS ! ;          \ JS-OPEN runs this
+: RUN-LIBS ( entry -- ) ?DUP IF DUP @ RECURSE 4 + @ EXECUTE THEN ;
+VARIABLE LAZIES   0 LAZIES !       \ 0 the entry before, 4 who makes it, 8 variable with the object it is in, C name
+: LAZY:   ( xt root "names .. ;" -- ) \ the first one that is asked for makes all of them
+  BEGIN PARSE-NAME 2DUP S" ;" BYTES= 0= WHILE
+    HERE >R LAZIES @ , 3PICK , 2PICK , DUP C, S, ALIGN R> LAZIES ! REPEAT 2DROP 2DROP ;
+: LAZY-AT ( entry -- key o ) DUP C + COUNT KEY-OF SWAP 8 + @ @ ;
+: LAZY-ONE ( -- entry ) FP@ @ 28 + @ ;                     \ of the function that runs
+: L-GET   ( -- v )
+  LAZY-ONE DUP 4 + @ EXECUTE  LAZY-AT OWN IF 2DUP LAZY? IF S" this is missing" JS-TYPEERROR THEN DROP V@ ELSE UNDEF THEN ;
+: L-SET   ( -- v ) 0 ARG LAZY-ONE LAZY-AT THIS OBJECT? IF DROP THIS DROP THEN %WC SWAP DEFINE UNDEF ;
+: LAZY-FUNC ( entry info -- v ) 0 NEW-FUNC >R %INT R@ 28 + V!  2000000 R@ FLAG!  R> O>V ;
+: SET-LAZIES ( -- )
+  NEW-INFO >R ['] NATIVE-CALL R@ 18 + !  %NATIVE R@ C + !  ['] L-SET R@ 10 + !
+  NEW-INFO DUP LAZY-INFO !  ['] NATIVE-CALL OVER 18 + !  %NATIVE OVER C + !  ['] L-GET SWAP 10 + !
+  LAZIES @ BEGIN ?DUP WHILE  DUP LAZY-AT OWN IF 2DROP ELSE
+      18 %ACC ALLOC 2 OVER 4 + !                          ( entry pair )
+      OVER LAZY-INFO @ LAZY-FUNC 2PICK 8 + V!  OVER R@ LAZY-FUNC 2PICK 10 + V!
+      %MINE 2PICK LAZY-AT %C %GS OR SWAP DEFINE THEN
+  @ REPEAT  R> DROP ;
+
+\ --- text in the source: TEXT{ name .. }TEXT ---
+: RUN-TEXT ( s -- ) NEW-SCRIPT 0 NEW-FUNC O>V >JS JUNDEF 0 JCALL ;
+: OURS    ( text -- ) \ runs such a text, (function ($) {..}): its functions look like native ones
+  DUP 4 + SWAP @ A>S 2000000 OVER FLAG! RUN-TEXT JUNDEF THEM @ O>V >JS 1 JCALL JDROP ;
+: TEXT{   ( "name" -- ) \ name ( -- text )
+  CREATE HERE 0 , 0 >R BEGIN MORE? WHILE                   ( 'n   R: what we saw of the end )
+    PEEK DUP C, R> OVER S" }TEXT" DROP 2PICK + C@ = IF 1+ ELSE DROP DUP 7D = 1 AND THEN >R DROP ADV
+    R@ 5 = IF R> DROP HERE OVER 4 + - 5 - SWAP ! ALIGN EXIT THEN REPEAT  R> 2DROP ;

@@ -1,0 +1,29 @@
+<!doctype html><title>Looks: they do not move anything, but for what ::before and ::after say</title>
+<style>
+body{margin:10px;font-size:20px;line-height:24px}
+.card{border-radius:12px;box-shadow:0 4px 8px rgba(0,0,0,.3);background:linear-gradient(to right,red,blue);padding:10px;margin-bottom:10px;border:2px solid oklch(70% .1 200)}
+.q::before{content:"Q: "}.q::after{content:" :A"}
+.b::before{content:"block";display:block;height:30px;background:#eee}
+.c::after{content:"";display:table;clear:both}.c i{float:left;width:60px;height:50px;background:tan}
+.d{position:relative;height:40px;background:#def}.d::before{content:"";position:absolute;left:5px;top:5px;width:20px;height:10px;background:red}
+.d::after{content:"x";position:absolute;right:0;bottom:0;padding:3px;background:lime}
+ul.n{list-style:none;padding:0}ul.n li::before{content:"\2d\00a0";color:red}ul.n li:first-child::before{content:none}
+.f{display:flex;justify-content:space-between}.f::before{content:"f"}.f::after{content:"l"}
+.e::after{content:"\"\41 b\"" }.g:before{content:"old";font-weight:bold;margin-right:10px}
+.h::before{content:"tz";display:inline-block;width:50px}
+*,::before,::after{box-sizing:border-box}
+.k::before{content:"k";display:inline-block;width:30px;padding:5px;border:1px solid}
+.n1::before{content:normal}.n2::before{color:red}.n3::before .x{content:"no"}img::before{content:"no"}
+.o{opacity:.5;border-radius:50%;width:100px;height:60px;background:rgb(0 0 0/20%)}
+</style>
+<div class=card>a card with a gradient</div>
+<p class=q>what is said</p>
+<div class=b>under a block</div>
+<div class=c><i></i></div><p>after the floats</p>
+<div class=d>in</div>
+<ul class=n><li>one<li>two<li>three</ul>
+<div class=f><b>middle</b></div>
+<p class=e>quoted</p><p class=g>new</p><p class=h title=t>wide</p><p class=k>box</p>
+<p class=n1>none</p><p class=n2>none</p><p class=n3>none <b class=x>x</b></p><p>an empty one:<span class=q></span>.</p>
+<p class=o>half</p>
+<p class="q b">both</p>

@@ -1,0 +1,30 @@
+<!doctype html><title>Order and what stays</title>
+<style>
+body{margin:0;padding-top:50px} p{margin:10px}
+.top{position:fixed;top:0;left:0;right:0;height:40px;background:#def;z-index:10}
+.end{position:fixed;bottom:0;left:0;width:100%;height:30px;background:#fed}
+.away{position:fixed;top:0;left:-300px;width:250px;height:400px;background:#eee}
+.gone{position:absolute;left:-9999px;top:0}
+.off{position:absolute;top:0;right:0;transform:translateX(100%);width:200px;height:100px;background:#ccc}
+.st{position:sticky;top:40px;height:20px;background:#dfd}
+.st2{position:-webkit-sticky;position:sticky;top:0;background:#ffd}
+.z{position:relative;height:70px} .z div{position:absolute;width:40px;height:40px}
+.trans{transform:translate(10px,20px);width:100px;height:20px;background:#fcf}
+.t3{translate:30px 1em;width:100px;height:20px;background:#fcf}
+.low{position:absolute;bottom:0;left:0;height:20px;width:20px}
+.vars{--x:10px;--y:calc(var(--x) * 2);position:absolute;top:var(--y);left:var(--x);width:50px;height:10px}
+</style>
+<div class=top>Header</div>
+<div class=away>Menu far off</div>
+<div style="overflow:hidden;position:relative;height:120px"><div class=off>Drawer</div><p>In front of it</p></div>
+<p class=gone>Skip to it</p>
+<div class=st>Sticky one</div>
+<div class=z><div style="z-index:2;left:0;top:0"></div><div style="z-index:1;left:20px;top:20px"></div><div style="z-index:-1;left:40px;top:10px"></div><div style="inset:auto 0 0 auto"></div><div class=vars></div></div>
+<p style="height:500px">Long</p>
+<div class=trans>shifted</div>
+<div class=t3>shifted</div>
+<section><h3 class=st2>Heading</h3><p style="height:300px">Its text</p></section>
+<p>End</p>
+<div class=end>Footer</div>
+<div class=low></div>
+<div style="position:absolute;top:1500px;left:10px;width:30px;height:33px"></div>

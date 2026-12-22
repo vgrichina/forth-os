@@ -1,0 +1,4 @@
+# name            version  languages  kind   bytes     SHA-256                                                           licence     address, or - : only from a computer nearby
+TinyASR-1         1        en,ru,uk   raw    33400935  5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53  GPL-3.0     https://huggingface.co/TelegramMessenger/TinyASR/resolve/444b8ff30da9237f4b0e9532bf483d158dde40cb/models/en-ru-uk.tzf.gz
+Piper-uk-lada     1        uk         raw    20628813  f8d015d3fc19ea6bd8ac3ca1fd0c0fbac5054c609599ee73799235fd2cf5c786  Apache-2.0  https://huggingface.co/rhasspy/piper-voices/resolve/c6f97394e50f7b497d4c739188a49a0f1b532767/uk/uk_UA/lada/x_low/uk_UA-lada-x_low.onnx
+Piper-ru-denis    1        ru         raw    63221984  879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841  CC0         https://huggingface.co/rhasspy/piper-voices/resolve/c6f97394e50f7b497d4c739188a49a0f1b532767/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx

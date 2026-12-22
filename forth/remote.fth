@@ -10,8 +10,8 @@ HEX
 : REPLACE  ( new old -- )
   DUP @ 5 = IF
     OVER @ 5 = 0= IF S" NOT NATIVE" ERROR THEN
-    SWAP OVER - 2 RSHIFT 3FFFFFF AND 14000000 OR  OVER 4 + !  DUP 4 + SWAP 8 + SYNC
-  ELSE SWAP OVER !  0 SWAP 4 + ! THEN ;
+    SWAP OVER - 2 RSHIFT 3FFFFFF AND 14000000 OR  OVER 4 + CORE!  DUP 4 + SWAP 8 + SYNC
+  ELSE SWAP OVER CORE!  0 SWAP 4 + CORE! THEN ;
 VARIABLE CONSOLE
 VARIABLE TALKING                   \ output goes to USB only
 VARIABLE RADIX  A RADIX !          \ base and state between the lines
@@ -29,7 +29,7 @@ CREATE OPEN-ENDS 20 4 * ALLOT   VARIABLE OPEN-ENDS#
 : USB-TAKE  ( a n sum -- ) \ n bytes to a; # says that the next 64 may come
   >R 1 ASKING !  23 EMIT  0 SWAP FOR                             ( a sum )
     HZ 2* USB-BYTE DUP 0< IF USB-IGNORE THEN
-    SWAP DUP 5 LSHIFT + OVER +  >R OVER C! 1+ R>  R@ 1- 3F AND 0= IF 23 EMIT THEN
+    SWAP DUP 5 LSHIFT + OVER +  >R OVER C! 1+ R>  R@ 1- 3F AND 0= IF PET 23 EMIT THEN   \ PET: a large file takes longer than 8 s
   NEXT NIP  0 ASKING !  R> = 0= IF USB-IGNORE THEN ;
 \ From tools/port.js: character 1, the text, a blank, \ and a blank, and 4 letters A..P for the sum of the text
 : WHOLE-LINE ( a u -- )
@@ -57,8 +57,8 @@ CREATE OPEN-ENDS 20 4 * ALLOT   VARIABLE OPEN-ENDS#
   DUP 20 7F WITHIN TYPED# @ FF < AND IF
     DUP SERIAL  TYPED-AT TYPED# @ + C!  1 TYPED# +!  0 EXIT THEN
   DROP 0 ;
-: TYPE-IN     ( -- ) \ the rest of the line
-  SRC @ >IN @ +  SRC# @ >IN @ - 0 MAX  SRC# @ >IN !
+: TYPE-IN     ( -- ) \ the rest of the line, after the blank behind TYPE-IN
+  ADV SRC @ >IN @ +  SRC# @ >IN @ - 0 MAX  SRC# @ >IN !
   FOR COUNT 300 OR IN> @ FF AND 4 * EVENTS + !  1 IN> +! NEXT DROP
   30D IN> @ FF AND 4 * EVENTS + !  1 IN> +! ;
 \ as in console.fth

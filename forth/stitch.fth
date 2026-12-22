@@ -77,8 +77,9 @@ VARIABLE FROM   VARIABLE TO   VARIABLE IP   VARIABLE FRAME
 : LABEL   ( a -- label ) FROM @ - LAB @ + ;
 : OPERAND ( -- n ) IP @ @ 4 IP +! ;
 : JUMP,   ( to condition -- ) JUMP  JUMPS> @ !  HERE JUMPS> @ 4 + !  8 JUMPS> +! ;
-: STRING? ( to -- f ) \ a branch just before IP jumps over data, not code
-  IP @ U< 0=  IP @ LABEL @ 0= AND ;
+: STRING? ( to -- f ) \ a branch just before IP jumps over data, not code: there comes LIT with the address of that data
+  DUP IP @ U< OVER TO @ U< 0= OR IF DROP 0 EXIT THEN
+  DUP @ 1 =  SWAP 4 + @ IP @ = AND  IP @ LABEL @ 0= AND ;
 : SCAN    \ find the labels
   BEGIN IP @ TO @ U< WHILE
     OPERAND  DUP 1 = IF 4 IP +! THEN
@@ -132,7 +133,7 @@ PIECES @ CONSTANT PIECES0
 : ENTER   ( size -- ) \ the dictionary goes on in a room with so much space
   DUP ROOM-END @ ROOM> @ - >  OURS? 0= OR IF
     HERE FFF + -1000 AND DUP ROOM0 ! ROOM> !  ENTRY @ OWNER !
-    FFF + -1000 AND ROOM MAX ROOM0 @ + DUP ROOM-END ! DP !
+    FFF + -1000 AND ROOM MAX ROOM0 @ + DUP ROOM-END !  HERE - ALLOT
   ELSE DROP THEN  HERE KEPT !  ROOM> @ DP ! ;
 : GENERATE ( frame -- )
   FRAME !  START# @ DP !  5 ,  0 CALLED !  FORGET  LABELS LAB> !  JUMPS JUMPS> !
@@ -144,7 +145,7 @@ PIECES @ CONSTANT PIECES0
   ENTRY !  PIECES?  ROOM IF
     HERE  OVER MAKE  LONGEST @ OVER - 3 + SWAP DP !  ENTER        \ once to see how long it is
     MAKE  HERE ROOM> !  KEPT @ DP !
-  ELSE MAKE START# @ HERE SYNC THEN  START# @ ENTRY @ 4 + ! ;
+  ELSE MAKE START# @ HERE SYNC THEN  START# @ ENTRY @ 4 + CORE! ;
 \ --- what stays visible ---
 : NATIVE-ON  1 STITCH? ! ;
 : NATIVE-OFF 0 STITCH? ! ;
@@ -153,10 +154,10 @@ PIECES @ CONSTANT PIECES0
 : FAST    ( "name" -- ) \ for a word that is there already, and its old callers too
   PARSE-NAME FIND DUP ENTRY !  4 + @ DUP @ 5 = IF DROP EXIT THEN  BODY !
   HERE LATEST @ BEGIN ENTRY @ OVER U< WHILE NIP DUP @ REPEAT DROP BODY> !
-  0 ENTRY @ STITCH  START# @ BODY @ !  0 BODY @ 4 + ! ;
+  0 ENTRY @ STITCH  START# @ BODY @ CORE!  0 BODY @ 4 + CORE! ;
 : ;
   [COMPILE] ;  STITCH? @ IF
     LATEST @ DUP 4 + @ DUP BODY !  HERE BODY> !  SWAP STITCH THEN ; IMMEDIATE
-FAST KNOWN? FAST PIECE? FAST PASTE FAST CODE?  \ what took the most time
+FAST , FAST C, FAST KNOWN? FAST PIECE? FAST PASTE FAST CODE?  \ what took the most time
 FAST FIND FAST SAME? FAST PARSE-NAME
 S" NATIVE-ON" FIND !               \ hides the rest

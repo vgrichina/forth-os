@@ -19,7 +19,7 @@ function run(name, [qemu, ...args], test) {
   q.on('error', e => err += e);
   q.stdin.on('error', () => {});
   q.on('close', status => {
-    got = got.replace(/\r/g, '');
+    got = got.replace(/\r/g, '').replace(/(in |from )(\S+) \+[0-9A-F]+/g, '$1$2');   // the place in a word may move
     const ok = status === 0 && got === want;
     if (!ok) process.stdout.write(got + err);
     console.log(ok ? 'PASS' : 'FAIL', name, test, ok ? '' : status === 0 ? 'output differs' : `exit ${status}`);

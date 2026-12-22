@@ -1,5 +1,6 @@
 \ raycode.fth: the machine code of sys/ray.fth, for the phone. The PC has its own.
 HEX
+: NEED-VGA  1 ANYWHERE ! ;                  \ a touch anywhere stops the picture or leaves it: left there is a stick else
 \ --- floats: 32 bits, in ordinary cells ---
 CODE FINIT D2A00600 D5181040 D5033FDF ;    \ mov x0,#300000; msr cpacr_el1,x0; isb
 \ scvtf s0,w22; fmov w22,s0

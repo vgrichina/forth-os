@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node test/usb.js [bin rd]: the tools that use the phone's USB line, on the emulated phone, as they are: each one alone, then at
 // once, then past the lock, and a damaged file. After: phone/build.sh fake. script(1) makes the Mac's end of the line.
+require('./ends');
 const { spawn } = require('child_process'), fs = require('fs');
 const { phone, computer, until, sleep } = require('./phone.js');
 const [bin = 'build/nc-fake.bin', rd = 'build/nc-fake.rd'] = process.argv.slice(2);
@@ -11,7 +12,7 @@ async function wire(c) {
   const s = spawn('sh', ['-c', "cat | script -q /dev/null sh -c 'tty; stty raw -echo; exec sleep 600'"], { stdio: ['pipe', 'pipe', 'inherit'], detached: true }); // script wants no socket
   let name = '', out = Promise.resolve(), n = c.heard().length;
   s.stdout.on('data', d => { if (!name) name = (d.toString().match(/\/dev\/ttys\d+/) || [''])[0];
-    else for (let i = 0; i < d.length; i += 512) out = out.then(() => c.send(d.subarray(i, i + 512))).catch(() => {}); });
+    else out = out.then(() => c.feed(d)).catch(() => {}); });
   await until(() => name); if (!name) { process.kill(-s.pid); throw Error('script(1) gives no line'); } await sleep(300);
   const t = setInterval(() => { const h = c.heard(); if (h.length > n) { s.stdin.write(h.slice(n), 'latin1'); n = h.length; } }, 1);
   return { name, stop: () => { clearInterval(t); process.kill(-s.pid); for (const e of ['lock', 'name', 'name.queue']) fs.rmSync(`/tmp/forth-os-${name.slice(5)}.${e}`, { force: true, recursive: true }); } };
@@ -68,6 +69,9 @@ async function part(n) {                    // phone.js gives an emulator 90 sec
       const start = async (n, s) => { await c.send(Buffer.from(take(n, s), 'latin1')); await sleep(200); };
       await start(128, sum(b)); check(/ ok/.test(await say(b.toString('latin1'))) && await harm() === 2, 'a whole file');
       await start(128, sum(b)); check(/BAD/.test(await say(b.subarray(0, 64).toString('latin1'))) && await harm() === 2, 'a sender that stops');
+      const DOG = 0xF9017004, slow = Buffer.alloc(1024, 65); let pets = 0; await start(1024, sum(slow));
+      for (let i = 0; i < 1024; i += 64) { await sleep(60); p.put(DOG, 0); await c.send(slow.subarray(i, i + 64)); await sleep(60); pets += p.get(DOG) === 1; }
+      check(pets === 16, `a slow file keeps the watchdog quiet: ${pets} of 16 pieces`); await sleep(300);
       await start(128, sum(b)); check(/BAD/.test(await say('x' + b.toString('latin1') + '1 HARM +!\r')) && await harm() === 2, 'bytes of somebody else in it');
     }
     if (n === 2) {
@@ -76,4 +80,5 @@ async function part(n) {                    // phone.js gives an emulator 90 sec
   } catch (e) { console.log(e.stack); failed = 1; } finally { for (const x of [w, w2]) if (x) x.stop();
     c.stop(); await sleep(50); p.stop(); fs.rmSync(dir, { recursive: true }); }
 }
-(async () => { for (const n of process.env.PART ? [+process.env.PART] : [1, 2, 3]) await part(n); process.exit(failed); })();
+module.exports = { wire };
+if (require.main === module) (async () => { for (const n of process.env.PART ? [+process.env.PART] : [1, 2, 3]) await part(n); process.exit(failed); })();

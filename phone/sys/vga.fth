@@ -30,7 +30,7 @@ CREATE STRIP CB0 ALLOT   STRIP V 14 + !
 VARIABLE PIXELS                      \ where the picture is, or 0 for text
 VARIABLE WIDTH   VARIABLE PBYTES     \ of the picture and of a pixel
 VARIABLE ROWS#   VARIABLE ROW0       \ on the panel
-VARIABLE CHANGED   VARIABLE SHOWN-AT
+VARIABLE CHANGED   VARIABLE SHOWN-AT   VARIABLE TOOK   \ when and how long, in ticks
 \ ( pb -- changed? ) one column, from its last pixel up, to 32 bits a pixel in OLD
 \ add x0,x20,x22; ldp w1,w2,[x0]; ldp w3,w4,[x0,#8]; ldr w5,[x0,#16]; add x1,x20,x1;
 \ add x5,x20,x5; mov w22,#0; cbz w3,2f; add x3,x20,x3; 1: ldrb w6,[x1]; ldr w6,[x3,x6,lsl #2];
@@ -63,17 +63,19 @@ CODE BURST
   OVER 438 * SWAP U/MOD NIP DUP ROWS# !  780 SWAP - 2 / ROW0 !  WIDTH !  PIXELS ! ;
 : ROW-OF   ( x -- row ) ROWS# @ * WIDTH @ U/MOD NIP ROW0 @ + ;
 : BLIT     ( -- )
-  0 CHANGED !  V C + @ 1- V 4 + @ * PIXELS @ +  WIDTH @ FOR
+  TICKS TOOK !  0 CHANGED !  V C + @ 1- V 4 + @ * PIXELS @ +  WIDTH @ FOR
     DUP R@ 1- PBYTES @ * + V !  R@ 1- V C + @ * 2* 2* OLD + V 10 + !
     V COLUMN IF  1 CHANGED !  V STRETCH
       STRIP  R@ 1- ROW-OF STRIDE @ * FB @ +  STRIDE @  R@ ROW-OF R@ 1- ROW-OF -  BURST THEN
-  NEXT DROP  CHANGED @ IF SEND THEN  TICKS SHOWN-AT ! ;
-: INKEY    ( -- c | 0 ) \ who draws for long shows it by asking for keys
-  PIXELS @ IF TICKS SHOWN-AT @ - HZ 1E / U< SENDING? OR 0= IF BLIT THEN THEN INKEY ;
+  NEXT DROP  CHANGED @ IF SEND THEN  TICKS DUP SHOWN-AT !  TOOK @ - TOOK ! ;
+: INKEY    ( -- c | 0 ) \ who draws for long shows it by asking for keys; a third of its time at most
+  PIXELS @ IF TICKS SHOWN-AT @ -  HZ 1E / TOOK @ 2* MAX U< SENDING? OR 0= IF BLIT THEN THEN INKEY ;
 
 \ --- fingers are keys. A key that stays down repeats, as a keyboard does it ---
 CREATE PADKEYS  48 C, 50 C, 4D C, 4B C, 5 ALLOT 0 C,  \ scancodes; a bit each in a mask
 CREATE PAD$ 10 ALLOT
+VARIABLE ANYWHERE                    \ 1: no stick and no keys, every finger is a Space; until SCREENED ends
+0 ANYWHERE !
 VARIABLE MOUSED                      \ 1: in the picture a finger is a mouse, which is bit 9
 CREATE ROLES 0 , 0 ,                 \ per finger: 0 up, -1 stick, or the mask of its key
 VARIABLE X1   VARIABLE Y1            \ where the stick's finger went down
@@ -87,6 +89,7 @@ VARIABLE LOOKED   VARIABLE AGAIN-AT   VARIABLE LAST-KEY
 : SIDE     ( d other mask -- mask | 0 ) \ far enough, and mainly or diagonally that way?
   >R ABS OVER ABS 2* <  OVER ABS 50 > AND IF 0< IF R> 2* ELSE R> THEN ELSE R> 2DROP 0 THEN ;
 : ROLE     ( finger -- role )
+  ANYWHERE @ IF DROP 10 EXIT THEN
   DUP FX 6A4 < MOUSED @ AND IF DROP 200 EXIT THEN
   DUP FX 3C0 < IF DUP FX X1 ! FY Y1 ! -1 EXIT THEN
   DUP FX 6A4 < IF DROP 10 EXIT THEN
@@ -159,7 +162,7 @@ VARIABLE LAST
     OVER TICKS LAST @ - U< UNTIL 2DROP  TICKS LAST ! ;
 VARIABLE TAPS0   VARIABLE OLDE
 : SCREENED ( xt -- )
-  TAPS @ TAPS0 !  KEEP-TEXT CATCH  TEXT-MODE  TAPS0 @ TAPS !
+  TAPS @ TAPS0 !  KEEP-TEXT CATCH  TEXT-MODE  TAPS0 @ TAPS !  0 ANYWHERE !
   PCM-LIVE @ IF SFX-OFF THEN  NATIVE-OFF THROW ;
 : SHOWING  ( xt -- )
   ECHO @ OLDE ! 0 ECHO !  ['] SCREENED CATCH

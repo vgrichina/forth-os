@@ -368,6 +368,20 @@ microphone. On the phone the first sound it hears is its own. What was run for t
 `eco.js` (recognizer), `orders.js` (lists), `say.js` (Chotu, then tiny-eco listens), `count.js` (work of the larger voices),
 `bench.js` (kernels in the emulator), `bench.fth` (on the phone). Nothing of Python; onnxruntime-node from npm, without its scripts.
 
+## On the phone, measured
+
+First run of voice and recognizer on the real Nexus 5X. Cores 0 to 3 at the bootloader's clock, 42 to 47 °C.
+
+| | 1 core | 4 cores |
+|---|---|---|
+| HEAR, 10 recordings of LibriSpeech, 48.8 s | 10.9 s, 22 % of the sound's length | 5.1 s, 10 % |
+| the shortest, 1.5 s | 0.32 s | 0.18 s |
+| the longest, 10.5 s | 2.65 s | 1.14 s |
+
+6 of 143 words wrong, ONNX Runtime 8, the two differ in 3; one core and four give the same text. SAY begins 0.09 s after the
+word, 0.5 s the first time (the sound chip starts), and computes 1.27 times as fast as it speaks (3.4 s of sound in 2.7 s): little to spare.
+HEAR gets 37 of 97 words of SAY's voice wrong, 36 in the emulator: it is a robot. `INCLUDE /listen.fth` is for trying both.
+
 ## Order
 
 | step | lines | what one has then |

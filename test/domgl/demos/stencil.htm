@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<title>stencil</title>
+<style>body { margin: 0; background: #222 } canvas { width: 200px; height: 200px; display: block }</style>
+<canvas></canvas>
+<script>
+// as stencil demos are written: a turning star cut into the stencil, a pattern only inside it, another only outside, a
+// transparent ring over both and back faces left out
+const c = document.querySelector("canvas"), gl = c.getContext("webgl", { stencil: true }); c.width = c.height = 200;
+const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.log("FAIL " + gl.getShaderInfoLog(x)); return x; };
+const prog = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); return p; };
+const plain = prog("attribute vec2 a; uniform float t; void main() { float c = cos(t), s = sin(t); gl_Position = vec4(c * a.x - s * a.y, s * a.x + c * a.y, 0.0, 1.0); }",
+  "precision mediump float; uniform vec4 k; void main() { gl_FragColor = k; }");
+const stripes = prog("attribute vec2 a; varying vec2 p; void main() { p = a; gl_Position = vec4(a, 0.0, 1.0); }",
+  "precision mediump float; varying vec2 p; uniform float w; void main() { gl_FragColor = vec4(0.5 + 0.5 * sin(p.x * w), 0.3, 0.5 + 0.5 * cos(p.y * w), 1.0); }");
+const star = [0, 0]; for (let i = 0; i <= 10; i++) { const r = i & 1 ? 0.35 : 0.85, a = i / 10 * 2 * Math.PI; star.push(r * Math.sin(a), r * Math.cos(a)); }
+const ring = []; for (let i = 0; i <= 32; i++) { const a = i / 32 * 2 * Math.PI; ring.push(0.95 * Math.cos(a), 0.95 * Math.sin(a), 0.6 * Math.cos(a), 0.6 * Math.sin(a)); }
+const buf = a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return b; };
+const sb = buf(star), qb = buf([-1, -1, 1, -1, -1, 1, 1, 1]), rb = buf(ring);
+const use = (p, b) => { gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, b); const at = gl.getAttribLocation(p, "a"); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0); };
+function frame(ms) {
+  gl.viewport(0, 0, 200, 200); gl.clearColor(0.1, 0.1, 0.1, 1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+  gl.enable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+  gl.stencilFunc(gl.ALWAYS, 1, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE); gl.colorMask(false, false, false, false);
+  use(plain, sb); gl.uniform1f(gl.getUniformLocation(plain, "t"), ms / 700); gl.drawArrays(gl.TRIANGLE_FAN, 0, 12);
+  gl.colorMask(true, true, true, true); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+  gl.stencilFunc(gl.EQUAL, 1, 0xff); use(stripes, qb); gl.uniform1f(gl.getUniformLocation(stripes, "w"), 20); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.stencilFunc(gl.NOTEQUAL, 1, 0xff); gl.uniform1f(gl.getUniformLocation(stripes, "w"), 6); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.disable(gl.STENCIL_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+  use(plain, rb); gl.uniform1f(gl.getUniformLocation(plain, "t"), 0); gl.uniform4fv(gl.getUniformLocation(plain, "k"), [1, 1, 1, 0.4]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 66);
+  requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script>

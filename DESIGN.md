@@ -164,6 +164,7 @@ CODE word built on this in boot.fth.
     108000   system variables, then those made before SEAL
     10A000   GDT, task states
     110000   FAT sector, input events, file name, user screen and Claude code buffers
+    120000   four places for tasks, 8000 each: two stacks, a missing page below each
     180000   tables of the native code compiler while it works
     1FE000   page tables
     200000   left panel, 300000 right panel
@@ -201,8 +202,35 @@ cache, which x86 does not need.
 The interrupt does not patch next, as it does on x86. Primitives jump to next
 through X25, and the handler points that at DETOUR.
 
-Missing: disk, files, screen, commander, SAVE, the read-only core, and the
-missing pages below the stacks, so a runaway stack overwrites other memory.
+Missing on this board: disk, files, screen, commander, SAVE. The phone has a read-only core and missing pages below
+the stacks, too (pages.fth); there only the VM, core.fth's words and the boot text are protected. Words that change the
+core on purpose write with CORE!. A fault says in which word it was and who called that.
+
+The phone's memory, where it differs from the PC's, as offsets from the base:
+
+    1FD000   page tables
+    200000   panels of the commander
+    400000   files being read, Doom, Quake, up to 29FFFFF; 297F000 says that the disk has moved
+    2A00000  Wi-Fi, 2B00000 Bluetooth, 2C00000 the hardware page, 1 MB each
+    2D00000  the dictionary once the disk part is loaded, 6.5 MB
+    337F000  the screen
+    4000000  the browser, 8 MB, up to 47FFFFF; the disk's 64 MB are at physical 30000000
+    4800000  scripts of a page, 39 MB, up to 6F7EFFF; from 4F7F000 on the memory behind it is physical 2E000000
+    21F7F000 physical 22000000 to 2A000000: programs with a wall around them, see ISOLATION.md and inside.fth
+             The stock kernel's device tree reserves nothing at a fixed place there: its last such place ends at 1FF40000
+
+If the dictionary is full, the word that does not fit is an error and gone again (room.fth, on all systems). A new place
+for a dictionary needs a line in ROOMS there.
+
+The browser is behind the screen because calls and addresses reach 128 MB, and because the stock kernel has ordinary
+memory there: physical 4000000 to 5000000, between what the secure firmware takes for the GPU and what modem, sound and
+the firmware itself have. ramdisk.fth maps 4000000 to 4A00000 of it. cores.fth, tasks.fth and
+trap.fth know the place, too.
+
+Behind the browser is the memory for JavaScript: machine code made from scripts, which calls our words, then their objects. The
+other 6 MB up to 5000000 are not enough, and what follows is the firmware's. But the MMU can show other memory at those addresses, which we
+never use: phone/web/scripts.fth puts the 32 MB from physical 2E000000 to 5000000. So PHYS is wrong there, and no device may be told such
+an address. Pages without scripts do not touch it.
 
 ## Native code
 
@@ -390,7 +418,9 @@ with smaller levels (IMAGE, LEVEL, PIXELS!, INKED), the shaders LIGHTMAPPED, SHA
 and DEPTH, HOLES, BLEND, BACKS, DEPTHS, WINDOW, PLACE and TINT; quake/PLAN.md lists them. The GPU
 draws straight to RAM, without tiles, the depth buffer too: 32000 triangles over the whole panel
 take 6.5 ms. Physical memory: pictures 10000000, depth 11000000 (neither mapped for the CPU),
-commands and things for one picture 11800000, images and meshes 12000000 to 14000000. Load it
+commands and things for one picture 11800000, images and meshes 12000000 to 14000000, textures and
+buffers of WebGL 2A000000 to 2E000000. The table of what the GPU may see lies in the last 20 KB of its
+megabyte at 3B00000, which the table itself leaves out: no command or shader can widen it. Load it
 after NATIVE-ON, which makes the CPU part 5 times as fast.
 
 **Wi-Fi.** A QCA6174 on PCIe. Load, in this order, native, then after NATIVE-ON rpm, emmc, ext4,
@@ -527,6 +557,9 @@ on the emulator, against fake registers made from reading the kernel's source. H
   At 838 Mbit/s a wire lines got lost, for seconds at a time, and red and blue changed places below them: it sends at 614.
   The CSID counts spoilt packets at 8898; such pictures are left out. The averages are at physical 14400000..14800000.
   Which way up it is and how the colours look is still to be judged in light.
+- `photo.fth`: makes many pictures of either camera one, see PHOTO.md: each new one is moved onto the average of the earlier ones and counts
+  only where they agree within noise. While a camera runs, physical 12800000 to 14000000 of the GPU's memory is cached for the CPU; afterwards
+  it is uncached again. Tested on QEMU with made pictures, not yet on the phone.
 - `new/rear.fth`: the rear camera answers and runs at 30 pictures a second without errors. In a dim room both are darker and paler than under Android.
   It uses physical 16000000..17000000, F00000 in it is a page table the VFE cannot reach. The lens motor stays off.
 
@@ -539,8 +572,41 @@ with a 64 KB ring indexed by sequence number and 4 ranges out of order; `web/htt
 TCP's or TLS's.
 
 A program's words are forgotten when it ends, but a radio chip goes on, and takes seconds to start. So `phone/sys/reside.fth`
-keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each. The camera writes to
+keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each, and the browser's at 4000000. The camera writes to
 physical 14000000..14400000.
+
+### Tasks
+
+Several programs on one core (`tasks.fth`, on all systems) take turns. Nobody is interrupted: the turn goes on only in PAUSE,
+so between two PAUSEs nobody needs a lock. KEY and all that waits for the network say PAUSE, and so do long
+computations, every few milliseconds.
+
+    ' JOB S" copy" RUN-TASK ( -- n | 0 )      .TASKS      n STOP-TASK
+
+A task has its own stacks with missing pages below, CATCH, BASE, STATE, HOLD, HASTE, input text and `'PAUSE`. Everything else is
+there once, above all HERE, LATEST, the screen and the keys: no compiling and no KEY in a task. A THROW or a fault ends only
+the task and says so. Ctrl-C is for the main program; a task that says no PAUSE for half a second after it ends, too. To stop
+one is to THROW `STOPPED` out of its PAUSE: its CATCHes clean up, and HASTE tells all that waits not to.
+
+What two could use at the same time has one owner:
+
+| what | whose |
+|---|---|
+| page, tree, LAYOUT and its lists, `WEB>`, history, screen, fingers, keys | main program |
+| network from GET to the end: links, HTTP, TLS, crypto, `gzip`'s window, `URL-BUF`, `U-..`, `HREF`; decoders and the pictures' pool | whoever is loading: main while it opens a page, else the one picture task |
+| Wi-Fi's driver and the TCP links between two packets | nobody for longer than TCP-DO runs, which has no PAUSE |
+
+The browser keeps to it with three words. GIVE-WAY stops the picture task; all that changes the page or uses the network says it
+first. While a page is being opened the viewer has its turns inside PAUSE of the main program itself; what a finger wants then is
+a WISH, which stops the loading (HASTE) and is done right after it. And what comes lies ASIDE, at the end of the browser's
+memory, until it is whole, so that the page we see stays usable.
+
+In JavaScript a word runs on the stack of JavaScript, which nobody can leave and take up again. So in web-os a task runs on top of
+the main program, to its end, and in each of its PAUSEs the main program has one turn, `'MEANWHILE`. For the browser that is the same;
+at the prompt the task is done before the next ok, and there is one at most.
+
+Later: the same words on every core, each core with its ring; a program with memory of its own; ports, that is small messages through
+CLAIM, between cores. PAUSE on another core does nothing today. Tests: `test/tasks.js`, `test/loading.js`.
 
 ### Forth while programs run
 

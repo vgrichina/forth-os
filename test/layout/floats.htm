@@ -1,0 +1,20 @@
+<!doctype html><title>Floats</title>
+<style>
+body { font-size: 20px; line-height: 24px; margin: 10px }
+.l { float: left; width: 80px; height: 60px; background: #cfc; margin: 0 10px 5px 0 }
+.r { float: right; width: 60px; height: 100px; background: #ccf }
+.clear { clear: both; background: #eee } .own { overflow: hidden; background: #fee }
+.fit { float: left; background: #ffc; padding: 3px }
+.fix::after { content: ""; display: table; clear: both }
+</style>
+<div class=l>left</div>
+<p>Text that flows around the box at the left, until it is past it and the lines get the whole width again, as here.</p>
+<div class=r>right</div><div class=l>left</div>
+<p>Between two of them there is not much room for words.</p>
+<div class=clear>below both</div>
+<div class=fit>as wide</div><div class=fit>as needed</div><div class=fit>each</div><div class=fit>next row</div>
+<div class=clear>clear</div>
+<div class=l>l</div><div class=own>a box of its own beside it, with some words that wrap</div>
+<div class=clear></div>
+<div class=own><div class=r>in</div>kept in</div>
+<p>A float <span class=r>in</span> the middle of a line of text that goes on</p>

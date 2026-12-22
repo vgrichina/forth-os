@@ -12,11 +12,11 @@
 // Mozilla's extra limits (no certificates of some roots made after a certain day) are not in Node.
 const fs = require('fs'), tls = require('tls'), { X509Certificate } = require('crypto');
 
-// Seen at api.anthropic.com, Google, Cloudflare, GitHub, Wikipedia, Amazon; and the largest others
+// Seen at api.anthropic.com, Google, Cloudflare, GitHub, Wikipedia, Amazon, example.com; and the largest others
 const SMALL = ['GTS Root R1', 'GTS Root R4', 'ISRG Root X1', 'ISRG Root X2', 'USERTrust ECC Certification Authority',
   'USERTrust RSA Certification Authority', 'Sectigo Public Server Authentication Root E46', 'Sectigo Public Server Authentication Root R46',
   'DigiCert Global Root G2', 'DigiCert Global Root G3', 'Amazon Root CA 1', 'Amazon Root CA 3',
-  'Starfield Services Root Certificate Authority - G2'];
+  'Starfield Services Root Certificate Authority - G2', 'SSL.com TLS ECC Root CA 2022', 'SSL.com TLS RSA Root CA 2022'];
 
 // DER: the pieces inside of one
 function items(b) {

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<title>Pairs</title>
+<meta name=viewport content="width=device-width">
+<style>
+body { font-family: sans-serif; margin: 0; background: #1d3b2a; color: #fff; text-align: center }
+h1 { font-size: 24px; margin: 12px }
+#table { display: grid; grid-template-columns: repeat(4, 76px); gap: 8px; justify-content: center }
+.card { height: 90px; line-height: 90px; font-size: 40px; border-radius: 8px; background: #2f6f4c; color: #2f6f4c }
+.up { background: #fff; color: #222 }
+.found { background: #cde8b0; color: #222 }
+button { font-size: 18px; padding: 8px 16px; margin: 14px; border: 0; border-radius: 6px; background: #f0c040 }
+a { color: #cde8b0 }
+</style>
+<h1>Pairs</h1>
+<p><span id=clock>0:00</span>, <span id=tries>0 tries</span>
+<div id=table></div>
+<p id=say>Find two alike.
+<p><button id=again>New game</button>
+<p><a href=start.htm>Start</a>
+<script>
+const $ = id => document.getElementById(id), table = $("table");
+let up, tries, found, began, clock;
+const time = () => { const s = began ? Math.floor((performance.now() - began) / 1000) : 0; $("clock").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+function deal() {
+  const faces = [..."ABCDEFGH", ..."ABCDEFGH"]; up = []; tries = found = began = 0; clearInterval(clock);
+  for (let i = faces.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [faces[i], faces[k]] = [faces[k], faces[i]]; }
+  table.innerHTML = ""; for (const f of faces) { const c = document.createElement("div"); c.className = "card"; c.dataset.face = f; table.append(c); }
+  $("tries").textContent = "0 tries"; $("say").textContent = "Find two alike."; time(); }
+table.addEventListener("click", ({ target: c }) => {
+  if (!c.classList.contains("card") || c.classList.contains("up") || up.length === 2) return;
+  if (!began) { began = performance.now(); clock = setInterval(time, 1000); }
+  c.textContent = c.dataset.face; c.classList.add("up"); up.push(c); if (up.length < 2) return;
+  $("tries").textContent = ++tries === 1 ? "1 try" : tries + " tries"; const [a, b] = up;
+  if (a.dataset.face === b.dataset.face) { for (const x of up) x.classList.add("found"); up = []; found++;
+    if (found === 8) { clearInterval(clock); time(); $("say").textContent = "All found!"; } }
+  else setTimeout(() => { for (const x of [a, b]) { x.classList.remove("up"); x.textContent = ""; } up = []; }, 800); });
+$("again").onclick = deal;
+deal();
+</script>

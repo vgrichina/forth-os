@@ -4,49 +4,58 @@ HEX
 CREATE INKS0                       \ the 16 colours of the text, as bytes r g b FF
 FF000000 , FFAA0000 , FF00AA00 , FFAAAA00 , FF0000AA , FFAA00AA , FF0055AA , FFAAAAAA ,
 FF555555 , FFFF5555 , FF55FF55 , FFFFFF55 , FF5555FF , FFFF55FF , FF55FFFF , FFFFFFFF ,
-: INKS     INKS0 PALETTE 40 MOVE ;  INKS
+: INKS!    INKS0 PALETTE 40 MOVE ;  INKS!
 
-\ A picture: 1 or 4 bytes a pixel; with COLOURS the first byte counts. Only what has changed is drawn
+\ A picture: 1, 3 or 4 bytes a pixel; with COLOURS the first byte counts. One that is higher than wide is
+\ the phone's panel, whose top is to the left, see sys/panel.fth. Only what has changed is drawn
 CODE DRAWING  font -- { if (typeof process !== 'object') tell(`
-  var canvas = document.querySelector('canvas'), brush = canvas.getContext('2d'), W = 0, H = 0, dots, dot, seen, frames = 0;
-  var I = new Int32Array(mem), U = new Uint8Array(mem);
+  var canvas = document.querySelector('canvas'), face = canvas, brush = canvas.getContext('2d'), W = 0, H = 0, dots, dot, seen, frames = 0;
+  var I = new Int32Array(mem), U = new Uint8Array(mem), turned = false, tall = 100;
   var fit = () => {
-    const s = Math.min(innerWidth / W, innerHeight / H) * devicePixelRatio;
-    canvas.style.width = W * (s > 2 ? Math.floor(s) : s) / devicePixelRatio + 'px';      /* whole pixels if they are large */
-    canvas.style.imageRendering = s > 2 ? 'pixelated' : 'auto'; };
+    const high = face.height * tall / 100, [w, h] = turned ? [high, face.width] : [face.width, high], s = Math.min(innerWidth / w, innerHeight / h) * devicePixelRatio;
+    face.style.width = face.width * (s > 2 ? Math.floor(s) : s) / devicePixelRatio + 'px';      /* whole pixels if they are large */
+    face.style.aspectRatio = face.width + '/' + high;
+    face.style.transform = 'translate(-50%, -50%)' + (turned ? 'rotate(-90deg)' : '');
+    face.style.imageRendering = s > 2 ? 'pixelated' : 'auto'; };
   var draw = () => {
     requestAnimationFrame(draw);
+    if (face !== canvas) return picture?.();
+    if (tall !== (I[0x10B0B4 >> 2] || 100)) { tall = I[0x10B0B4 >> 2] || 100; fit(); }
     const at = a => I[a >> 2], from = at(0x10B00C), w = from ? at(0x10B010) : 640, h = from ? at(0x10B014) : 400;
     const rows = at(0x10B018), bytes = at(0x10B01C), pal = at(0x10B034) >> 2;
     const cursor = performance.now() % 1000 < 500 ? at(0x10B008) : -1;
     let sum = cursor ^ from;
     const note = (a, n) => { for (a >>= 2, n += a; a < n; a++) sum = Math.imul(sum ^ I[a], 0x01000193) ^ sum >>> 15; };
-    if (from) { note(0x10B400, 256); for (let y = 0; y < h; y++) note(from + y * rows, w * bytes >> 2); }
+    if (bytes === 3 && from) sum ^= ~at(0x10B038);                    /* the panel: sent when it is ready */
+    else if (from) { note(0x10B400, 256); for (let y = 0; y < h; y++) note(from + y * rows, w * bytes >> 2); }
     else { note(0x118000, 1000); note(0x10B100, 16); }
     if (sum === seen && w === W && h === H) return;
     seen = sum; frames++;
+    const sends = at(0x10B038);
     if (w !== W || h !== H) {
-      canvas.width = W = w; canvas.height = H = h; fit();
+      canvas.width = W = w; canvas.height = H = h; turned = w < h; fit();
       dots = brush.createImageData(w, h); dot = new Int32Array(dots.data.buffer); }
     if (from) for (let y = 0, o = 0; y < h; y++)
       for (let x = 0, a = from + y * rows; x < w; x++, a += bytes) if (pal) dot[o++] = I[pal + U[a]];
+        else if (bytes === 3) dot[o++] = 255 << 24 | U[a] << 16 | U[a + 1] << 8 | U[a + 2];
         else { const c = I[a >> 2]; dot[o++] = 255 << 24 | (c & 255) << 16 | c & 0xFF00 | c >> 16 & 255; }
     else for (let i = 0; i < 2000; i++) {
       const c = U[0x118000 + i * 2], a = U[0x118001 + i * 2], ink = I[0x42C40 + (a & 15)], paper = I[0x42C40 + (a >> 4)];
       for (let y = 0, o = (i / 80 | 0) * 10240 + i % 80 * 8; y < 16; y++, o += 640) {
         const row = i === cursor && y > 13 ? 255 : U[${font} + c * 16 + y];
         for (let x = 0; x < 8; x++) dot[o + x] = row << x & 128 ? ink : paper; } }
-    brush.putImageData(dots, 0, 0); };
+    brush.putImageData(dots, 0, 0);
+    I[0x10B03C >> 2] = sends; };
   onresize = fit;
   document.querySelector('pre').remove();
   draw();
 
   var pointer = e => {
-    const r = canvas.getBoundingClientRect(), set = (i, n) => I[0x10B020 + i * 4 >> 2] = n;
+    const r = face.getBoundingClientRect(), set = (i, n) => I[0x10B020 + i * 4 >> 2] = n;
     const inside = (n, max) => Math.max(0, Math.min(max - 1, Math.floor(n * max)));
     const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-    set(0, inside(x, W)); set(1, inside(y, H)); set(2, e.buttons);
-    if (e.type === 'pointerdown' && !I[0x10B00C >> 2]) { set(3, inside(y, 25) * 80 + inside(x, 80)); more([0x3B, 0xBB]); } };
+    set(0, inside(x, I[0x10B010 >> 2])); set(1, inside(y, I[0x10B014 >> 2])); set(2, e.buttons);
+    if (e.type === 'pointerdown' && (!I[0x10B00C >> 2] || I[0x10B01C >> 2] === 3)) { set(3, inside(y, 25) * 80 + inside(x, 80)); more([0x3B, 0xBB]); } };
   onpointerdown = onpointermove = onpointerup = pointer;
   oncontextmenu = e => e.preventDefault(); `) } ;
 FONT DRAWING
@@ -54,7 +63,8 @@ FONT DRAWING
 \ --- the console. In Node it is one serial line: output goes out by lines, or when somebody waits ---
 : CRTC     ( n register -- ) \ the cursor, as programs for the PC move it
   DUP F = IF DROP CURSOR-AT C! ELSE DUP E = IF DROP CURSOR-AT 1+ C! ELSE A = IF DROP 7FFF CURSOR-AT ! ELSE DROP THEN THEN THEN ;
-: CURSOR   ?SCROLL POS @ CURSOR-AT ! ;
+VARIABLE ENDING  0 ENDING !        \ a word that KEY runs once: a program that did not end well has left something on
+: CURSOR   ENDING @ ?DUP IF 0 ENDING ! EXECUTE THEN  ?SCROLL POS @ CURSOR-AT ! ;
 CODE SERIAL  c -- { if (typeof process === 'object') {
   J.out = (J.out || '') + String.fromCharCode(c); if (c === 10) J.flush(); } } ;
 CODE FLUSH  J.flush = () => { if (J.out) tell(`process.stdout.write(${JSON.stringify(J.out)})`); J.out = ''; } ;  FLUSH

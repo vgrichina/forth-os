@@ -1,6 +1,13 @@
 \ host.fth: drivers for Node and for a web page. The VM's Worker cannot reach screen and
 \ keys; the main thread can, and runs what TELL sends it. Loaded after lang.fth, before text.fth.
 HEX
+\ The search for a word, where most of the time goes when sources load. FIND is a name of core.fth
+CODE NAMED  a u entry -- entry { const up = c => c > 96 && c < 123 ? c - 32 : c, first = up(B[a]);
+  for (; entry; entry = at(entry)) if ((B[entry + 8] & 127) === u && up(B[entry + 9]) === first) {
+    let i = 1; while (i < u && up(B[entry + 9 + i]) === up(B[a + i])) i++;
+    if (i >= u) break; } } ;
+: QUICK-FIND ( a u -- entry | 0 ) LATEST @ NAMED ;
+' QUICK-FIND ' FIND REPLACE
 : PLATFORM S" forth-os js" ;
 CODE TELL  a u -- { tell(String.fromCharCode(...B.slice(a,a+u))) } ;
 118000 CONSTANT VGA                \ the text screen, for text.fth
@@ -15,18 +22,20 @@ CODE TELL  a u -- { tell(String.fromCharCode(...B.slice(a,a+u))) } ;
 10B02C CONSTANT TAP-CELL           \ of the text screen: the last click
 10B030 CONSTANT DISK-STATE         \ 0 loading, 1 it is there, 2 there is none, 3 changes will be lost
 10B034 CONSTANT COLOURS            \ 256 of r g b FF for the picture, or 0: it has cells of 00rrggbb
+10B0B4 CONSTANT TALL               \ pixels are this many percent as high as wide, or 0: square. 320 x 200 does
+                                   \ not tell: the PC's window has them square too, and our programs count on it
 10B100 CONSTANT PALETTE            \ the same for the 16 of the text
 10B400 CONSTANT PAL                \ and for pictures
 
 CODE HOST  tell(`
-  var node = typeof process === 'object', M = new DataView(mem), queue = [];
+  var node = typeof process === 'object', M = new DataView(mem), I = new Int32Array(mem), queue = [];
   var more = events => {
     queue.push(...events);
     let n = M.getInt32(0x10B000, true);
     while (queue.length && n - M.getInt32(0x10B004, true) < 1024)
       M.setUint16(0x10B800 + (n++ & 1023) * 2, queue.shift(), true);
-    M.setInt32(0x10B000, n, true);
-    Atomics.notify(new Int32Array(mem), 0x10B000 / 4); };
+    I[0x10B000 >> 2] = n;
+    Atomics.notify(I, 0x10B000 >> 2); };
   var chars = text => [...text].map(c => 256 + (c.charCodeAt() & 255));
   if (node) {
     if (process.stdin.isTTY) process.stdin.setRawMode(true);

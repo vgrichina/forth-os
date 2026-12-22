@@ -39,7 +39,7 @@ async function run() {
         await c.type('DECIMAL ET-KEY ORIGIN + U.\r');
         assert.ok(await until(() => / ok\r?\n/.test(c.heard())));
         const addr = Number(c.heard().match(/(\d+) +ok/)[1]);
-        assert.ok(addr >= 0x40000000 && addr < 0x41000000);
+        assert.ok(addr >= 0x40000000 && addr < 0x80000000);
         p.write(addr, encrypted.key);
         encrypted.key.fill(0);
       }

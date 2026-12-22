@@ -3,7 +3,7 @@
 \ loaded, also when there is a new disk.img. FRESH-DISK gives up the changes. In Node the disk is
 \ the second argument, and changes are lost. Loaded after source.fth.
 HEX
-4000000 CONSTANT DISK              \ the upper half of memory
+4000000 CONSTANT DISK              \ above it: pictures, sound
 \ Blocks of 4 KB. They are saved when nothing was written for 0.2 s: all in one transaction, so
 \ what is kept is never half a change. Only one page at a time may do that
 CODE DISK-HOST  tell(`
@@ -46,8 +46,12 @@ DISK-HOST
 CODE DISK?     -- f { Atomics.wait(new Int32Array(mem), 0x10B030 / 4, 0, 30000); const f = -(at(0x10B030) % 2) } ;
 CODE WRITTEN   lba -- { tell(`written(${lba})`) } ;
 : FRESH-DISK   S" fresh()" TELL ;
-: SECTOR   ( lba a -- ) SWAP 9 LSHIFT DISK + SWAP 200 MOVE ;
-: SECTOR!  ( lba a -- ) OVER WRITTEN  SWAP 9 LSHIFT DISK + 200 MOVE ;
+CODE CARRY     from to u -- { B.copyWithin(to,from,from+u) } ;
+: SECTOR   ( lba a -- ) SWAP 9 LSHIFT DISK + SWAP 200 CARRY ;
+: SECTOR!  ( lba a -- ) OVER WRITTEN  SWAP 9 LSHIFT DISK + 200 CARRY ;
+\ DOWNLOAD notes/note01.wav: a file of this disk goes to the computer's own, as a download
+CODE GIVE  a u name n -- { const text = String.fromCharCode(...B.slice(name, name + n));
+  tell(`{ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([U.slice(${a}, ${a + u})])); a.download = ${JSON.stringify(text)}; a.click(); }`) } ;
 
 \ --- what programs expect of a PC: the clock, at ports 70 and 71 ---
 VARIABLE CLOCK-REG

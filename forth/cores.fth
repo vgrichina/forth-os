@@ -97,8 +97,8 @@ VARIABLE HEAT-SEEN
   BUSY? PAUSED @ OR IF HOT? DUP PAUSED @ = IF DROP ELSE
     PAUSED JOB!  5 FOR R@ RUNS? IF R@ TELL-CORE THEN NEXT THEN THEN ;
 \ The words of a program go when it ends, and its jobs with them, before others take the
-\ room. The 2 MB at 2A00000 are where drivers stay although HERE goes back, see reside.fth
-: GONE?    ( xt -- f ) DUP HERE U< 0=  SWAP 2A00000 2C00000 WITHIN 0= AND ;
+\ room. The 2 MB at 2A00000 are where drivers stay although HERE goes back, and the browser from 4000000, see reside.fth
+: GONE?    ( xt -- f ) DUP HERE U< 0=  SWAP DUP 2A00000 2C00000 WITHIN  SWAP 4000000 4800000 WITHIN OR 0= AND ;
 : CORE-TICK ( -- )
   TICK MIND-HEAT  5 FOR R@ DONE? 0= IF R@ CORE# JOB@ GONE? IF R@ STOP-CORE THEN THEN NEXT ;
 : WAIT-CORE ( core -- ) BEGIN DUP DONE? 0= WHILE MIND-HEAT REPEAT DROP ;
@@ -110,7 +110,7 @@ VARIABLE HEAT-SEEN
 : EVERYWHERE ( xt -- ) ['] ALL-RUN CATCH ?DUP IF STOP-CORES THROW THEN ;  \ an error here or Ctrl-C ends all
 : CORE-ON  ( core -- ok? )
   DUP RUNS? IF DROP -1 EXIT THEN  DUP 1 6 WITHIN 0= STARTER @ 0= OR IF DROP 0 EXIT THEN
-  ['] CORE-TICK ['] DETOUR 14 + !  CORES 440 CLEAN-OUT  1FE000 2000 CLEAN-OUT
+  ['] CORE-TICK ['] DETOUR 14 + !  CORES 440 CLEAN-OUT  1FD000 3000 CLEAN-OUT
   DUP CORES ENTRY-AT + ORIGIN + STARTER @ SAFELY 0= IF DROP 0 EXIT THEN    \ no Ctrl-C half way
   64 FOR DUP RUNS? 0= IF 1 MS THEN NEXT RUNS? ;
 : .CORES   ( -- )

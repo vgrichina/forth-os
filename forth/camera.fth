@@ -1,5 +1,5 @@
 \ camera.fth: the front camera of a Nexus 5X, an OV5693, here with 1280 x 960 pixels 29 times
-\ a second. Needs rpm.fth and gpu.fth; load it after NATIVE-ON. What to type:
+\ a second. Needs rpm.fth, gpu.fth, cores.fth and /sys/photo.fth; load it after NATIVE-ON. What to type:
 \     CAMERA      live on the screen. A tap on the left or the right half, or - and +: darker, brighter; volume,
 \                 or < and >: less, more color; a tap below, or any other key: the end. It says both in percent:
 \                 EYE-BRIGHT and EYE-COLOR, which can be set before, too
@@ -7,12 +7,14 @@
 \     RAMP?       a pattern made inside the phone's processor: does the way to memory work?
 \     BARS?       color bars made by the sensor: does its cable work?
 \     GLANCE      how bright it is, as numbers
+\     PHOTO?      while it is live, over USB: how the pictures are put together, as numbers, see photo.fth
 \ Each switches all off again, also after an error. Nothing is ever stored or sent.
 \ The way: sensor, two pairs of wires, CSIPHY 2, CSID 2, ISPIF, VFE 0, memory. The VFE could
 \ make the picture, too, but here it only writes the bytes as they come. The CPU makes colors
-\ of them and the GPU enlarges them. Facts from the stock kernel (camera_v2, clock-mmss-8992.c,
+\ of them, many pictures averaged, and the GPU enlarges them. Facts from the stock kernel (camera_v2, clock-mmss-8992.c,
 \ the device tree) and from Linux's ov5693.c and camss.
 HEX
+INCLUDE /sys/photo.fth
 
 FDA00000 PHYS CONSTANT CAM         \ offsets: 8800 CSID, A000 ISPIF, B400 PHY, C000 CCI, 10000 VFE, 44000 SMMU
 : CAM@      ( offset -- n ) CAM + @ ;
@@ -137,18 +139,22 @@ CREATE EYE-SETUP
   380900 , 380A03 , 380BC0 , 380C0A , 380D80 , 380E08 , 380F1E , 381000 , 381100 ,
   381200 , 381300 , 381431 , 381531 , 382001 , 382101 , 0 ,
 \ Light, for both cameras: lines that a pixel collects it, times the sensor's gain, times ours. First longer, up
-\ to a whole picture; then louder, 4 times; then longer pictures, up to three; then as loud as it goes
+\ to a whole picture; then louder, 4 times; then longer pictures, up to LONGEST, or up to three if it is too dark
+\ for that; then as loud as it goes
+VARIABLE LONGEST   3 LONGEST !
 VARIABLE LASTING   VARIABLE EYE-LOUD   VARIABLE DIGITAL    \ 1, 10 and 100 is 1
 : MOST      ( lines loudest -- light ) * C * ;
 : SHARE     ( light lines loudest -- )
-  >R  OVER 40 / OVER MAX  SWAP 3 * MIN  OVER 4 RSHIFT MIN LASTING !
+  >R  2DUP LONGEST @ *  SWAP R@ 4 * / MAX  OVER 3 * MIN                        ( light lines most )
+  >R  OVER 40 / MAX  R> MIN  OVER 4 RSHIFT MIN LASTING !
   DUP LASTING @ / 10 MAX R> MIN EYE-LOUD !
   10 *  LASTING @ EYE-LOUD @ * 4 RSHIFT /  100 MAX 400 MIN DIGITAL ! ;
 VARIABLE EYE-LIGHT   4000 EYE-LIGHT !  \ 10 is one line
 VARIABLE EYE-LONG                  \ lines of a picture now
 : EYE-LONG! ( n -- ) DUP EYE-LONG !  DUP FF AND 380F EYE!  8 RSHIFT 380E EYE! ;
 : EXPOSE    ( -- )                 \ a picture is always longer than its light
-  EYE-LIGHT @ 816 F8 SHARE  LASTING @ DUP 816 > IF 8 + FF OR ELSE DROP 81E THEN
+  EYE-LIGHT @ 816 F8 SHARE  LASTING @ EYE-LOUD @ DUP >R * R> TELL-LEVEL
+  LASTING @ DUP 816 > IF 8 + FF OR ELSE DROP 81E THEN
   DUP EYE-LONG @ > IF DUP EYE-LONG! THEN  EYE-LOUD @ 350B EYE!  0 350A EYE!
   LASTING @ DUP 4 LSHIFT FF AND 3502 EYE!  DUP 4 RSHIFT FF AND 3501 EYE!  C RSHIFT 3500 EYE!
   DUP EYE-LONG @ < IF DUP EYE-LONG! THEN DROP ;
@@ -170,9 +176,6 @@ CREATE EYE-SMMU LIST[
   0 46008 , ,  0 4600C , ,  0 46010 , ,  0 46014 , ,
   0 4C000 , ,  0 4C004 , ,  0 4C060 , ,  0 4C05C , ,  0 4C03C , ,  2 4C038 , ,  0 4C030 , ,
   0 4C028 , ,  0 4C034 , ,  70000000 4C004 , ,  EYE-RAM 3FC000 + 4C020 , ,  0 4C610 , ,  0 4C7F0 , ,  ]LIST
-\ ldr w1,[x23],#4; add x1,x20,x1; 1: dc civac,x1; add x1,x1,#64; subs w22,w22,#64; b.hi 1b;
-\ dsb sy; ldr w22,[x23],#4   ( a u -- ) the CPU forgets what it knows of it
-CODE FORGET-ALL B84046E1 8B010281 D50B7E21 91010021 710102D6 54FFFFA8 D5033F9F B84046F6 ;
 : EYE-VIEW  ( -- )
   705 EYE-RAM 2 BLOCKS DSB 1 MS    \ cached, or the CPU would read too slowly
   EYE-RAM 3FC000 + PHYS  DUP 4000 ERASE
@@ -295,7 +298,6 @@ VARIABLE EYE-COLOR    6E EYE-COLOR !
 : GREY-OF   ( a -- n ) DUP @ 2*  OVER 8 + @ 5 * +  SWAP 10 + @ + 8 / ;
 : COLORED-BY ( table i -- n )
   2DUP 4 * + @ >R  1 AND 4 * + GREY-OF  R> OVER - EYE-COLOR @ * 64 / + ;
-: HALF!     ( n a -- ) 2DUP C! 1+ SWAP 8 RSHIFT SWAP C! ;
 : COLORS!   ( table to -- ) 6 FOR  OVER R@ 1- COLORED-BY  OVER R@ 1- 2* + HALF!  NEXT 2DROP ;
 \ Where it is so dark that color is mostly noise there is less of it: full at 2^-n of the light. Only as much as
 \ the gain asks for
@@ -308,74 +310,61 @@ VARIABLE EYE-COLOR    6E EYE-COLOR !
   3C FOR 40 FOR  DUP 0 TEN  OVER 1 TEN  ROT DUP >R EYE-LINE + 1 TEN  LOOK-AT  R> 19 + NEXT
   EYE-LINE F * + NEXT DROP  LOOKED-AT ;
 
-\ A pixel alone is noisy, in the dark most of all. So each has an average over time, KNOWN, 16 bits, as it
-\ is to look: 7FFF is full. A new picture adds an eighth of the difference, but all of it where something
-\ moved: where four neighbors together differ by more than noise does.
-EYE-RAM 400000 + CONSTANT KNOWN-AT \ physical; only the CPU uses it
-KNOWN-AT PHYS CONSTANT KNOWN
-A00 CONSTANT KNOWN-LINE
-CREATE FILM                        \ for LEARN-LINE: which bytes a pixel is made of, and at 40 the curve
-  1FF00FF , 3FF02FF , 6FF05FF , 8FF07FF ,  FF04FF04 , FF04FF04 , FF09FF09 , FF09FF09 ,
-  40006 , 2 , 40006 , 2 ,  C000C0 , C000C0 , C000C0 , C000C0 ,  227A35E1 , 2AEE11B7 ,
-\ For lines with blue, then for those with red: 0 gains of even and odd pixels, 1000 is 1; 8 what the gains make
-\ of black, away from 7DFF; 10 noise of four, dark; how much less in full light; least part of the difference
-40 BUFFER KINDS
-VARIABLE EYE-FRESH                 \ the averages are still to begin
+\ --- many pictures made one, and colors ---
+ARENA CONSTANT EYE-SHOWN
+EYE-RAM 400000 + CONSTANT MOSAIC-AT \ physical; only the CPU uses it: the average as the sensor would send it,
+MOSAIC-AT PHYS CONSTANT MOSAIC     \ after gains and the curve, 16 bits, 7FFF is full
+A00 CONSTANT MOSAIC-LINE
+CREATE CURVE  227A35E1 , 2AEE11B7 , \ the first one of LOOKS
+\ For CURVE-ROW, lines with blue, then those with red: 0 gains of even and odd pixels, 1000 is 1; 8 the curve
+20 BUFFER KINDS
+\ Planes of even and odd pixels to a line of the mosaic, 16 cells at a time. tools/photo.js has the source
+\ ( even odd to film times -- )
+CODE CURVE-ROW
+  28C10AE4 28C102E1 8B000280 8B010281 8B020282 8B040284 FD40008E FD40048F 4F00841F 6F04A41A 4F03A7BB 4F07E7FC
+  6F18079C 4E7C877B ACC10800 ACC10C21 4F4ED000 4F137400 4E602F60 4E7F6400 4F4FD014 6E748750 6E60B400 4F5FD014
+  6E748610 6E60B400 6E60B400 4F6FD014 6E748610 6E60B400 6E60B400 4F7FD014 4E742E10 4F5ED021 4F137421 4E612F61
+  4E7F6421 4F4FD034 6E748751 6E61B421 4F5FD034 6E748631 6E61B421 6E61B421 4F6FD034 6E748631 6E61B421 6E61B421
+  4F7FD034 4E742E31 4F4ED042 4F137442 4E622F62 4E7F6442 4F4FD054 6E748752 6E62B442 4F5FD054 6E748652 6E62B442
+  6E62B442 4F6FD054 6E748652 6E62B442 6E62B442 4F7FD054 4E742E52 4F5ED063 4F137463 4E632F63 4E7F6463 4F4FD074
+  6E748753 6E63B463 4F5FD074 6E748673 6E63B463 6E63B463 4F6FD074 6E748673 6E63B463 6E63B463 4F7FD074 4E742E73
+  4C9F8450 4C9F8452 710006D6 54FFF6E1 B84046F6 ;
 \ For PAINT-LINE: 0 how soon colors are full; 10 how much color. An OV5647's, the sensor next to ours with a published
 \ tuning (libcamera, BSD), at 4700 K, fitted for use after the curve
 20 BUFFER PAINTS
 CREATE EYE-COLORS  1ED1 , -733 ,  -A7B , -750 ,  -370 , 22C8 ,
 : PAIR      ( low high -- n ) 10 LSHIFT OR ;
 : TWICE     ( low high a -- ) >R PAIR DUP R@ ! R> 4 + ! ;
-: KIND!     ( noise even odd a -- )
-  >R  2DUP 4 LSHIFT SWAP 4 LSHIFT SWAP R@ TWICE  2DUP 2* 7DFF + SWAP 2* 7DFF + SWAP R@ 8 + TWICE
-  + * 9 RSHIFT  DUP 3 * 2 RSHIFT PAIR R@ 10 + !  EYE-FRESH @ IF 7FFF ELSE 1000 THEN R> 14 + ! ;
-VARIABLE OURS                      \ DIGITAL, but no gain may be 8
+: KIND!     ( even odd a -- ) >R 4 LSHIFT SWAP 4 LSHIFT SWAP PAIR R@ !  CURVE R> 8 + 8 MOVE ;
+\ DIGITAL belongs to pictures with the latest light; what is known may still be of another level. No gain may be 8
+VARIABLE OURS
 : OURS*     ( gain -- gain' ) OURS @ * 8 RSHIFT ;
-: OURS!     ( -- noise ) 7FF00 BLUE-GAIN @ RED-GAIN @ MAX 100 MAX /  DIGITAL @ MIN OURS !  EYE-LOUD @ 11 * 458 + ;
+: OURS!     ( -- )
+  LEVEL-TOLD @ DIGITAL @ UM*  LEVEL @ 1 MAX  2DUP U< IF UM/MOD NIP ELSE 2DROP DROP -1 THEN
+  7FF00 BLUE-GAIN @ RED-GAIN @ MAX 100 MAX /  2DUP U< IF DROP ELSE NIP THEN OURS ! ;
 : FILM!     ( -- )
-  OURS!  DUP BLUE-GAIN @ OURS* OURS @ KINDS KIND!  OURS @ RED-GAIN @ OURS* KINDS 20 + KIND!
+  OURS!  BLUE-GAIN @ OURS* OURS @ KINDS KIND!  OURS @ RED-GAIN @ OURS* KINDS 10 + KIND!
   5 FULL-AT PAINTS !  EYE-COLORS PAINTS 10 + COLORS! ;
-: EYE-AFRESH ( -- ) 160 BLUE-GAIN !  160 RED-GAIN !  -1 EYE-FRESH !
-  705 KNOWN-AT 2 BLOCKS DSB 1 MS ;
+: EYE-ROW   ( to n -- )             \ and the last cell once more, for what is between it and the next
+  OVER >R  EYE-LINE 2* * PICTURE @ +  SWAP >R FILM SWAP EYE-LINE R> 28 UNPACK10
+  R> 4 FOR DUP 4FE + W@ OVER 500 + HALF! PLANE# + NEXT DROP ;
+: EYE-SEEN  ( n a -- )             \ a line of cells: a line blue green .., a line green red ..
+  SWAP 2* MOSAIC-LINE * MOSAIC + >R
+  DUP DUP PLANE# + R@ KINDS 28 CURVE-ROW  PLANE# 2* + DUP PLANE# + R> MOSAIC-LINE + KINDS 10 + 28 CURVE-ROW ;
+: EYE-AFRESH ( -- )
+  160 BLUE-GAIN !  160 RED-GAIN !  3 LONGEST !  705 MOSAIC-AT 2 BLOCKS DSB 1 MS
+  28 WIDE !  1E0 HIGH !  0 LEFT !  0 ABOVE !  270 LEFT-MOST !  1DE LOWEST !
+  ['] EYE-ROW RAW-ROW !  ['] FILM! BEFORE-ROWS !  ['] EYE-SEEN SEEN-ROW ! ;
+\ A hand that moves blurs long light: the faster, the shorter, 3 pictures at most below half a cell in 1/30 second, 1 above
+\ one and a half. SPEED is 10000 a cell
+: LONGEST!  ( -- )
+  SPEED @  LONGEST @ 1 = IF 10000 < IF 2 LONGEST ! THEN EXIT THEN
+  DUP 18000 > IF DROP 1 LONGEST ! EXIT THEN
+  LONGEST @ 2 = IF 6000 < IF 3 LONGEST ! THEN ELSE A000 > IF 2 LONGEST ! THEN THEN ;
 : ADJUST    ( picture -- )         \ the color of the light, between a lamp's and the sky's, and how much of it
   MEANS  E0 320 GREY BLUE-GAIN BALANCE  C8 200 GREY 8 + RED-GAIN BALANCE
-  EYE-LIGHT @ 816 F8 MOST RELIGHT  DUP EYE-LIGHT @ = IF DROP ELSE EYE-LIGHT ! EXPOSE THEN ;
-
-\ 16 pixels at a time; the curve is the first of LOOKS, 1/64 as noise goes below black. At black it is 8 times as steep as a
-\ line; the root is without limit and shows each step of the dark. Vectors are 8h if nothing else is said:
-\ ldp w2,w1,[x23],#8; ldr w0,[x23],#4; add x0,x20,x0; add x1,x20,x1; add x2,x20,x2; add x4,x20,x22;
-\ ldp q8,q9,[x4]; ldp q10,q11,[x4,#32]; ldr d15,[x4,#64]; ldp d12,d13,[x2]; ldr d3,[x2,#16];
-\ dup v12.2d,v12.d[0]; dup v13.2d,v13.d[0]; mvni v14,#128,lsl #8; dup v31,v3.h[0]; dup v30,v3.h[1];
-\ dup v29,v3.h[2]; mov x3,x1; mov x5,#10; mov w7,#80; movi v26,#0; GET; GO-ON;
-\ GET: the next 16 and how they differ from what is known, in v23 and v22; what is written for v0 and
-\   v2 v4 v23 goes for v1 and v3 v5 v22, too: ld1 {v0.16b},[x0],x5; ldp q21,q20,[x3],#32;
-\   tbl v2.16b,{v0.16b},v8.16b; tbl v4.16b,{v0.16b},v9.16b; ushl v4,v4,v10; bit v2.16b,v4.16b,v11.16b;
-\   ushr v2,v2,#1; sqrdmulh v2,v2,v12; sqshl v2,v2,#3; uqsub v0,v13,v2; umin v0,v0,v14;
-\   sqrdmulh v4,v0,v15.h[0]; sqrdmulh v0,v0,v0; sub v23,v14,v4; sqrdmulh v4,v0,v15.h[1]; sqrdmulh v0,v0,v0;
-\   sub v23,v23,v4; sqrdmulh v0,v0,v0; sqsub v23,v23,v21; sqrdmulh v4,v0,v15.h[2]; sqrdmulh v0,v0,v0;
-\   sqsub v23,v23,v4; sqrdmulh v0,v0,v0; sqrdmulh v0,v0,v15.h[3]; sqsub v23,v23,v0
-\ GO-ON: mov v28,v26; mov v27,v23; mov v26,v22; mov v25,v21; mov v24,v20
-\ 1: GET; ext v0,v28,v27,#14; ext v1,v27,v26,#14; ext v2,v27,v26,#2; ext v3,v26,v23,#2; ext v4,v27,v26,#4;
-\ ext v5,v26,v23,#4; sqrdmulh v6,v25,v30; sqrdmulh v7,v24,v30; then again each for two: sqadd v0,v0,v27;
-\ sqadd v2,v2,v4; sub v6,v31,v6; sqadd v0,v0,v2; sqabs v0,v0; uqsub v0,v0,v6; sqshl v0,v0,#4; smax v0,v0,v29;
-\ sqrdmulh v0,v0,v27; add v25,v25,v0; stp q25,q24,[x1],#32 amid GO-ON; subs w7,w7,#1; b.ne 1b;
-\ ldr w22,[x23],#4   ( line known kind film -- )
-CODE LEARN-LINE
-  28C106E2 B84046E0 8B000280 8B010281 8B020282 8B160284 AD402488 AD412C8A FD40208F 6D40344C FD400843 4E08058C
-  4E0805AD 6F04A40E 4E02047F 4E06047E 4E0A047D AA0103E3 D2800145 52800A07 4F00E41A 4CC57000 4CC57001 ACC15075
-  4E080002 4E080023 4E090004 4E090025 6E6A4484 6E6A44A5 6EAB1C82 6EAB1CA3 6F1F0442 6F1F0463 6E6CB442 6E6CB463
-  4F137442 4F137463 6E622DA0 6E632DA1 6E6E6C00 6E6E6C21 4F4FD004 4F4FD025 6E60B400 6E61B421 6E6485D7 6E6585D6
-  4F5FD004 4F5FD025 6E60B400 6E61B421 6E6486F7 6E6586D6 6E60B400 6E61B421 4E752EF7 4E742ED6 4F6FD004 4F6FD025
-  6E60B400 6E61B421 4E642EF7 4E652ED6 6E60B400 6E61B421 4F7FD000 4F7FD021 4E602EF7 4E612ED6 4EBA1F5C 4EB71EFB
-  4EB61EDA 4EB51EB9 4EB41E98 4CC57000 4CC57001 ACC15075 4E080002 4E080023 4E090004 4E090025 6E6A4484 6E6A44A5
-  6EAB1C82 6EAB1CA3 6F1F0442 6F1F0463 6E6CB442 6E6CB463 4F137442 4F137463 6E622DA0 6E632DA1 6E6E6C00 6E6E6C21
-  4F4FD004 4F4FD025 6E60B400 6E61B421 6E6485D7 6E6585D6 4F5FD004 4F5FD025 6E60B400 6E61B421 6E6486F7 6E6586D6
-  6E60B400 6E61B421 4E752EF7 4E742ED6 4F6FD004 4F6FD025 6E60B400 6E61B421 4E642EF7 4E652ED6 6E60B400 6E61B421
-  4F7FD000 4F7FD021 4E602EF7 4E612ED6 6E1B7380 6E1A7361 6E1A1362 6E171343 6E1A2364 6E172345 6E7EB726 6E7EB707
-  4E7B0C00 4E7A0C21 4E640C42 4E650C63 6E6687E6 6E6787E7 4E620C00 4E630C21 4E607800 4E607821 6E662C00 6E672C21
-  4F147400 4F147421 4E7D6400 4E7D6421 6E7BB400 6E7AB421 4EBA1F5C 4EB71EFB 4E608739 4E618718 4EB61EDA AC816039
-  4EB51EB9 4EB41E98 710004E7 54FFF581 B84046F6 ;
+  EYE-LIGHT @ 816 F8 MOST RELIGHT  LONGEST @ LONGEST!
+  LONGEST @ = OVER EYE-LIGHT @ = AND IF DROP ELSE EYE-LIGHT ! EXPOSE THEN ;
 
 \ Every pixel of the result lies where four of the sensor's meet. Its red and its blue are the averages of
 \ the four nearest, its green of the two nearest. Of color it gets how much red and blue are above
@@ -415,22 +404,16 @@ CODE PAINT-LINE
   6E78B719 6E78B73A 6E7A8739 4F1F1738 6E7BB779 6E7BB73A 6E7A8739 4F1F173B 2F098E10 2F098E31 2F098E52 2F098ED6
   2F098F18 2F098F7B 4E163A14 4E183A35 4E1B3A56 4F07E7F7 4C9F00B4 710004E7 54FFF1A1 B84046F6 ;
 4F0 CONSTANT EYE-W   3B4 CONSTANT EYE-H  \ not the borders; and the sensor's last line differs from the others
-: KNOWN+    ( n -- a ) KNOWN-LINE * KNOWN + ;
-VARIABLE ODD   VARIABLE PAINT>     \ where the result goes on
-: ROW       ( line n -- line a ) ODD @ XOR OVER + KNOWN+ ;
-: PAINT     ( line -- )            \ from it and the three after it
-  DUP 1 AND 3 * ODD !  0 ROW SWAP 2 ROW SWAP 3 ROW SWAP 1 ROW NIP  PAINT> @ PAINTS PAINT-LINE
-  EYE-W 4 * PAINT> +! ;
-CODE VECTORS-ON D2A00600 D5181040 D5033FDF ;    \ mov x0,#300000; msr cpacr_el1,x0; isb
-: DEVELOP   ( picture to -- )      \ EYE-W x EYE-H pixels of r g b FF
-  PAINT> !  VECTORS-ON FILM!  0 EYE-FRESH !
-  0 EYE-H 3 + FOR
-    DUP >R  2DUP KNOWN+  R> 1 AND 5 LSHIFT KINDS + FILM LEARN-LINE
-    DUP 3 < 0= IF DUP 3 - PAINT THEN
-  1+ SWAP EYE-LINE + SWAP NEXT 2DROP ;
+\ The line and the three after it, n 0 and 2 the ones that begin with blue
+: OF-FOUR   ( line n -- line a ) OVER 1 AND 3 * XOR OVER + MOSAIC-LINE * MOSAIC + ;
+: PAINT     ( line -- )
+  0 OF-FOUR SWAP 2 OF-FOUR SWAP 3 OF-FOUR SWAP 1 OF-FOUR SWAP  EYE-W 4 * * EYE-SHOWN + PAINTS PAINT-LINE ;
+: PAINTING  ( core -- )            \ 10 lines at a time, as STRIPS
+  CORE? IF BEGIN NEXT-STRIP CLAIM 4 LSHIFT DUP EYE-H < WHILE
+    10 FOR DUP EYE-H < IF DUP PAINT THEN 1+ NEXT DROP REPEAT DROP THEN DROP ;
+: DEVELOP   ( picture -- ) MERGE  ['] PAINTING ON-ALL ;   \ EYE-W x EYE-H pixels of r g b FF
 
 \ --- on the screen ---
-ARENA CONSTANT EYE-SHOWN
 \ 1 turns left and right over, 2 up and down. With the phone held sideways, at 1 the front camera is a mirror, and
 \ what the rear one sees is as it is
 VARIABLE EYE-TURN   1 EYE-TURN !
@@ -474,11 +457,11 @@ VARIABLE SPOILT  VARIABLE LEFT-OUT  VARIABLE EYE-SHOWS
 : WATCH     ( -- )                 \ new light takes two pictures to arrive, so only every fourth
   0 EYE-SHOWS !  0 LEFT-OUT !  0 SPOILT !  BEGIN
     EYE-NEXT  GOOD? IF
-      EYE-SHOWS @ 3 AND 0= IF DUP ADJUST THEN  EYE-SHOWN DEVELOP SHOW-EYE  1 EYE-SHOWS +!
+      EYE-SHOWS @ 3 AND 0= IF DUP ADJUST THEN  DEVELOP SHOW-EYE  1 EYE-SHOWS +!
     ELSE DROP THEN
   EYE-ENDS? UNTIL ;
 : LIVE.     ( -- ) 0 EYE-ON WATCH ;
-: LIVE      ( -- ) ['] LIVE. THEN-OFF ;
+: LIVE      ( -- ) PHOTO-ON PHOTO!  ['] LIVE. CATCH  PHOTO-OFF EYE-OFF THROW ;
 : CAMERA    ( -- )
   GPU-OPEN S" The GPU does not start" ?EYE  EYE-AFRESH EYE-CORNERS SIGN-CORNERS EYE-SIGN!  ['] LIVE OWN  EYE-SAYS ;
 

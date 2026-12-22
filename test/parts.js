@@ -4,7 +4,7 @@ const fs = require('fs'), { phone, computer, sleep } = require('./phone.js');
 process.chdir(__dirname + '/..');
 const image = fs.readFileSync('build/nc-fake.bin'), text = image.toString('latin1');
 // part, where the error is, what fails with it: the GPU's firmware comes from the storage
-const CASES = { none: [], first: ['gpu', 0], last: ['sensors', -1], deep: ['storage', 1, 'gpu'], disk: ['disk', 0, 'commander'], commander: ['commander', -1], start: ['start', 0] };
+const CASES = { none: [], first: ['gpu', 0], last: ['sensors', -1], deep: ['storage', 1, 'gpu'], disk: ['disk', 0, 'commander', 'store'], commander: ['commander', -1], start: ['start', 0] };
 async function run(name) {
   let bad = 0, log = ''; const [part, where, also] = CASES[name];
   const check = (ok, what) => { log += `${ok ? 'ok  ' : 'FAIL'} parts ${name}: ${what}\n`; if (!ok) { bad++; log += screen() + '\n'; } };
@@ -28,10 +28,11 @@ async function run(name) {
       const l = screen().split('\n').find(l => RegExp('^' + part + ' .*FAILED').test(l)) || ''; check(/ZZZZ.* line \d/.test(l), 'and what: ' + l.trim()); }
     const nc = !['disk', 'commander'].includes(part) && name !== 'start';
     if (nc) check(await until(() => /10Quit/.test(screen()), 20000), 'the commander comes'); else await sleep(10000);
-    const s = await say('HEX 2 3 + . .PARTS'); check(/5 /.test(s) && s.includes('rails') && (s.match(/FAILED/g) || []).length === !!part + !!also, 'the prompt answers, PARTS: ' + s.split('\n').slice(1, -1).map(l => l.replace(/ +/g, ' ').trim().slice(0, 60)).join(', '));
+    const s = await say('HEX 2 3 + . .PARTS'); check(/5 /.test(s) && s.includes('rails') && (s.match(/FAILED/g) || []).length === CASES[name].filter((_, i) => i !== 1).length, 'the prompt answers, PARTS: ' + s.split('\n').slice(1, -1).map(l => l.replace(/ +/g, ' ').trim().slice(0, 60)).join(', '));
     const w = await say('S" GPU-START" FIND 0= . S" ACCEL" FIND 0= . S" FILE-SIZE" FIND 0= . S" BUZZ" FIND 0= .');
     const flags = (w.match(/\n(-?\d) (-?\d) (-?\d) (-?\d)/) || []).slice(1).map(Number);
     check(flags.join() === ['gpu', 'sensors', 'storage', '-'].map(x => x === part || x === also ? -1 : 0).join(), 'only the words of that part are missing');
+    check(/\n-1 /.test(await say('S" BLOCKS" FIND 100000 U< .')), 'BLOCKS maps memory: the one of the store for SHA-256 is hidden');   // before any INCLUDE
     if (nc) { await say('TYPE-IN INCLUDE hello.fth', 1500); check(/ny key/.test(screen()), 'a program runs'); }
   } catch (e) { check(false, e.stack); } finally { c.stop(); await sleep(50); p.stop(); if (part) fs.rmSync(file, { force: true }); }
   console.log(log.trim()); return bad;
@@ -43,7 +44,7 @@ async function safe() {
   const check = (ok, what, s) => { console.log(ok ? 'ok  ' : 'FAIL', 'parts safe:', what); if (!ok) { bad++; console.log(s); } };
   try {
     await c.running(); await c.event(0x101); await c.event(0x201); await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0);
-    let s = await say('.PARTS'); check((s.match(/not loaded/g) || []).length === 11, 'nothing is loaded', s);
+    let s = await say('.PARTS'); check((s.match(/not loaded/g) || []).length === 13, 'nothing is loaded', s);
     s = await say('LOAD nix'); check(/nix is no part/.test(s), 'it knows its parts', s);
     s = await say('LOAD gpu'); check(/gpu +FAILED \S+ \? GPU line/.test(s), 'the GPU needs rails and storage', s);
     s = await say('LOAD rails') + await say('LOAD storage'); check(/rails +ok/.test(s) && /storage +ok/.test(s), 'which load', s);

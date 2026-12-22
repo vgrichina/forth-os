@@ -40,6 +40,8 @@ CODE RP! B9400300 8B160298 B81FCF00 B84046F6 ;
 \ str w22,[x23,#-4]!; mov w22,w20   ( -- physical address of the base )
 CODE ORIGIN B81FCEF6 2A1403F6 ;
 : PHYS    ORIGIN - ;   \ physical address to offset; wraps below the base
+VARIABLE CORE-VIEW  0 CORE-VIEW !     \ from a word of the core to where it can be written, see pages.fth
+: CORE!   ( n a -- ) DUP 100000 U< IF CORE-VIEW @ + THEN ! ;
 
 \ --- time ---
 \ str w22,[x23,#-4]!; mrs x22,cntvct_el0; mov w22,w22   ( -- n ) rising
@@ -60,7 +62,7 @@ CODE VBAR! 8B160280 D518C000 9100001F D5033FDF B84046F6 ;
 \ --- memory ---
 \ Address = memory, as the board's MAP says. With the MMU off all memory counts as a
 \ device: slow, and a cell that is not aligned is a fault. The board's file turns
-\ it on as soon as it can. No page is read-only or missing yet, unlike in guard.fth.
+\ it on as soon as it can.
 \ add x0,x20,x22; mov x1,x20; add x2,x20,#200000; 1: dc ivac,x1 (drop what
 \ the loader left in the cache); add x1,x1,#16; cmp x1,x2; b.lo 1b; dsb sy;
 \ msr ttbr0_el1,x0; mov x1,#44FF00 (memory kinds: 0 device, 1 cached,

@@ -224,7 +224,7 @@ VARIABLE DATELESS                                 \ could not look at a date
   SUBJECT$ GET$ BELOW @ 10 + GET$ SAME 0= IF 0 EXIT THEN
   READ> @ >R LEFT# @ >R  ['] VOUCHES CATCH  R> LEFT# ! R> READ> !  DUP IF DUP REFUSED = 0= IF THROW THEN THEN 0= ;
 : ROOT-LIST ( -- ) \ finds one: LEFT# is 0 earlier
-  BEGIN LEFT# @ WHILE V16 SPARE @ NEW-CERT ['] A-ROOT INSIDE
+  BEGIN LEFT# @ WHILE PAUSE V16 SPARE @ NEW-CERT ['] A-ROOT INSIDE
     ISSUER? IF -1 IN-CHAIN ! LEFT# @ TAKES DROP THEN REPEAT ;
 : ROOTED?  ( -- f ) ROOTS$ GET$ ['] ROOT-LIST INSIDE  IN-CHAIN @ -1 = ;
 : UP?      ( -- f ) \ one step up, by a certificate that the server sent

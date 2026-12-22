@@ -22,3 +22,5 @@ Type any Forth at the prompt below the panels, or behind F10:
 This disk is in the page's memory. What you change stays in this browser, on
 this computer, and is sent nowhere. FRESH-DISK gives up all your changes.
 Machine code is JavaScript here: look at sys/mancode.fth.
+
+  INCLUDE browser.fth      a web browser; after Close, BROWSE-TEXT or BROWSE-GPU

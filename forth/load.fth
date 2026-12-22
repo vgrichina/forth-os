@@ -9,9 +9,10 @@
 \ --- a faster FIND ---
 \ Going through 2000 names for each word takes the phone many seconds, so a table
 \ finds them by a sum of their letters
-2000 CONSTANT #SLOTS
+4000 CONSTANT #SLOTS                      \ the browser with its scripts has more than 2000 hex names
 CREATE NAME-TABLE #SLOTS 4 * ALLOT       \ dictionary entries, or 0
 VARIABLE SEEN  -1 SEEN !                 \ LATEST when it was filled
+VARIABLE NO-SLOT                         \ a full table: names that do not fit are not found, rather than a search without end
 NATIVE-ON
 : NAME     ( entry -- a u ) 9 + DUP 1- C@ 3F AND ;
 : HIDDEN?  ( entry -- f ) 8 + C@ 40 AND ;
@@ -19,8 +20,8 @@ NATIVE-ON
 : NAME-SUM ( a u -- n ) 0 SWAP FOR DUP 5 LSHIFT + OVER C@ UPC + SWAP 1+ SWAP NEXT NIP ;
 : NAME-SLOT ( a u -- slot ) \ where it is, or an empty one for it
   2DUP TMP# ! TMP !  NAME-SUM
-  BEGIN #SLOTS 1- AND DUP 4 * NAME-TABLE + DUP @ DUP IF NAMED? ELSE 0= THEN
-    IF NIP EXIT THEN DROP 1+ AGAIN ;
+  #SLOTS FOR #SLOTS 1- AND DUP 4 * NAME-TABLE + DUP @ DUP IF NAMED? ELSE 0= THEN
+    IF NIP R> DROP EXIT THEN DROP 1+ NEXT  DROP 0 NO-SLOT ! NO-SLOT ;
 : FILL-IN  ( entry -- ) \ it and those before it, oldest first; all if SEEN is gone
   DUP SEEN @ = IF DROP EXIT THEN
   DUP 0= IF DROP NAME-TABLE #SLOTS 4 * ERASE EXIT THEN

@@ -13,8 +13,8 @@ const file = (name, text) => (fs.writeFileSync(name, text), name);
 const result = (name, ok, got) => { if (!ok) console.log(got.slice(-1500)); console.log(ok ? 'PASS' : 'FAIL', name); process.exitCode |= !ok; };
 
 // Types text, and a Ctrl-C at each LOOP?
-const run = (img, text) => new Promise(done => {
-  const q = spawn('node', ['vm/js.js', img], { timeout: 40000 });
+const run = (img, text, ...options) => new Promise(done => {
+  const q = spawn('node', [...options, 'vm/js.js', img], { timeout: 40000 });
   let got = '', loops = 0, typed;
   q.stdout.on('data', d => {
     got += d;
@@ -57,6 +57,19 @@ NATIVE-OFF .( ${on === 'ON' ? 'stitched' : 'threaded'} us: ADD-LOOP BENCH SIEVE 
   const want = ['70 words, 0 bad\n', 'CPU fault: RangeError: Offset is outside', 'Stack overflow\n-1 CPU fault: RangeError: Stack overflow\n-1',
     'call stack size exceeded\n-1 15 7 ', ...fs.readFileSync('test/native.out', 'utf8').trim().split('\n')].filter(s => !native.includes(s));
   result('js stitcher ' + want.join(' | '), !want.length, native);
+
+  // The main thread's DataView may write a cell in pieces, the VM then ran what half an xt said. Here 1 ms is between them
+  const torn = file('build/js-torn.js', `if (require('worker_threads').isMainThread) DataView.prototype.setInt32 = function (a, n) {
+    for (let i = 0; i < 4; i++) { this.setUint8(a + i, n >> 8 * i); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); } };`);
+  const spin = ': SPIN TICKS 500000 + BEGIN DUP TICKS - 0 < UNTIL DROP ; SPIN';
+  const [whole] = await run('build/js.img', `${spin} NATIVE-ON ${spin} 41 1+ .\rBYE\r`, '-r', './' + torn);
+  result('js interrupts come whole', /\b42 /.test(whole) && !/fault/.test(whole), whole);
+
+  // Each core has its own number, job cell and stack. All were one off: core 1 never came up, was started again, and two shared a stack
+  build('build/js-cores.img', 'web-os/sys/panel.fth', file('build/js-cores.fth', `HEX : MINE 4 * 3F00000 + SP@ 0C RSHIFT SWAP ! ;
+    3 CORE-ON . 2 CORE-ON . 1 CORE-ON . #UP . ' MINE EVERYWHERE 3F00004 @ . 3F00008 @ . 3F0000C @ . 10B084 @ . CR DECIMAL\n`));
+  const [cores] = await run('build/js-cores.img', 'BYE\r');
+  result('js cores', cores.includes('-1 -1 -1 3 E1 E2 E3 0 \n'), cores);
 
   if (process.argv.includes('bench')) {
     build('build/js-bench.img', file('build/js-bench.fth', BENCH));

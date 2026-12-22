@@ -1,6 +1,9 @@
 # Storage, and models to download: a design
 
-Nothing of this is built. The aim: speech models of 10 to 120 MB, also Ukrainian and Russian ones, that are fetched by
+Stage A is built and tested on the emulator, not yet on the phone: `forth/store.fth` keeps the files, 190 MB from physical
+34000000, `tools/put.js` brings them over USB, `web/models.fth` over Wi-Fi by plain HTTP, `tools/models.js serve` gives them
+from the Mac, `test/store.js` tests it. The commander shows them in `C:\store`, not as a drive D:. Still to do: the speeds on the phone,
+HTTPS, the PC and the browser. Nothing of stage B is built. The aim: speech models of 10 to 120 MB, also Ukrainian and Russian ones, that are fetched by
 name, checked, and used where they lie. **Measured**: seen by us. **Published**: the maker's figure or source. **Estimate**:
 nobody has seen it. MB here are millions of bytes, MiB are 1048576.
 
@@ -22,6 +25,7 @@ The disk in memory stays as it is, 64 MB with files up to 4 MB. Models get a reg
 **store**. Free physical memory as far as our sources and Google's device tree show: behind the disk, from 34000000. 190 MiB
 of it lie in the first GB, which `MAP` can show with a few more blocks; a second GB would need another table. The
 place belongs to whoever builds the 16 MB for programs (`build/live/room`); their notes do not name it yet.
+`phone/listen.fth` works at the end of that place, 3C000000 to 3FE00000: more than 128 MB of models would reach it.
 
 Time for 120 MB:
 
