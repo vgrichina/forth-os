@@ -81,6 +81,12 @@ md5sum /fb
 od -An -tu4 -j96 -N24 /updates
 od -An -tu4 -j192 -N24 /updates
 wc -c </updates
+/forth <<'END'
+CREATE FAKE S" /fb" S, 0 C,
+FAKE 2 LOPEN 1248 FB-MAP
+: PIC PAGE 65 PUT FRAME ;
+PIC 4321 . BYE
+END
 /forth </dev/null
 before=$(stty -g)
 /forth </dev/console &
@@ -116,8 +122,9 @@ run(process.env.TURN_SH || '../forth-os-arm/build/live/small.sh',
   'timeout 65 qemu-system-arm -M virt -cpu max -m 256 -nographic -nic none -no-reboot -kernel build/vmlinuz-lts -initrd build/linux.gz -append'.split(' ')
   .concat('console=ttyAMA0 rdinit=/init quiet'), {stdio:['ignore',fd,fd]});
 const s = fs.readFileSync(log,'latin1');
-for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>', '1000 0 ', 'abcdef6  ok', '-1 ', 'CPU fault', '77 ', '^C', 'RAW','RESTORED', 'crash restored', 'stall restored', 'DONE'])
+for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>', '1000 0 ', 'abcdef6  ok', '-1 ', 'CPU fault', '77 ', '^C', 'RAW','RESTORED', 'crash restored', 'stall restored', 'DONE', '4321 '])
   if (!s.includes(ok)) throw Error('missing ' + ok + ' in ' + log);
+if (s.includes('fb write')) throw Error('fb write in ' + log);
 
 // Independently stretch the public-domain glyphs and compare all bytes,
 // including margins, row padding, the inverted cursor and blank keyboard.

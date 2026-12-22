@@ -3,9 +3,15 @@ HEX
 VARIABLE FB   VARIABLE FB-FD   VARIABLE STRIDE
 CREATE FB-NAME S" /dev/fb0" S, 0 C,
 A0 BUFFER INFO
+\ Draw into private memory, not a mapping of fb0: on the Paperwhite 5 a
+\ mapping of fb0 is cached, its pixels miss the panel and its dirty lines
+\ land in fb0 later, over the picture the watcher puts back. FB-SYNC
+\ writes the rows of each request to fb0 through the descriptor.
 : FB-MAP  ( fd stride -- )
-  STRIDE ! FB-FD ! 0 STRIDE @ 670 * 3 1 FB-FD @ 0 C0 SYSCALL
-  DUP FFFFF000 U< 0= IF DROP S" mmap" ERROR THEN PHYS FB ! ;
+  STRIDE ! FB-FD ! 0 STRIDE @ 670 * 3 22 -1 0 C0 SYSCALL
+  DUP FFFFF000 U< 0= IF DROP S" mmap" ERROR THEN PHYS FB !
+  FB-FD @ FB @ PTR STRIDE @ 670 * 0 0 0 B4 SYSCALL
+  STRIDE @ 670 * = 0= IF S" fb read" ERROR THEN ;
 : MAP-PAPER
   FB-NAME 2 OPEN DUP 4600 INFO IOCTL
   INFO @ 4D4 = 0= OR INFO 4 + @ 670 = 0= OR INFO 10 + @ OR INFO 14 + @ OR
@@ -22,12 +28,14 @@ CREATE EIPS-NAME S" /usr/sbin/eips" S, 0 C,
 CREATE FULL-ARG S" -f" S, 0 C,
 CREATE ARGS EIPS-NAME PTR , 0 , FULL-ARG PTR 2 + , 0 ,
 VARIABLE STATUS
-\ Write the page back through the driver before eips: on the Paperwhite 5 a
-\ dd write of fb0 shows after eips -f, pixels left only in our mapping did not.
-: FB-SYNC FB @ IF FB-FD @ FB @ PTR STRIDE @ 670 * DUP >R 0 0 0 B5 SYSCALL
-  R> = 0= IF S" fb write" ERROR THEN THEN ;
+\ Write the rows of a request (top and height in UPDATE) to fb0.
+VARIABLE SYNC-AT   VARIABLE SYNC-LEN
+: FB-SYNC  FB @ 0= IF EXIT THEN
+  UPDATE @ STRIDE @ * SYNC-AT !  UPDATE C + @ STRIDE @ * SYNC-LEN !
+  FB-FD @ SYNC-AT @ FB @ + PTR SYNC-LEN @ 0 SYNC-AT @ 0 B5 SYSCALL
+  SYNC-LEN @ = 0= IF S" fb write" ERROR THEN ;
 : EIPS    \ eips has no region argument
-  FB-SYNC UPDATE 10 + @ 2 = IF FULL-ARG PTR DUP 2 + ELSE FULL-ARG PTR 2 + 0 THEN
+  UPDATE 10 + @ 2 = IF FULL-ARG PTR DUP 2 + ELSE FULL-ARG PTR 2 + 0 THEN
   ARGS 8 + ! ARGS 4 + !
   0 0 0 2 SYS3 DUP 0< IF DROP S" fork" ERROR THEN
   DUP 0= IF EIPS-NAME PTR ARGS PTR 0 B SYS3 DROP 1 0 0 1 SYS3 DROP THEN
@@ -39,7 +47,7 @@ VARIABLE MARKER
   2E * UPDATE C + ! 2E * 10 + UPDATE !
   10 UPDATE 4 + ! 4B0 UPDATE 8 + !
   1 MARKER +! MARKER @ UPDATE 18 + ! 1000 UPDATE 1C + !
-  1 UPDATE 50 + ! 2 UPDATE 54 + ! SEND @ EXECUTE ;
+  1 UPDATE 50 + ! 2 UPDATE 54 + ! FB-SYNC SEND @ EXECUTE ;
 
 14 BUFFER PEN
 \ E92D4660 push {r5,r6,r9,r10,lr}
