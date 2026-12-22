@@ -27,13 +27,14 @@ const hasCanvas = fs.existsSync('web/domcanvas.fth') && fs.existsSync('web/canva
 function sources(c) { // [name, text]
   const web = (...l) => l.map(f => [f, src(`web/${f}.fth`)]), engine = (...l) => l.map(f => [f, 'NATIVE-ON\n' + src(`web/${f}.fth`)]);
   return [['pre', PRE + (c.asm === 'js86' ? CLOCK : '')], ...web('gzip', 'url'), ['net', src('test/dom/net.fth')], ...web(...'http html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view'.split(' ')),
-    ...engine(c.asm, 'jsheap', 'jsnum', ...c.ops ? ['jsops'] : [], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'js', 'jsmods'), ...web('domjs', 'dom', 'domnet'), ...hasCanvas ? web(...c.paint, 'path2d', 'canvas2d', 'domcanvas') : []];
+    ...engine(c.asm, 'jsheap', 'jsnum', ...c.ops ? ['jsops'] : [], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'js', 'jsmods'), ...web('domjs', 'dom', 'domnet', 'domapi'), ...hasCanvas ? web(...c.paint, 'path2d', 'canvas2d', 'domcanvas') : []];
 }
 const KEYS = { Enter: 13, Backspace: 8, Escape: 27 };
 const loop = (pages, files, slow) => `HEX 4800000 JS-AT !  2600000 JS-ROOM !  2 SCRIPTS !${hasCanvas ? '  7800000 CANVAS-AT !  800000 CANVAS-ROOM !' : ''}
 ${files.map(([n, a, l]) => `S" ${n}" DATA ${hex(a)} + ${hex(l)} SERVED`).join('\n')}
 : K CR ." [" .S ." ] " ;
-: SAID ( a u -- ) 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !
+: SAFE ( a u -- ) BEGIN DUP WHILE >R COUNT DUP 6 < IF 5 EMIT 30 + THEN EMIT R> 1- REPEAT 2DROP ;     \\ bytes 1 to 5 of a page are our marks: 5 and the byte + 30
+: SAID ( a u -- ) 1 EMIT SAFE 2 EMIT CR ;   ' SAID 'LOGGED !
 VARIABLE T0  VARIABLE ENDS  VARIABLE ACTS  VARIABLE DOWN 0 DOWN !  VARIABLE GOES  VARIABLE LAST-ACT
 : MY-TOUCH ( -- n ) DOWN @ ;   ' MY-TOUCH 'TOUCH !
 : GO-ACT ( n -- ) DROP GOES @ COUNT ['] OPEN-URL OPEN-WITH ;
@@ -48,7 +49,7 @@ VARIABLE GAP   ${hex(50 * slow)} GAP !         \\ ms between two acts: a slow ma
 : OURS? ( -- ) \\ as the phone's prompt does now and then: while a script is made, we must see our own dictionary
   S" DUP" FIND 0= IF ." the dictionary is not ours" CR THEN  NATIVE-OFF  10 ALLOT -10 ALLOT ;
 : MY-IDLE ( -- ) OURS?  UP @ 0= IF T0 @ MS-SINCE ENDS @ 4 * < IF EXIT THEN THEN  T0 @ MS-SINCE 1F4 > IF LAST-ACT @ MS-SINCE GAP @ > IF TICKS LAST-ACT ! ONE-ACT THEN THEN  ACTS @ @ 0= T0 @ MS-SINCE ENDS @ > AND IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
-: AT-END ( -- ) AWAKE @ IF 3 EMIT D-ROOT -1 ['] TYPE D-AS-HTML 2 EMIT CR ELSE ." asleep" CR THEN SLEEPS ;   ' AT-END 'DOM-END !
+: AT-END ( -- ) AWAKE @ IF 3 EMIT D-ROOT -1 ['] SAFE D-AS-HTML 2 EMIT CR ELSE ." asleep" CR THEN SLEEPS ;   ' AT-END 'DOM-END !
 : NO-SHOW ( -- ) 0 MORE ! ;
 : PAGE ( url u acts ends -- ) ENDS ! ACTS ! CR ." PAGE " 2DUP TYPE CR 0 UP !  9C40 SPENT !  OPEN-TYPED DROP TICKS T0 ! TICKS LAST-ACT ! ['] NO-SHOW ['] VIEWER CATCH ?DUP IF ." threw " . THEN DROP ;
 ${process.env.BEFORE || ''}
@@ -57,6 +58,7 @@ ${process.env.HAND ? process.env.HAND : pages.map((p, i) => { const act = p.act 
     `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'wait' ? '4 , 0 , 0 ,' : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * slow)} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! PAGE`; }).join('\n')}
 CR ." END " .S CR 4 EMIT BYE
 `;
+const plain = t => t && t.replace(/\x05([\x30-\x35])/g, (m, c) => String.fromCharCode(c.charCodeAt(0) - 0x30));
 function run(cpu, id, pages) { // -> what it printed
   const c = CPU[cpu], d = `build/dom-test/${cpu}-${id}`; fs.mkdirSync(d, { recursive: true }); const w = (n, t) => (fs.writeFileSync(d + '/' + n, t), d + '/' + n);
   const blobs = []; let at = 0; const lay = b => { const a = at; blobs.push(b, Buffer.alloc(8 - b.length % 8)); at += b.length + 8 - b.length % 8; return [a, b.length]; };
@@ -73,7 +75,7 @@ function run(cpu, id, pages) { // -> what it printed
   return new Promise(done => q.on('close', () => { clearTimeout(wind); process.off('exit', stop); const s = (cpu === 'js' ? Buffer.from(Buffer.concat(b).toString(), 'latin1') : Buffer.concat(b)).toString().replace(/\r/g, ''); w('out', s); done(s); }));
 }
 function judge(p, t) { // -> lines that say what is wrong
-  if (!t) return ['did not run']; const log = [...t.matchAll(/\x01([^\x02]*)\x02/g)].map(m => m[1]).filter(l => !l.startsWith('A script did not come')), tree = t.match(/\x03([^\x02]*)\x02/)?.[1], bad = [], other = t.replace(/[\x01\x03][^\x02]*\x02/g, '').replace(/\nEND \n[^]*/, '').replace(/up after \S+/, '').trim();
+  if (!t) return ['did not run']; const log = [...t.matchAll(/\x01([^\x02]*)\x02/g)].map(m => plain(m[1])).filter(l => !l.startsWith('A script did not come')), tree = plain(t.match(/\x03([^\x02]*)\x02/)?.[1]), bad = [], other = t.replace(/[\x01\x03][^\x02]*\x02/g, '').replace(/\nEND \n[^]*/, '').replace(/up after \S+/, '').trim();
   if (/threw|fault|not ours| \? line \d/.test(other)) bad.push('also: ' + other.slice(0, 300)); const lines = want => { for (let k = 0; k < Math.max(want.length, log.length); k++) if (want[k] !== log[k]) bad.push(`${k} want: ${want[k]}\n    ${k} have: ${log[k]}`); };
   if (p.want) lines(p.want); else if (p.ends) { if (p.ends.length && log.slice(-p.ends.length).join('|') !== p.ends.join('|')) bad.push('ended with: ' + log.slice(-5).join(' | ')); }
   else if (CHROME[p.name]) { const W = CHROME[p.name]; lines(W.log); if (W.tree !== tree) { let k = 0; while (tree && W.tree[k] === tree[k]) k++; bad.push(`tree want: ${W.tree.slice(Math.max(0, k - 40), k + 80)}\n    tree have: ${tree?.slice(Math.max(0, k - 40), k + 80)}`); } }

@@ -55,5 +55,16 @@
   "32",
   "33",
   "tree"
+ ],
+ "apis": [
+  "2"
+ ],
+ "forawait": [
+  "also: CPU fault: RangeError: Stack overflow js",
+  "0 js",
+  "tree js"
+ ],
+ "bomb": [
+  "3"
  ]
 }
