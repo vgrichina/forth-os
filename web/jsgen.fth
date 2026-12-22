@@ -448,7 +448,8 @@ VARIABLE CODE-LATEST               \ our words are not among those that Forth fi
   OUT-ROOM  DUP 0= IF HERE CODE> ! LATEST @ CODE-LATEST ! THEN  R> STATE ! R> LATEST ! R> DP !
   THROW  SWAP 18 + ! ;
 \ (its first word is in 'FIRST, see NEW-INFO)
-VARIABLE EXAMPLE   VARIABLE EXAMPLE#   \ the arguments of the first call: jsarm.fth may look at them
+VARIABLE EXAMPLE   VARIABLE EXAMPLE#   \ the arguments of the first call: jsarm.fth may look at them. EXAMPLE# is 0 but
+\ in that call, also when COMPILE fails, so it never counts arguments of an older stack
 : COMPILE-FIRST ( n -- ) \ the word of a function that was never called
   DUP 2 + 8 * JSP@ SWAP - @                               ( n f )
-  DUP INFO DUP 18 + @ 'FIRST @ = IF OVER DUP EXAMPLE# ! 8 * JSP@ SWAP - EXAMPLE !  DUP COMPILE  0 EXAMPLE# ! THEN  18 + @ SWAP 10 + !  JCALL ;   ' COMPILE-FIRST 'FIRST !
+  DUP INFO DUP 18 + @ 'FIRST @ = IF 2PICK DUP EXAMPLE# ! 8 * JSP@ SWAP - EXAMPLE !  DUP ['] COMPILE CATCH  0 EXAMPLE# !  THROW THEN  18 + @ SWAP 10 + !  JCALL ;   ' COMPILE-FIRST 'FIRST !
