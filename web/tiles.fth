@@ -151,13 +151,15 @@ VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermo
       R@ @ DUP ROW-DEEP DEEP0 !  R@ 4 + @ + ROW-DEEP BAR-DEEP !  OVER-IMAGE @ RECTANGLE THEN  R> DROP REPEAT DROP
   0 DEEP0 !  0 GL-BLEND ;
 : BACKWARDS ( rgb -- bgr ) DUP FF AND 10 LSHIFT OVER FF00 AND OR SWAP 10 RSHIFT FF AND OR ;
+VARIABLE 'ON-TILES   ' NOTHING 'ON-TILES !     \ ( -- ) drawn over the tiles, under what sticks: gltiles.fth
+VARIABLE ON-TILES#   0 ON-TILES# !          \ at most so many RECTANGLEs of it
 : SHOW-TILES ( -- )                          \ for VIEWER: the page at VIEW-X VIEW-Y and SCALE
   ?STAYS  2 NOW +!  0 MORE !  0 MADE !  0 HOLES# !  TICKS BEGUN !
   VIEW-Y @ EYE-Y !  TILED-H EYE-H !  LOOK-WHERE  ['] KEEP-IT ALL-WANTED  ['] MAKE-IT ALL-WANTED  ['] ?HOLE ALL-WANTED
   3F800000 BAR-DEEP !  PAPER @ BACKWARDS GL-CLEAR  GL-SHADED GLASS GL-PLACE
-  #TILES 1+ #STUCK @ + DUP 80 * GL-FRESH DUP CORNER> ! GL-MESH  18 * GL-FRESH INDEX> !  0 CORNER# !
+  #TILES 1+ #STUCK @ + ON-TILES# @ + DUP 80 * GL-FRESH DUP CORNER> ! GL-MESH  18 * GL-FRESH INDEX> !  0 CORNER# !
   HOLES# @ IF 0 SHOW-ALL THEN                \ those of the zoom before are better than nothing
-  -1 SHOW-ALL  SHOW-OVER  SHOW-BAR
+  -1 SHOW-ALL  'ON-TILES @ EXECUTE  SHOW-OVER  SHOW-BAR
   GL-SHOWN 0= IF S" The GPU hangs" ERROR THEN ;
 : POOL     ( -- )                            \ GPU-OPEN has given back all images
   -1 PAPER !  0 NOW !  0 OVER-IMAGE !  0 OVER-ZOOM !  0 FURTHEST !  -1 DOWNWARD !  GLASS!
