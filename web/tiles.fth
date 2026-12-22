@@ -63,9 +63,14 @@ VARIABLE HOLES#                              \ places on the glass without one
   1 MADE +!  1 ALL-MADE +!  TICKS R> - TILE-TIME ! ;
 : TIME?    ( -- f ) MADE @ DUP 0= SWAP FEW @ <  TICKS BEGUN @ - PATIENCE @ U< AND OR ;
 : MAKE-IT  ( -- )
-  FIND-TILE  DUP IF DUP .STALE @ 0= IF DROP EXIT THEN ELSE DROP FREE-TILE THEN
+  FIND-TILE  DUP IF DUP .STALE @ 0= IF DROP EXIT THEN  DUP .STALE @ 2 = ON-GLASS? AND IF PAINT-TILE EXIT THEN ELSE DROP FREE-TILE THEN
   DUP IF TIME? IF PAINT-TILE EXIT THEN -1 MORE ! THEN  DROP ;
 : ?HOLE    ( -- ) ON-GLASS? IF FIND-TILE 0= IF 1 HOLES# +! THEN THEN ;
+VARIABLE TILES-PAGE   VARIABLE TILES-DOC                 \ PAGE# and DOC# of the last picture
+: ?RELAID  ( -- ) \ the same page laid out anew, as after a script changed it: its tiles stay on the glass, marked 2,
+  PAGE# @ TILES-PAGE @ =  DOC# @ TILES-DOC @ = AND IF EXIT THEN    \ and those there are drawn anew in one picture, so nothing blinks
+  DOC# @ TILES-DOC @ = IF #TILES FOR R@ 1- TILE DUP .PAGE @ TILES-PAGE @ = IF PAGE# @ OVER .PAGE !  2 SWAP .STALE ! ELSE DROP THEN NEXT THEN
+  PAGE# @ TILES-PAGE !  DOC# @ TILES-DOC ! ;
 VARIABLE OVER-ZOOM   VARIABLE OVER-PAGE   VARIABLE OVER-X       \ of what is the picture of all that stays on the glass; 0: none
 : REPAINT  ( y h -- )                        \ this strip of the page has changed; the old one is shown meanwhile
   0 OVER-ZOOM !  TILE-H ROWS-IN #TILES FOR
@@ -154,7 +159,7 @@ VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermo
 : NO-MORE-TILES ;  VARIABLE 'ON-TILES   ' NO-MORE-TILES 'ON-TILES !     \ ( -- ) drawn over the tiles, under what sticks: gltiles.fth
 VARIABLE ON-TILES#   0 ON-TILES# !          \ at most so many RECTANGLEs of it
 : SHOW-TILES ( -- )                          \ for VIEWER: the page at VIEW-X VIEW-Y and SCALE
-  ?STAYS  2 NOW +!  0 MORE !  0 MADE !  0 HOLES# !  TICKS BEGUN !
+  ?STAYS ?RELAID  2 NOW +!  0 MORE !  0 MADE !  0 HOLES# !  TICKS BEGUN !
   VIEW-Y @ EYE-Y !  TILED-H EYE-H !  LOOK-WHERE  ['] KEEP-IT ALL-WANTED  ['] MAKE-IT ALL-WANTED  ['] ?HOLE ALL-WANTED
   3F800000 BAR-DEEP !  PAPER @ BACKWARDS GL-CLEAR  GL-SHADED GLASS GL-PLACE
   #TILES 1+ #STUCK @ + ON-TILES# @ + DUP 80 * GL-FRESH DUP CORNER> ! GL-MESH  18 * GL-FRESH INDEX> !  0 CORNER# !
@@ -162,7 +167,7 @@ VARIABLE ON-TILES#   0 ON-TILES# !          \ at most so many RECTANGLEs of it
   -1 SHOW-ALL  'ON-TILES @ EXECUTE  SHOW-OVER  SHOW-BAR
   GL-SHOWN 0= IF S" The GPU hangs" ERROR THEN ;
 : POOL     ( -- )                            \ GPU-OPEN has given back all images
-  -1 PAPER !  0 NOW !  0 OVER-IMAGE !  0 OVER-ZOOM !  0 FURTHEST !  -1 DOWNWARD !  GLASS!
+  -1 PAPER !  0 NOW !  -1 TILES-DOC !  0 OVER-IMAGE !  0 OVER-ZOOM !  0 FURTHEST !  -1 DOWNWARD !  GLASS!
   #TILES FOR TILE-W TILE-H 1 10 GL-IMAGE  R@ 1- TILE  DUP 20 ERASE  -1 OVER .USED !  .IMAGE ! NEXT
   GLASS-W BAR-MOST 1 30 GL-IMAGE BAR-IMAGE !  BAR# @ 1- BAR-SEEN ! ;
 NATIVE-OFF
