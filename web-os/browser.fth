@@ -63,6 +63,7 @@ INCLUDE /web/jsuni.fth
 INCLUDE /web/jsregexp.fth
 INCLUDE /web/jsuri.fth
 INCLUDE /web/jsbig.fth
+INCLUDE /web/jsintl.fth
 INCLUDE /web/js.fth
 INCLUDE /web/jsmods.fth
 INCLUDE /web/domjs.fth

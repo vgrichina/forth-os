@@ -91,7 +91,9 @@ then RangeError). Each step counts against the time limit, so `/^(a+)+$/` on a l
 a hang. All flags (dgimsuyv), named groups, lookbehind, \p{..} with General_Category, Script and the binary properties that pages
 use; v without strings in classes.
 
-Left out on purpose: Intl (but for toLocaleString in en-US), Temporal, `with`, eval that sees local variables, HTML comments, tail calls, arrays longer than
+Intl is small and English only (jsintl.fth): NumberFormat (decimal, percent, currency, compact), DateTimeFormat (in UTC), Collator,
+PluralRules, RelativeTimeFormat, ListFormat. BigInt (jsbig.fth) is an object of kind %BIGINT with its value as hex text; jsval.fth hands
+its operations to jsbig.fth by a code. Left out on purpose: Temporal, `with`, eval that sees local variables, HTML comments, tail calls, arrays longer than
 2^31-1. `arguments` is a copy. A few syntax errors (break without a loop, `{a = 1}`) come only when the function is first called.
 
 ## What the DOM side gets
@@ -161,8 +163,8 @@ Getters and setters on a prototype are fast, as places in the code remember them
 Done: M1 and M2, that is the language itself, objects, classes, exceptions, the collector, host objects. M3 and M4: generators,
 async functions and generators, for await, Promise and its jobs, modules with import(), import.meta, top-level await; Math, Number,
 String (normalize, case for all of Unicode), Array, typed arrays, ArrayBuffer, DataView, JSON, Date (with 'JS-CLOCK and 'JS-ZONE),
-Map, Set, WeakMap, WeakSet, WeakRef, Symbol.for, Reflect, Proxy, RegExp. Errors know where they were made. Not yet: BigInt, Intl,
-the rest of tagged templates; eval and Function from text are left out.
+Map, Set, WeakMap, WeakSet, WeakRef, Symbol.for, Reflect, Proxy, RegExp, BigInt, Intl (small). Errors know where they were made. Not yet:
+BigInt64Array, the rest of tagged templates; eval and Function from text are left out.
 
     node test/js262.js [js] [arm] [x86] [own] [lib] [host] [folder/ ..] [stress=N] [damage=N seed=N] [v]
 
