@@ -106,8 +106,12 @@ wait $pid
 mkdir -p /dev/shm
 mount -t tmpfs tmpfs /dev/shm
 cd /watch
+printf '#!/bin/sh\nwhile :; do sleep 1; done\n' >/usr/bin/Xorg
+chmod +x /usr/bin/Xorg
+/usr/bin/Xorg &
+xorg=$!
 for mode in crash stall; do
-  printf '#!/bin/sh\necho damaged >/fb\n' >linux32
+  printf '#!/bin/sh\necho damaged >/fb\necho "xstate $(cut -d" " -f3 /proc/%s/stat)"\n' $xorg >linux32
   if [ "$mode" = crash ]; then echo 'kill -KILL $$' >>linux32
   else echo 'exec sleep 10' >>linux32; fi
   chmod +x linux32
@@ -115,6 +119,7 @@ for mode in crash stall; do
   sh ./kindle.sh
   [ $? -eq 137 ] && [ "$before" = "$(md5sum /fb)" ] && echo "$mode restored"
 done
+echo "xafter $(cut -d' ' -f3 /proc/$xorg/stat)"
 echo DONE
 poweroff -f
 `, {mode:0o755});
@@ -126,7 +131,7 @@ run(process.env.TURN_SH || '../forth-os-arm/build/live/small.sh',
   'timeout 65 qemu-system-arm -M virt -cpu max -m 256 -nographic -nic none -no-reboot -kernel build/vmlinuz-lts -initrd build/linux.gz -append'.split(' ')
   .concat('console=ttyAMA0 rdinit=/init quiet'), {stdio:['ignore',fd,fd]});
 const s = fs.readFileSync(log,'latin1');
-for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>', '1000 0 ', 'abcdef6  ok', '-1 ', 'CPU fault', '77 ', '^C', 'RAW','RESTORED', 'crash restored', 'stall restored', 'DONE', '4321 ', 'lipc com.lab126.appmgrd start app://test.App', 'lipc com.lab126.powerd preventScreenSaver 0'])
+for (const ok of ['4 42 ', 'Hello from a file!', 'eips 1 <> <>', 'eips 2 <-f> <>', '1000 0 ', 'abcdef6  ok', '-1 ', 'CPU fault', '77 ', '^C', 'RAW','RESTORED', 'crash restored', 'stall restored', 'DONE', '4321 ', 'lipc com.lab126.appmgrd start app://test.App', 'lipc com.lab126.powerd preventScreenSaver 0', 'xstate T', 'xafter S'])
   if (!s.includes(ok)) throw Error('missing ' + ok + ' in ' + log);
 if (s.includes('fb write')) throw Error('fb write in ' + log);
 
