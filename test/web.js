@@ -22,7 +22,8 @@ const TONE = os.tmpdir() + '/forth-tone-' + process.pid + '.wav';
   for (let i = 0; i < n; i++) b.writeInt16LE(Math.sin(i * 500 / 48000 * 2 * Math.PI) * 12000, 44 + i * 2); fs.writeFileSync(TONE, b); process.on('exit', () => fs.rmSync(TONE)); }
 // Chrome's own protocol, over a WebSocket. Nothing may wait for ever: a connection that gets lost is an error
 const within = (ms, what, p) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Error(what + ': nothing after ' + ms / 1000 + ' s')), ms); })]).finally(() => clearTimeout(t)); };
-async function browser(port, body) {
+async function browser(port, body, host = 'localhost') {
+  const origin = `http://${host}:${port}`;
   const dir = fs.mkdtempSync(os.tmpdir() + '/forth-web-');
   const q = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--no-first-run',
     '--user-data-dir=' + dir, '--remote-debugging-port=0', '--window-size=1280,900', '--mute-audio', '--disable-audio-output',
@@ -63,10 +64,10 @@ async function browser(port, body) {
     const see = async (what, ...want) => { let s, missing;
       for (const end = Date.now() + 8000; ;) { s = await screen(); missing = want.filter(w => !s.includes(w)); if (!missing.length || Date.now() > end) break; await sleep(60); }
       if (missing.length) console.log(s || await js("[crossOriginIsolated, sessionStorage.again, navigator.serviceWorker.controller?.state, document.readyState, document.body.textContent].join(' / ')")); say(!missing.length, what, missing.length ? missing : ''); return s; };
-    const open = async (path = '/') => { await send('Page.navigate', { url: `http://localhost:${port}${path}` }); };
+    const open = async (path = '/') => { await send('Page.navigate', { url: origin + path }); };
     await body({ send, js, key, keys, type, click, screen, shot, see, open, log });
     say(!log.length, 'no error in the page', log.join('\n'));
-    say([...log.urls].every(u => u.startsWith(`http://localhost:${port}/`) || /^about:|^blob:http:.localhost/.test(u)), 'asks nobody but its own server', [...log.urls].filter(u => !u.includes('localhost')).join(' '));
+    say([...log.urls].every(u => u.startsWith(origin + '/') || u.startsWith('blob:' + origin + '/') || /^about:/.test(u)), 'asks nobody but its own server', [...log.urls].filter(u => !u.includes(host)).join(' '));
     ws.close();
   } finally { if (q.exitCode === null && q.signalCode === null) { const gone = new Promise(r => q.on('exit', r)); q.kill(); await within(10000, 'Chrome ends', gone).catch(() => q.kill('SIGKILL')); } q.stderr.destroy(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }

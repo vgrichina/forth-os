@@ -49,6 +49,7 @@ VARIABLE DOWNWARD  -1 DOWNWARD !   VARIABLE FURTHEST
 
 \ --- to make them ---
 VARIABLE MADE   VARIABLE ALL-MADE            \ in this picture; ever
+VARIABLE FPS-TILE-MADE  VARIABLE FPS-DIRECT-MADE
 VARIABLE BEGUN  VARIABLE TILE-TIME           \ how long the last one took
 VARIABLE PAPER                               \ its first pixel: what is shown where there is no tile yet
 VARIABLE HOLES#                              \ places on the glass without one
@@ -60,7 +61,7 @@ VARIABLE HOLES#                              \ places on the glass without one
   0 R@ .IMAGE @ GL-LEVEL ROT ROT  COL @ TILE-W *  ROW @ TILE-H *  PAINT-PAGE
   0 R@ .IMAGE @ GL-LEVEL 2DROP DROP @ PAPER !
   COL @ R@ .COL !  ROW @ R@ .ROW !  PAGE# @ R@ .PAGE !  R@ STAMP  0 R@ .STALE !  ZOOM @ R> .ZOOM !
-  1 MADE +!  1 ALL-MADE +!  TICKS R> - TILE-TIME ! ;
+  ON-GLASS? IF 1 FPS-TILE-MADE ! THEN  1 MADE +!  1 ALL-MADE +!  TICKS R> - TILE-TIME ! ;
 : TIME?    ( -- f ) MADE @ DUP 0= SWAP FEW @ <  TICKS BEGUN @ - PATIENCE @ U< AND OR ;
 : MAKE-IT  ( -- )
   FIND-TILE  DUP IF DUP .STALE @ 0= IF DROP EXIT THEN  DUP .STALE @ 2 = ON-GLASS? AND IF PAINT-TILE EXIT THEN ELSE DROP FREE-TILE THEN
@@ -159,13 +160,13 @@ VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermo
 : NO-MORE-TILES ;  VARIABLE 'ON-TILES   ' NO-MORE-TILES 'ON-TILES !     \ ( -- ) drawn over the tiles, under what sticks: gltiles.fth
 VARIABLE ON-TILES#   0 ON-TILES# !          \ at most so many RECTANGLEs of it
 : SHOW-TILES ( -- )                          \ for VIEWER: the page at VIEW-X VIEW-Y and SCALE
-  ?STAYS ?RELAID  2 NOW +!  0 MORE !  0 MADE !  0 HOLES# !  TICKS BEGUN !
+  ?STAYS ?RELAID  2 NOW +!  0 MORE !  0 MADE !  0 FPS-TILE-MADE !  0 FPS-DIRECT-MADE !  0 HOLES# !  TICKS BEGUN !
   VIEW-Y @ EYE-Y !  TILED-H EYE-H !  LOOK-WHERE  ['] KEEP-IT ALL-WANTED  ['] MAKE-IT ALL-WANTED  ['] ?HOLE ALL-WANTED
   3F800000 BAR-DEEP !  PAPER @ BACKWARDS GL-CLEAR  GL-SHADED GLASS GL-PLACE
   #TILES 1+ #STUCK @ + ON-TILES# @ + DUP 80 * GL-FRESH DUP CORNER> ! GL-MESH  18 * GL-FRESH INDEX> !  0 CORNER# !
   HOLES# @ IF 0 SHOW-ALL THEN                \ those of the zoom before are better than nothing
   -1 SHOW-ALL  'ON-TILES @ EXECUTE  SHOW-OVER  SHOW-BAR
-  GL-SHOWN 0= IF S" The GPU hangs" ERROR THEN ;
+  GL-SHOWN 0= IF S" The GPU hangs" ERROR THEN  FPS-TILE-MADE @ FPS-DIRECT-MADE @ OR FPS-PRESENT ;
 : POOL     ( -- )                            \ GPU-OPEN has given back all images
   -1 PAPER !  0 NOW !  -1 TILES-DOC !  0 OVER-IMAGE !  0 OVER-ZOOM !  0 FURTHEST !  -1 DOWNWARD !  GLASS!
   #TILES FOR TILE-W TILE-H 1 10 GL-IMAGE  R@ 1- TILE  DUP 20 ERASE  -1 OVER .USED !  .IMAGE ! NEXT
