@@ -184,7 +184,7 @@ put("Worker", Worker); put("SharedWorker", class SharedWorker extends Worker { c
 // --- events, points, fonts, animations ---
 const event = (name, Base, fields) => put(name, { [name]: class extends Base { constructor(t, o = {}) { super(t, o); for (const k in fields) this[k] = o[k] === undefined ? fields[k] : o[k]; } } }[name]);
 event("ClipboardEvent", G.Event, { clipboardData: null }); event("CompositionEvent", G.UIEvent, { data: "" }); event("DragEvent", G.MouseEvent, { dataTransfer: null });
-event("FormDataEvent", G.Event, { formData: null }); event("ToggleEvent", G.Event, { oldState: "", newState: "" }); event("PageTransitionEvent", G.Event, { persisted: false });
+event("ToggleEvent", G.Event, { oldState: "", newState: "" }); event("PageTransitionEvent", G.Event, { persisted: false });
 defaults(G.Event, { type: "", target: null, currentTarget: null, eventPhase: 0, bubbles: false, cancelable: false, composed: false, defaultPrevented: false, timeStamp: 0 });
 class DOMPointReadOnly { constructor(x = 0, y = 0, z = 0, w = 1) { this.x = +x; this.y = +y; this.z = +z; this.w = +w; } static fromPoint(p = {}) { return new this(p.x, p.y, p.z, p.w); }
   matrixTransform(m = {}) { const { a = 1, b = 0, c = 0, d = 1, e = 0, f = 0 } = m; return new DOMPoint(a * this.x + c * this.y + e, b * this.x + d * this.y + f, this.z, this.w); } toJSON() { const { x, y, z, w } = this; return { x, y, z, w }; } }
@@ -233,9 +233,6 @@ const ua = { brands, mobile: true, platform: "Android", toJSON() { return { bran
   getHighEntropyValues: h => Promise.resolve({ brands, mobile: true, platform: "Android", architecture: "arm", bitness: "64", model: "", platformVersion: "10.0.0", uaFullVersion: "1.0", fullVersionList: brands, wow64: false }) };
 more("userAgentData", ua);
 defaults(G.MediaQueryList, { media: "", onchange: null });
-const day = /^(\d{4,})-(\d\d)-(\d\d)$/, kinds = ["date"];                // valueAsDate: only of a date
-getter(G.HTMLInputElement.prototype, "valueAsDate", function () { if (!kinds.includes(this.type)) return null; const m = day.exec(this.value); return m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3])) : null; },
-  function (d) { if (!kinds.includes(this.type)) fail("This input element does not support Date values.", "InvalidStateError"); this.value = d === null || isNaN(d) ? "" : d.toISOString().slice(0, 10); });
 getter(G.Element.prototype, "assignedSlot", () => null); tokens(G.Element, "part", "part");
 tokens(G.HTMLScriptElement, "blocking", "blocking"); reflect(G.HTMLScriptElement, "event", "event"); reflect(G.HTMLScriptElement, "htmlFor", "for");
 getter(G.HTMLScriptElement.prototype, "fetchPriority", function () { const v = (this.getAttribute("fetchpriority") || "").toLowerCase(); return v === "high" || v === "low" ? v : "auto"; }, function (v) { this.setAttribute("fetchpriority", v); });

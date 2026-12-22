@@ -95,7 +95,7 @@ P("KeyboardEvent").getModifierState = () => false;
 eventClass("InputEvent", G.UIEvent, { data: null, inputType: "", isComposing: false }); eventClass("FocusEvent", G.UIEvent, { relatedTarget: null });
 eventClass("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: undefined }); eventClass("PromiseRejectionEvent", Event, { promise: null, reason: undefined });
 eventClass("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: NONE }); eventClass("PopStateEvent", Event, { state: null });
-eventClass("HashChangeEvent", Event, { oldURL: "", newURL: "" }); eventClass("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 }); eventClass("SubmitEvent", Event, { submitter: null });
+eventClass("HashChangeEvent", Event, { oldURL: "", newURL: "" }); eventClass("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 }); eventClass("SubmitEvent", Event, { submitter: null }); eventClass("FormDataEvent", Event, { formData: null });
 eventClass("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null }); eventClass("PageTransitionEvent", Event, { persisted: false });
 eventClass("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "" }); eventClass("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "" });
 eventClass("CloseEvent", Event, { wasClean: false, code: 0, reason: "" }); eventClass("MediaQueryListEvent", Event, { matches: false, media: "" });
@@ -194,7 +194,7 @@ const live = (make, Kind = HTMLCollection) => { // looks again if the tree has c
   let a = make(), at = $.version(); const now = () => { if (at !== $.version()) { a = make(); at = $.version(); } return a; };
   if (!G.Proxy) return O.setPrototypeOf(a, Kind.prototype);
   return new Proxy(O.create(Kind.prototype), {
-    get(o, k) { if (k === "length") return now().length; const c = typeof k === "string" ? k.charCodeAt(0) : 0; if (c > 47 && c < 58) return now()[k]; return k in o ? o[k] : typeof k === "string" && Kind === HTMLCollection ? HTMLCollection.prototype.namedItem.call(live(make), k) || undefined : undefined; },
+    get(o, k) { if (k === "length") return now().length; const c = typeof k === "string" ? k.charCodeAt(0) : 0; if (c > 47 && c < 58) return now()[k]; return k in o ? o[k] : typeof k === "string" && o instanceof HTMLCollection ? Kind.prototype.namedItem.call(now(), k) || undefined : undefined; },
     has(o, k) { return k in o || k in now(); }, ownKeys() { return O.keys(now()); }, getOwnPropertyDescriptor(o, k) { const v = now()[k]; return v === undefined ? undefined : { value: v, enumerable: true, configurable: true }; }, set() { return false; } }); };
 // a template whose content was asked for has it in a fragment: for its HTML and for copies it gets that back for a moment
 const opened = new Set(), whole = (n, make) => { if (!opened.size) return make(); const back = []; for (const t of opened) if ($.name(t) && n.contains(t)) { back.push(t); for (const c of kids(t[CONTENT])) $.put(c, t, null); } try { return make(); } finally { for (const t of back.reverse()) for (const c of kids(t)) $.put(c, t[CONTENT], null); } };
@@ -396,21 +396,117 @@ gets(P("HTMLTitleElement"), { get text() { return this.textContent; }, set text(
 // --- forms ---
 const typeOf = n => n.type, isBox = n => n.localName === "input" && (typeOf(n) === "checkbox" || typeOf(n) === "radio"), TYPES = words("button checkbox color date datetime-local email file hidden image month number password radio range reset search submit tel text time url week");
 const isText = n => n.localName === "textarea" || n.localName === "input" && !words("button checkbox color file hidden image radio range reset submit").includes(typeOf(n));
-const formOf = n => { const id = $.attr(n, "form"); return id ? doc.getElementById(id) : n.closest("form"); };
-const fields = n => found(n, "button,fieldset,input,object,output,select,textarea", true).filter(e => typeOf(e) !== "image");
-const valid = { get validity() { const missing = this.required && !this.disabled && (isBox(this) ? !this.checked : !this.value), mail = typeOf(this) === "email" && !!this.value && (this.value.indexOf("@") < 1 || this.value.endsWith("@")); return { valueMissing: missing, typeMismatch: mail, customError: !!this[VAL + "e"], patternMismatch: false, tooShort: false, tooLong: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, valid: !missing && !mail && !this[VAL + "e"] }; },
-  get validationMessage() { const v = this.validity; return v.customError ? this[VAL + "e"] : v.valueMissing ? "Please fill out this field." : v.typeMismatch ? "Please enter an email address." : ""; }, get willValidate() { return !this.disabled; }, setCustomValidity(s) { set(this, VAL + "e", String(s)); },
-  checkValidity() { return this.validity.valid || (fire(this, "invalid", "Event", { cancelable: true }), false); }, reportValidity() { return this.checkValidity(); }, get form() { return formOf(this); }, get labels() { return fixed([...this.id ? found(doc, 'label[for="' + CSS.escape(this.id) + '"]', true) : [], ...this.closest("label") ? [this.closest("label")] : []]); } };
+const valueMode = n => n.localName === "textarea" || n.localName === "input" && !words("button checkbox file hidden image radio reset submit").includes(typeOf(n));
+const selects = n => n.localName === "textarea" || n.localName === "input" && words("text search url tel password").includes(typeOf(n));     // they have a selection
+const isSubmit = n => n && n.nodeType === 1 && (n.localName === "button" ? typeOf(n) === "submit" : n.localName === "input" && (typeOf(n) === "submit" || typeOf(n) === "image"));
+const formOf = n => { const id = $.attr(n, "form"); return id !== null ? doc.getElementById(id) : n.closest("form"); };
+const fields = form => { const r = form.getRootNode(), l = found(r.nodeType === 9 || r.nodeType === 11 ? r : form, "button,fieldset,input,object,output,select,textarea", true).filter(e => typeOf(e) !== "image" && formOf(e) === form); nameForm(form, l); return l; };
+const nameForm = (form, l) => { for (const n of l) for (const k of [n.id, $.attr(n, "name")]) if (k && !(k in form)) get(form, k, function () { return this.elements.namedItem(k) ?? undefined; }); };
+const off = n => { if ($.attr(n, "disabled") !== null) return true; for (let f = n.parentElement; f; f = f.parentElement) if (f.localName === "fieldset" && $.attr(f, "disabled") !== null) { const l = [...f.children].find(c => c.localName === "legend"); if (!l || !l.contains(n)) return true; } return false; };
+// --- values of the types: a text <-> a number (ms for dates and times, months for month); step: what 1 of the step attribute is, usual: the step without one
+const NUM = /^-?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?$/, pad0 = (n, k = 2) => String(n).padStart(k, "0"), utc = (y, m, d) => { const t = new Date(0); t.setUTCFullYear(y, m, d); return t.getTime(); };
+const days = (y, m) => new Date(utc(y, m, 0)).getUTCDate(), year = y => pad0(y, 4);
+const ymd = s => { const m = /^(\d{4,})-(\d\d)-(\d\d)$/.exec(s); if (!m) return NaN; const y = +m[1], mo = +m[2], d = +m[3]; return y > 0 && mo >= 1 && mo <= 12 && d >= 1 && d <= days(y, mo) ? utc(y, mo - 1, d) : NaN; };
+const hms = s => { const m = /^(\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,3}))?)?$/.exec(s); if (!m || +m[1] > 23 || +m[2] > 59 || m[3] && +m[3] > 59) return NaN; return ((+m[1] * 60 + +m[2]) * 60 + +(m[3] || 0)) * 1000 + +((m[4] || "") + "00").slice(0, 3); };
+const day = t => { const d = new Date(t); return year(d.getUTCFullYear()) + "-" + pad0(d.getUTCMonth() + 1) + "-" + pad0(d.getUTCDate()); };
+const clock = t => { t = Math.round(t); const ms = t % 1000, s = Math.floor(t / 1000) % 60, m = Math.floor(t / 6e4) % 60, h = Math.floor(t / 36e5) % 24; return pad0(h) + ":" + pad0(m) + (s || ms ? ":" + pad0(s) + (ms ? "." + pad0(ms, 3).replace(/0+$/, "") : "") : ""); };
+const week1 = y => { const j4 = utc(y, 0, 4); return j4 - ((new Date(j4).getUTCDay() + 6) % 7) * 864e5; };
+const weeks = y => { const d = new Date(utc(y, 0, 1)).getUTCDay(), leap = days(y, 2) === 29; return d === 4 || leap && d === 3 ? 53 : 52; };
+const KIND = { number: { read: s => NUM.test(s) ? +s : NaN, write: n => String(n), step: 1, usual: 1 },
+  date: { read: ymd, write: day, step: 864e5, usual: 1, date: 1 },
+  month: { read: s => { const m = /^(\d{4,})-(\d\d)$/.exec(s); return m && +m[1] > 0 && +m[2] >= 1 && +m[2] <= 12 ? (+m[1] - 1970) * 12 + +m[2] - 1 : NaN; }, write: n => { const y = 1970 + Math.floor(n / 12); return year(y) + "-" + pad0(n - (y - 1970) * 12 + 1); }, step: 1, usual: 1, date: 1 },
+  week: { read: s => { const m = /^(\d{4,})-W(\d\d)$/.exec(s); return m && +m[1] > 0 && +m[2] >= 1 && +m[2] <= weeks(+m[1]) ? week1(+m[1]) + (m[2] - 1) * 6048e5 : NaN; }, write: t => { let y = new Date(t + 3 * 864e5).getUTCFullYear(); return year(y) + "-W" + pad0(Math.floor((t - week1(y)) / 6048e5) + 1); }, step: 6048e5, usual: 1, base: -2592e5, date: 1 },
+  time: { read: hms, write: clock, step: 1000, usual: 60 },
+  "datetime-local": { read: s => { const m = /^(\d{4,}-\d\d-\d\d)[T ](.*)$/.exec(s); return m ? ymd(m[1]) + hms(m[2]) : NaN; }, write: t => day(Math.floor(t / 864e5) * 864e5) + "T" + clock(((t % 864e5) + 864e5) % 864e5), step: 1000, usual: 60 } };
+KIND.range = KIND.number;
+const kindOf = n => n.localName === "input" && KIND[typeOf(n)];
+const COLORS = { black: "#000000", white: "#ffffff", red: "#ff0000", green: "#008000", blue: "#0000ff", yellow: "#ffff00", gray: "#808080", grey: "#808080", silver: "#c0c0c0", maroon: "#800000", purple: "#800080", fuchsia: "#ff00ff", lime: "#00ff00", olive: "#808000", navy: "#000080", teal: "#008080", aqua: "#00ffff", orange: "#ffa500" };
+const bounds = n => { const k = kindOf(n), r = typeOf(n) === "range", min = k.read($.attr(n, "min") ?? ""), max = k.read($.attr(n, "max") ?? ""), lo = r && !(min === min) ? 0 : min, hi = r && !(max === max) ? 100 : max;
+  return [lo, r && hi < lo ? lo : hi]; };
+const stepOf = n => { const k = kindOf(n), s = low($.attr(n, "step") ?? ""); if (s === "any") return 0; const v = NUM.test(s) ? +s : NaN; return (v > 0 ? v : k.usual) * k.step; };
+const baseOf = n => { const k = kindOf(n), m = k.read($.attr(n, "min") ?? ""); if (m === m) return m; const v = k.read($.attr(n, "value") ?? ""); return v === v ? v : k.base || 0; };
+const fit = x => +x.toPrecision(15);
+const clean = (n, v) => { // what the value of a field of this type may be
+  if (n.localName === "textarea") return v; const t = typeOf(n), k = KIND[t];
+  if (words("text search tel password").includes(t)) return v.replace(/[\r\n]/g, ""); if (t === "url") return v.replace(/[\r\n]/g, "").trim();
+  if (t === "email") { v = v.replace(/[\r\n]/g, ""); return n.multiple ? v.split(",").map(s => s.trim()).join(",") : v.trim(); }
+  if (t === "color") { const c = low(v.trim()); return /^#[0-9a-f]{6}$/.test(c) ? c : COLORS[c] || "#000000"; }
+  if (t === "range") { const [lo, hi] = bounds(n), s = stepOf(n), b = baseOf(n); let x = NUM.test(v) ? +v : hi < lo ? lo : lo + (hi - lo) / 2; x = Math.min(Math.max(x, lo), hi);
+    if (s) { x = b + Math.round((x - b) / s) * s; if (x > hi) x -= s; if (x < lo) x += s; } return String(fit(x)); }
+  if (t === "datetime-local") { const x = k.read(v); return x === x ? k.write(x) : ""; }
+  if (k) return k.read(v) === k.read(v) ? v : ""; return v; };
+// --- validity ---
+const STATES = words("valueMissing typeMismatch patternMismatch tooLong tooShort rangeUnderflow rangeOverflow stepMismatch badInput customError valid");
+const MAIL = /^[a-zA-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+const checks = n => { const k = n.localName; if (k === "fieldset" || k === "output" || k === "object" || off(n) || n.closest("datalist")) return false;
+  if (k === "button") return typeOf(n) === "submit"; if (k === "input" && words("hidden reset button").includes(typeOf(n))) return false;
+  return !((k === "textarea" || k === "input" && isText(n)) && $.attr(n, "readonly") !== null); };
+const group = n => { const f = formOf(n); return found(f || n.getRootNode(), 'input[type=radio][name="' + CSS.escape(n.name) + '"]', true).filter(o => formOf(o) === f); };
+const regex = p => { try { return new RegExp("^(?:" + p + ")$", "v"); } catch (e) { try { return new RegExp("^(?:" + p + ")$", "u"); } catch (e) { return null; } } };
+const states = n => { // -> the flags, all false if it does not take part
+  const s = {}; for (const k of STATES) s[k] = false; s.customError = !!n[VAL + "e"]; const on = checks(n), k = n.localName, t = typeOf(n), v = n.value, kind = kindOf(n);
+  if (on) { const need = $.attr(n, "required") !== null;
+    if (k === "select") { const o = n.selectedOptions[0], first = optionsOf(n)[0]; s.valueMissing = need && (!o || !n.multiple && (n.size || 1) === 1 && o === first && first.parentElement === n && first.value === ""); }
+    else if (t === "checkbox") s.valueMissing = need && !n.checked; else if (t === "radio") { const g = n.name ? group(n) : [n]; s.valueMissing = g.some(o => $.attr(o, "required") !== null) && !g.some(o => o.checked); }
+    else if (t === "file") s.valueMissing = need; else if (valueMode(n) && t !== "range" && t !== "color") s.valueMissing = need && v === "";
+    const each = t === "email" && n.multiple ? v.split(",") : [v];
+    if (v !== "" && t === "email") s.typeMismatch = !each.every(e => MAIL.test(e)); if (v !== "" && t === "url") { try { new URL(v); } catch (e) { s.typeMismatch = true; } }
+    const p = $.attr(n, "pattern"); if (p !== null && v !== "" && words("text search url tel email password").includes(t)) { const r = regex(p); s.patternMismatch = !!r && !each.every(e => r.test(e)); }
+    if (n[VAL + "u"] && isText(n)) { const most = n.maxLength, least = n.minLength; s.tooLong = most >= 0 && v.length > most; s.tooShort = least > 0 && v !== "" && v.length < least; }
+    if (kind && t !== "range" && v !== "") { const x = kind.read(v), [lo, hi] = bounds(n), st = stepOf(n); s.rangeUnderflow = x < lo; s.rangeOverflow = x > hi; if (st) { const q = (x - baseOf(n)) / st; s.stepMismatch = Math.abs(q - Math.round(q)) > 1e-9; } } }
+  s.valid = !STATES.some(k => k !== "valid" && s[k]); return s; };
+const shown = (n, x) => { const k = kindOf(n); if (typeOf(n) === "date") { const d = new Date(x); return (d.getUTCMonth() + 1) + "/" + d.getUTCDate() + "/" + d.getUTCFullYear(); } return typeOf(n) === "number" || typeOf(n) === "range" ? String(fit(x)) : k.write(x); };
+const message = n => { if (!checks(n)) return ""; const s = states(n), t = typeOf(n), v = n.value, k = kindOf(n);
+  if (s.customError) return n[VAL + "e"];
+  if (s.valueMissing) return t === "checkbox" ? "Please check this box if you want to proceed." : t === "radio" ? "Please select one of these options." : n.localName === "select" ? "Please select an item in the list." : t === "file" ? "Please select a file." : "Please fill out this field.";
+  if (s.typeMismatch) { if (t === "url") return "Please enter a URL."; const e = n.multiple ? v.split(",").find(e => !MAIL.test(e)) : v, at = e.indexOf("@");
+    return at < 0 ? "Please include an '@' in the email address. '" + e + "' is missing an '@'." : !at ? "Please enter a part followed by '@'. '" + e + "' is incomplete." : at === e.length - 1 ? "Please enter a part following '@'. '" + e + "' is incomplete." : "Please enter an email address."; }
+  if (s.patternMismatch) return "Please match the requested format.";
+  if (s.tooLong) return "Please shorten this text to " + n.maxLength + " characters or less (you are currently using " + v.length + " characters).";
+  if (s.tooShort) return "Please lengthen this text to " + n.minLength + " characters or more (you are currently using " + v.length + " characters).";
+  const [lo, hi] = k ? bounds(n) : [], dated = k && k.date || t === "time" || t === "datetime-local";
+  if (s.rangeUnderflow) return dated ? "Value must be " + shown(n, lo) + " or later." : "Value must be greater than or equal to " + shown(n, lo) + ".";
+  if (s.rangeOverflow) return dated ? "Value must be " + shown(n, hi) + " or earlier." : "Value must be less than or equal to " + shown(n, hi) + ".";
+  if (s.stepMismatch) { const st = stepOf(n), b = baseOf(n), x = k.read(v), a = b + Math.floor((x - b) / st) * st, c = a + st;
+    return "Please enter a valid value. " + (c > hi ? "The nearest valid value is " + shown(n, a) + "." : "The two nearest valid values are " + shown(n, a) + " and " + shown(n, c) + "."); }
+  return ""; };
+class ValidityState { constructor() { throw new TypeError("Illegal constructor"); } } all({ ValidityState });
+for (const k of STATES) get(ValidityState.prototype, k, function () { return states(this["\x01n"])[k]; });
+const unfit = l => l.filter(n => n.willValidate && !n.validity.valid), warn = l => l.filter(n => fire(n, "invalid", "Event", { cancelable: true }));   // -> those whose invalid nobody prevented
+const report1 = l => { const b = unfit(l), t = warn(b); if (t.length) focus(t[0]); return !b.length; };
+const valid = { get validity() { const v = O.create(ValidityState.prototype); set(v, "\x01n", this); return v; }, get validationMessage() { return message(this); }, get willValidate() { return checks(this); }, setCustomValidity(s) { set(this, VAL + "e", String(s)); },
+  checkValidity() { const b = unfit([this]); warn(b); return !b.length; }, reportValidity() { return report1([this]); },
+  get form() { return formOf(this); }, get labels() { return fixed([...this.id ? found(doc, 'label[for="' + CSS.escape(this.id) + '"]', true) : [], ...this.closest("label") ? [this.closest("label")] : []]); } };
 for (const k of ["Input", "Select", "TextArea", "Button", "FieldSet"]) gets(P("HTML" + k + "Element"), valid);
-const picks = { get selectionStart() { return this[VAL + "s"] ?? this.value.length; }, set selectionStart(i) { set(this, VAL + "s", i); }, get selectionEnd() { return this[VAL + "f"] ?? this.value.length; }, set selectionEnd(i) { set(this, VAL + "f", i); }, get selectionDirection() { return "none"; }, setSelectionRange(a, b) { set(this, VAL + "s", a); set(this, VAL + "f", b); }, select() { this.setSelectionRange(0, this.value.length); },
-  setRangeText(s, a = this.selectionStart, b = this.selectionEnd) { const v = this.value; this.value = v.slice(0, a) + s + v.slice(b); } };
+gets(P("HTMLFieldSetElement"), { get name() { return $.attr(this, "name") || ""; }, set name(v) { setAttr(this, "name", v); }, get elements() { return kept(this, KIDS + "f", () => live(() => found(this, "button,fieldset,input,object,output,select,textarea", true), HTMLCollection)); }, get type() { return "fieldset"; } });
+// --- what a field has and shows ---
+const caret = n => { const end = n[VAL] === undefined ? 0 : n.value.length; return [n[VAL + "s"] ?? end, n[VAL + "f"] ?? end]; };
+const noPick = n => { if (!selects(n)) fail("InvalidStateError", "The input element's type ('" + typeOf(n) + "') does not support selection."); };
+const picks = { get selectionStart() { return selects(this) ? caret(this)[0] : null; }, set selectionStart(i) { noPick(this); set(this, VAL + "s", i); }, get selectionEnd() { return selects(this) ? caret(this)[1] : null; }, set selectionEnd(i) { noPick(this); set(this, VAL + "f", i); },
+  get selectionDirection() { return selects(this) ? "none" : null; }, setSelectionRange(a, b) { noPick(this); set(this, VAL + "s", a); set(this, VAL + "f", b); }, select() { if (selects(this)) this.setSelectionRange(0, this.value.length); },
+  setRangeText(s, a = this.selectionStart, b = this.selectionEnd) { noPick(this); const v = this.value; this.value = v.slice(0, a) + s + v.slice(b); } };
 gets(P("HTMLInputElement"), picks); gets(P("HTMLTextAreaElement"), picks);
 const setValue = (n, s) => { set(n, VAL, s); n[VAL + "s"] = n[VAL + "f"] = undefined; $.show(n, s); };
+const noNumber = n => { if (!kindOf(n)) fail("InvalidStateError", "This input element does not accept a number."); }, noDate = n => { if (!kindOf(n) || !words("date month week time").includes(typeOf(n))) fail("InvalidStateError", "This input element does not support Date values."); };
 gets(P("HTMLInputElement"), { get type() { const t = low($.attr(this, "type") || "text"); return TYPES.includes(t) ? t : "text"; }, set type(v) { setAttr(this, "type", v); },
-  get value() { return this[VAL] ?? $.attr(this, "value") ?? (isBox(this) ? "on" : typeOf(this) === "range" ? "50" : ""); }, set value(v) { v = v === null ? "" : String(v); if (isText(this) || typeOf(this) === "range" || typeOf(this) === "color") setValue(this, v); else setAttr(this, "value", v); },
-  get checked() { return this[CHECK] ?? $.attr(this, "checked") !== null; }, set checked(v) { check1(this, !!v); }, get valueAsNumber() { return this.value === "" ? NaN : Number(this.value); }, set valueAsNumber(v) { this.value = v; }, get files() { return typeOf(this) === "file" ? [] : null; }, get indeterminate() { return false; }, set indeterminate(v) {}, showPicker() {}, stepUp(k = 1) { this.value = Number(this.value) + k * (Number(this.step) || 1); }, stepDown(k = 1) { this.stepUp(-k); } });
+  get value() { if (valueMode(this)) return clean(this, this[VAL] ?? $.attr(this, "value") ?? ""); return $.attr(this, "value") ?? (isBox(this) ? "on" : ""); },
+  set value(v) { v = v === null ? "" : String(v); if (typeOf(this) === "file") { if (v) fail("InvalidStateError", "This input element accepts a filename, which may only be programmatically set to the empty string."); } else if (valueMode(this)) setValue(this, clean(this, v)); else setAttr(this, "value", v); },
+  get checked() { return this[CHECK] ?? $.attr(this, "checked") !== null; }, set checked(v) { check1(this, !!v); },
+  get valueAsNumber() { const k = kindOf(this); return k ? k.read(this.value) : NaN; }, set valueAsNumber(v) { noNumber(this); v = +v; this.value = v === v ? kindOf(this).write(v) : ""; },
+  get valueAsDate() { if (!kindOf(this) || !words("date month week time").includes(typeOf(this))) return null; const x = this.valueAsNumber; if (x !== x) return null; return new Date(typeOf(this) === "month" ? utc(1970 + Math.floor(x / 12), x % 12, 1) : x); },
+  set valueAsDate(d) { noDate(this); if (d !== null && !(d instanceof Date)) throw new TypeError("Failed to set the 'valueAsDate' property on 'HTMLInputElement': The provided value is not a Date."); const t = d === null ? NaN : d.getTime(); this.value = t === t ? typeOf(this) === "month" ? kindOf(this).write((d.getUTCFullYear() - 1970) * 12 + d.getUTCMonth()) : kindOf(this).write(t) : ""; },
+  get files() { return typeOf(this) === "file" ? [] : null; }, get indeterminate() { return false; }, set indeterminate(v) {}, showPicker() {},
+  stepUp(k = 1) { const kind = kindOf(this), st = kind && stepOf(this); if (!st) fail("InvalidStateError", "This form element does not have an allowed value step."); const [lo, hi] = bounds(this), b = baseOf(this); let x = kind.read(this.value); if (x !== x) x = 0;
+    x = b + Math.round((x - b) / st) * st + k * st; if (x < lo) x = lo; if (x > hi) x = hi; this.value = typeOf(this) === "number" || typeOf(this) === "range" ? String(fit(x)) : kind.write(x); }, stepDown(k = 1) { this.stepUp(-k); },
+  get formAction() { const a = $.attr(this, "formaction"); return a === null || a === "" ? here : absolute(a) || a; }, set formAction(v) { setAttr(this, "formaction", v); } });
 gets(P("HTMLTextAreaElement"), { get type() { return "textarea"; }, get value() { return this[VAL] ?? this.textContent; }, set value(v) { setValue(this, v === null ? "" : String(v)); }, get defaultValue() { return this.textContent; }, set defaultValue(v) { this.textContent = v; }, get textLength() { return this.value.length; } });
-gets(P("HTMLButtonElement"), { get type() { const t = low($.attr(this, "type")); return t === "button" || t === "reset" ? t : "submit"; }, set type(v) { setAttr(this, "type", v); } });
+gets(P("HTMLButtonElement"), { get type() { const t = low($.attr(this, "type")); return t === "button" || t === "reset" ? t : "submit"; }, set type(v) { setAttr(this, "type", v); },
+  get formAction() { const a = $.attr(this, "formaction"); return a === null || a === "" ? here : absolute(a) || a; }, set formAction(v) { setAttr(this, "formaction", v); } });
+for (const K of ["HTMLInputElement", "HTMLButtonElement"]) gets(P(K), { get formMethod() { const m = $.attr(this, "formmethod"); return m === null ? "" : oneOf(m, "get post dialog"); }, set formMethod(v) { setAttr(this, "formmethod", v); },
+  get formEnctype() { const m = $.attr(this, "formenctype"); return m === null ? "" : oneOf(m, ENCODINGS); }, set formEnctype(v) { setAttr(this, "formenctype", v); },
+  get formNoValidate() { return $.attr(this, "formnovalidate") !== null; }, set formNoValidate(v) { v ? setAttr(this, "formnovalidate", "") : noAttr(this, "formnovalidate"); },
+  get formTarget() { return $.attr(this, "formtarget") || ""; }, set formTarget(v) { setAttr(this, "formtarget", v); } });
+const ENCODINGS = "application/x-www-form-urlencoded multipart/form-data text/plain", oneOf = (v, list) => { v = low(v); return words(list).includes(v) ? v : words(list)[0]; };
 const optionsOf = n => found(n, "option", true), selectOf = o => o.closest("select");
 gets(P("HTMLSelectElement"), { get type() { return this.multiple ? "select-multiple" : "select-one"; }, get options() { return kept(this, KIDS + "o", () => live(() => optionsOf(this))); }, get length() { return optionsOf(this).length; },
   get selectedIndex() { const l = optionsOf(this); let i = l.findIndex(o => o[CHECK]); if (i < 0 && !l.some(o => o[CHECK] !== undefined)) { for (let k = l.length; k-- && i < 0;) if (l[k].defaultSelected) i = k; if (i < 0 && !this.multiple && l.length) i = Math.max(0, l.findIndex(o => !o.disabled)); } return i; },
@@ -419,14 +515,49 @@ gets(P("HTMLSelectElement"), { get type() { return this.multiple ? "select-multi
 gets(P("HTMLOptionElement"), { get text() { return words(this.textContent).join(" "); }, set text(s) { this.textContent = s; }, get value() { return $.attr(this, "value") ?? this.text; }, set value(v) { setAttr(this, "value", v); }, get label() { return $.attr(this, "label") ?? this.text; }, get index() { const s = selectOf(this); return s ? optionsOf(s).indexOf(this) : 0; }, get form() { return formOf(this); },
   get selected() { const s = selectOf(this); return s ? s.multiple ? this[CHECK] ?? this.defaultSelected : optionsOf(s)[s.selectedIndex] === this : !!this[CHECK]; }, set selected(v) { const s = selectOf(this); if (s && !s.multiple) s.selectedIndex = v ? this.index : 0; else set(this, CHECK, !!v); } });
 const check1 = (n, v) => { if (v && typeOf(n) === "radio" && n.name) for (const o of found(formOf(n) || n.getRootNode(), 'input[type=radio][name="' + CSS.escape(n.name) + '"]', true)) if (o !== n && o.checked) { set(o, CHECK, false); $.check(o, false); } set(n, CHECK, v); $.check(n, v); };
-gets(P("HTMLFormElement"), { get elements() { return kept(this, KIDS + "f", () => live(() => fields(this))); }, get length() { return fields(this).length; }, get action() { return absolute($.attr(this, "action") || "") || here; }, set action(v) { setAttr(this, "action", v); }, get method() { return low($.attr(this, "method")) === "post" ? "post" : "get"; }, set method(v) { setAttr(this, "method", v); },
-  submit() { send(this, null); }, requestSubmit(by = null) { submit(this, by); }, checkValidity() { return fields(this).filter(n => n.validity).every(n => n.checkValidity()); }, reportValidity() { return this.checkValidity(); },
-  reset() { if (fire(this, "reset", "Event", { bubbles: true, cancelable: true })) for (const n of fields(this)) { if (isBox(n)) { delete n[CHECK]; $.check(n, n.checked); } else if (n.localName === "select") { for (const o of optionsOf(n)) delete o[CHECK]; $.show(n, optionsOf(n)[n.selectedIndex]?.text || ""); } else if (n[VAL] !== undefined) { setValue(n, n.defaultValue ?? ""); delete n[VAL]; } } }, [Symbol.iterator]() { return fields(this)[Symbol.iterator](); } });
-class FormData { constructor(form, by) { set(this, "\x01l", []); if (form) for (const n of fields(form)) { const k = n.name; if (!k || n.disabled || isBox(n) && !n.checked || ["submit", "button", "reset", "file"].includes(typeOf(n)) && n !== by || n.localName === "fieldset") continue; if (n.localName === "select") for (const o of n.selectedOptions) this.append(k, o.value); else this.append(k, n.value); } }
+class HTMLFormControlsCollection extends HTMLCollection { namedItem(k) { const l = []; for (let i = 0; i < this.length; i++) if (this[i].id === k || this[i].getAttribute("name") === k) l.push(this[i]); return l.length > 1 ? O.setPrototypeOf(l, RadioNodeList.prototype) : l[0] || null; } }
+class RadioNodeList extends NodeList { get value() { const c = [...this].find(n => isBox(n) && typeOf(n) === "radio" && n.checked); return c ? c.value : ""; } set value(v) { const c = [...this].find(n => isBox(n) && typeOf(n) === "radio" && n.value === String(v)); if (c) c.checked = true; } }
+all({ HTMLFormControlsCollection, RadioNodeList });
+gets(P("HTMLFormElement"), { get elements() { return kept(this, KIDS + "f", () => live(() => fields(this), HTMLFormControlsCollection)); }, get length() { return fields(this).length; }, get action() { return absolute($.attr(this, "action") || "") || here; }, set action(v) { setAttr(this, "action", v); },
+  get method() { return oneOf($.attr(this, "method") || "", "get post dialog"); }, set method(v) { setAttr(this, "method", v); }, get enctype() { return oneOf($.attr(this, "enctype") || "", ENCODINGS); }, set enctype(v) { setAttr(this, "enctype", v); }, get encoding() { return this.enctype; }, set encoding(v) { setAttr(this, "enctype", v); },
+  submit() { submitForm(this, null, true); }, requestSubmit(by = null) { if (by !== null && by !== undefined) { if (!isSubmit(by)) throw new TypeError("Failed to execute 'requestSubmit' on 'HTMLFormElement': The specified element is not a submit button."); if (formOf(by) !== this) fail("NotFoundError", "Failed to execute 'requestSubmit' on 'HTMLFormElement': The specified element is not owned by this form element."); } submitForm(this, by || null, false); },
+  checkValidity() { const b = unfit(fields(this)); warn(b); return !b.length; }, reportValidity() { return report1(fields(this)); },
+  reset() { if (!fire(this, "reset", "Event", { bubbles: true, cancelable: true })) return; for (const n of fields(this)) { delete n[VAL + "u"]; if (isBox(n)) { delete n[CHECK]; $.check(n, n.checked); } else if (n.localName === "select") { for (const o of optionsOf(n)) delete o[CHECK]; $.show(n, optionsOf(n)[n.selectedIndex]?.text || ""); } else if (n[VAL] !== undefined) { delete n[VAL]; setValue(n, n.value); delete n[VAL]; } } },
+  [Symbol.iterator]() { return fields(this)[Symbol.iterator](); } });
+// --- what a form sends: its entries, then a body ---
+const building = new WeakSet(), sending = new WeakSet();
+const entries = (form, by) => { // -> [[name, text or File]], or null while it is being built already
+  if (building.has(form)) return null; building.add(form); try { const l = [], add = (k, v) => l.push([k, v]);
+    for (const n of found(form.getRootNode().nodeType === 9 ? doc : form, "button,input,select,textarea", true)) { if (formOf(n) !== form || n.closest("datalist") || off(n)) continue; const t = typeOf(n), k = n.name;
+      if (n.localName === "button" || words("submit image reset button").includes(t)) { if (n !== by) continue; if (t === "image") { const p = k ? k + "." : ""; add(p + "x", "0"); add(p + "y", "0"); continue; } }
+      if (!k || isBox(n) && !n.checked) continue;
+      if (n.localName === "select") { for (const o of n.selectedOptions) if (!o.disabled) add(k, o.value); }
+      else if (t === "file") add(k, new File([], "", { type: "application/octet-stream" }));
+      else if (t === "hidden" && low(k) === "_charset_") add(k, "UTF-8"); else add(k, n.value);
+      const dir = $.attr(n, "dirname"); if (dir && (n.localName === "textarea" || t === "text" || t === "search")) add(dir, "ltr"); }
+    const fd = new FormData(); fd["\x01l"] = l; if (G.FormDataEvent) { const ev = new G.FormDataEvent("formdata", { bubbles: true, formData: fd }); ev.isTrusted = true; dispatch(form, ev); } return fd["\x01l"];
+  } finally { building.delete(form); } };
+const crlf = s => s.replace(/\r\n|\r|\n/g, "\r\n"), plainOf = l => l.map(([k, v]) => [crlf(k), typeof v === "string" ? crlf(v) : v.name]);
+const quoted = s => $.toUtf8(crlf(s)).replace(/"/g, "%22").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+const multipart = l => { const line = "----forth" + $.random() + $.random() + Date.now() % 1e6; let s = "";
+  for (const [k, v] of l) s += "--" + line + "\r\nContent-Disposition: form-data; name=\"" + quoted(k) + "\"" + (typeof v === "string" ? "\r\n\r\n" + $.toUtf8(crlf(v)) : "; filename=\"" + quoted(v.name) + "\"\r\nContent-Type: " + (v.type || "application/octet-stream") + "\r\n\r\n" + v["\x01b"]) + "\r\n";
+  return [s + "--" + line + "--\r\n", "multipart/form-data; boundary=" + line]; };
+const submitForm = (form, by, plain) => { // plain: form.submit(), without checks and the submit event
+  if (!form.isConnected) return;
+  if (!plain) { if (sending.has(form)) return; if (!form.noValidate && !(by && by.formNoValidate) && !report1(fields(form))) return;
+    sending.add(form); let go; try { go = fire(form, "submit", "SubmitEvent", { bubbles: true, cancelable: true, submitter: by }); } finally { sending.delete(form); } if (!go || !form.isConnected) return; }
+  const pick = k => (by && $.attr(by, "form" + k) !== null ? $.attr(by, "form" + k) : $.attr(form, k)) || "", method = oneOf(pick("method"), "get post dialog"), type = oneOf(pick("enctype"), ENCODINGS);
+  if (method === "dialog") { const d = form.closest("dialog"); if (d) d.close(by ? by.value : undefined); return; }
+  const l = entries(form, by); if (!l) return; const u = new URL(by && $.attr(by, "formaction") ? by.formAction : form.action), p = u.protocol;
+  if (p === "javascript:") return follow(u.href);
+  if (method === "get" || !(p === "http:" || p === "https:")) { if (method === "get" && /^(https?|ftp|data|file):$/.test(p)) { const h = u.hash; u.hash = ""; u.search = ""; return follow(u.href + "?" + new URLSearchParams(plainOf(l)).toString() + h); } return follow(u.href); }
+  const [body, kind] = type === "multipart/form-data" ? multipart(l) : type === "text/plain" ? [$.toUtf8(plainOf(l).map(([k, v]) => k + "=" + v + "\r\n").join("")), "text/plain"] : [new URLSearchParams(plainOf(l)).toString(), type];
+  if (!$.post) return void $.log(1, "A form with method=post is not sent here: this browser cannot post a page yet"); $.post(u.href, 0, body, kind); };
+class FormData { constructor(form, by) { set(this, "\x01l", []); if (form === undefined) return; if (!(form instanceof G.HTMLFormElement)) throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
+    if (by !== undefined && by !== null) { if (!isSubmit(by)) throw new TypeError("Failed to construct 'FormData': The specified element is not a submit button."); if (formOf(by) !== form) fail("NotFoundError", "Failed to construct 'FormData': The specified element is not owned by this form element."); }
+    const l = entries(form, by); if (!l) fail("InvalidStateError", "Failed to construct 'FormData': The form is already being built."); this["\x01l"] = l; }
   append(k, v) { this["\x01l"].push([String(k), v instanceof Blob ? v : String(v)]); } delete(k) { this["\x01l"] = this["\x01l"].filter(p => p[0] !== k); } get(k) { const p = this["\x01l"].find(p => p[0] === k); return p ? p[1] : null; } getAll(k) { return this["\x01l"].filter(p => p[0] === k).map(p => p[1]); } has(k) { return this["\x01l"].some(p => p[0] === k); }
   set(k, v) { const i = this["\x01l"].findIndex(p => p[0] === k); if (i < 0) this.append(k, v); else { this["\x01l"][i][1] = String(v); this["\x01l"] = this["\x01l"].filter((p, j) => j <= i || p[0] !== k); } } forEach(f, me) { for (const [k, v] of this["\x01l"]) f.call(me, v, k, this); } entries() { return this["\x01l"].map(p => [...p])[Symbol.iterator](); } keys() { return this["\x01l"].map(p => p[0])[Symbol.iterator](); } values() { return this["\x01l"].map(p => p[1])[Symbol.iterator](); } [Symbol.iterator]() { return this.entries(); } }
-const submit = (form, by) => { if (!form.noValidate && !form.checkValidity()) return; if (fire(form, "submit", "SubmitEvent", { bubbles: true, cancelable: true, submitter: by })) send(form, by); };
-const send = (form, by) => { const q = new URLSearchParams(new FormData(form, by)).toString(); if (form.method === "post") return void $.log(1, "A form with method=post is not sent: not there yet"); const u = new URL(form.action); u.search = q; $.go(u.href, 0); };
 
 // --- focus, taps and keys ---
 let focused = null;
@@ -444,7 +575,7 @@ const clickOn = (n, trusted, init) => { // with what a click does of itself
   if (!go) return false;
   for (let e = n.nodeType === 1 ? n : n.parentElement; e; e = e.parentElement) { const k = e.localName;
     if (k === "a" && $.attr(e, "href") !== null) { follow(e.href); break; } if ((k === "button" || k === "input") && e.disabled) break;
-    if (k === "button" || k === "input" && ["submit", "image", "reset", "button"].includes(typeOf(e))) { const f = formOf(e), t = typeOf(e); if (f && t !== "button") t === "reset" ? f.reset() : submit(f, e); break; }
+    if (k === "button" || k === "input" && ["submit", "image", "reset", "button"].includes(typeOf(e))) { const f = formOf(e), t = typeOf(e); if (f && t !== "button") t === "reset" ? f.reset() : submitForm(f, e, false); break; }
     if (k === "input" || k === "textarea") break;
     if (k === "select" && trusted && !e.disabled) { const l = optionsOf(e); if (l.length > 1) { let i = e.selectedIndex; do i = (i + 1) % l.length; while (l[i].disabled && i !== e.selectedIndex); e.selectedIndex = i; both(e); } break; }
     if (k === "label") { const c = e.control; if (c && !c.contains(n) && !c.disabled) { if (trusted) focus(c); clickOn(c, trusted); } break; }
@@ -467,7 +598,7 @@ const minds = n => { for (; n && n !== doc.body && n !== doc; n = n.parentNode) 
 const near = (x, y) => { let first = null; for (let i = 0; i < AROUND.length; i += 2) { const n = $.at(x + AROUND[i], y + AROUND[i + 1]); if (!i) first = n; if (n && minds(n)) return n; } return first; };
 const tap = (x, y) => { // after a finger that nobody kept -> 1: something was there
   const n = near(x, y) || doc.documentElement, e = n.nodeType === 1 ? n : n.parentElement, mouse = { bubbles: true, cancelable: true, composed: true, view: G, detail: 1, clientX: x, clientY: y, screenX: x, screenY: y };
-  fire(e, "mousemove", "MouseEvent", mouse); if (fire(e, "mousedown", "MouseEvent", { ...mouse, buttons: 1 })) { let f = e; while (f && !canFocus(f)) f = f.parentElement; if (f && f === focused) $.focus(f, isText(f) && !f.readOnly); else focus(f); } fire(e, "mouseup", "MouseEvent", mouse);
+  fire(e, "mousemove", "MouseEvent", mouse); if (fire(e, "mousedown", "MouseEvent", { ...mouse, buttons: 1 })) { let f = e; while (f && !canFocus(f)) f = f.parentElement; if (f && f === focused) $.focus(f, isText(f) && !f.readOnly); else focus(f); if (f && isText(f)) { const z = f.value.length; set(f, VAL + "s", z); set(f, VAL + "f", z); } } fire(e, "mouseup", "MouseEvent", mouse);
   clickOn(e, true, { clientX: x, clientY: y, screenX: x, screenY: y }); return 1; };
 const CODES = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, " ": 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PageUp: 33, PageDown: 34, End: 35, Home: 36, Delete: 46 };
 const keyOn = key => { // pressed and let go; into the field that has the focus -> 1: a script took it
@@ -475,10 +606,13 @@ const keyOn = key => { // pressed and let go; into the field that has the focus 
   const init = { bubbles: true, cancelable: true, composed: true, view: G, key, code, keyCode, which: keyCode, shiftKey: one && key !== key.toLowerCase() }; let go = fire(n, "keydown", "KeyboardEvent", init);
   if (go && (one || key === "Enter")) go = fire(n, "keypress", "KeyboardEvent", { ...init, charCode: one ? key.charCodeAt(0) : 13, keyCode: one ? key.charCodeAt(0) : 13, which: one ? key.charCodeAt(0) : 13 });
   const e = focused; let used = !go; if (go && e && isText(e) && !e.readOnly && !e.disabled) { used = true; const area = e.localName === "textarea";
-    if (one || key === "Enter" && area) { const c = one ? key : "\n"; if ((e.maxLength < 0 || e.value.length < e.maxLength)) edit(e, c, one ? "insertText" : "insertLineBreak"); } else if (key === "Backspace") { if (e.value) edit(e, "", "deleteContentBackward"); } else if (key === "Enter") { changed(e); const f = formOf(e); if (f) { const b = fields(f).find(b => typeOf(b) === "submit"); b ? clickOn(b, true) : submit(f, null); } } else if (key === "Escape") { focus(null); } else used = false; }
+    if (one || key === "Enter" && area) { const c = one ? key : "\n"; if ((e.maxLength < 0 || e.value.length < e.maxLength)) edit(e, c, one ? "insertText" : "insertLineBreak"); } else if (key === "Backspace") { if (e.value) edit(e, "", "deleteContentBackward"); } else if (key === "Enter") { changed(e); const f = formOf(e); if (f && e.localName === "input") implicit(f); } else if (key === "Escape") { focus(null); } else used = false; }
   else if (go && e && (key === "Enter" || key === " ") && ["button", "a", "summary"].includes(e.localName)) { used = true; clickOn(e, true); } else if (go && e && key === " " && isBox(e)) { used = true; clickOn(e, true); }
   fire(focused || n, "keyup", "KeyboardEvent", init); return used ? 1 : 0; };
-const edit = (e, s, inputType) => { const data = inputType === "insertText" ? s : null; if (!fire(e, "beforeinput", "InputEvent", { bubbles: true, cancelable: true, data, inputType })) return; const v = e.value, a = e.selectionStart, b = e.selectionEnd; if (inputType[0] === "d") { const from = a === b ? Math.max(0, a - 1) : a; setValue(e, v.slice(0, from) + v.slice(b)); if (b < v.length) e.setSelectionRange(from, from); }
+const implicit = f => { // Enter in a field: its form's first submit button is clicked; without one the form is sent if this is its only field of text
+  const l = fields(f), b = l.find(isSubmit); if (b) { if (!off(b)) clickOn(b, true, { detail: 0 }); return; }
+  if (l.filter(n => n.localName === "input" && words("text search url tel email password date month week time datetime-local number").includes(typeOf(n))).length < 2) submitForm(f, null, false); };
+const edit = (e, s, inputType) => { const data = inputType === "insertText" ? s : null; if (!fire(e, "beforeinput", "InputEvent", { bubbles: true, cancelable: true, data, inputType })) return; set(e, VAL + "u", true); const v = e.value, [a, b] = caret(e); if (inputType[0] === "d") { const from = a === b ? Math.max(0, a - 1) : a; setValue(e, v.slice(0, from) + v.slice(b)); if (b < v.length) e.setSelectionRange(from, from); }
   else { setValue(e, v.slice(0, a) + s + v.slice(b)); if (b < v.length) e.setSelectionRange(a + s.length, a + s.length); } fire(e, "input", "InputEvent", { bubbles: true, composed: true, data, inputType }); };
 
 // --- time ---
