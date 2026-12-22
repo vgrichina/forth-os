@@ -198,7 +198,7 @@ WHAT-TEXT CONSTANT TEXT-NODE   WHAT-TEXT 4 + CONSTANT SPACES-OF   WHAT-TEXT 8 + 
 : ALONE?   ( c -- f ) 2E80 FFA0 WITHIN ;                  \ Chinese and the like: a line may be broken beside each
 : AS-SHOWN ( c -- c' ) \ with text-transform; CAPITALS 3 is for the first letter of a word
   CAPITALS @ IF DUP LETTER? IF CAPITALS @ 2 = IF LOW ELSE CAPITALS @ 1 = WW @ 0= OR IF UPC THEN THEN THEN THEN
-  DUP FFFF > IF DROP FFFF THEN ;                         \ no font here has those, see BOXED?
+  DUP EMOJI# DUP 0< IF DROP DUP F000 F900 WITHIN OVER FFFF > OR IF DROP FFFF THEN ELSE NIP F000 + THEN ;   \ emoji of letters.fth; no font here has the rest, see BOXED?
 : UNDRAWN? ( c -- f ) \ what only says how the one before it is to look, or where a line may end
   DUP 200B < IF AD = EXIT THEN  DUP 2010 < OVER FE00 FE10 WITHIN OR OVER FEFF = OR OVER 1F3FB 1F400 WITHIN OR SWAP E0000 E1000 WITHIN OR ;
 : LETTERS> ( -- ) \ a word from T>
@@ -452,7 +452,7 @@ VARIABLE FL-W   VARIABLE FL-H   VARIABLE FL-Y
   LINE-WRAPS? AFTER-BLANK? @ 0= AND IF 0 MARKED THEN  A-W @ MARGINS-X + MAKE-ROOM  R@ STYLE-AT LETTERS-OF
   R@ A-FROM @ A-TO @ A-W @ MARGINS-X + DUP >R 1 PART+  R> PEN +!  3 MARGIN C RN. + C RN!
   A-H @ 0 MARGIN + 2 MARGIN +                                                          ( height )
-  R@ REPLACED? A-BASE @ NOWHERE = OR .HOW S@ 2 AND OR IF DUP ELSE A-BASE @ 0 MARGIN + THEN                          ( height up )
+  R@ REPLACED? A-BASE @ NOWHERE = OR .HOW S@ 2 AND R@ TAG-OF IN{ button } 0= AND OR IF DUP ELSE A-BASE @ 0 MARGIN + THEN                          ( height up )
   R@ FORM? IF DROP 0 MARGIN 0 PADDED + UP-LINE @ + THEN
   .RISE S@ DUP 3 = IF DROP 1 24 RN! ELSE DUP 5 = IF DROP 2 24 RN! ELSE 4 = IF DROP DUP 2 / SIZE# @ 2 RSHIFT + ELSE RAISED + THEN THEN THEN
   SHIFTED-BY @ +  DUP 14 RN!  DUP RAISED-BY @ + NEGATE 0 MARGIN + 1C RN!  - 18 RN!

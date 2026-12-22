@@ -11,5 +11,12 @@ S" WEBGL-ROOM" MAYBE CONSTANT 'WEBGL-ROOM   S" WEBGL-AT" MAYBE CONSTANT 'WEBGL-A
   4800000 JS-AT !  2000000 JS-ROOM !  6800000 CANVAS-AT !  7000000 ORIGIN 1FFFFF AND - 6800000 - CANVAS-ROOM !
   'WEBGL-ROOM DP @ 43F0000 U< AND IF 4400000 'WEBGL-AT EXECUTE !  400000 'WEBGL-ROOM EXECUTE ! THEN ;
 ROOM-FOR-SCRIPTS
+\ Emoji: /web/emoji.bin of tools/emoji.js, if it is on the disk, in the last 512 KB of the room of the canvases
+80000 CONSTANT EMOJI-ROOM
+: EMOJI-FILE ( -- a u ) S" /web/emoji.bin" S" RESOLVE" OLDEST EXECUTE FETCH ;      \ jsval.fth has another LOOKUP
+: EMOJI-IN  ( -- )
+  ['] EMOJI-FILE CATCH IF EXIT THEN  DUP EMOJI-ROOM > IF 2DROP EXIT THEN
+  EMOJI-ROOM NEGATE CANVAS-ROOM +!  CANVAS-AT @ CANVAS-ROOM @ +  SWAP >R  DUP ROT SWAP R@ MOVE  R> EMOJI+ 0= IF EMOJI-ROOM CANVAS-ROOM +! THEN ;
+EMOJI-IN
 : EACH     ( "word" -- ) ' FOR-EACH ;       \ the one of html.fth again, for /web.fth: jslex.fth has another
 DECIMAL

@@ -110,6 +110,11 @@ function pictures() {
       const o = ((y + j) * W + x + i) * 4, a = c[3]; for (let k = 0; k < 3; k++) b[o + k] = a === 255 ? c[k] : a ? c[k] + (b[o + k] * (256 - a - (a >> 7)) >> 8) : b[o + k]; } }
   return b;
 }
+// Two emoji as tools/emoji.js packs them: runs of one color and colors that change at each pixel
+const EMOJI1 = (x, y) => y < 8 ? [200, 30, 60] : [x * 8, y * 8, (x + y) * 4];
+const EMOJIS = (() => { const { runs } = require('../tools/emoji.js'), p = [EMOJI1, () => [0, 255, 0]].map(f => runs(Buffer.from(Array.from({ length: 1024 }, (_, i) => [...f(i & 31, i >> 5), 255]).flat())));
+  const h = Buffer.alloc(24); h.write('EMOJ'); h.writeUInt16LE(2, 4); h[6] = 32; h.writeUInt32LE(0x1F600, 8); h.writeUInt32LE(24, 12); h.writeUInt32LE(0x1F680, 16); h.writeUInt32LE(24 + p[0].length, 20);
+  return Buffer.concat([h, ...p]); })();
 async function test(cpu) {
   const BOXES = LIST.findIndex(r => r[0] === 2), arm = cpu === 'arm', f = font(), data = Buffer.concat([Buffer.alloc(4), f]); data.writeUInt32LE(f.length);
   const pad = Buffer.alloc(-data.length & 3), at = []; let end = data.length + pad.length; for (const p of PICS) { at.push(end); end += p.b.length; }
@@ -130,8 +135,11 @@ DATA 4 + DATA @ 0 FONT+ DROP
 CREATE AB 41 C, 0 C, 4F C, 0 C, 42 C, 0 C,
 CREATE FONT-LIST2 2 C, 0 C, 64 C, 0 C, 0 , 0 , 0 , 0 , 0 , AB , 3 ,  FONT-LIST2 'LIST !
 1 SHOT FULL DUMP-IT  41 0 64 ADVANCE . 4F 0 64 ADVANCE . 0 64 RISE . 0 64 TALL-AS . ." WIDE" CR
-BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b)]));
-  const [b, all, pics, f1] = pixels(out), ppm = (n, p) => p && fs.writeFileSync(`${DIR}/${cpu}-${n}.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...p].filter((_, i) => i % 4 < 3))]));
+DATA ${hex(end)} + ${hex(EMOJIS.length)} EMOJI+ . 1F680 EMOJI# . 1F600 EMOJI# . 41 EMOJI# . ." EMOJIS" CR
+CREATE EM2 0 C, F0 C, 1 C, F0 C,  CREATE EMOJI-LIST 2 C, 0 C, 20 C, 0 C, 0 , 0 , 0 , 0 , 0 , EM2 , 2 ,  EMOJI-LIST 'LIST !
+1 SHOT FULL DUMP-IT  0 20 TALL-AS . ." EMOJI-AT" CR
+BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b), EMOJIS]), 180000);   // beside the other two, the js machine may need more than 90 s
+  const [b, all, pics, f1, e1] = pixels(out), ppm = (n, p) => p && fs.writeFileSync(`${DIR}/${cpu}-${n}.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...p].filter((_, i) => i % 4 < 3))]));
   ppm('all', all); ppm('pictures', pics); ppm('font', f1);
   if (!f1) return say(cpu + ' ran to the end', false, out.slice(-400).replace(/[0-9A-F]{60,}/g, '..'));
   const ref = boxes(BOXES), off = b.findIndex((x, i) => x !== ref[i]);
@@ -146,6 +154,10 @@ BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b)]));
   say(cpu + ' a TrueType font: block', dark(9, 40) === 255 && dark(10, 40) === 0 && dark(59, 40) === 0 && dark(60, 40) === 255 && dark(30, 9) === 255 && dark(30, 10) === 0 && dark(30, 79) === 0 && dark(30, 80) === 255);
   say(cpu + ' a TrueType font: curves with a hole', dark(72, 2) === 255 && dark(110, 10) === 0 && dark(110, 40) === 255 && dark(91, 40) === 0);
   say(cpu + ' a TrueType font: widths', /46 50 50 64 WIDE/.test(out), out.match(/.*WIDE/)?.[0]);
+  say(cpu + ' emoji: the file is taken, each is found by its code', /-1 1 0 -1 EMOJIS/.test(out), out.match(/.*EMOJIS/)?.[0]);
+  { const top = (parseInt(out.match(/(\S+) EMOJI-AT/)?.[1], 16) - 32) >> 1, at = (x, y) => e1 ? [...e1.subarray(((top + y) * W + x) * 4, ((top + y) * W + x) * 4 + 3)].join() : '';
+    let off = -1; for (let i = 0; i < 64 * 32 && off < 0; i++) { const x = i & 63, y = i >> 6; if (at(x < 32 ? 4 + x : 12 + x, y) !== (x < 32 ? EMOJI1(x, y) : [0, 255, 0]).join()) off = i; }   // each 40 wide
+    say(cpu + ' emoji: two in a row, as large as the letters, 1.25 em apart, pixel for pixel', top >= 0 && off < 0, `pixel ${off & 63},${off >> 6}: ${at(off & 63, off >> 6)}`); }
   return all.toString('latin1') + f1.toString('latin1');
 }
 fs.writeFileSync(DIR + '/list.fth', LAYOUT);
