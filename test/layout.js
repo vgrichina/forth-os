@@ -4,7 +4,9 @@
 //   ONE=flow SHOW=1 layout.js js boxes     one of the pages in test/layout, with all boxes of both
 // Both use fonts made here, whose letters are 3 to 6 tenths of an em wide, so that the same words fit in a line. An element or
 // a line of letters may be 2 pixels off (Chrome keeps fractions, we round each letter), and 1 more for each 400 down the page.
-// pages: real ones, saved in build/layout/pages, which never go into git
+// ONE=opacity layout.js arm looks     group-opacity picture against Chrome
+// SAMPLES=1 with ONE=opacity, auto-margin, flow-root or flex-min-width: direct analytic checks of that fixture
+// pages: real ones, saved in build/layout/pages, which never go into git; GEOMETRY_ONLY=1 reports ARM geometry without Chrome
 require('./ends');
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os');
 const { run, CPU } = require('./paint.js');
@@ -84,9 +86,18 @@ const parts = s => { const b = {}, l = []; let h = 0;
 const joined = (l, name) => { const o = []; for (const r of l) { const p = o.find(p => p[0] === r[0] && Math.abs(p[2] - r[2]) < 2 && r[1] - p[1] - p[3] > -3 && r[1] - p[1] - p[3] < (/^inline/.test(name) ? 50 : 3)); if (p) p[3] = r[1] + r[3] - p[1]; else o.push([...r]); } return o; };
 async function boxes(cpus) {
   const pages = own.map(f => numbered(fs.readFileSync('test/layout/' + f, 'utf8'))), want = [];
+  const autoSamples = process.env.SAMPLES && process.env.ONE === 'auto-margin';
+  const flowSamples = process.env.SAMPLES && process.env.ONE === 'flow-root';
+  const flexMinSamples = process.env.SAMPLES && process.env.ONE === 'flex-min-width';
+  const flexMinBoxes = {2:[0,0,200,20], 3:[0,0,150,20], 4:[150,0,50,20], 5:[0,20,200,20], 6:[0,20,150,20], 7:[150,20,50,20], 8:[0,40,200,20], 9:[0,40,150,20], 10:[150,40,50,20]};
+  const flowBoxes = {3:[0,0,100,40], 4:[100,0,200,60], 5:[100,0,60,60], 6:[0,60,300,10], 7:[0,70,300,50], 8:[0,80,300,20]};
+  // Integer browser coordinates, with one pixel of rounding allowed for fractional auto margins.
+  const autoX = {3:100.5, 4:186, 5:15, 6:88.5, 8:0, 9:261, 11:34.2, 12:147.6, 13:226.8,
+    15:45, 16:0, 18:0, 19:261, 21:0, 22:261, 24:7.5, 25:52.5, 27:0};
+  for (let i = 0; i < 8; i++) autoX[29 + i] = 25 * i + (2 * i + 1) * 106 / 16;
   const kept = p => `${DIR}/chrome-${require('crypto').createHash('md5').update(p + ASK + FACES).digest('hex')}.json`, news = [];   // what Chrome said of the same page before
   for (const p of pages) if (!fs.existsSync(kept(p))) news.push(p);
-  const asked = (async () => { if (news.length) await chrome(async send => {
+  const asked = (async () => { if (autoSamples || flowSamples || flexMinSamples) return; if (news.length) await chrome(async send => {
     for (const p of news) { const said = []; for (const w of [360, 500]) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.floor(w * 16 / 9), deviceScaleFactor: 1, mobile: false });
       const { frameTree } = await send('Page.getFrameTree');
@@ -105,7 +116,23 @@ async function boxes(cpus) {
     if (k) return;
     s.split('DONE')[0].split('PAGE ').slice(1).forEach((t, n) => {
       const lines = t.trim().split('\n'), [, h] = lines[0].split(' ').map(Number), rows = lines.slice(1).map(x => { const a = x.trim().split(' '); return [a[0], ...a.slice(1).map(Number)]; });
-      const us = parts(rows), them = parts(want[n].out), name = own[n >> 1].slice(0, -4) + ' ' + (n & 1 ? 500 : 360), wrong = []; let off = 0, count = 0;
+      const us = parts(rows);
+      if (flowSamples || flexMinSamples) {
+        const expected = flowSamples ? flowBoxes : flexMinBoxes;
+        const wrong = Object.entries(expected).filter(([i, r]) => !us.b[i] || r.some((v, k) => Math.abs(us.b[i][k] - v) > 1));
+        bad += wrong.length;
+        console.log(`${own[n >> 1]} ${n & 1 ? 500 : 360}: ${Object.keys(expected).length - wrong.length} of ${Object.keys(expected).length} boxes`);
+        for (const [i, r] of wrong) console.log(`  element ${i}: ${us.b[i]}, expected ${r}`);
+        return;
+      }
+      if (autoSamples) {
+        const wrong = Object.entries(autoX).filter(([i, x]) => !us.b[i] || Math.abs(us.b[i][0] - x) > 1);
+        bad += wrong.length;
+        console.log(`${own[n >> 1]} ${n & 1 ? 500 : 360}: ${Object.keys(autoX).length - wrong.length} of ${Object.keys(autoX).length} auto margin positions`);
+        for (const [i, x] of wrong) console.log(`  element ${i}: x ${us.b[i]?.[0]}, expected ${x}`);
+        return;
+      }
+      const them = parts(want[n].out), name = own[n >> 1].slice(0, -4) + ' ' + (n & 1 ? 500 : 360), wrong = []; let off = 0, count = 0;
       const near = (a, b) => a && a.every((x, i) => { const d = Math.abs(x - b[i]); if (d <= 2 + (i === 1 ? b[1] / 400 : 0) + (/^old/.test(name) ? 2 : 0)) { off = Math.max(off, d); return true; } });
       if (/^old/.test(name)) for (const i of [1, 4]) delete them.b[i];         // without a doctype Chrome makes the body as high as the window
       for (const i in them.b) { count++; if (!near(us.b[i], them.b[i])) wrong.push(`element ${i} ${[...pages[n >> 1].matchAll(/<([a-z0-9]+) i=(\d+)[^>]*/g)].find(m => m[2] === i)?.[0]}>: ${us.b[i]}, Chrome ${them.b[i]}`); }
@@ -311,10 +338,11 @@ const LOOKS = `<!doctype html><style>body{margin:0;background:#fff}i{position:ab
   'background:linear-gradient(90deg,rgba(255,0,0,0),#ff0000)', 'border-radius:9px;background:linear-gradient(200deg,#204080,#80c0ff)', 'border:6px solid #456;border-radius:50%;width:60px', 'box-shadow:0 0 20px 4px #f80;border-radius:8px;background:#000', 'box-shadow:0 5px 20px rgba(0,0,0,.4);border-radius:12px;background:#fff'
 ].map((s, i) => `<i style="left:${10 + i % 3 * 115}px;top:${15 + (i / 3 | 0) * 100}px;${s}">${s.includes('<i') ? '</i>' : ''}</i>`).join('');
 async function looks(cpus) {
-  const W = 360, H = 720; let shot;
-  await chrome(async send => { await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }); const { frameTree } = await send('Page.getFrameTree');
-    await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: LOOKS }); shot = Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'); });
-  const hex = n => n.toString(16).toUpperCase(), them = unpng(shot), text = WORDS + `VARIABLE PX   VARIABLE PY
+  const W = 360, H = 720, page = process.env.ONE ? fs.readFileSync(`test/layout/${process.env.ONE}.htm`, 'utf8') : LOOKS; let shot;
+  const samples = process.env.ONE === 'opacity' ? [[20,25,247,119,119], [65,25,119,119,247], [135,25,183,119,183], [250,25,238,238,238], [40,145,119,183,119], [135,125,240,214,214], [250,125,247,119,119]] : [];
+  if (!process.env.SAMPLES || !samples.length) await chrome(async send => { await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }); const { frameTree } = await send('Page.getFrameTree');
+    await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: page }); shot = Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'); });
+  const hex = n => n.toString(16).toUpperCase(), them = shot && unpng(shot), text = WORDS + `VARIABLE PX   VARIABLE PY
 : SIX ( n digits -- ) FOR DUP R@ 1- 4 * RSHIFT F AND 41 + EMIT NEXT DROP ;
 : ALIKE ( a end -- a n ) OVER >R SWAP BEGIN 2DUP SWAP U< OVER R@ - 3FFC < AND IF DUP @ R@ @ = ELSE 0 THEN WHILE 4 + REPEAT NIP R> SWAP OVER - 2 RSHIFT ;
 : ALL FONTS PAGE PARSE  1 ZOOM ! ${hex(W)} LAYOUT  2000000 ${hex(W * 4)} ${hex(W)} ${hex(H)} 0 0 PAINT-TO
@@ -323,14 +351,17 @@ async function looks(cpus) {
   ." PIECES " 0 ${hex(W * H)} FOR R@ 1- 4 * DUP 2000000 + @ SWAP 2200000 + @ = 0= - NEXT . CR
   ." PIXELS" CR  2000000 BEGIN DUP ${hex(0x2000000 + W * H * 4)} U< WHILE DUP @ 6 SIX  ${hex(0x2000000 + W * H * 4)} ALIKE DUP 3 SIX 4 * + REPEAT DROP ." DONE" CR ;
 ALL BYE`;
-  const outs = await Promise.all(cpus.map(c => run(c, 'looks', [...files(c), 'web/paint.fth'], text, packed([LOOKS]), 200000)));
+  const outs = await Promise.all(cpus.map(c => run(c, 'looks', [...files(c), 'web/paint.fth'], text, packed([page]), 200000)));
   cpus.forEach((cpu, k) => { const got = outs[k].split('PIXELS')[1]?.replace(/DONE[^]*|[^A-P]/g, '').replace(/(.{6})(...)/g, (_, c, n) => c.repeat(parseInt(n.replace(/./g, l => (l.charCodeAt(0) - 65).toString(16)), 16))) || ''; if (got.length < W * H * 6) { bad++; console.log(cpu + ': stopped: ' + outs[k].slice(-300)); return; }
     const [, pieces] = outs[k].match(/PIECES (\w+)/) || []; if (pieces !== '0') { bad++; console.log(`${cpu}: painted in pieces of 71 x 29 other pixels: ${pieces} (hex)`); }
     const us = Buffer.alloc(W * H * 3); for (let i = 0; i < us.length; i++) us[i] = (got.charCodeAt(2 * i) - 65) * 16 + got.charCodeAt(2 * i + 1) - 65;
     for (let i = 0; i < us.length; i += 3) [us[i], us[i + 2]] = [us[i + 2], us[i]];      // r is first in memory
+    for (const [x,y,...want] of samples) { const p = (y * W + x) * 3, got = [...us.subarray(p,p + 3)], ok = got.every((c,i) => Math.abs(c - want[i]) <= 2);
+      if (!ok) bad++; console.log(`${cpu} opacity (${x},${y}): ${got} expected ${want}${ok ? '' : ' FAIL'}`); }
+    if (!them) return;
     fs.writeFileSync(DIR + `/looks-${cpu}.ppm`, Buffer.concat([Buffer.from(`P6 ${2 * W} ${H} 255\n`), ...Array.from({ length: H }, (_, y) => Buffer.concat([us.subarray(y * W * 3, (y + 1) * W * 3), them.subarray(y * W * 3, (y + 1) * W * 3)]))]));
     const said = []; for (let i = 0; i < 21; i++) { let far = 0, sum = 0; const x0 = i % 3 * 115, y0 = (i / 3 | 0) * 100 + 5; for (let y = y0; y < y0 + 100; y++) for (let x = x0; x < x0 + 115; x++) { const p = (y * W + x) * 3, d = Math.max(...[0, 1, 2].map(j => Math.abs(us[p + j] - them[p + j]))); sum += d; if (d > 40) far++; }
-      const mean = sum / 11500; if (process.env.SHOW) console.log(i, far, mean.toFixed(2)); if (far > 60 || mean > 3) { bad++; said.push(`\n  box ${i}: ${far} pixels far off, all by ${mean.toFixed(1)}: ${LOOKS.split('<i style="left:')[i + 1]?.slice(0, 120)}`); } }
+      const mean = sum / 11500; if (process.env.SHOW) console.log(i, far, mean.toFixed(2)); if (far > 60 || mean > 3) { bad++; said.push(`\n  box ${i}: ${far} pixels far off, all by ${mean.toFixed(1)}: ${page.split('<i style="left:')[i + 1]?.slice(0, 120)}`); } }
     console.log(`${cpu}: boxes as Chrome has them, ${said.length} not${said.join('')}`); });
 }
 // an image of Chrome's: 8 bits, r g b (and alpha), not interlaced
@@ -351,8 +382,9 @@ async function damage(cpus) {
 : GUARDS ( -- ) 40 FOR 5A5AA5A5 WEB-END R@ 4 * + 4 - !  NEXT ;
 : GUARDS? ( -- f ) -1 40 FOR WEB-END R@ 4 * + 4 - @ 5A5AA5A5 = AND NEXT ;
 VARIABLE SP   VARIABLE #BAD
-: LOOK   ( a n -- ) DUP IF FOR DUP C@ DUP 0= IF DROP DUP 20 - C@ 3 = 0= ELSE 7 > THEN IF 1 #BAD +! THEN
+: LOOK   ( a n -- ) DUP IF FOR DUP C@ DUP 0= IF DROP DUP 20 - C@ 3 = 0= ELSE 9 > THEN IF 1 #BAD +! THEN
     DUP C@ 2 = IF DUP 18 + @ OVER 1C + @ 2 * OURS? 0= IF 1 #BAD +! THEN THEN
+    DUP C@ 8 = IF DUP 18 + @ OVER 1C + @ OURS? 0= IF 1 #BAD +! THEN THEN
     DUP C@ 6 = IF DUP 18 + @ 90 OURS? 0= IF 1 #BAD +! THEN THEN  DUP C@ 5 = IF DUP 1C + @ DUP IF OVER 18 + @ FFFF AND DUP * 10 * OURS? 0= IF 1 #BAD +! THEN ELSE DROP THEN THEN  20 + NEXT ELSE DROP THEN DROP ;
 2000000 CONSTANT PAPER-AT
 : MARK   ( a -- ) 5A5A5A5A SWAP ! ;
@@ -394,7 +426,7 @@ async function beside(cpus) {
 : HASH ( h n -- h' ) XOR 1000193 * DUP 10 RSHIFT XOR ;
 : HASHES ( h a u -- h' ) FOR COUNT ROT SWAP HASH SWAP NEXT DROP ;
 : REC-SUM ( h a -- h' ) >R  R@ 6 FOR DUP @ ROT SWAP HASH SWAP 4 + NEXT DROP
-  R@ C@ 2 = IF R@ 18 + @ R@ 1C + @ 2* HASHES ELSE  R@ C@ 5 7 WITHIN 0= IF
+  R@ C@ 2 = IF R@ 18 + @ R@ 1C + @ 2* HASHES ELSE  R@ C@ DUP 5 7 WITHIN SWAP 8 = OR 0= IF
     R@ 18 + @ HASH  R@ 1C + @ HASH THEN THEN R> DROP ;
 : LIST-SUM ( h y n -- h' ) PAINT-LIST FOR DUP >R REC-SUM R> 20 + NEXT DROP ;
 : SUM ( -- h ) 0 PAGE-H HASH PAGE-W HASH  LISTS @ NODES @ - HASH  #CHUNKS @ HASH  #NODES @ HASH  0 1000 LIST-SUM  PAGE-H 2 / 800 LIST-SUM  PAGE-H 400 - 800 LIST-SUM
@@ -439,7 +471,7 @@ ALL BYE`;
 async function pages(cpus) {
   const names = fs.readdirSync(DIR + '/pages').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')); if (!names.length) return console.log('none saved in ' + DIR + '/pages');
   const list = names.map(f => fs.readFileSync(`${DIR}/pages/${f}`)), want = [];
-  const asked = chrome(async send => { for (const p of list) { await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 640, deviceScaleFactor: 1, mobile: false });
+  const asked = process.env.GEOMETRY_ONLY ? Promise.resolve() : chrome(async send => { for (const p of list) { await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 640, deviceScaleFactor: 1, mobile: false });
     const { frameTree } = await send('Page.getFrameTree'); await send('Emulation.setScriptExecutionDisabled', { value: true });
     await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: p.toString().replace(/<head[^>]*>/i, m => m + `<style>${FACES}</style>`) });
     want.push((await send('Runtime.evaluate', { expression: '(async () => { await document.fonts.ready; return document.documentElement.scrollHeight; })()', returnByValue: true, awaitPromise: true })).result.value); } });
@@ -455,8 +487,8 @@ ALL BYE`;
     s.split('DONE')[0].split('TIME ').slice(1).forEach((t, n) => { const [, a, b, c, w, h, list, nodes, room] = t.match(/(\S+) (\S+) (\S+) PAGE (\S+) (\S+) (\S+) (\S+) (\S+)/);
       const L = [...t.matchAll(/^L (\S+) (\S+) (\S+) (\S+) (\S+)/gm)].map(m => m.slice(1).map(Number)).sort((p, q) => p[0] - q[0]); const over = [];
       L.forEach((p, i) => { for (let j = i + 1; j < L.length && L[j][0] < p[0] + p[3] - 4; j++) { const q = L[j]; if (Math.min(p[1] + p[2], q[1] + q[2]) - Math.max(p[1], q[1]) > 3) over.push([p, q]); } });
-      const odd = h < want[n] / 3 || h > want[n] * 3; bad += (over.length > 0) + odd;
-      console.log(`${cpu} ${names[n].slice(0, -4)}: ${nodes} nodes, ${w} x ${h}, Chrome ${want[n]}${odd ? ' (odd)' : ''}; ${L.length} pieces of text, ${over.length} over another; ${room >> 10} KB; ` +
+      const odd = !process.env.GEOMETRY_ONLY && (h < want[n] / 3 || h > want[n] * 3); bad += (over.length > 0) + odd;
+      console.log(`${cpu} ${names[n].slice(0, -4)}: ${nodes} nodes, ${w} x ${h}, Chrome ${want[n] ?? 'not measured'}${odd ? ' (odd)' : ''}; ${L.length} pieces of text, ${over.length} over another; ${room >> 10} KB; ` +
         (cpu === 'x86' ? '' : `ms: parse ${(a / 1000).toFixed(1)}, layout ${(b / 1000).toFixed(1)}, paint list ${(c / 1000).toFixed(1)}`) + over.slice(0, +process.env.SHOW || 3).map(o => '\n  ' + o.map(x => x.join()).join(' | ')).join('')); }); });
 }
 
