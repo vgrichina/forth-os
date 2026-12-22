@@ -18,7 +18,7 @@ const expected = {
   page: [args(16, 1610, 'GC16')],
   key: [args(1350, 92, 'DU'), args(1350, 92, 'DU'), args(1350, 92, 'GL16')],
   typing: [args(16, 46, 'DU'), args(16, 46, 'GL16')],
-  newpage: [args(16, 46, 'GC16')],
+  newpage: [args(16, 46, 'DU')],  // a PAGE that redraws one row is typing, not a new page
   ghost: [...Array(20).fill(args(16, 46, 'DU')), args(16, 46, 'GC16')],
   merge: [args(16, 92, 'DU'), args(16, 92, 'GL16')],
 };
