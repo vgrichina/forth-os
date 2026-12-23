@@ -16,6 +16,9 @@ DATA ${data.length.toString(16)} PARSE 168 LAYOUT
 CR ." LINES" CR ' FORM-LINE FOR-BOXES
 : DRAWN ( -- ) 0 PAGE-H PAINT-LIST FOR DUP C@ 2 = IF DUP 18 + @ OVER 1C + @ FOR DUP W@ EMIT 2 + NEXT DROP CR THEN 20 + NEXT DROP ;
 CR ." DRAWN" CR DRAWN
+S" input[type=password]" SELECT FIRST S" #a" SELECT FIRST = .
+S" input[placeholder][type='password']" SELECT FIRST S" #c" SELECT FIRST = .
+S" input#e[type=password]" SELECT FIRST . S" input[type" SELECT FIRST . ." ATTRS" CR
 S" #long" SELECT FIRST VALUE-OF NIP DECIMAL . ." MASK-LENGTH" CR BYE`;
 (async () => {
   fs.writeFileSync(DIR + '/pwdhigh.fth', 'HEX 2D00000 DP !\n');
@@ -23,7 +26,7 @@ S" #long" SELECT FIRST VALUE-OF NIP DECIMAL . ." MASK-LENGTH" CR BYE`;
     const out = await run(cpu, 'password-layout', [DIR + '/pwdhigh.fth', ...'html letters css rules classes layout grid places'.split(' ').map(n => `web/${n}.fth`)], source, data, 30000);
     const lines = out.slice(out.indexOf('LINES'), out.indexOf('DRAWN'));
     const drawn = out.slice(out.indexOf('DRAWN'));
-    if (!/^a \*{6}$/m.test(lines) || !/^b \*{4}$/m.test(lines) || !/^c Enter password$/m.test(lines) || !/^e Visible$/m.test(lines) || !/255 MASK-LENGTH/.test(out) || /Alpha9|B&amp;|secret/.test(lines + drawn) || !/^\*{6}$/m.test(drawn) || !/^\*{4}$/m.test(drawn)) throw Error(`${cpu}: ${out.slice(-1800)}`);
+    if (!/-1 -1 0 0 ATTRS/.test(out) || !/^a \*{6}$/m.test(lines) || !/^b \*{4}$/m.test(lines) || !/^c Enter password$/m.test(lines) || !/^e Visible$/m.test(lines) || !/255 MASK-LENGTH/.test(out) || /Alpha9|B&amp;|secret/.test(lines + drawn) || !/^\*{6}$/m.test(drawn) || !/^\*{4}$/m.test(drawn)) throw Error(`${cpu}: ${out.slice(-1800)}`);
     console.log('ok', cpu, 'passwords are masked in layout and painted glyphs; placeholders and text remain visible');
   }
 })().catch(e => { console.error(e.message); process.exitCode = 1; });

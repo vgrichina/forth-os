@@ -828,12 +828,12 @@ CREATE UPTO DEEPEST 4 + 4 * ALLOT   VARIABLE DEEP       \ where those end that w
     DUP TAG-OF T #text = IF .TEXTS ELSE DUP .NODE  DUP NEXT-OF 1 DEEP +! DEEP @ 4 * UPTO + !  1+ THEN
   REPEAT DROP ;
 
-\ --- SELECT: names, #id and .class; a blank: somewhere inside ---
+\ --- SELECT: names, #id, .class, [name] and [name=value]; a blank: somewhere inside ---
 \ For each part of it we keep how far the last fitting element goes: whoever comes before that is inside
 CREATE SELECTOR 100 ALLOT
 CREATE PARTS 100 ALLOT   VARIABLE #PARTS \ each: tag (0: any), name and length, the rest and length, how far
 : PART     ( i -- a ) 18 * PARTS + ;
-: MARK?    ( c -- f ) DUP 23 = SWAP 2E = OR ;
+: MARK?    ( c -- f ) DUP 23 = OVER 2E = OR SWAP 5B = OR ;
 : PART,    ( a u -- )
   #PARTS @ 9 > IF 2DROP EXIT THEN
   #PARTS @ PART >R  1 #PARTS +!
@@ -853,13 +853,28 @@ CREATE PARTS 100 ALLOT   VARIABLE #PARTS \ each: tag (0: any), name and length, 
     DUP NM# @ = IF >R OVER NM @ NM# @ SAME? R> SWAP IF 2DROP DROP -1 EXIT THEN THEN
     1+ OVER MIN DUP >R - SWAP R> + SWAP REPEAT 2DROP 0 ;
 VARIABLE MORE   VARIABLE MORE-END
+\ The prompt selector uses the same case folding as WORD-IN?. No spaces
+\ inside a bracket. Attribute values are matched as written in the source.
+VARIABLE BRACKET-NAME VARIABLE BRACKET-END
+: UP-TO-MARK ( a c -- end ) >R
+  BEGIN DUP BRACKET-END @ < IF DUP C@ R@ = 0= ELSE 0 THEN WHILE 1+ REPEAT R> DROP ;
+: BRACKET? ( n -- f )
+  MORE-END @ BRACKET-END ! MORE @ 1+ DUP BRACKET-NAME ! 5D UP-TO-MARK
+  DUP MORE-END @ = IF 2DROP 0 EXIT THEN DUP 1+ MORE ! BRACKET-END !
+  BRACKET-NAME @ DUP 3D UP-TO-MARK DUP >R OVER - DUP 0= IF R> 2DROP 2DROP 0 EXIT THEN
+  ATTR-OF 0= IF R> DROP 0 EXIT THEN
+  R> DUP BRACKET-END @ = IF DROP 2DROP -1 EXIT THEN
+  1+ BRACKET-END @ OVER - DUP 2 < 0= IF
+    OVER C@ DUP 22 = OVER 27 = OR IF BRACKET-END @ 1- C@ = IF 2 - SWAP 1+ SWAP THEN ELSE DROP THEN THEN
+  ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;
 : MARKS?   ( n a u -- f ) \ does it have this #id and these .classes?
   OVER + MORE-END ! MORE !
   BEGIN MORE @ MORE-END @ < WHILE
+    MORE @ C@ 5B = IF DUP BRACKET? 0= IF DROP 0 EXIT THEN ELSE
     MORE @ DUP C@ SWAP 1+ DUP BEGIN DUP MORE-END @ < IF DUP C@ MARK? 0= ELSE 0 THEN WHILE 1+ REPEAT
     DUP MORE ! OVER - >R >R                              ( n mark )
     OVER SWAP 23 = IF S" id" ELSE S" class" THEN ATTR-OF 0= IF R> R> 2DROP DROP 0 EXIT THEN
-    R> R> WORD-IN? 0= IF DROP 0 EXIT THEN
+    R> R> WORD-IN? 0= IF DROP 0 EXIT THEN THEN
   REPEAT DROP -1 ;
 : FITS?    ( n i -- f ) \ by itself
   PART >R  DUP TAG-OF 4 < IF R> 2DROP 0 EXIT THEN
