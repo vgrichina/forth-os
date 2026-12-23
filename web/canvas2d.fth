@@ -69,7 +69,12 @@ VARIABLE K-G                       \ the gradient or pattern
 : K-MOVES!  ( ~a ~d ~e ~f -- m ) K-MOVES 10 + K-PT!  0 SWAP K-MOVES 8 + K-PT!  0 K-MOVES K-PT!  K-MOVES ;
 : K-HERE    ( x y -- ~X ~Y ) \ where the middle of this pixel comes from
   SWAP N>~ 3F000000 ~+ SWAP N>~ 3F000000 ~+ K-WAY K-MAP ;
-: K-LINE-ROW ( x y n -- pixels ) >R K-HERE DROP K-P-ROW @ SWAP R> SWAP K-WAY @ 24 K-G@ K-GRADE K-P-ROW @ ;
+\ A vertical gradient has one sample per row, also after a transform
+\ whose horizontal step is zero. Use the same table lookup as K-GRADE.
+: K-LINE-ROW ( x y n -- pixels )
+  >R K-HERE DROP K-P-ROW @ SWAP
+  K-WAY @ ~ABS 0= IF 1 SWAP 0 24 K-G@ K-GRADE K-P-ROW @ DUP @ SWAP R> K-FLOOD
+  ELSE R> SWAP K-WAY @ 24 K-G@ K-GRADE THEN K-P-ROW @ ;
 : K-ROUND-ROW ( x y n -- pixels ) >R K-HERE K-ROUNDS K-PT! K-P-ROW @ R> K-ROUNDS K-ROUND K-P-ROW @ ;
 : K-16.16   ( ~ -- n ) 47800000 ~* ~>N ;
 : K-AGAIN   ( ~u ~size -- ~u' ) 2DUP ~/ ~>N N>~ ~* ~- ;

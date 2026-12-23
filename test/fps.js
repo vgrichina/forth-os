@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // FPS in the browser's normal viewer loop. ARM uses the software GPU of domgl.js;
 // js uses the Node VM for 2D and page uses the web-os browser for real WebGL.
+// tiles-arm exercises the 2D canvas layer with GPU images in emulated memory.
 // Run ./build.sh first (or tools/hex.sh vm/arm64.hex build/bootvm64 for arm alone).
 require('./ends');
 const fs = require('fs'), { spawn, execFileSync } = require('child_process');
@@ -43,8 +44,40 @@ VARIABLE FPS-END-XT 'DOM-END @ FPS-END-XT !
 : FPS-PAGE ( url u mode -- ) FPS-MODE ! CR ." PAGE " 2DUP TYPE CR FPS-ON 0 FPS-STAGE !
   OPEN-TYPED DROP TICKS FPS-TIME ! EA60 SPENT ! ['] SHOW-CANVAS ['] VIEWER CATCH ?DUP IF ." threw " . CR DROP THEN ;
 `;
+const TILES_GPU = `HEX NATIVE-ON
+VARIABLE TEX> VARIABLE GL-FRESH>
+: GL-OPEN A800000 TEX> ! C800000 GL-FRESH> ! -1 ; : GL-OWN EXECUTE ;
+: GL-IMAGE ( w h levels kind -- image ) 2DROP TEX> @ >R OVER 4 * 1F + -20 AND DUP R@ 8 + ! OVER * 10 + TEX> +! R@ 4 + ! R@ ! R> ;
+: GL-LEVEL ( level image -- a w h line ) NIP DUP 10 + SWAP >R R@ @ R@ 4 + @ R> 8 + @ ;
+: GL-FRESH GL-FRESH> @ SWAP GL-FRESH> +! ; : GL-FLOAT 10000 / ;
+: GL-USE DROP ; : GL-MESH DROP ; : GL-BATCH 2DROP ; : GL-PLACE DROP ; : GL-SHADED ; : GL-CLEAR DROP ; : GL-BLEND DROP ;
+: GL-SHOWN C800000 GL-FRESH> ! -1 ;
+NATIVE-OFF
+`;
+const TILES_PIXEL = `HEX
+VARIABLE TPIX-X VARIABLE TPIX-Y
+: TILE-PIXEL ( x y -- p ) TPIX-Y ! TPIX-X ! TPIX-X @ TILE-W / COL ! TPIX-Y @ TILE-H / ROW !
+  FIND-TILE ?DUP 0= IF -1 EXIT THEN TILE-IMAGE 0 SWAP GL-LEVEL ROT DROP SWAP DROP
+  TPIX-Y @ TILE-H MOD * + TPIX-X @ TILE-W MOD 4 * + @ ;
+`;
+const TILES_CHECK = `HEX
+VARIABLE STARTED VARIABLE REF-PIX VARIABLE TEX-PIXELS VARIABLE TEX-LINE
+: REF-CORNER ( x y -- f ) 2DUP TILE-PIXEL >R -1 C2D-PATCHING ! >R >R REF-PIX 4 1 1 R> R> PAINT-PAGE 0 C2D-PATCHING ! REF-PIX @ R> = ;
+: CHECK-CORNERS ( -- f ) C2D-X @ C2D-Y @ REF-CORNER
+  C2D-RIGHT 1- C2D-Y @ C2D-R @ 2 / + REF-CORNER AND
+  C2D-X @ C2D-R @ 2 / + C2D-BOTTOM 1- REF-CORNER AND
+  C2D-RIGHT C2D-R @ 2 / - C2D-BOTTOM C2D-R @ 2 / - REF-CORNER AND ;
+: CHECK-COPY ( -- f ) 0 C2D-IMAGE @ GL-LEVEL TEX-LINE ! 2DROP TEX-PIXELS !
+  C2D-SOURCE @ @ TEX-PIXELS @ @ =
+  C2D-SW @ C2D-SH @ * 1- 4 * C2D-SOURCE @ + @ C2D-SH @ 1- TEX-LINE @ * C2D-SW @ 1- 4 * + TEX-PIXELS @ + @ = AND ;
+: REPORT-TILES ( -- ) TICKS STARTED @ - HZ 2* < IF EXIT THEN CR ." LAYER " C2D-ACTIVE @ . C2D-R @ . FPS-RATE @ .
+  C2D-ACTIVE @ IF CHECK-COPY . CHECK-CORNERS . ELSE 0 . 0 . THEN CR -1 LEAVING ! ;
+' REPORT-TILES 'IDLE !
+: FPS-PAGE ( a u n -- ) DROP CR ." PAGE " 2DUP TYPE CR OPEN-TYPED DROP TICKS STARTED ! BROWSE-GPU ;
+`;
+const rounded = '<title>Canvas layer</title><style>body{margin:0;background:#204060}canvas{display:block;margin:10px;width:90px;height:60px;border-radius:8px}</style><canvas id=c width=90 height=60></canvas><script>const g=document.getElementById("c").getContext("2d");let n=0;function draw(){g.clearRect(0,0,90,60);g.fillStyle=n++%2?"rgba(255,0,0,0.5)":"rgba(0,255,0,0.5)";g.fillRect(0,0,90,60);requestAnimationFrame(draw)}draw()</script>';
 async function vm(cpu) {
-  const arm = cpu === 'arm', d = D + '/' + cpu; fs.mkdirSync(d, { recursive: true });
+  const tiled = cpu === 'tiles-arm', arm = cpu === 'arm' || tiled, d = D + '/' + cpu; fs.mkdirSync(d, { recursive: true });
   const w = (n, s) => (fs.writeFileSync(d + '/' + n, s), d + '/' + n);
   const web = (...l) => l.map(f => [f, src(`web/${f}.fth`)]), engine = (...l) => l.map(f => [f, 'NATIVE-ON\n' + src(`web/${f}.fth`)]);
   const soft = src('test/gpusoft.fth').split(/^(?=\\ --- after glslcpu)/m);
@@ -55,16 +88,26 @@ async function vm(cpu) {
   // Resolve viewer words before any JavaScript-engine names can hide them.
   const at = sources.findIndex(([n]) => n === 'view');
   sources.splice(at + 1, 0, ['fps-ink', CHECK.slice(0, CHECK.indexOf('VARIABLE FPS-STAGE'))]);
+  if (tiled) {
+    sources.splice(at + 1, 0, ['tile-gpu', TILES_GPU], ...web('tiles'), ['tile-pixel', TILES_PIXEL]);
+    sources.splice(sources.findIndex(([n]) => n === 'domapi'), 0, ...web('gltiles'));
+  }
   // As in domgl.js arm, render at one device pixel per CSS pixel for the software GPU.
   const cube = { ...demos[1], html: demos[1].html.replace('<script>', '<script>Object.defineProperty(window,"devicePixelRatio",{value:1});</script><script>') };
-  const pages = [demos[0], ...arm ? [cube] : [], quiet, timer, { name: 'static', html: '<title>Static</title><p>Nothing moves</p>' }];
+  const pages = tiled ? [demos[0], { name: 'rounded', html: rounded },
+    { name: 'rounded-static', html: rounded.replace('requestAnimationFrame(draw)', '') },
+    { name: 'overlap', html: rounded + '<div style="position:absolute;left:20px;top:20px;width:20px;height:20px;background:green;z-index:2"></div>' },
+    { name: 'opacity', html: rounded.replace('<canvas', '<div style="opacity:0.5"><canvas').replace('</canvas>', '</canvas></div>') },
+    { name: 'clip', html: rounded.replace('<canvas', '<div style="overflow:hidden;width:60px;height:40px"><canvas').replace('</canvas>', '</canvas></div>') },
+    { name: 'downsample', html: rounded.replace('width=90 height=60', 'width=400 height=300') }]
+    : [demos[0], ...arm ? [cube] : [], quiet, timer, { name: 'static', html: '<title>Static</title><p>Nothing moves</p>' }];
   const blobs = []; let end = 0;
   const lay = b => { const a = end; blobs.push(b, Buffer.alloc(8 - b.length % 8)); end += b.length + 8 - b.length % 8; return [a, b.length]; };
   const { entries, bytes } = require('./dom/server.js');
   const files = [...entries(pages)].map(([n, e]) => [n, ...lay(bytes(e))]);
   const test = `HEX 4800000 JS-AT ! 2600000 JS-ROOM ! 3 SCRIPTS ! 7800000 CANVAS-AT ! 800000 CANVAS-ROOM ! ${arm ? '10000000 WEBGL-AT ! 2000000 WEBGL-ROOM !' : ''}
 ${files.map(([n,a,l]) => `S" ${n}" DATA ${hex(a)} + ${hex(l)} SERVED`).join('\n')}
-${CHECK.slice(CHECK.indexOf('VARIABLE FPS-STAGE'))}
+${tiled ? TILES_CHECK : CHECK.slice(CHECK.indexOf('VARIABLE FPS-STAGE'))}
 ${pages.map(p => `S" http://127.0.0.1:1234/${p.name}/" ${p.name === 'timer' ? 2 : ['quiet', 'static'].includes(p.name) ? 0 : 1} FPS-PAGE`).join('\n')}
 CR ." END " .S CR 4 EMIT BYE`;
   const texts = [...sources, ['test', test]].map(([n, s]) => [n, ...lay(Buffer.from(s.replace(/^\\ .*\n/gm, '\n').replace(/ {3,}\\ .*$/gm, '') + '\nDECIMAL\n', 'latin1'))]);
@@ -82,6 +125,13 @@ CR ." END " .S CR 4 EMIT BYE`;
   say(/\nEND /.test(out) && !/threw|TIMEOUT| \? line|CPU fault/.test(out), cpu, 'viewer runs through all pages', out.slice(-500));
   const parts = out.split(/\nPAGE http:\S+\n/);
   pages.forEach((p,i) => {
+    if (tiled) {
+      const sample = /LAYER (-?[0-9A-F]+) ([0-9A-F]+) ([0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+)/.exec(parts[i+1] || '');
+      const [active, radius, rate, copied, corners] = (sample || []).slice(1).map(v => parseInt(v, 16));
+      const direct = p.name === 'balls' || p.name.startsWith('rounded');
+      say(direct ? active === -1 && radius > 0 && copied === -1 && corners === -1 && (p.name !== 'balls' || rate > 0) : active === 0, cpu, p.name, sample?.[0]);
+      return;
+    }
     const samples = [...(parts[i+1] || '').matchAll(/SAMPLE ([0-9A-F]+) ([0-9A-F]+) (-?[0-9A-F]+) (\d+) fps/g)].map(m => [...m.slice(1,4).map(v => parseInt(v,16)), +m[4]]);
     const visible = s => s && s[0] > 0 && s[0] <= 120 && s[1] > 0 && s[2] !== 0 && s[0] === s[3];
     const hidden = s => s && s[0] === 0 && s[1] === 0;
@@ -158,7 +208,7 @@ async function page() {
 
 (async () => {
   for (const cpu of process.argv.slice(2).length ? process.argv.slice(2) : ['arm', 'js']) {
-    if (cpu === 'page') await page(); else if (cpu === 'arm' || cpu === 'js') await vm(cpu); else throw Error('use arm, js or page');
+    if (cpu === 'page') await page(); else if (cpu === 'arm' || cpu === 'js' || cpu === 'tiles-arm') await vm(cpu); else throw Error('use arm, js, tiles-arm or page');
   }
   process.exit(failed);
 })().catch(e => { console.error(e); process.exit(1); });

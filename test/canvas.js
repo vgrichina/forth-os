@@ -65,7 +65,12 @@ async function web() {
       const ready = await border() >= 100, was = await x(), ms = Date.now() - t0;
       await mouse('mousePressed', 105, 507); await sleep(100); await mouse('mouseReleased', 105, 507);
       for (const end = Date.now() + 8000; await x() <= was + 50 && Date.now() < end;) await sleep(100);
-      const now = await x(); await shot('canvas-todo'); say(ready && was < 200 && now > was + 50, 'web: a page with a script: a tap on a box', was, now, 'after', ms, 'ms'); await tap(970, 1860);
+      const now = await x(); await shot('canvas-todo'); say(ready && was < 200 && now > was + 50, 'web: a page with a script: a tap on a box', was, now, 'after', ms, 'ms');
+      await tap(105, 507);   // a quick tap must also be acknowledged before its release
+      for (const end = Date.now() + 8000; await x() > was + 50 && Date.now() < end;) await sleep(100);
+      const again = await x();
+      say(now > was + 50 && again <= was + 50, 'web: a quick tap clears the box', now, again);
+      await tap(970, 1860);
     }
     await type('s" /web/pix.htm" browse-on'); if (!await up('a page')) return; await still(); const top = await look(); await shot('canvas-page'); say(top[0] > 5000 && top[1] === '255,251,232', 'web: a page with its colors', top.join(' '));
     await drag(1200, 500); const down = await look(); say(down[2] !== top[2], 'web: a finger moves it'); await shot('canvas-moved');

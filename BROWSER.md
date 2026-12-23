@@ -30,6 +30,27 @@ connection, plain HTTP, an 8 x 16 font, screen, touch, keyboard, textured triang
 
 News, wikis, documentation and blogs mostly work without JavaScript, applications do not. See [Scripts](#scripts).
 
+## Measuring animation on the phone
+
+With the phone running the current RAM image, use the USB prompt to run the
+local demos. No Wi-Fi connection is needed.
+
+    node tools/phone.js lock WEB
+    node tools/send.js -n WEB tools/browser-fps.fth=/bench.fth
+    node tools/phone.js run WEB -t 35 'INCLUDE /web.fth' 'INCLUDE /bench.fth' 'BENCH-DEMOS'
+    node tools/phone.js unlock WEB
+
+To repeat one page before releasing the phone, use
+`node tools/phone.js run WEB -t 35 'S" /web/plasma.htm" BENCH-PAGE'`.
+Use `node tools/phone.js run WEB -t 35 'BENCH-DRAG'` to inject a drag on Cube.
+The viewer must hand the gesture to the script and release it at the end.
+The benchmark waits for a first presentation, warms up for one second and
+counts completed presentations over the next five seconds. Divide `fps x100`
+by 100. The output includes the longest frame interval in whole milliseconds,
+the number of intervals over 25 ms, tiles repainted and total time in DOM
+turns. A tile still waiting for paint can delay a frame. A script callback or
+a cached redraw alone does not count.
+
 ## What is built
 
 | file | what |

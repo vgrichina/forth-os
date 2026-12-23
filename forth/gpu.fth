@@ -410,14 +410,21 @@ CREATE WHOLE                         \ two triangles that fill the panel, see CL
   7F008181 , 7F007F81 , 7F00817F ,  7F00817F , 7F007F81 , 7F007F7F ,
 GPU-RAM 9F00 + CONSTANT FILLING
 VARIABLE STRANGER   0 STRANGER !     \ somebody else has drawn in between, with settings and a canvas of his own: webgl.fth
-: CLEAR     ( rrggbb -- )            \ fill all; afterwards it is COLORED and UNTURNED
+: BEFORE-FILL ( -- )
   STRANGER @ IF 0 STRANGER !  BROAD @ HIGH @ CANVAS THEN
+  0 E8A GPU-SAY 12 E8B GPU-SAY         \ images and corners may have changed
+  -1 BACKS  0 BLEND  0 HOLES  COLORED UNTURNED ;
+: AFTER-FILL ( -- )
+  0 DEPTH  0 3F800000 DEPTHS  -1 TINT  0 0 BROAD @ HIGH @ WINDOW ;
+\ Opaque tiles cover the panel and depth testing stays off. Restore GPU state
+\ as for CLEAR, without writing another full frame of color and depth.
+: GPU-COVERED ( -- ) BEFORE-FILL AFTER-FILL ;
+: CLEAR     ( rrggbb -- )            \ fill all; afterwards it is COLORED and UNTURNED
   >R R@ FF AND 10 LSHIFT  R@ FF00 AND OR  R> 10 RSHIFT FF AND OR FF000000 OR
   6 FOR R@ 1- 4 * WHOLE + @  R@ 1- C * FILLING + 2DUP ! NIP OVER SWAP 4 + ! NEXT DROP
-  0 E8A GPU-SAY 12 E8B GPU-SAY         \ images and corners may have changed
-  -1 BACKS  0 BLEND  0 HOLES  COLORED UNTURNED
+  BEFORE-FILL
   3F800000 200C GPU-SAY  76 2101 GPU-SAY  FILLING 6 TRIANGLES  0 200C GPU-SAY
-  0 DEPTH  0 3F800000 DEPTHS  -1 TINT  0 0 BROAD @ HIGH @ WINDOW ;
+  AFTER-FILL ;
 \ So a picture is: CLEAR; MATRIX, COLORED or TEXTURE, TRIANGLES, as often as needed; then
 \ NEXT-SHOWN. All inside a word that OWN runs, after GPU-OPEN.
 VARIABLE OPENED#   0 OPENED# !       \ how often: what was in its memory then is no more

@@ -336,9 +336,12 @@ VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: may it be drawn straight
 : GL-SHOWN  ( -- ) GL-DRAWN @ EXECUTE  OPEN? @ -1 = 0= IF EXIT THEN  MOST-GL FOR R@ 1- ENTRY SHOW NEXT  RETRY ;
 : LAID-E    ( n -- e | 0 ) \ the painter numbers the nodes of the tree that is laid out, the entries keep handles
   MOST-GL FOR R@ 1- ENTRY 2DUP @ LAID-AT = IF NIP R> DROP EXIT THEN DROP NEXT DROP 0 ;
-: GL-PIXELS? ( n -- a w h | 0 ) \ for a script copied first if they are behind; the painter gets the last ones, which the frame covers
+: GL-PIXELS? ( n -- a w h | 0 ) \ for a script copied first if they are behind; the compositor handles direct canvases
   SOURCING @ 0 SOURCING ! SWAP  DUP LAID-E ?DUP 0= IF NIP GL-PIXELS @ EXECUTE EXIT THEN  NIP                ( asked e )
-  SWAP IF DUP LATE-K' @ IF DUP COPY-BACK THEN THEN
+  SWAP IF DUP LATE-K' @ IF DUP COPY-BACK THEN
+  ELSE \ Do not paint a second, possibly stale copy under a transparent GPU layer.
+    DIRECT? IF DUP 4 + @ ?DUP IF WG-IMAGE IF DROP 0 EXIT THEN THEN THEN
+  THEN
   C + @ DUP IF K-PIXELS DUP 0= IF 2DROP DROP 0 THEN THEN ;
 : GL-ENDS   ( -- ) GL-END @ EXECUTE  FORGET-GL ;
 'DRAWERS @ GL-DRAWERS !   ' GL-BEGINS 'DRAWERS !   'DRAWN @ GL-DRAWN !   ' GL-SHOWN 'DRAWN !

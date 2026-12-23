@@ -13,6 +13,7 @@ const CHECKS = fs.existsSync('test/domgl') ? fs.readdirSync('test/domgl').filter
 const ARM = process.argv.includes('arm'), only = process.argv.slice(2).filter(a => a !== 'arm');
 
 async function main() {
+  fs.mkdirSync('build/out', { recursive: true });
   const W = D + '/page';
   let b = fs.readFileSync('web-os/build.sh', 'latin1').replace('cd "$(dirname "$0")/.."', '').replace('W=build/page', 'W=' + W).replaceAll('build/js.img', W + '/js.img').replace('web-os/sw.js ' + W + '/js.img $W', 'web-os/sw.js $W');
   b = b.replace(/^node tools\/ramfat/m, `put web ${CHECKS.map(n => 'test/domgl/' + n).join(' ')}\nnode tools/ramfat`);
@@ -30,17 +31,28 @@ async function main() {
     // what Forth says, and the console of the page: LOG-TEXT of dom.fth
     const forth = async s => { await keys('q'); await sleep(300); await type(s); await sleep(500); return (await screen()).split('\n').filter(l => l.trim()).slice(-6).join(' | '); };
     // pixels of the page's colors in a part of the glass: a hash and how many are of each kind
-    const look = (y0 = 0, h = 1700) => js(`(() => { const d = glass(0, ${y0}, 1080, ${h}); let h = 0; const k = {}; for (let i = 0; i < d.length; i += 4) { h = h * 31 + d[i] + d[i + 1] * 7 + d[i + 2] * 13 | 0;
-      const c = (d[i] > 180 ? 'R' : d[i] > 60 ? 'r' : '-') + (d[i + 1] > 180 ? 'G' : d[i + 1] > 60 ? 'g' : '-') + (d[i + 2] > 180 ? 'B' : d[i + 2] > 60 ? 'b' : '-'); k[c] = (k[c] || 0) + 1; } return [h, k]; })()`);
+    const look = (y0 = 0, h = 1700) => js(`(() => { const d = glass(0, ${y0}, 1080, ${h}); let h = 0; const k = {}, faces = {}; for (let i = 0; i < d.length; i += 4) { h = h * 31 + d[i] + d[i + 1] * 7 + d[i + 2] * 13 | 0;
+      const c = (d[i] > 180 ? 'R' : d[i] > 60 ? 'r' : '-') + (d[i + 1] > 180 ? 'G' : d[i + 1] > 60 ? 'g' : '-') + (d[i + 2] > 180 ? 'B' : d[i + 2] > 60 ? 'b' : '-'); k[c] = (k[c] || 0) + 1;
+      if (d[i] >= 73 && d[i+1] >= 73 && d[i+2] >= 73) {
+        const bit = v => v >= 252 ? 1 : v <= 80 ? 0 : 8;
+        const mask = bit(d[i]) + 2 * bit(d[i+1]) + 4 * bit(d[i+2]);
+        if (mask > 0 && mask < 7) faces[mask] = (faces[mask] || 0) + 1;
+      }
+    } return [h, k, faces]; })()`);
     await type('include browser.fth'); if (!say(await up(60000), 'web-os: the browser is there')) { console.log(await screen()); return; } await still();
     await keys('q'); await sleep(300); await type(": said over c@ 111 = if 2drop exit then cr type ;  ' said 'logged !");
     if (process.env.HAND) { await type('s" /web/' + (only[0] || 'cube') + '.htm" browse-on'); await up(); await sleep(3000); await shot('domgl-hand'); await keys('q'); await sleep(500);
       for (const l of process.env.HAND.split(';;')) { await type(l); await sleep(1500); } console.log(await screen()); return; }
     if (!only.length || only.includes('cube')) {
-      await type('s" /web/cube.htm" browse-on'); if (!say(await up(), 'cube: the page')) console.log(await screen()); await sleep(1500);
-      const one = await look(), two = (await sleep(700), await look()); await shot('domgl-cube');
+      await type('s" /web/cube.htm" browse-on'); if (!say(await up(), 'cube: the page')) console.log(await screen());
+      // The first canvas may still be blank. Check all six actual face colors
+      // (including cyan, magenta and yellow) before sampling animation.
+      const visible = frame => Object.values(frame[2]).filter(n => n > 2000).length >= 2;
+      let one = await look();
+      for (const end = Date.now() + 10000; !visible(one) && Date.now() < end;) { await sleep(100); one = await look(); }
+      const two = (await sleep(700), await look()); await shot('domgl-cube');
       say(one[0] !== two[0], 'cube: it turns, by JavaScript', JSON.stringify(one[1]));
-      say(Object.entries(one[1]).filter(([k, n]) => /[RG][-g][-b]|[-r][G][-b]|[-r][-g]B/.test(k) && n > 2000).length >= 2, 'cube: faces of its colors are seen');
+      say(visible(one), 'cube: faces of its colors are seen');
       // a finger stops it and turns it
       await mouse('mousePressed', 540, 700); await sleep(400); const held = await look(); await sleep(400); const held2 = await look();
       say(held[0] === held2[0], 'cube: held, it stands still');

@@ -40,6 +40,8 @@ VARIABLE DOC#       0 DOC# !                   \ one more with each page that is
 \ whoever opens a page has a turn of the viewer in each of its PAUSEs. In such a turn nothing may change the page, use the
 \ network or take an address apart. What wants to is a WISH; it stops what goes on and is done right after that ---
 VARIABLE IN-TURN                   \ is this turn one within the PAUSE of another?
+: VIEW-IN-TURN? ( -- f ) IN-TURN @ ;
+: MORE-VIEW! ( -- ) -1 MORE ! ;
 VARIABLE LOADER#   0 LOADER# !     \ the task that gets a picture, also if it has ended by itself, or 0
 VARIABLE WISH   VARIABLE WISH-N    \ xt ( n -- ) or 0, and its n
 VARIABLE TURN-AT                   \ ticks at the end of the last turn
@@ -83,6 +85,8 @@ CREATE TABS 410 4 * ALLOT   VARIABLE #TABS   0 #TABS !   VARIABLE THIS-TAB   0 T
 VARIABLE 'TAB-OUT   ' NO-FINGERS 'TAB-OUT !          \ ( -- box | 0 ) the box of the page goes aside, and lives on
 VARIABLE 'TAB-IN    ' DROP 'TAB-IN !                 \ ( box -- ) it shows the page that has come again
 VARIABLE 'TAB-KILL  ' DROP 'TAB-KILL !               \ ( box -- )
+VARIABLE 'RECT-REDRAW                               \ ( x w y h -- ) optional rectangle invalidation
+VARIABLE RECT-REDRAW-WHEN                           \ only for this identity of 'REDRAW
 90 CONSTANT BUTTONS-H   48 CONSTANT NOTICE-H   78 CONSTANT FIELD-H   80 CONSTANT KEY-H
 GLASS-W WINDOW-SHAPE !  GLASS-H BUTTONS-H - WINDOW-SHAPE 4 + !      \ vh: the window without the buttons, as innerHeight
 FIELD-H KEY-H 5 * + CONSTANT BAR-MOST
@@ -93,7 +97,10 @@ FIELD-H KEY-H 5 * + CONSTANT BAR-MOST
 \ Pending bits: 1 copied into the page, 2 direct WebGL. One sample every half second.
 VARIABLE FPS-ENABLED  -1 FPS-ENABLED !
 VARIABLE FPS-PENDING  VARIABLE FPS-LAST  VARIABLE FPS-START  VARIABLE FPS-COUNT  VARIABLE FPS-RATE
-: FPS-RATE! ( n -- ) DUP FPS-RATE @ = IF DROP ELSE FPS-RATE ! CHANGED-BAR THEN ;
+VARIABLE FRAME-BUSY                              \ the previous animation still has visible tiles to paint
+VARIABLE FPS-BAR#
+: FPS-RATE! ( n -- ) DUP FPS-RATE @ = IF DROP ELSE FPS-RATE ! CHANGED-BAR
+  FPS-RATE @ IF BAR# @ FPS-BAR# ! THEN THEN ;
 : FPS-FORGET ( -- ) 0 FPS-LAST ! 0 FPS-COUNT ! 0 FPS-RATE! ;
 : FPS-RESET ( -- ) 0 FPS-PENDING ! FPS-FORGET ;
 : FPS-MARK  ( mask -- ) FPS-ENABLED @ IF FPS-PENDING @ OR FPS-PENDING ! ELSE DROP THEN ;
@@ -506,7 +513,12 @@ VARIABLE TOLD-X   VARIABLE TOLD-Y
 \ --- the loop. The prompt over USB or the serial line lives in INKEY ---
 CREATE WATCHED VIEW-X , VIEW-Y , SCALE , ZOOM , PAGE# , BAR# ,   CREATE WAS 18 ALLOT       \ shown again if one changes
 : ?SHOW     ( -- )
-  MORE @  6 FOR R@ 1- 4 * DUP WATCHED + @ @ SWAP WAS + SAME! 0= OR NEXT  IF 'SHOW @ EXECUTE THEN ;
+  MORE @  5 FOR R@ 1- 4 * DUP WATCHED + @ @ SWAP WAS + SAME! 0= OR NEXT
+  \ Allow 20 ms to show an FPS-only change with the next frame. Showing
+  \ the previous picture again can cost a whole refresh during a drag.
+  DUP 0= IF BAR# @ FPS-BAR# @ = BAR# @ WAS 14 + @ 1+ = AND IF
+    TICKS FPS-LAST @ - HZ 32 / U< IF DROP EXIT THEN THEN THEN
+  BAR# @ WAS 14 + SAME! 0= OR IF 'SHOW @ EXECUTE THEN ;
 VARIABLE ALL-IN                    \ no picture is wanted where we are
 CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
 : ?LOADED   ( -- ) LOADING? 0= LOADER# @ AND IF 0 LOADER# ! 'LOADED @ EXECUTE THEN ;
@@ -540,6 +552,7 @@ VARIABLE SINCE                     \ since when a change waits for a picture, se
 : LOOKED-AT ( -- ) -1 ['] FIRST-SIGHT WITH-TURNS  VIEW-LOOP ;
 : LOOK-ON   ( -- ) 0 AS-LINES !  ['] LOOKED-AT CATCH  -1 AS-LINES !  0 'MEANWHILE !  NO-LOADER  'DOM-END @ EXECUTE  FPS-RESET KILL-TABS  0 DRAWER !  0 #HITS !  THROW ;
 : VIEWER    ( xt -- )
+  0 FRAME-BUSY !
   DUP ['] SHOW-CANVAS = IF ['] RING-ANEW 'REDRAW ! THEN  'SHOW !  NO-PICTURES 0 ALL-IN !  0 LEAVING ! 0 TYPING ! 0 HELD ! 0 SPEED !  0 WISH ! 0 AGAIN? ! 0 IN-TURN ! TICKS TURN-AT ! 0 LONGEST !  USUAL ZOOM !  HAVE-PAGE  NOTE# @ IF 2 ELSE 0 THEN NOTICE!
   0 PAINT-END !  0 ARRIVED  -1 MORE !  ['] AMID 'MEANWHILE !  ['] LOOK-ON 'HANDS @ EXECUTE  VIEW-Y @ ZOOM @ / TOP-LINE ! ;
 DECIMAL

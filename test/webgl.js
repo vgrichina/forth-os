@@ -91,6 +91,22 @@ VARIABLE HOLE   : HOLE@ ( i -- n ) 2 LSHIFT HOLE @ + @ ;
   100 FOR R@ 1- DUP F AND 2 LSHIFT OVER 4 RSHIFT 80 * + BACK + ! NEXT
   HOLE @ 3FF 2 PICK WG-PIXELS  WG-GETERROR 502 = 0= IF ." short room was not refused " THEN  0 HOLE@ 5A5A5A5A = 0= IF ." wrote all the same " THEN
   HOLE @ 400 2 PICK WG-PIXELS  WG-GETERROR IF ." error " THEN  0 100 FOR R@ 1- DUP HOLE@ SWAP F0 XOR = 0= - NEXT ." way back, wrong: " .  100 HOLE@ 5A5A5A5A = 0= IF ." wrote too far " THEN WG-GONE ;
+\\ A completed presentation fence retires only the operations included in that fence, once.
+: LOAD-BACK ( -- )
+  A LOAD ! 5 LOAD-COVERED ! DUE LOAD-FENCE ! RETIRE-LOAD
+  LOAD @ A = FENCE RETIRE-LOAD LOAD @ 5 = AND
+  RETIRE-LOAD LOAD @ 5 = AND LOAD-COVERED @ 0= AND
+  ." load back: " . 0 LOAD ! ;
+\\ Repeated index lookups of different ranges and types, with a write invalidating the cached result.
+CREATE CACHE-DATA 04030201 , 08070605 ,  CREATE CACHE-NEW 9 ,
+: INDEX-BACK ( -- )
+  10 10 13 WG-NEW WG-ON  WG-CREATEBUFFER DUP 8893 SWAP WG-BINDBUFFER
+  8893 CACHE-DATA 8 88E4 WG-BUFFERDATA  1 LIVE >R
+  R@ 0 0 4 BIGGEST' 4 =  R@ 0 4 4 BIGGEST' 8 = AND  R@ 0 0 4 BIGGEST' 4 = AND
+  R@ 1 0 2 BIGGEST' 403 = AND  R@ 1 0 2 BIGGEST' 403 = AND
+  8893 0 CACHE-NEW 4 WG-BUFFERSUBDATA
+  R@ 0 0 4 BIGGEST' 9 = AND  R> 0 4 4 BIGGEST' 8 = AND
+  WG-GETERROR 0= AND ." index back: " .  .ID S@ WG-GONE ;
 \\ After a refused WG-OPEN no context is left, and nothing writes where its tables would be
 : SHUT ( -- ) 10 10 13 WG-NEW DUP WG-ON  2000000 100 WG-OPEN SWAP WG-CREATEPROGRAM SWAP DUP WG-ON WG-GONE  WG-CREATETEXTURE  10 10 13 WG-NEW  CTX @  ." shut: " . . . . .  2000000 1800000 WG-OPEN ." again: " . ;
 `;
@@ -158,7 +174,7 @@ async function main() {
   if (mode === 'phone') { fs.writeFileSync(D + '/calls.fth', text + '\n." ENDED "\n'); fs.writeFileSync(D + '/help.fth', 'HEX\n' + HELP + ': ERR. PET ERR. ;\n'); for (let i = 0; i * 0x20000 < data.at; i++) fs.writeFileSync(`${D}/data${i}.bin`, data.all.subarray(i * 0x20000, i * 0x20000 + 0x20000));     // small pieces: the watchdog bites after 8 s
      return console.log(`${text.length} bytes of calls, ${data.at} of data`); }
   const said = phone ? '' : data.add(Buffer.from(text, 'latin1')) + hex(text.length) + ' EVALUATE';
-  const out = phone ? fs.readFileSync(mode.slice(6), 'latin1').replace(/\r/g, '') : web ? await onWeb(HELP + '6000000 CONSTANT PIX  : OPENS 0 0 WG-OPEN 0= IF ." NOT OPEN " CR BYE THEN ;  OPENS\n' + said + '\n." ENDED " .S CR BYE', data.all) : await run('arm', 'webgl', ['test/gpulist.fth', 'web/glsl64.fth', 'web/glslpre.fth', 'web/glsl.fth', 'web/glsla4.fth', 'web/glslgpu.fth', 'web/webgl.fth'], HELP + WATCH + '1800000 CONSTANT PIX  : OPENS 2000000 1800000 WG-OPEN 0= IF ." NOT OPEN " THEN ;  OPENS\n' + said + '\nWAY-BACK SHUT ." ENDED " .S BYE', data.all, 60000);
+  const out = phone ? fs.readFileSync(mode.slice(6), 'latin1').replace(/\r/g, '') : web ? await onWeb(HELP + '6000000 CONSTANT PIX  : OPENS 0 0 WG-OPEN 0= IF ." NOT OPEN " CR BYE THEN ;  OPENS\n' + said + '\n." ENDED " .S CR BYE', data.all) : await run('arm', 'webgl', ['test/gpulist.fth', 'web/glsl64.fth', 'web/glslpre.fth', 'web/glsl.fth', 'web/glsla4.fth', 'web/glslgpu.fth', 'web/webgl.fth'], HELP + WATCH + '1800000 CONSTANT PIX  : OPENS 2000000 1800000 WG-OPEN 0= IF ." NOT OPEN " THEN ;  OPENS\n' + said + '\nWAY-BACK LOAD-BACK INDEX-BACK SHUT ." ENDED " .S BYE', data.all, 60000);
   fs.writeFileSync(D + '/seen.json', JSON.stringify(tests.map(t => [t.name, t.lines, t.want])));
   const parts = out.split('TEST ').slice(1); let calls = 0, refused = 0;
   for (const t of tests.filter(t => t.lines)) { const p = parts.find(p => p.startsWith(t.name + ' ')); if (!p) { fail(t.name, 'did not run'); continue; }
@@ -169,7 +185,7 @@ async function main() {
       if (o.d) { seen = `${o.d[0]} pixels more than 3 away, at most ${o.d[1]}`; if (o.d[0] * 1000 > (t.more.loose ?? t.loose ?? 5) * 4096) { wrong++; fail(t.name, seen); } }
       if ((!alike(r, w[0]) || o.e !== w[1]) && (KNOWN.some(k => k.test(l)) || /WG-DRAW/.test(l) && o.e === 0x502 && w[1] === 0 && /drawing wrongly|instances/.test(t.name) && ++refused ? 0 : wrong++ < 6)) fail(t.name, `call ${i}:`, l.slice(5, 150), 'gives', JSON.stringify(r)?.slice(0, 90), hex(o.e), 'and Chrome', JSON.stringify(w[0])?.slice(0, 90), hex(w[1])); });
     if (!wrong && seen) console.log(t.name + ':', seen); }
-  if (!phone && !web && !/way back, wrong: 0 +shut: 0 0 0 0 0 +again: -1 +ENDED/.test(out)) fail('the way back of a picture, or what is after a refused WG-OPEN:', out.slice(-200));
+  if (!phone && !web && !/way back, wrong: 0 +load back: -1 +index back: -1 +shut: 0 0 0 0 0 +again: -1 +ENDED/.test(out)) fail('the way back of a picture, or what is after a refused WG-OPEN:', out.slice(-200));
   if (!out.includes('ENDED')) fail('did not end:', out.slice(-600)); else if (!phone) console.log('stack', out.split('ENDED')[1].trim());
   console.log(`${tests.length} tests, ${calls} calls, ${refused} draws refused that Chrome did`); console.log(bad ? bad + ' wrong' : 'all right'); process.exitCode = bad ? 1 : 0;
 }

@@ -143,12 +143,13 @@ VARIABLE TABLES                      \ of WG-OPEN: objects, a byte for each page
 : PAGE-MAP ( -- a ) TABLES @ 100000 + ;   : LATE. ( i -- a ) C * TABLES @ 104000 + + ;   : STATES ( -- a ) TABLES @ 107000 + ;
 : ONE-LINE ( -- a ) TABLES @ 10F000 + ;
 113000 CONSTANT TABLES#
-VARIABLE LATE#   VARIABLE NEXT-PAGE   VARIABLE LOAD   \ operations that the GPU has got since it was idle, >> A
+VARIABLE LATE#   VARIABLE NEXT-PAGE   VARIABLE LOAD   \ estimated operations still in flight, >> A
+VARIABLE LOAD-FENCE   VARIABLE LOAD-COVERED   \ the work up to the last presentation fence
 : PAGES    ( bytes -- n ) FFF + C RSHIFT 1 MAX ;
 : DUE      ( -- fence ) FENCE# @ 1+ ;         \ the number that comes after all that we have said so far
 : SETTLED? ( fence -- f ) GPU-NOTE @ SWAP - 0< 0= ;
 : WAIT-ALL ( -- )
-  FENCE  TICKS BEGIN GPU-IDLE? 0= WHILE TICKS OVER - HZ 2 LSHIFT U< 0= IF DROP -1 DEAD ! 9242 THROW THEN REPEAT DROP  0 LOAD ! ;
+  FENCE  TICKS BEGIN GPU-IDLE? 0= WHILE TICKS OVER - HZ 2 LSHIFT U< 0= IF DROP -1 DEAD ! 9242 THROW THEN REPEAT DROP  0 LOAD !  0 LOAD-COVERED ! ;
 : WAIT-FOR ( fence -- ) SETTLED? 0= IF WAIT-ALL THEN ;
 : MARK-PAGES ( page n f -- ) ROT PAGE-MAP + ROT FOR 2DUP C! 1+ NEXT 2DROP ;
 : SWEEP    ( -- )
@@ -205,9 +206,10 @@ CREATE USAGES 88E0 , 88E4 , 88E8 , 0 ,
 \ The biggest index of a part of a buffer, and what we have found so far: handle, how often changed, kind, from, n, biggest
 CREATE FOUND 40 18 * ALLOT   VARIABLE FOUND#   0 FOUND# !
 : BIGGEST' ( b shift offset n -- max )
-  FOUND 40 FOR                                                         ( b shift offset n row )
+  FOUND# @ 18 * FOUND + 40 FOR                                        ( b shift offset n row )
     4 PICK 8 + @ OVER @ =  5 PICK 24 + @ 2 PICK 4 + @ = AND  4 PICK 2 PICK 8 + @ = AND  3 PICK 2 PICK C + @ = AND  2 PICK 2 PICK 10 + @ = AND
-    IF 14 + @ >R 2DROP 2DROP R> R> DROP EXIT THEN  18 + NEXT DROP
+    IF 14 + @ >R 2DROP 2DROP R> R> DROP EXIT THEN
+    18 - DUP FOUND < IF DROP FOUND 3F 18 * + THEN NEXT DROP
   FOUND# @ 1+ 3F AND DUP FOUND# ! 18 * FOUND + >R
   3 PICK HANDLE R@ !  3 PICK 24 + @ R@ 4 + !  2 PICK R@ 8 + !  OVER R@ C + !  DUP R@ 10 + !
   SWAP 3 PICK 10 + @ +  SWAP ROT BIGGEST NIP  DUP R> 14 + ! ;
@@ -606,7 +608,8 @@ VARIABLE CLEARS
 : (CLEAR)  ( mask -- )
   P1 FFFFB8FF AND ?VALUE  TARGET!  BOX! ANY? 0= IF EXIT THEN
   P1 4000 AND IF COLORS' ELSE 0 THEN  P1 100 AND 0= 0= .Z-MASK S@ 0= 0= AND T-HAS @ 1 AND AND  P1 400 AND 0= 0= T-HAS @ 1 RSHIFT AND  ( c d s )
-  2DUP T-HAS @ 1 AND = SWAP T-HAS @ 1 RSHIFT = AND 3 PICK T-OPAQUE @ IF 7 ELSE F THEN = AND  3 ON? 0= AND .S-MASK S@ FF AND FF = AND CLEARS !
+  \ Stack order is color, depth, stencil. Compare the top (stencil) to bit 1 first.
+  2DUP T-HAS @ 1 RSHIFT = SWAP T-HAS @ 1 AND = AND 3 PICK T-OPAQUE @ IF 7 ELSE F THEN = AND  3 ON? 0= AND .S-MASK S@ FF AND FF = AND CLEARS !
   2DUP OR 3 PICK OR 0= IF 2DROP DROP EXIT THEN
   SCREEN? CLEARS @ AND IF 0 .EMPTY S! THEN  FIRST-CLEAR  SAY-TARGET WIPED DRAWN' ;
 : WG-CLEAR 1 ARGS ['] (CLEAR) GUARD ;
@@ -740,10 +743,12 @@ VARIABLE PLAIN-UNITS   VARIABLE CUBE-UNITS
   TARGET! ;
 \ Work: operations >> A. What has been asked since the GPU was idle may take it half a second, a single picture not much longer
 : *>>A     ( u u -- u ) UM* DUP 3FF > IF 2DROP 7FFFFFFF ELSE 16 LSHIFT SWAP A RSHIFT OR 7FFFFFFF AND THEN ;
+: RETIRE-LOAD ( -- )
+  LOAD-COVERED @ IF LOAD-FENCE @ SETTLED? IF LOAD-COVERED @ NEGATE LOAD +!  0 LOAD-COVERED ! THEN THEN ;
 : WORK     ( n instances -- )
   UM* 0= 0= OVER 0< OR 505 ?E  PG @ @ GLSL-COST *>>A  DUP 800000 > 505 ?E
   X1 @ X0 @ - Y1 @ Y0 @ - *  PG @ 4 + @ GLSL-COST *>>A  DUP 1400000 > 505 ?E  +
-  LOAD @ OVER + 1E0000 > IF WAIT-ALL THEN  LOAD +! ;
+  RETIRE-LOAD  LOAD @ OVER + 1E0000 > IF WAIT-ALL THEN  LOAD +! ;
 : STENCIL' ( func op -- bits )       \ fields; the front's place in register 2106
   S. DUP @ S-OP 3 LSHIFT  OVER 4 + @ S-OP 9 LSHIFT OR  SWAP 8 + @ S-OP 6 LSHIFT OR  SWAP S@ 200 - OR 8 LSHIFT ;
 : MASKS'   ( func i -- n ) 2 LSHIFT .S-MASK + S@ FF AND 10 LSHIFT  SWAP S. DUP 8 + @ FF AND 8 LSHIFT SWAP 4 + @ 0 MAX FF MIN OR OR FF000000 OR ;
@@ -877,7 +882,7 @@ VARIABLE GIVEN'   VARIABLE GIVEN#    \ of WG-OPEN
 : SHEET    ( -- a u ) S" attribute vec2 p; uniform float z; void main() { gl_Position = vec4(p, z * 2. - 1., 1.); }" ;
 CREATE CORNERS' BF800000 , BF800000 , 40400000 , BF800000 , BF800000 , 40400000 ,
 : OPENING  ( -- )
-  FLOATS-ON  TABLES @ TABLES# 0 ROT ROT WIPE  FOUND 600 ERASE  0 LATE# ! 0 NEXT-PAGE ! 0 LOAD ! 0 OBJ> ! 0 CTX ! 0 DEAD ! 0 SAID ! 0 LAST-AT !
+  FLOATS-ON  TABLES @ TABLES# 0 ROT ROT WIPE  FOUND 600 ERASE  0 LATE# ! 0 NEXT-PAGE ! 0 LOAD ! 0 LOAD-COVERED ! 0 OBJ> ! 0 CTX ! 0 DEAD ! 0 SAID ! 0 LAST-AT !
   -1 DIRTY !  0 STRANGER !  ['] ROOM 'GPU-ROOM !  0 Y-DOWN !  0 ALL-CTX !
   GIVEN' @ TABLES# + GIVEN# @ TABLES# - GLSL-OPEN  GLSL-GPU
   SHEET S" precision highp float; uniform vec4 c; void main() { gl_FragColor = c; }" BUILT FILLER !
@@ -900,7 +905,7 @@ CREATE CORNERS' BF800000 , BF800000 , 40400000 , BF800000 , BF800000 , 40400000 
   .TARGET S@ 0 .TARGET S!  TARGET!  .TARGET S!  ALL-OF FIRST-CLEAR
   .FLAGS S@ 20 AND IF  BACK ONTO-SCREEN 6880 0 T>SOURCE  FRONT' ONTO-SCREEN SAY-TARGET STILL -1 DIRTY !  NO-DEPTH F 0 SAY-MIX  0 0 T-W @ T-H @ COPIED THEN
   .FLAGS S@ 11 AND 1 = IF BACK ONTO-SCREEN SAY-TARGET  NO-DEPTH 7 1000A00 SAY-MIX  0 0 0 0 0 FILL' THEN
-  1 .FRONT S@ - .FRONT S!  .FLAGS S@ 20 AND 0= IF 1 .EMPTY S! THEN  0 .DREW S!  -1 DIRTY !  0 LAST-AT !  FENCE  PICTURE! ;
+  1 .FRONT S@ - .FRONT S!  .FLAGS S@ 20 AND 0= IF 1 .EMPTY S! THEN  0 .DREW S!  -1 DIRTY !  0 LAST-AT !  FENCE  FENCE# @ LOAD-FENCE !  LOAD @ LOAD-COVERED !  PICTURE! ;
 : WITH     ( c xt -- )               \ in that context
   CTX @ IF .ID S@ ELSE 0 THEN >R  SWAP WG-ON EXECUTE  R> WG-ON ;
 : FRAME'   ( -- new? ) LOST? IF 0 EXIT THEN  .DREW S@ 0= IF 0 EXIT THEN  ['] (FRAME) GUARD  .DREW S@ 0= ;

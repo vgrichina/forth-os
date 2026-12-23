@@ -103,6 +103,13 @@ class Touch { constructor(o) { O.assign(this, { identifier: 0, target: null, cli
 
 const TOUCHY = ["touchstart", "touchmove", "wheel", "mousewheel"];
 const HEEDED = [...TOUCHY, "pointerdown", "pointermove"]; let rapt = 0;    // of so many listeners a finger has to ask whether the page may scroll
+const removeListener = (me, type, l) => {
+  if (l.gone) return;
+  l.gone = true;
+  if (!l.quiet && HEEDED.includes(type)) $.rapt(--rapt);
+  me[LIST][type] = me[LIST][type].filter(x => x !== l);
+  if (l.signal) l.signal.removeEventListener("abort", l.abort);
+};
 class EventTarget {
   addEventListener(type, f, o) {
     const me = this || G; if (f == null) return; type = String(type);
@@ -112,13 +119,14 @@ class EventTarget {
     const list = lists[type] || (lists[type] = []);
     if (list.some(l => l.f === f && l.capture === capture)) return;
     const top = me === G || me === doc || me === doc.body || me === doc.documentElement, quiet = o.passive === undefined ? top && TOUCHY.includes(type) : !!o.passive;
-    list.push({ f, capture, once: !!o.once, quiet, gone: false });
+    const l = { f, capture, once: !!o.once, quiet, gone: false };
+    list.push(l);
     if (!quiet && HEEDED.includes(type)) $.rapt(++rapt);
-    if (o.signal) o.signal.addEventListener("abort", () => me.removeEventListener(type, f, capture)); }
+    if (o.signal) { l.signal = o.signal; l.abort = () => removeListener(me, type, l); l.signal.addEventListener("abort", l.abort, { once: true }); } }
   removeEventListener(type, f, o) {
     const list = (this || G)[LIST]?.[type], capture = !!(typeof o === "object" && o !== null ? o.capture : o); if (!list) return;
     const i = list.findIndex(l => l.f === f && l.capture === capture && !l.on);
-    if (i >= 0) { list[i].gone = true; if (!list[i].quiet && HEEDED.includes(type)) $.rapt(--rapt); this === undefined ? G[LIST][type] = list.filter(l => !l.gone) : this[LIST][type] = list.filter(l => !l.gone); } }
+    if (i >= 0) removeListener(this || G, type, list[i]); }
   dispatchEvent(ev) {
     if (!(ev instanceof Event)) throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
     if (ev.eventPhase) fail("InvalidStateError", "The event is already being dispatched.");
@@ -133,7 +141,8 @@ const handlerOf = (o, type) => { // onclick=".." in the page counts until a scri
   let f = compiled.get(s); if (f === undefined) { try { f = $.eval("(function (event) {" + s + "\n})"); } catch (e) { report(e); f = null; } compiled.set(s, f); } return f; };
 const on = (o, names) => { for (const n of names) get(o, "on" + n, function () { return handlerOf(this || G, n); }, function (f) {
   const me = this || G; if (typeof f !== "function") f = null; let lists = me[LIST]; if (!lists) set(me, LIST, lists = O.create(null));
-  const list = lists[n] || (lists[n] = []), l = list.find(l => l.on); if (l) l.f = f; else { list.push({ f, on: true, capture: false, once: false, quiet: false, gone: false }); if (HEEDED.includes(n)) $.rapt(++rapt); } }); };
+  const list = lists[n] || (lists[n] = []), l = list.find(l => l.on); if (HEEDED.includes(n) && !!f !== !!l?.f) $.rapt(rapt += f ? 1 : -1);
+  if (l) l.f = f; else list.push({ f, on: true, capture: false, once: false, quiet: false, gone: false }); }); };
 let depth = 0;
 const callOn = (o, ev, phase) => { // phase: 1 down, 2 both, 3 up
   const type = ev.type; let list = o[LIST]?.[type]; const attr = phase !== 1 && !list?.some(l => l.on) && handlerOf(o, type);
@@ -141,7 +150,7 @@ const callOn = (o, ev, phase) => { // phase: 1 down, 2 both, 3 up
   ev.currentTarget = o; ev.eventPhase = phase < 4 ? phase : 2;
   for (const l of [...list]) {                                           // those added now have to wait
     if (l.gone || !l.f || phase === 1 && !l.capture || phase === 3 && l.capture || phase === 2 && !l.capture || phase === 4 && l.capture) continue;
-    if (l.once) { l.gone = true; o[LIST][type] = o[LIST][type].filter(x => x !== l); }
+    if (l.once) removeListener(o, type, l);
     ev["\x01quiet"] = l.quiet;
     try { const f = l.f, r = typeof f === "function" ? type === "error" && l.on && ev instanceof G.ErrorEvent && o === G ? f.call(o, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) : f.call(o, ev) : f.handleEvent(ev);
       if (l.on && (type === "error" && o === G ? r === true : r === false)) ev.preventDefault(); } catch (e) { report(e); }
@@ -150,7 +159,7 @@ const callOn = (o, ev, phase) => { // phase: 1 down, 2 both, 3 up
 let nowEvent; O.defineProperty(G, "event", { get: () => nowEvent, set(value) { O.defineProperty(G, "event", { value, writable: true }); }, enumerable: true, configurable: true });
 const dispatch = (o, ev, target = o) => { // -> false if somebody said preventDefault
   const path = [o]; if (o instanceof Node) { for (let n = o.parentNode; n; n = n.parentNode) path.push(n); if (path[path.length - 1] === doc && ev.type !== "load") path.push(G); }
-  const outer = nowEvent; nowEvent = ev; ev.target = target; ev["\x01path"] = path; ev["\x01stop"] &= 1; const passed = () => ev["\x01stop"];
+  const outer = nowEvent; nowEvent = ev; ev.target = target; ev["\x01path"] = path; const passed = () => ev["\x01stop"];
   for (let i = path.length - 1; i > 0 && !passed(); i--) callOn(path[i], ev, 1);
   if (!passed()) callOn(o, ev, 2); if (!passed()) callOn(o, ev, 4);
   if (ev.bubbles) for (let i = 1; i < path.length && !passed(); i++) callOn(path[i], ev, 3);
@@ -627,7 +636,7 @@ const edit = (e, s, inputType) => { const data = inputType === "insertText" ? s 
   else { setValue(e, v.slice(0, a) + s + v.slice(b)); if (b < v.length) e.setSelectionRange(a + s.length, a + s.length); } fire(e, "input", "InputEvent", { bubbles: true, composed: true, data, inputType }); };
 
 // --- time ---
-let timers = [], last = 0, nested = 0, frames = [], lastFrame = 0;
+let timers = [], last = 0, nested = 0, frames = [], drawing = [], drawIndex = 0, drawAt = 0, lastFrame = 0;
 const wake = () => $.wake(timers.length ? timers[0].at : -1);
 const later = t => { let i = timers.length; while (i && timers[i - 1].at > t.at) i--; timers.splice(i, 0, t); };
 const timer = (f, ms, args, every) => { ms = Math.min(Math.max(0, Math.trunc(+ms) || 0), 2147483647); if (nested > 4) ms = Math.max(4, ms); if (every) ms = Math.max(1, ms); const id = ++last; later({ id, f, args, at: $.now() + ms, every: every ? ms : -1, deep: nested + 1 }); wake(); return id; };
@@ -635,11 +644,22 @@ const stopTimer = id => { const i = timers.findIndex(t => t.id === id); if (i >=
 const ring = () => { // one timer that is due
   const t = timers[0]; if (!t || t.at > $.now()) return wake(); timers.shift(); nested = t.deep; if (t.every >= 0) { t.deep++; t.at = Math.max($.now(), t.at + (nested > 4 ? Math.max(4, t.every) : t.every)); later(t); }
   try { typeof t.f === "function" ? t.f.apply(G, t.args) : $.eval(String(t.f)); } catch (e) { report(e); } finally { nested = 0; wake(); } };
-const draw = () => { const list = frames, now = $.now(); frames = []; $.frame(0); for (const f of list) if (f) try { f.f(now); } catch (e) { report(e); } };
+const draw = () => { // the host drains microtasks after each callback
+  if (!drawing.length) { drawAt = $.now(); drawing = frames; frames = []; drawIndex = 0; $.frame(0); }
+  while (drawIndex < drawing.length) {
+    const f = drawing[drawIndex++];
+    if (f.canceled) continue;
+    try { f.f(drawAt); } catch (e) { report(e); }
+    break;
+  }
+  if (drawIndex < drawing.length) return true;
+  drawing = [];
+  return false;
+};
 const soon = f => timer(f, 0, NONE);
 const queueMicrotask = f => { if (typeof f !== "function") throw new TypeError("queueMicrotask needs a function"); Promise.resolve().then(() => { try { f(); } catch (e) { report(e); } }); };
 all({ setTimeout: (f, ms, ...args) => timer(f, ms, args), setInterval: (f, ms, ...args) => timer(f, ms, args, true), clearTimeout: stopTimer, clearInterval: stopTimer, queueMicrotask,
-  requestAnimationFrame(f) { if (typeof f !== "function") throw new TypeError("requestAnimationFrame needs a function"); frames.push({ f, id: ++lastFrame }); $.frame(1); return lastFrame; }, cancelAnimationFrame(id) { frames = frames.filter(f => f.id !== id); if (!frames.length) $.frame(0); },
+  requestAnimationFrame(f) { if (typeof f !== "function") throw new TypeError("requestAnimationFrame needs a function"); frames.push({ f, id: ++lastFrame }); $.frame(1); return lastFrame; }, cancelAnimationFrame(id) { const active = drawing.find(f => f.id === id); if (active) active.canceled = true; frames = frames.filter(f => f.id !== id); if (!frames.length) $.frame(0); },
   requestIdleCallback: f => timer(() => f({ didTimeout: false, timeRemaining: () => 10 }), 1, NONE), cancelIdleCallback: stopTimer });
 const began = $.now(), marks = [], performance = new EventTarget(); // of dom.fth: ms since the page came
 O.assign(performance, { timeOrigin: Date.now() - began, navigation: { type: 0 }, timing: { navigationStart: Date.now() - began }, now: () => $.now(), mark(name) { const m = { name, entryType: "mark", startTime: $.now(), duration: 0 }; marks.push(m); return m; }, measure(name, a, b) { const t = n => marks.findLast?.(m => m.name === n)?.startTime ?? 0, m = { name, entryType: "measure", startTime: t(a), duration: (b ? t(b) : $.now()) - t(a) }; marks.push(m); return m; },
@@ -819,8 +839,9 @@ on(MessagePort.prototype, ["message", "messageerror"]); { const d = O.getOwnProp
 class MessageChannel { constructor() { const a = this.port1 = new MessagePort(), b = this.port2 = new MessagePort(); a["\x01to"] = b; b["\x01to"] = a; } }
 class PerformanceObserver { constructor() {} observe() {} disconnect() {} takeRecords() { return []; } static get supportedEntryTypes() { return []; } }
 class ShadowRoot { constructor() { throw new TypeError("Illegal constructor"); } } // nobody has one; scripts ask with instanceof
-const AbortSignal = class AbortSignal extends EventTarget { constructor() { super(); this.aborted = false; this.reason = undefined; this.onabort = null; } throwIfAborted() { if (this.aborted) throw this.reason; } static abort(r) { const c = new AbortController(); c.abort(r); return c.signal; } static timeout(ms) { const c = new AbortController(); G.setTimeout(() => c.abort(new DOMException("signal timed out", "TimeoutError")), ms); return c.signal; } static any(l) { const c = new AbortController(); for (const s of l) if (s.aborted) c.abort(s.reason); else s.addEventListener("abort", () => c.abort(s.reason)); return c.signal; } };
-class AbortController { constructor() { this.signal = new AbortSignal(); } abort(reason = new DOMException("signal is aborted without reason", "AbortError")) { const s = this.signal; if (s.aborted) return; s.aborted = true; s.reason = reason; const ev = new Event("abort"); if (typeof s.onabort === "function") s.onabort(ev); dispatch(s, ev); } }
+const AbortSignal = class AbortSignal extends EventTarget { constructor() { super(); this.aborted = false; this.reason = undefined; } throwIfAborted() { if (this.aborted) throw this.reason; } static abort(r) { const c = new AbortController(); c.abort(r); return c.signal; } static timeout(ms) { const c = new AbortController(); G.setTimeout(() => c.abort(new DOMException("signal timed out", "TimeoutError")), ms); return c.signal; } static any(l) { const c = new AbortController(); for (const s of l) if (s.aborted) c.abort(s.reason); else s.addEventListener("abort", () => c.abort(s.reason)); return c.signal; } };
+on(AbortSignal.prototype, ["abort"]);
+class AbortController { constructor() { this.signal = new AbortSignal(); } abort(reason = new DOMException("signal is aborted without reason", "AbortError")) { const s = this.signal; if (s.aborted) return; s.aborted = true; s.reason = reason; fire(s, "abort"); } }
 class Headers { constructor(o) { set(this, "\x01m", new Map()); if (o) if (o[Symbol.iterator]) for (const [k, v] of o) this.append(k, v); else for (const k of O.keys(o)) this.append(k, o[k]); } append(k, v) { k = low(k); const m = this["\x01m"], old = m.get(k); m.set(k, old === undefined ? String(v).trim() : old + ", " + v); } set(k, v) { this["\x01m"].set(low(k), String(v).trim()); } get(k) { return this["\x01m"].get(low(k)) ?? null; } has(k) { return this["\x01m"].has(low(k)); } delete(k) { this["\x01m"].delete(low(k)); }
   forEach(f, me) { for (const [k, v] of this) f.call(me, v, k, this); } keys() { return [...this].map(p => p[0])[Symbol.iterator](); } values() { return [...this].map(p => p[1])[Symbol.iterator](); } entries() { return this[Symbol.iterator](); } getSetCookie() { return []; } [Symbol.iterator]() { return [...this["\x01m"]].sort((a, b) => a[0] < b[0] ? -1 : 1)[Symbol.iterator](); } }
 // bytes are kept as text with one character for each
@@ -883,7 +904,7 @@ return (what, a, b, c, d, e, f) => { depth = 1; try {
     case 9: fire(doc, "scroll", "Event", { bubbles: true }); return look();
     case 10: { const ok = fire(G, "beforeunload", "Event", { cancelable: true }); fire(G, "pagehide", "PageTransitionEvent"); fire(G, "unload"); return ok ? 0 : 1; }
     case 14: contexts[a] = b; return;
-    case 15: scriptTrace?.("stopped"); nested = 0; nowEvent = undefined; wake(); if (state !== "complete") step(); return;  // a script was stopped
+    case 15: scriptTrace?.("stopped"); drawing = []; nested = 0; nowEvent = undefined; wake(); if (state !== "complete") step(); return;  // a script was stopped
     case 13: if (spot > 0) { move(-1); return 1; } return 0;             // the button Back
     case 12: return forsaken(a, b);
   } } finally { depth = 0; } };

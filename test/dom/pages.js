@@ -45,6 +45,35 @@ b.addEventListener('m', e => { log(1); e.stopImmediatePropagation(); }); b.addEv
 b.addEventListener('late', () => b.addEventListener('late', () => log('added while it ran'))); b.dispatchEvent(new Event('late')); const g = () => log('gone'); b.addEventListener('rm', () => { b.removeEventListener('rm', g); }); b.addEventListener('rm', g); b.dispatchEvent(new Event('rm'));
 b.addEventListener('err', () => { throw new Error('in a listener'); }); b.addEventListener('err', () => log('the next one runs')); b.dispatchEvent(new Event('err')); const t = new EventTarget(); t.addEventListener('q', function (e) { log(this === t, e.target === t); }); t.dispatchEvent(new Event('q')); log(new Event('e') + '', ev.composedPath().length); a.addEventListener('w', e => { b.remove(); log('removed', e.eventPhase); }, true); document.addEventListener('w', () => log('still up here')); b.dispatchEvent(new Event('w', { bubbles: true }));
 const ac = new AbortController(); a.addEventListener('s', () => log('signal'), { signal: ac.signal }); a.dispatchEvent(new Event('s')); ac.abort(); a.dispatchEvent(new Event('s')); log(ac.signal.aborted);`)),
+p('event-lifecycle', js(`
+const t = new EventTarget(), ac = new AbortController();
+let calls = 0; const f = () => calls++;
+t.addEventListener("x", f, { signal: ac.signal });
+t.removeEventListener("x", f);
+t.addEventListener("x", f);
+ac.abort(); t.dispatchEvent(new Event("x")); console.log(calls);
+const b = new AbortController(), s = b.signal;
+s.addEventListener("abort", () => console.log("first"));
+s.onabort = e => console.log("handler", e.target === s, e.currentTarget === s, e.isTrusted);
+s.addEventListener("abort", () => console.log("last"));
+b.abort(); b.abort();
+const c = new AbortController();
+t.addEventListener("y", f, { once: true, signal: c.signal });
+t.dispatchEvent(new Event("y")); t.addEventListener("y", f);
+c.abort(); t.dispatchEvent(new Event("y")); console.log(calls);
+`), { want: ["1", "first", "handler true true true", "last", "3"] }),
+p('animation-frame', js(`
+let stamp, cancel, microCancel;
+requestAnimationFrame(t => {
+  stamp = t; console.log("first");
+  cancelAnimationFrame(cancel);
+  Promise.resolve().then(() => { console.log("microtask"); return Promise.resolve(); }).then(() => { console.log("chained"); cancelAnimationFrame(microCancel); });
+  requestAnimationFrame(t => console.log("next", t >= stamp));
+});
+cancel = requestAnimationFrame(() => console.log("unexpected"));
+microCancel = requestAnimationFrame(() => console.log("unexpected microtask"));
+requestAnimationFrame(t => console.log("same", t === stamp));
+`), { want: ["first", "microtask", "chained", "same true", "next true"] }),
 p('async', js(`const log = console.log; (async () => { log('async 1'); await null; log('async 2'); try { await Promise.reject(new Error('no')); } catch (e) { log(e.message); } for await (const x of [1, fetch('none.json').then(r => r.status)]) log(x); })(); log('sync'); function* g() { yield* [1, 2]; } log([...g()].join());`)),
 p('order', `<script>console.log('1 inline', document.readyState, document.currentScript.id)</script><script src=a.js></script><script defer src=d.js></script><script>console.log('3 inline')</script><script type="text/template">no js</script><script nomodule></script><script src=none.js onerror="console.log('did not come')"></script><p id=p>x</p>` + js(`
 document.addEventListener('readystatechange', () => console.log(document.readyState)); document.addEventListener('DOMContentLoaded', e => console.log('DOMContentLoaded', e.bubbles)); window.addEventListener('load', e => { console.log('load', e.target === document, e.currentTarget === window); setTimeout(() => console.log('after'), 0); }); window.onload = () => console.log('onload');

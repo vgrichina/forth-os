@@ -31,8 +31,56 @@ CODE BLEND-FAST
   BD4000C4 2E3CC014 2E248034 6F182698 2E384284 BD0000C4 910010C6 7100054A 54FFFE81 8B010000 8B090108 71000484
   54FFFA01 B84046F6 ;
 
+\ SMOOTH-FAST ( args -- ) bilinear interpolation of four premultiplied pixels, then OVER!, with the same truncation as BETWEEN2.
+\ args: to, row1, row2, vertical fraction, first x in 16.16, last source x, x in 16.16, step, count.
+\ add x0,x20,x22;  ldp w1,w2,[x0];  ldp w3,w4,[x0,#8];  ldp w5,w6,[x0,#16];  ldp w7,w8,[x0,#24];
+\ ldr w9,[x0,#32];  add x1,x20,x1;  add x2,x20,x2;  add x3,x20,x3;  dup v6.8h,w4;  mov w13,#256;
+\ sub w13,w13,w4;  dup v7.8h,w13; 1:;  sub w10,w7,#8,lsl #12;  cmp w10,w5;  csel w10,w10,w5,ge;
+\ ubfx w11,w10,#8,#8;  lsr w10,w10,#16;  add w12,w10,#1;  cmp w12,w6;  csel w12,w12,w6,le;
+\ ldr s0,[x2,w10,uxtw #2];  ldr s1,[x3,w10,uxtw #2];  ldr s2,[x2,w12,uxtw #2];  ldr s3,[x3,w12,uxtw #2];
+\ ushll v0.8h,v0.8b,#0;  ushll v1.8h,v1.8b,#0;  ushll v2.8h,v2.8b,#0;  ushll v3.8h,v3.8b,#0;
+\ mul v0.8h,v0.8h,v7.8h;  mla v0.8h,v1.8h,v6.8h;  mul v2.8h,v2.8h,v7.8h;  mla v2.8h,v3.8h,v6.8h;
+\ ushr v0.8h,v0.8h,#8;  ushr v2.8h,v2.8h,#8;  dup v4.8h,w11;  mov w13,#256;  sub w13,w13,w11;  dup v5.8h,w13;
+\ mul v0.8h,v0.8h,v5.8h;  mla v0.8h,v2.8h,v4.8h;  shrn v0.8b,v0.8h,#8;  umov w13,v0.b[3];  cbz w13,3f;
+\ cmp w13,#255;  b.eq 2f;  add w13,w13,w13,lsr #7;  mov w14,#256;  sub w13,w14,w13;  dup v4.8h,w13;
+\ ldr s1,[x1];  ushll v1.8h,v1.8b,#0;  mul v1.8h,v1.8h,v4.8h;  shrn v1.8b,v1.8h,#8;  umov w14,v1.s[0];
+\ umov w13,v0.s[0];  add w13,w13,w14;  orr w13,w13,#0xff000000;  str w13,[x1];  b 3f; 2:;  str s0,[x1]; 3:;
+\ add x1,x1,#4;  add w7,w7,w8;  subs w9,w9,#1;  b.ne 1b;
+\ ldr w22,[x23],#4
+CODE SMOOTH-FAST
+  8B160280 29400801 29411003 29421805 29432007 B9402009 8B010281 8B020282 8B030283 4E020C86 5280200D 4B0401AD
+  4E020DA7 514020EA 6B05015F 1A85A14A 53083D4B 53107D4A 1100054C 6B06019F 1A86D18C BC6A5840 BC6A5861 BC6C5842
+  BC6C5863 2F08A400 2F08A421 2F08A442 2F08A463 4E679C00 4E669420 4E679C42 4E669462 6F180400 6F180442 4E020D64
+  5280200D 4B0B01AD 4E020DA5 4E659C00 4E649440 0F088400 0E073C0D 3400024D 7103FDBF 540001E0 0B4D1DAD 5280200E
+  4B0D01CD 4E020DA4 BD400021 2F08A421 4E649C21 0F088421 0E043C2E 0E043C0D 0B0E01AD 32081DAD B900002D 14000002
+  BD000020 91001021 0B0800E7 71000529 54FFF9A1 B84046F6 ;
+: SMOOTH-NATIVE ( to -- ) SMOOTH-ROW-ARGS SMOOTH-FAST ;
+
+\ NEAREST-FAST ( args -- ) a row with integer sampling, using the first source row and x, step and count of PICTURE-ROW-ARGS.
+\ add x0,x20,x22;  ldp w1,w2,[x0];  ldp w7,w8,[x0,#24];  ldr w9,[x0,#32];  add x1,x20,x1;  add x2,x20,x2; 1:;
+\ lsr w10,w7,#16;  ldr w11,[x2,w10,uxtw #2];  lsr w13,w11,#24;  cbz w13,3f;  cmp w13,#255;  b.eq 2f;
+\ add w13,w13,w13,lsr #7;  mov w14,#256;  sub w13,w14,w13;  dup v4.8h,w13;  ldr s1,[x1];  ushll v1.8h,v1.8b,#0;
+\ mul v1.8h,v1.8h,v4.8h;  shrn v1.8b,v1.8h,#8;  umov w14,v1.s[0];  add w11,w11,w14;  orr w11,w11,#0xff000000;
+\ 2:;  str w11,[x1]; 3:;  add x1,x1,#4;  add w7,w7,w8;  subs w9,w9,#1;  b.ne 1b;
+\ ldr w22,[x23],#4
+CODE NEAREST-FAST
+  8B160280 29400801 29432007 B9402009 8B010281 8B020282 53107CEA B86A584B 53187D6D 340001ED 7103FDBF 54000180
+  0B4D1DAD 5280200E 4B0D01CD 4E020DA4 BD400021 2F08A421 4E649C21 0F088421 0E043C2E 0B0E016B 32081D6B B900002B
+  91001021 0B0800E7 71000529 54FFFD61 B84046F6 ;
+: NEAREST-NATIVE ( to -- ) NEAREST-ROW-ARGS NEAREST-FAST ;
+
 \ The vector registers are allowed on each core by itself
 \ mov x0,#0x300000; msr cpacr_el1,x0; isb
 CODE V-ON D2A00600 D5181040 D5033FDF ;
-: QUICK-PAINT ( -- ) V-ON  ['] FILL-FAST 'FILL !  ['] BLEND-FAST 'BLEND ! ;
+: QUICK-PAINT ( -- ) V-ON  ['] FILL-FAST 'FILL !  ['] BLEND-FAST 'BLEND ! ['] SMOOTH-NATIVE 'SMOOTH-ROW ! ['] NEAREST-NATIVE 'NEAREST-ROW ! ;
 QUICK-PAINT
+
+\ ( address count -- opaque? ) Nonempty groups of 16 RGBA pixels. A bitwise
+\ AND leaves all alpha bits set exactly when every pixel is opaque.
+\ ldr w0,[x23],#4; add x0,x20,x0; movi v0.16b,#255
+\ 1: ldp q1,q2,[x0],#32; ldp q3,q4,[x0],#32; and v1.16b,v1.16b,v2.16b; and v3.16b,v3.16b,v4.16b
+\ and v0.16b,v0.16b,v1.16b; and v0.16b,v0.16b,v3.16b; subs w22,w22,#16; b.ne 1b
+\ ushr v0.4s,v0.4s,#24; uminv s0,v0.4s; fmov w22,s0; cmp w22,#255; csetm w22,eq
+CODE OPAQUE-16
+  B84046E0 8B000280 4F07E7E0 ACC10801 ACC11003 4E221C21 4E241C63 4E211C00
+  4E231C00 710042D6 54FFFF21 6F280400 6EB1A800 1E260016 7103FEDF 5A9F13F6 ;

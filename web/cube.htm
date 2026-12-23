@@ -10,7 +10,7 @@ a { color: #a0c8ff }
 <canvas id=c></canvas>
 <p id=say></p>
 <script>
-const c = document.getElementById("c"), gl = c.getContext("webgl"), say = document.getElementById("say");
+const c = document.getElementById("c"), gl = c.getContext("webgl", { alpha: false }), say = document.getElementById("say");
 if (!gl) say.textContent = "This browser has no WebGL.";
 else {
   c.width = c.height = Math.round(336 * (window.devicePixelRatio || 1));
@@ -31,24 +31,29 @@ else {
     const i = gl.getAttribLocation(p, name); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); };
   buffer("at", at); buffer("color", color);
   const m = gl.getUniformLocation(p, "m");
-  // matrices of our own, by columns
-  const mul = (A, B) => { const o = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[j * 4 + i] += A[k * 4 + i] * B[j * 4 + k]; return o; };
-  const turnY = a => [Math.cos(a), 0, -Math.sin(a), 0, 0, 1, 0, 0, Math.sin(a), 0, Math.cos(a), 0, 0, 0, 0, 1];
-  const turnX = a => [1, 0, 0, 0, 0, Math.cos(a), Math.sin(a), 0, 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 0, 1];
-  const away = z => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -z, 1];
-  const seen = (f, n, far) => [f, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + n) / (n - far), -1, 0, 0, 2 * far * n / (n - far), 0];
-  const matrix = (a, b) => new Float32Array(mul(seen(2.4, 1, 10), mul(away(5), mul(turnX(b), turnY(a)))));
+  // Projection (near 1, far 10) times translation by -5 and rotations X, Y.
+  // Write the columns directly, keeping one uniform buffer for the animation.
+  const transform = new Float32Array(16);
+  function matrix(a, b) {
+    const x = Math.cos(a), y = Math.sin(a), c = Math.cos(b), s = Math.sin(b);
+    const f = 2.4, z = -11 / 9;
+    transform[0] = f * x; transform[1] = f * s * y; transform[2] = -z * c * y; transform[3] = c * y;
+    transform[5] = f * c; transform[6] = z * s; transform[7] = -s;
+    transform[8] = f * y; transform[9] = -f * s * x; transform[10] = z * c * x; transform[11] = -c * x;
+    transform[14] = -5 * z - 20 / 9; transform[15] = 5;
+    return transform;
+  }
   gl.enable(gl.DEPTH_TEST); gl.clearColor(.06, .09, .16, 1);
-  let a = .6, b = .4, spin = .8, held = null, last = 0, frames = 0;
+  let a = .6, b = .4, spin = .8, held = null, last = 0, frames = 0, lastError;
   c.addEventListener("pointerdown", e => { held = [e.clientX, e.clientY]; spin = 0; });
-  c.addEventListener("pointermove", e => { if (!held) return; a += (e.clientX - held[0]) / 100; b += (e.clientY - held[1]) / 100; held = [e.clientX, e.clientY]; });
+  c.addEventListener("pointermove", e => { if (!held) return; a += (e.clientX - held[0]) / 100; b += (e.clientY - held[1]) / 100; held[0] = e.clientX; held[1] = e.clientY; });
   c.addEventListener("pointerup", () => { held = null; spin = .8; });
   function frame(t) {
     const dt = last ? Math.min(.1, (t - last) / 1000) : 0; last = t; a += spin * dt; b += spin * dt / 3;
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniformMatrix4fv(m, false, matrix(a, b)); gl.drawArrays(gl.TRIANGLES, 0, 36);
-    if (++frames % 30 === 1) say.textContent = "frame " + frames + ", error " + gl.getError();
+    if (++frames % 30 === 1) { const error = gl.getError(); if (error !== lastError) { say.textContent = "WebGL error " + error; lastError = error; } }
     requestAnimationFrame(frame); }
   requestAnimationFrame(frame);
 }

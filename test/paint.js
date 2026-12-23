@@ -130,7 +130,18 @@ ${arm ? `: RAMP ( to -- ) 101 FOR R@ 100 FOR R@ OVER + FF AND 1010101 * ROT DUP 
 10100 BUFFER INKS  : INKS! INKS 101 FOR 100 FOR R@ 1- OVER C! 1+ NEXT NEXT DROP ; INKS!   \\ all inks by all bytes
 : BOTH ( color w -- ) BOX-W ! INK! 101 BOX-H ! 400 BOX-LINE ! INKS BOX-FROM ! 100 BOX-PITCH !
   FULL RAMP PART RAMP  FULL BOX ! BOX BLEND-PLAIN PART BOX ! BOX BLEND-FAST  FULL PART 10100 FOR ?SAME NEXT 2DROP ;
-0 BAD ! 3C80C0 100 BOTH FFFFFF FB BOTH 0 7 BOTH 12FE01 9 BOTH ." MIXED " BAD @ . CR` : ''}
+0 BAD ! 3C80C0 100 BOTH FFFFFF FB BOTH 0 7 BOTH 12FE01 9 BOTH ." MIXED " BAD @ . CR
+80 BUFFER ALPHA-SAMPLE
+: CHECK-ALPHA 20 FOR FF010200 ALPHA-SAMPLE R@ 1- 4 * + ! NEXT
+  ALPHA-SAMPLE 20 OPAQUE-16 0= IF 1 BAD +! THEN
+  20 FOR ALPHA-SAMPLE R@ 4 * + 1- >R FE R@ C!
+    ALPHA-SAMPLE 20 OPAQUE-16 IF 1 BAD +! THEN FF R> C! NEXT ;
+0 BAD ! CHECK-ALPHA ." ALPHA-CHECK " BAD @ . CR
+: SMOOTH-SPEED ( xt -- ticks ) TICKS >R  400 FOR FULL OVER EXECUTE NEXT DROP TICKS R> - ;
+PIC1 S-H ! DUP S-WIDE ! S-W ! S-FROM ! 0 S-X ! 0 S-Y !
+5 SOURCE-ROW ROW1 ! 6 SOURCE-ROW ROW2 ! 81 DEEPER ! 168 BOX-W ! 0 X-AT ! 1C71 X-STEP !
+CR ." SMOOTH-TICKS " ' SMOOTH-PLAIN SMOOTH-SPEED . ' SMOOTH-NATIVE SMOOTH-SPEED . CR
+5 10 LSHIFT Y-AT ! ." NEAREST-TICKS " ' NEAREST-PLAIN SMOOTH-SPEED . ' NEAREST-NATIVE SMOOTH-SPEED . CR` : ''}
 DATA 4 + DATA @ 0 FONT+ DROP
 CREATE AB 41 C, 0 C, 4F C, 0 C, 42 C, 0 C,
 CREATE FONT-LIST2 2 C, 0 C, 64 C, 0 C, 0 , 0 , 0 , 0 , 0 , AB , 3 ,  FONT-LIST2 'LIST !
@@ -149,7 +160,14 @@ BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b), EMOJIS]), 180000);   // b
   { const want = pictures(), off = pics.findIndex((x, i) => x !== want[i]); fs.writeFileSync(`${DIR}/want.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...want].filter((_, i) => i % 4 < 3))]));
     say(cpu + ' pictures: nearest, smooth, cut to fill, whole, half there, none', off < 0, `pixel ${(off >> 2) % W},${off / 4 / W | 0}: ${pics.subarray(off & -4, (off & -4) + 4).join()} ${want.subarray(off & -4, (off & -4) + 4).join()}`); }
   say(cpu + ' parts with pictures are the same as the whole', /PICTURES 0 /.test(out), out.match(/PICTURES.*/)?.[0]);
-  if (arm) say('arm fast blending is the plain one', /MIXED 0 /.test(out), out.match(/MIXED.*/)?.[0]);
+  if (arm) {
+    say('arm opacity detects a translucent pixel in every lane', /ALPHA-CHECK 0 /.test(out), out.match(/ALPHA-CHECK.*/)?.[0]);
+    say('arm fast blending is the plain one', /MIXED 0 /.test(out), out.match(/MIXED.*/)?.[0]);
+    for (const name of ['SMOOTH', 'NEAREST']) {
+      const timing = new RegExp(`${name}-TICKS ([0-9A-F]+) ([0-9A-F]+)`).exec(out);
+      if (timing) console.log(`arm ${name.toLowerCase()} row benchmark (plain/native):`, timing.slice(1).map(s => parseInt(s, 16)).join(' / '), 'ticks');
+    }
+  }
   const dark = (x, y) => f1[(y * W + x) * 4];                   // the base line is at 80
   say(cpu + ' a TrueType font: block', dark(9, 40) === 255 && dark(10, 40) === 0 && dark(59, 40) === 0 && dark(60, 40) === 255 && dark(30, 9) === 255 && dark(30, 10) === 0 && dark(30, 79) === 0 && dark(30, 80) === 255);
   say(cpu + ' a TrueType font: curves with a hole', dark(72, 2) === 255 && dark(110, 10) === 0 && dark(110, 40) === 255 && dark(91, 40) === 0);

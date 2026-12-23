@@ -27,7 +27,9 @@ VARIABLE 'PAINT-TO  ' PAINT-TO 'PAINT-TO !   : PAINT-PAGE 'PAINT-TO @ EXECUTE ;
 : PAINT-BAR ( a line -- ) BAR-H FOR OVER GLASS-W FOR R@ BAR# @ 18 LSHIFT + OVER ! 4 + NEXT DROP  SWAP OVER + SWAP NEXT 2DROP ;
 VARIABLE OVER# 0 OVER# !  VARIABLE #STUCK 0 #STUCK !  VARIABLE EYE-Y  VARIABLE EYE-H  : STUCK-AT 0 ;  : STUCK-BY ;  : BURIED? DROP 0 ;  : ?STAYS ;  2000000 CONSTANT RING  10E0 CONSTANT RING-LINE  VARIABLE R-ZOOM  VARIABLE R-BAR
 VARIABLE 'REDRAW  VARIABLE TO-DO  : VIEWER ( xt -- ) TO-DO @ EXECUTE ;
+VARIABLE 'RECT-REDRAW VARIABLE RECT-REDRAW-WHEN
 VARIABLE FPS-TEST-MASK
+VARIABLE FRAME-BUSY
 : FPS-PRESENT FPS-TEST-MASK ! ;
 NATIVE-OFF
 `;
@@ -89,6 +91,11 @@ VARIABLE SEED 1 SEED !  : RANDOM ( n -- m ) SEED @ 41C64E6D * 3039 + DUP SEED ! 
   GPU-OPEN DROP POOL  7FFFFFFF PATIENCE !
   ARENA> @ ARENA - 1000000 > 0= S" 16 MB at most" SAY ARENA> @ ARENA - .N CR
   0 ASKED ! 0 MOST ! SETTLE GOOD? S" the start" SAY CALLS @ .N ." pictures" CR
+  PANEL-FULL? S" can skip clear with all visible tiles" SAY CR
+  1 HOLES# ! PANEL-FULL? 0= S" missing tiles need clear" SAY CR 0 HOLES# !
+  0 X0 ! 0 Y0 ! 1680000 X1 ! 1000000 Y1 ! COVER-BOX
+  COVERED? S" opaque rectangle covers the tile" SAY CR
+  1 X1 +! COVERED? 0= S" partial coverage keeps the tile" SAY CR 0 COVER-R !
   MOST @ 4 > 0= S" a few in a picture" SAY MOST @ .N CR
   ASKED @ 2A > 0= S" no more than there is room for" SAY ASKED @ .N CR
   ASKED @ SHOW-TILES SHOW-TILES ASKED @ = S" stands still: nothing new" SAY CR
@@ -113,7 +120,14 @@ VARIABLE SEED 1 SEED !  : RANDOM ( n -- m ) SEED @ 41C64E6D * 3039 + DUP SEED ! 
   ASKED @ 5 FOR SHOW-TILES NEXT ASKED @ = S" and makes none again and again" SAY CR
   0 OFF ! 10000 SCALE ! 3 ZOOM ! 438 WIDE ! 4E20 LONG ! 400 GO GOOD? S" back to the first zoom" SAY CR
   \\ news
-  1000000 SALT ! 400 780 REPAINT SHOW-TILES  FPS-TEST-MASK @ 1 = S" FPS: new visible tiles" SAY CR
+  10 20 410 20 REPAINT-RECT SETTLE MADE @ 1 = S" a small canvas: one tile repainted" SAY CR
+  1 FEW ! 10 200 410 20 REPAINT-RECT SHOW-TILES
+  STALE# @ 1 = FRAME-BUSY @ AND FPS-TEST-MASK @ 0= AND S" a canvas waits for its remaining visible tile" SAY CR
+  4 ROW ! 0 COL ! FIND-TILE .STALE @ IF 1 ELSE 0 THEN DUP >R TILE-W * 20 410 20 REPAINT-RECT SHOW-TILES
+  4 ROW ! R@ 1 XOR COL ! FIND-TILE .STALE @ 0=  STALE# @ 1 = AND S" an older dirty tile is painted before a tile changed again" SAY CR R> DROP
+  SHOW-TILES STALE# @ 0= FRAME-BUSY @ 0= AND FPS-TEST-MASK @ 1 = AND S" FPS: the complete canvas frame is shown" SAY CR
+  4 FEW !
+  1000000 SALT ! 400 780 REPAINT SHOW-TILES  FPS-TEST-MASK @ 0= S" FPS: a partial picture is not a frame" SAY CR
   CHECK HOLES @ 0= WRONG @ 0= 0= AND S" a strip changes: no holes" SAY SETTLE GOOD? S" then all new" SAY CR
   \\ laid out anew, as when a script ticks a box: before, all tiles went at once and the glass blinked for some pictures
   1800000 SALT ! 1 PAGE# +! ASKED @ SHOW-TILES ASKED @ SWAP - CHECK HOLES @ 0= WRONG @ 0= AND OVER 18 = AND S" the same page laid out anew: the old tiles stay until all on the glass are new in one picture" SAY .N ." tiles" CR

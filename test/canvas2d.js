@@ -48,6 +48,11 @@ const DRAW = {
   far(c) {
     c.beginPath(); c.moveTo(-1e6, 20); c.lineTo(1e6, 30); c.lineTo(1e6, 40); c.lineTo(-1e6, 35); c.fill(); c.beginPath(); c.moveTo(50, 60); c.lineTo(3e7, 1e7); c.lineTo(-5000, 1e8); c.fillStyle = 'rgba(0,100,0,.5)'; c.fill();
     c.lineWidth = 3; c.beginPath(); c.moveTo(-1e5, -1e5); c.lineTo(1e5, 1e5); c.stroke(); c.beginPath(); c.arc(80, 20000, 19940, 0, 2 * Math.PI); c.stroke(); c.beginPath(); c.arc(80, 60, 300, 0, 7); c.fillStyle = 'rgba(100,0,0,.1)'; c.fill(); },
+  vertical(c) {
+    const g = c.createLinearGradient(0, 0, 0, 120);
+    g.addColorStop(0, '#203868'); g.addColorStop(1, '#0a1020');
+    c.fillStyle = g; c.fillRect(0, 0, 160, 120);
+    c.globalAlpha = .5; c.fillRect(5, 20, 55, 45); },
   gradients(c) {
     let g = c.createLinearGradient(10, 0, 70, 20); g.addColorStop(0, 'red'); g.addColorStop(.5, 'rgba(0,255,0,.5)'); g.addColorStop(1, 'blue'); c.fillStyle = g; c.fillRect(5, 5, 70, 40);
     g = c.createRadialGradient(120, 25, 5, 115, 25, 25); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ff0'); g.addColorStop(1, 'hsl(200, 80%, 30%)'); c.fillStyle = g; c.beginPath(); c.arc(120, 25, 24, 0, 7); c.fill();

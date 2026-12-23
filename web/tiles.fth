@@ -10,7 +10,9 @@ CREATE TILES #TILES 20 * ALLOT
 : TILE     ( i -- t ) 20 * TILES + ;
 : .IMAGE ; : .COL 4 + ; : .ROW 8 + ; : .ZOOM C + ;   \ of which zoom, 0: it is empty
 : .PAGE 10 + ; : .USED 14 + ; : .STALE 18 + ;        \ the last picture that wanted it, 1 less if beside the glass; shown, but to be drawn anew
+: .DIRTY 1C + ;                                     \ the first picture that marked the tile stale
 VARIABLE NOW                                 \ number of this picture, times 2
+: STALE! ( n t -- ) DUP .STALE @ DUP 2 = IF DROP 2DROP EXIT THEN 0= IF NOW @ OVER .DIRTY ! THEN .STALE ! ;
 VARIABLE COL   VARIABLE ROW
 : ALIVE?   ( t -- f ) DUP .PAGE @ PAGE# @ =  SWAP .ZOOM @ 0= 0= AND ;
 : FRESH?   ( t -- f ) DUP .ZOOM @ ZOOM @ =  SWAP .PAGE @ PAGE# @ = AND ;
@@ -53,6 +55,8 @@ VARIABLE FPS-TILE-MADE  VARIABLE FPS-DIRECT-MADE
 VARIABLE BEGUN  VARIABLE TILE-TIME           \ how long the last one took
 VARIABLE PAPER                               \ its first pixel: what is shown where there is no tile yet
 VARIABLE HOLES#                              \ places on the glass without one
+VARIABLE STALE#                              \ visible tiles waiting for paint
+VARIABLE ANIMATION-DIRTY                     \ a canvas changed since the last complete picture
 : ON-GLASS? ( -- f ) ROW @ TOP-ROW @ - ON-ROWS @ U< ;
 : STAMP    ( t -- ) NOW @ ON-GLASS? 0= + SWAP .USED ! ;
 : KEEP-IT  ( -- ) FIND-TILE ?DUP IF STAMP THEN ;
@@ -66,16 +70,31 @@ VARIABLE HOLES#                              \ places on the glass without one
 : MAKE-IT  ( -- )
   FIND-TILE  DUP IF DUP .STALE @ 0= IF DROP EXIT THEN  DUP .STALE @ 2 = ON-GLASS? AND IF PAINT-TILE EXIT THEN ELSE DROP FREE-TILE THEN
   DUP IF TIME? IF PAINT-TILE EXIT THEN -1 MORE ! THEN  DROP ;
-: ?HOLE    ( -- ) ON-GLASS? IF FIND-TILE 0= IF 1 HOLES# +! THEN THEN ;
+: ?HOLE    ( -- ) ON-GLASS? IF FIND-TILE ?DUP IF .STALE @ IF 1 STALE# +! THEN ELSE 1 HOLES# +! THEN THEN ;
+: SCAN-VISIBLE ( -- ) 0 HOLES# ! 0 STALE# ! ['] ?HOLE ALL-WANTED ;
+: VISIBLE-UNFINISHED? ( -- f ) STALE# @ 0= 0= HOLES# @ 0= 0= MORE @ AND OR ;
+: DIRTIER  ( t1 t2 -- oldest ) OVER 0= IF NIP EXIT THEN 2DUP .DIRTY @ SWAP .DIRTY @ < IF SWAP THEN DROP ;
+: OLD-DIRTY ( -- t | 0 )
+  0 #TILES FOR R@ 1- TILE DUP .USED @ NOW @ = OVER .STALE @ 0= 0= AND IF DIRTIER ELSE DROP THEN NEXT ;
+: PAINT-DIRTY ( -- )                         \ when the view is whole, oldest visible dirt first
+  BEGIN TIME? WHILE OLD-DIRTY ?DUP 0= IF EXIT THEN
+    DUP .COL @ COL ! DUP .ROW @ ROW ! PAINT-TILE REPEAT ;
 VARIABLE TILES-PAGE   VARIABLE TILES-DOC                 \ PAGE# and DOC# of the last picture
 : ?RELAID  ( -- ) \ the same page laid out anew, as after a script changed it: its tiles stay on the glass, marked 2,
   PAGE# @ TILES-PAGE @ =  DOC# @ TILES-DOC @ = AND IF EXIT THEN    \ and those there are drawn anew in one picture, so nothing blinks
-  DOC# @ TILES-DOC @ = IF #TILES FOR R@ 1- TILE DUP .PAGE @ TILES-PAGE @ = IF PAGE# @ OVER .PAGE !  2 SWAP .STALE ! ELSE DROP THEN NEXT THEN
+  DOC# @ TILES-DOC @ = IF #TILES FOR R@ 1- TILE DUP .PAGE @ TILES-PAGE @ = IF PAGE# @ OVER .PAGE !  2 SWAP STALE! ELSE DROP THEN NEXT ELSE 0 ANIMATION-DIRTY ! THEN
   PAGE# @ TILES-PAGE !  DOC# @ TILES-DOC ! ;
 VARIABLE OVER-ZOOM   VARIABLE OVER-PAGE   VARIABLE OVER-X       \ of what is the picture of all that stays on the glass; 0: none
 : REPAINT  ( y h -- )                        \ this strip of the page has changed; the old one is shown meanwhile
   0 OVER-ZOOM !  TILE-H ROWS-IN #TILES FOR
-    OVER R@ 1- TILE .ROW @ SWAP - OVER U< IF -1 R@ 1- TILE .STALE ! THEN NEXT 2DROP ;
+    OVER R@ 1- TILE .ROW @ SWAP - OVER U< IF -1 R@ 1- TILE STALE! THEN NEXT 2DROP ;
+VARIABLE DIRTY-COL   VARIABLE DIRTY-COLS
+: REPAINT-RECT ( x w y h -- )                 \ invalidate only tiles intersecting the changed rectangle
+  DUP 1 < IF 2DROP 2DROP EXIT THEN  >R OVER 1 < IF R> 2DROP 2DROP EXIT THEN R>
+  -1 ANIMATION-DIRTY !  0 OVER-ZOOM !  TILE-H ROWS-IN ROT >R ROT R> TILE-W ROWS-IN DIRTY-COLS ! DIRTY-COL !
+  #TILES FOR OVER R@ 1- TILE .ROW @ SWAP - OVER U< IF
+    R@ 1- TILE DUP FRESH? OVER .COL @ DIRTY-COL @ - DIRTY-COLS @ U< AND IF -1 OVER STALE! THEN DROP THEN NEXT 2DROP ;
+' REPAINT-RECT 'RECT-REDRAW !  ' REPAINT RECT-REDRAW-WHEN !
 
 \ --- to show them: 2 triangles each, in pixels of the glass from its upper left corner ---
 VARIABLE CORNER>   VARIABLE INDEX>   VARIABLE CORNER#
@@ -86,10 +105,12 @@ VARIABLE X0  VARIABLE Y0  VARIABLE X1  VARIABLE Y1     \ 10000 is a pixel
   CORNER> @ 20 + DUP CORNER> !  20 - >R  R@ 10 + !  R@ C + !  GL-FLOAT R@ 4 + !  GL-FLOAT R@ !
   0 R@ 8 + !  0 R@ 14 + !  0 R@ 18 + !  -1 R> 1C + ! ;
 CREATE TWO-TRIANGLES 0 , 1 , 2 , 2 , 1 , 3 ,
-: RECTANGLE ( image -- ) GL-USE
-  X0 @ Y0 @ 0 DEEP0 @ CORNER!  X1 @ Y0 @ 3F800000 DEEP0 @ CORNER!  X0 @ Y1 @ 0 BAR-DEEP @ CORNER!  X1 @ Y1 @ 3F800000 BAR-DEEP @ CORNER!
+VARIABLE RECT-U0  VARIABLE RECT-U1
+: RECTANGLE-U ( image u0 u1 -- ) RECT-U1 ! RECT-U0 ! GL-USE
+  X0 @ Y0 @ RECT-U0 @ DEEP0 @ CORNER!  X1 @ Y0 @ RECT-U1 @ DEEP0 @ CORNER!  X0 @ Y1 @ RECT-U0 @ BAR-DEEP @ CORNER!  X1 @ Y1 @ RECT-U1 @ BAR-DEEP @ CORNER!
   6 FOR R@ 1- 4 *  DUP TWO-TRIANGLES + @ CORNER# @ +  SWAP INDEX> @ + ! NEXT
   INDEX> @ 6 GL-BATCH  18 INDEX> +!  4 CORNER# +! ;
+: RECTANGLE ( image -- ) 0 3F800000 RECTANGLE-U ;
 40 BUFFER GLASS
 : 2/F      ( n -- float ) 40000000 SWAP / GL-FLOAT 6800000 - ;    \ 2 / n
 : GLASS!   ( -- ) GLASS 40 ERASE
@@ -99,10 +120,16 @@ CREATE TWO-TRIANGLES 0 , 1 , 2 , 2 , 1 , 3 ,
 : ACROSS!  ( t -- ) >R  R@ .COL @ TILE-W *  DUP R@ ZOOMED SWAP TILE-W + R> ZOOMED  VIEW-X @ - X1 !  VIEW-X @ - X0 ! ;
 : DOWN!    ( t -- ) >R  R@ .ROW @ TILE-H *  DUP R@ ZOOMED SWAP TILE-H + R> ZOOMED  VIEW-Y @ - Y1 !  VIEW-Y @ - Y0 ! ;
 : TO-SCALE ( a -- ) DUP @ SCALE @ * SWAP ! ;
+\ A later opaque layer may completely hide some of the tiles. Coordinates
+\ use the same fixed point as RECTANGLE. The cache itself stays valid.
+VARIABLE COVER-L VARIABLE COVER-T VARIABLE COVER-R VARIABLE COVER-B
+: COVER-BOX X0 @ COVER-L ! Y0 @ COVER-T ! X1 @ COVER-R ! Y1 @ COVER-B ! ;
+: COVERED? X0 @ COVER-L @ < Y0 @ COVER-T @ < OR
+  COVER-R @ X1 @ < OR COVER-B @ Y1 @ < OR 0= ;
 : SHOW-TILE ( t -- )
   DUP ACROSS! DUP DOWN!
   X1 @ 1 <  X0 @ GLASS-W UNSCALED < 0= OR  Y1 @ 1 < OR  Y0 @ TILED-H < 0= OR IF DROP EXIT THEN
-  X0 TO-SCALE X1 TO-SCALE Y0 TO-SCALE Y1 TO-SCALE  .IMAGE @ RECTANGLE ;
+  X0 TO-SCALE X1 TO-SCALE Y0 TO-SCALE Y1 TO-SCALE  COVERED? IF DROP EXIT THEN .IMAGE @ RECTANGLE ;
 : SHOW-ALL ( fresh? -- )
   #TILES FOR R@ 1- TILE DUP ALIVE? IF 2DUP FRESH? = IF SHOW-TILE ELSE DROP THEN ELSE DROP THEN NEXT DROP ;
 VARIABLE BAR-IMAGE   VARIABLE BAR-SEEN
@@ -158,17 +185,38 @@ VARIABLE SEEN#   VARIABLE LACK   VARIABLE LEAST   \ rows in use now; the uppermo
   0 DEEP0 !  0 GL-BLEND ;
 : BACKWARDS ( rgb -- bgr ) DUP FF AND 10 LSHIFT OVER FF00 AND OR SWAP 10 RSHIFT FF AND OR ;
 : NO-MORE-TILES ;  VARIABLE 'ON-TILES   ' NO-MORE-TILES 'ON-TILES !     \ ( -- ) drawn over the tiles, under what sticks: gltiles.fth
+VARIABLE 'BEFORE-TILES  ' NO-MORE-TILES 'BEFORE-TILES !
+VARIABLE 'READY-TILES   ' NO-MORE-TILES 'READY-TILES !
+VARIABLE TILE-POOL#
+: TILES-UNSCALED? ( -- f ) SCALE @ 10000 = ;
+: TILE-VISIBLE? ( tile -- f ) .USED @ NOW @ = ;
+: TILE-IMAGE ( tile -- image ) .IMAGE @ ;
+VARIABLE 'COVERAGE  ' NO-MORE-TILES 'COVERAGE !
+: COVER-XT S" GPU-COVERED" FIND DUP IF 4 + @ THEN ;
+COVER-XT CONSTANT OPAQUE-START
+: PANEL-FULL? ( -- f )
+  HOLES# @ 0= SCALE @ 10000 = AND VIEW-X @ 0< 0= AND VIEW-Y @ 0< 0= AND
+  ON-COLS @ LEFT-COL @ + TILE-W * VIEW-X @ - GLASS-W < 0= AND
+  ON-ROWS @ TOP-ROW @ + TILE-H * VIEW-Y @ - TILED-H < 0= AND ;
+: START-TILES OPAQUE-START IF PANEL-FULL? IF OPAQUE-START EXECUTE EXIT THEN THEN PAPER @ BACKWARDS GL-CLEAR ;
 VARIABLE ON-TILES#   0 ON-TILES# !          \ at most so many RECTANGLEs of it
 : SHOW-TILES ( -- )                          \ for VIEWER: the page at VIEW-X VIEW-Y and SCALE
-  ?STAYS ?RELAID  2 NOW +!  0 MORE !  0 MADE !  0 FPS-TILE-MADE !  0 FPS-DIRECT-MADE !  0 HOLES# !  TICKS BEGUN !
-  VIEW-Y @ EYE-Y !  TILED-H EYE-H !  LOOK-WHERE  ['] KEEP-IT ALL-WANTED  ['] MAKE-IT ALL-WANTED  ['] ?HOLE ALL-WANTED
-  3F800000 BAR-DEEP !  PAPER @ BACKWARDS GL-CLEAR  GL-SHADED GLASS GL-PLACE
+  ?STAYS ?RELAID  2 NOW +!  0 MORE !  0 MADE !  0 FPS-TILE-MADE !  0 FPS-DIRECT-MADE !  0 HOLES# !  TICKS BEGUN !  'BEFORE-TILES @ EXECUTE
+  VIEW-Y @ EYE-Y !  TILED-H EYE-H !  LOOK-WHERE  ['] KEEP-IT ALL-WANTED
+  ANIMATION-DIRTY @ IF SCAN-VISIBLE HOLES# @ 0= IF PAINT-DIRTY THEN THEN
+  ['] MAKE-IT ALL-WANTED SCAN-VISIBLE
+  ANIMATION-DIRTY @ IF VISIBLE-UNFINISHED? 0= IF 0 ANIMATION-DIRTY ! THEN THEN ANIMATION-DIRTY @ FRAME-BUSY !
+  'READY-TILES @ EXECUTE
+  0 COVER-R !  'COVERAGE @ EXECUTE
+  3F800000 BAR-DEEP !  START-TILES  GL-SHADED GLASS GL-PLACE
   #TILES 1+ #STUCK @ + ON-TILES# @ + DUP 80 * GL-FRESH DUP CORNER> ! GL-MESH  18 * GL-FRESH INDEX> !  0 CORNER# !
   HOLES# @ IF 0 SHOW-ALL THEN                \ those of the zoom before are better than nothing
   -1 SHOW-ALL  'ON-TILES @ EXECUTE  SHOW-OVER  SHOW-BAR
-  GL-SHOWN 0= IF S" The GPU hangs" ERROR THEN  FPS-TILE-MADE @ FPS-DIRECT-MADE @ OR FPS-PRESENT ;
+  GL-SHOWN 0= IF S" The GPU hangs" ERROR THEN
+  FPS-TILE-MADE @ VISIBLE-UNFINISHED? 0= AND FPS-DIRECT-MADE @ OR FPS-PRESENT ;
 : POOL     ( -- )                            \ GPU-OPEN has given back all images
-  -1 PAPER !  0 NOW !  -1 TILES-DOC !  0 OVER-IMAGE !  0 OVER-ZOOM !  0 FURTHEST !  -1 DOWNWARD !  GLASS!
+  1 TILE-POOL# +!
+  -1 PAPER !  0 NOW !  -1 TILES-DOC !  0 OVER-IMAGE !  0 OVER-ZOOM !  0 FURTHEST !  -1 DOWNWARD !  0 ANIMATION-DIRTY ! 0 FRAME-BUSY ! GLASS!
   #TILES FOR TILE-W TILE-H 1 10 GL-IMAGE  R@ 1- TILE  DUP 20 ERASE  -1 OVER .USED !  .IMAGE ! NEXT
   GLASS-W BAR-MOST 1 30 GL-IMAGE BAR-IMAGE !  BAR# @ 1- BAR-SEEN ! ;
 NATIVE-OFF
