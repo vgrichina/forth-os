@@ -259,10 +259,18 @@ VARIABLE PW   VARIABLE PH   VARIABLE RW   VARIABLE RH           \ size here; tha
   .MAX-WIDE GIVEN? IF .MAX-WIDE LEN OUTSIDE PADS-X - .HIGH HIGH? 0= NO-WIDER THEN
   .MAX-HIGH FIXED? IF .MAX-HIGH ROW-HIGH PADS-Y - DUP PH @ < IF PH !  .WIDE GIVEN? 0= RH @ AND IF PH @ RW @ RH @ SCALE PW ! THEN ELSE DROP THEN THEN
   FITTED @ IF CW @ PADS-X - 0 MAX -1 NO-WIDER THEN  PW @ PH @ ;
+\ Keep password glyph records independent of the source text. The paint list
+\ can retain this constant string; only its length varies with the input.
+CREATE PASSWORD-MASK 100 ALLOT
+: MASK-INIT ( -- ) PASSWORD-MASK 100 FOR 2A OVER C! 1+ NEXT DROP ; MASK-INIT
+VARIABLE MASK#
+: MASK-LETTER ( c -- ) DROP MASK# @ 1+ FF MIN MASK# ! ;
+: MASKED-VALUE ( n a u -- a u )
+  ROT S" password" TYPE? IF 0 MASK# ! 2 ['] MASK-LETTER DECODED PASSWORD-MASK MASK# @ THEN ;
 : VALUE-OF ( n -- a u ) \ what stands in the input. =v is from a program, see D-VALUE!
   DUP S" checkbox" TYPE? OVER S" radio" TYPE? OR IF CHECKED? IF S" x" ELSE S" " THEN EXIT THEN
-  DUP S" =v" ATTR-OF IF ROT DROP EXIT THEN
-  DUP S" value" ATTR-OF IF ROT DROP EXIT THEN  DUP S" placeholder" ATTR-OF IF ROT DROP EXIT THEN
+  DUP S" =v" ATTR-OF IF MASKED-VALUE EXIT THEN
+  DUP S" value" ATTR-OF IF MASKED-VALUE EXIT THEN  DUP S" placeholder" ATTR-OF IF ROT DROP EXIT THEN
   DUP S" submit" TYPE? IF DROP S" Submit" EXIT THEN  S" reset" TYPE? IF S" Reset" ELSE S" " THEN ;
 : BUTTON?  ( n -- f ) DUP S" submit" TYPE? OVER S" button" TYPE? OR SWAP S" reset" TYPE? OR ;
 : LINE-H   ( -- n ) UP-LINE @ DOWN-LINE @ + ;

@@ -663,5 +663,37 @@
    "blocked TypeError"
   ],
   "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><script type=\"importmap\">{\"imports\":{\"lib\":\"./global.js\",\"pkg/\":\"./pkg/\",\"pkg/deep/\":\"./deep/\",\"./alias.js\":\"./global.js\",\"blocked\":null},\"scopes\":{\"./scope/\":{\"lib\":\"./scoped.js\"},\"./scope/nested/\":{\"pkg/\":\"./nested/\"}}}</script><script type=\"module\">import a from \"lib\"; import b from \"pkg/deep/item.js\"; import c from \"./alias.js\"; import d from \"./scope/nested/main.js\"; console.log(\"map\", a,b,c,d,HTMLScriptElement.supports(\"importmap\")); try { await import(\"blocked\"); } catch(e) { console.log(\"blocked\", e.name); }</script></body></html>"
+ },
+ "selection": {
+  "log": [
+   "identity true true TypeError 0|None|none||0||0|\"\"",
+   "add true 1|Range|none|#text|1|#text|2|\"bcdefgh\"",
+   "mutated range 1|Range|none|#text|2|#text|2|\"cdefgh\"",
+   "backward 1|Range|backward|#text|1|#text|1|\"bcdefg\" false",
+   "detached ok 1|Range|backward|#text|1|#text|1|\"bcdefg\" ok 1|Range|backward|#text|1|#text|1|\"bcdefg\"",
+   "invalid IndexSizeError 1|Range|backward|#text|1|#text|1|\"bcdefg\"",
+   "contains false false true true true",
+   "range collapse 1|Caret|none|#text|1|#text|1|\"\"",
+   "forward 1|Range|forward|#text|1|#text|1|\"bcdefg\"",
+   "extend caret 1|Caret|none|#text|1|#text|1|\"\"",
+   "change 1 true false false true 1|Range|backward|#text|1|#text|1|\"bcdefg\"",
+   "after 1",
+   "collapse 1|Caret|none|#text|1|#text|1|\"\"",
+   "text children 1|Caret|none|#text|0|#text|0|\"\"",
+   "empty 0|None|none||0||0|\"\"",
+   "change 2 true false false true 0|None|none||0||0|\"\"",
+   "final changes 2"
+  ],
+  "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><p id=\"sel\">abc<b>def</b>ghi</p><script>\nconst p = document.getElementById(\"sel\"), a = p.firstChild, b = p.querySelector(\"b\").firstChild, c = p.lastChild;\nconst s = getSelection(), L = console.log, E = f => { try { f(); return \"ok\"; } catch (e) { return e.name; } };\nconst state = () => [s.rangeCount, s.type, s.direction, s.anchorNode?.nodeName, s.anchorOffset, s.focusNode?.nodeName, s.focusOffset, JSON.stringify(String(s))].join(\"|\");\nlet changes = 0;\ndocument.addEventListener(\"selectionchange\", e => { changes++; L(\"change\", changes, e.target === document, e.bubbles, e.cancelable, e.isTrusted, state()); });\nL(\"identity\", s === document.getSelection(), s === Document.prototype.getSelection.call(document), E(() => new Selection()), state());\nconst r = new Range(); r.setStart(a, 1); r.setEnd(c, 2); s.addRange(r); L(\"add\", s.getRangeAt(0) === r, state());\nr.setStart(a, 2); L(\"mutated range\", state());\ns.setBaseAndExtent(c, 1, a, 1); L(\"backward\", state(), s.getRangeAt(0) === r);\nconst detached = document.createTextNode(\"lost\");\nL(\"detached\", E(() => s.collapse(detached, 1)), state(), E(() => s.extend(detached, 0)), state());\nL(\"invalid\", E(() => s.setBaseAndExtent(a, 0, b, 99)), state());\nL(\"contains\", s.containsNode(document), s.containsNode(p), s.containsNode(p, true), s.containsNode(a), s.containsNode(a, true));\ns.getRangeAt(0).collapse(true); L(\"range collapse\", state());\ns.setBaseAndExtent(a, 1, c, 1); L(\"forward\", state());\ns.extend(a, 1); L(\"extend caret\", state());\ns.setBaseAndExtent(c, 1, a, 1);\n\nsetTimeout(() => {\n  L(\"after\", changes);\n  s.collapseToEnd(); L(\"collapse\", state());\n  s.selectAllChildren(b); L(\"text children\", state());\n  s.removeAllRanges(); s.removeAllRanges(); L(\"empty\", state());\n  setTimeout(() => L(\"final changes\", changes), 100);\n}, 100);\n</script></body></html>"
+ },
+ "storage": {
+  "log": [
+   "start first session 2",
+   "same origin first session hello",
+   "foreign origin null null",
+   "return second session null hé€",
+   "clear 0 0"
+  ],
+  "tree": "<html><head><title>Last</title><script>\nconsole.log(\"return\", localStorage.k, sessionStorage.k, localStorage.getItem(\"extra\"), localStorage.unicode);\nlocalStorage.clear(); sessionStorage.clear();\nconsole.log(\"clear\", localStorage.length, sessionStorage.length);\n</script></head><body></body></html>"
  }
 }

@@ -1,4 +1,4 @@
-\ webgl.fth: the words of web/webgl.fth for a web page: WebGL 1 on a canvas that nobody sees, in the Worker that Forth runs in.
+\ webgl.fth: the words of web/webgl.fth for a web page: WebGL 1 and a WebGL 2 subset on a canvas that nobody sees, in the Worker that Forth runs in.
 \ The top of web/webgl.fth says what they take and give. The picture gets to the glass as an IMAGE of gpu.fth, a copy here.
 \ Node has no WebGL: there WG-OPEN says 0. The pictures lie in the memory that WG-OPEN gets; with none, among the images of gpu.fth, and when there is no room there either, in JavaScript (WG-IMAGE is 0 then).
 HEX  NATIVE-ON
@@ -6,7 +6,7 @@ HEX  NATIVE-ON
 CREATE WG-SCRATCH 2000 ALLOT          \ texts that we give
 CODE WG-HOST  {
   const W = J.wg = { all: new Map, objects: [null], n: 0, on: null, answer: 0, scratch: 0 }, f32 = new Float32Array(1), i32 = new Int32Array(f32.buffer);
-  const kinds = [, 'WebGLBuffer', 'WebGLTexture', 'WebGLShader', 'WebGLProgram', 'WebGLFramebuffer', 'WebGLRenderbuffer'];
+  const kinds = [, 'WebGLBuffer', 'WebGLTexture', 'WebGLShader', 'WebGLProgram', 'WebGLFramebuffer', 'WebGLRenderbuffer', 'WebGLVertexArrayObjectOES', 'WebGLVertexArrayObject'];
   W.used = new Map; W.room = [0, 0];      /* pictures: where, how long */
   W.take = n => { n = n + 63 & -64; let at = W.room[0] + 63 & -64; for (const [a, m] of [...W.used].sort((x, y) => x[0] - y[0])) { if (a - at >= n) break; at = Math.max(at, a + m); }
     if (at + n > W.room[0] + W.room[1]) return 0; W.used.set(at, n); return at; };
@@ -14,9 +14,11 @@ CODE WG-HOST  {
   W.text = (a, u) => String.fromCharCode(...B.slice(a, a + u));
   W.put = (s, a, most) => { s = String(s ?? '').slice(0, most); for (let i = 0; i < s.length; i++) B[a + i] = s.charCodeAt(i); return s.length; };
   W.keep = x => { if (!x) return 0; let i = W.objects.indexOf(x); if (i < 0) i = W.objects.push(x) - 1; return i; };
-  W.kinds = kinds;
+  W.kinds = kinds; W.vaoKinds = new WeakMap;
+  W.vao = g => typeof WebGL2RenderingContext === "function" && g instanceof WebGL2RenderingContext ? g : g.getExtension("OES_vertex_array_object");
+  W.vaoCall = (g, method, ...args) => { const v = W.vao(g); return v[method + (v === g ? "" : "OES")](...args); };
   const err = 1282;
-  W.obj = (h, kind) => { if (!h) return null; const x = W.objects[h]; return x && x instanceof globalThis[kinds[kind]] ? x : undefined; };
+  W.obj = (h, kind) => { if (!h) return null; const x = W.objects[h]; if (kind >= 7) return W.vaoKinds.get(x) === kind ? x : undefined; const K = globalThis[kinds[kind]]; return x && K && x instanceof K ? x : undefined; };
   /* one call: nothing happens without a context; an exception or a handle of the wrong kind is INVALID_OPERATION */
   W.go = (f, no = 0) => { const c = W.on; if (!c) return no; try { const r = f(c.g, c); return r === undefined ? no : r; } catch (e) { c.error ||= err; return no; } };
   W.h = (h, kind) => { const x = W.obj(h, kind); if (x === undefined) throw Error('handle'); return x; };
@@ -39,8 +41,9 @@ CODE WG-FORGET J.wg.all.forEach(c => c.g.getExtension('WEBGL_lose_context')?.los
 : WG-OPEN   ( a n -- ok? ) >R >R WG-HOST WG-ANSWER WG-SCRATCH R> R> WG-START ;
 : WG-TIDY   ( -- ) WG-FORGET ;
 CODE (NEW)  w h flags -- c { let c = 0; const W = J.wg, o = { alpha: !!(flags & 1), depth: !!(flags & 2), stencil: !!(flags & 4), antialias: false, premultipliedAlpha: !!(flags & 16), preserveDrawingBuffer: true };
-  const g = J.wg && W.all.size < 8 && new OffscreenCanvas(Math.min(4096, Math.max(1, w)), Math.min(4096, Math.max(1, h))).getContext('webgl', o);
+  const g = J.wg && W.all.size < 8 && new OffscreenCanvas(Math.min(4096, Math.max(1, w)), Math.min(4096, Math.max(1, h))).getContext(flags & 64 ? 'webgl2' : 'webgl', o);
   if (g) { c = ++W.n; W.all.set(c, W.on = { g, c, flags, drew: 0, error: 0, image: 0, was: 0 }); } } ;
+CODE WG-WEBGL2? -- f { const f = typeof OffscreenCanvas === "function" && typeof WebGL2RenderingContext === "function" ? -1 : 0 } ;
 : WG-NEW    ( w h flags -- c | 0 ) (NEW) ;
 CODE WG-ON    c -- { J.wg.on = J.wg.all.get(c) ?? null } ;
 CODE WG-GONE  c -- { const W = J.wg, x = W.all.get(c); if (x) { W.used.delete(x.image); x.g.getExtension('WEBGL_lose_context')?.loseContext(); W.all.delete(c); if (W.on === x) W.on = null; } } ;
@@ -82,11 +85,13 @@ CODE (UPSIDE) to a w h line -- { for (let y = 0; y < h; y++) B.copyWithin(to + y
 CODE WG-CREATEBUFFER -- h { const h = J.wg.go(g => J.wg.keep(g.createBuffer())) } ;            CODE WG-CREATETEXTURE -- h { const h = J.wg.go(g => J.wg.keep(g.createTexture())) } ;
 CODE WG-CREATEPROGRAM -- h { const h = J.wg.go(g => J.wg.keep(g.createProgram())) } ;          CODE WG-CREATEFRAMEBUFFER -- h { const h = J.wg.go(g => J.wg.keep(g.createFramebuffer())) } ;
 CODE WG-CREATERENDERBUFFER -- h { const h = J.wg.go(g => J.wg.keep(g.createRenderbuffer())) } ; CODE WG-CREATESHADER k -- h { const h = J.wg.go(g => J.wg.keep(g.createShader(k))) } ;
-CODE WG-DELETE h k -- { J.wg.go(g => { const W = J.wg, x = W.h(h, k); if (x) g['delete' + ['', 'Buffer', 'Texture', 'Shader', 'Program', 'Framebuffer', 'Renderbuffer'][k]](x); }) } ;
+CODE WG-CREATEVERTEXARRAY -- h { const h = J.wg.go((g, c) => { const x = J.wg.vaoCall(g, "createVertexArray"); if (x) J.wg.vaoKinds.set(x, c.flags & 64 ? 8 : 7); return J.wg.keep(x); }) } ;
+CODE WG-BINDVERTEXARRAY h -- { J.wg.go((g, c) => J.wg.vaoCall(g, "bindVertexArray", J.wg.h(h, c.flags & 64 ? 8 : 7))) } ;
+CODE WG-DELETE h k -- { J.wg.go(g => { const W = J.wg, x = W.h(h, k); if (x && k >= 7) W.vaoCall(g, 'deleteVertexArray', x); else if (x) g['delete' + ['', 'Buffer', 'Texture', 'Shader', 'Program', 'Framebuffer', 'Renderbuffer'][k]](x); }) } ;
 CODE WG-LET-GO h k -- f { J.wg.objects[h] = null; const f = -1 } ;   \ it lives on as long as WebGL needs it
-CODE WG-KIND? h -- k { const x = J.wg.objects[h], k = x ? J.wg.kinds.findIndex(n => n && x instanceof globalThis[n]) : 0 } ;
+CODE WG-KIND? h -- k { const x = J.wg.objects[h], k = x ? J.wg.vaoKinds.get(x) || J.wg.kinds.findIndex(n => n && globalThis[n] && x instanceof globalThis[n]) : 0 } ;
 CODE WG-ERROR! n -- { const c = J.wg.on; if (c && !c.g.isContextLost()) c.error ||= n } ;
-CODE WG-IS? h k -- f { const f = J.wg.go(g => { const x = J.wg.obj(h, k); return x && g['is' + ['', 'Buffer', 'Texture', 'Shader', 'Program', 'Framebuffer', 'Renderbuffer'][k]](x) ? 1 : 0; }) } ;
+CODE WG-IS? h k -- f { const f = J.wg.go(g => { const x = J.wg.obj(h, k); return x && (k >= 7 ? J.wg.vaoCall(g, 'isVertexArray', x) : g['is' + ['', 'Buffer', 'Texture', 'Shader', 'Program', 'Framebuffer', 'Renderbuffer'][k]](x)) ? 1 : 0; }) } ;
 CODE WG-BINDBUFFER t h -- { J.wg.go(g => g.bindBuffer(t, J.wg.h(h, 1))) } ;                    CODE WG-BINDTEXTURE t h -- { J.wg.go(g => g.bindTexture(t, J.wg.h(h, 2))) } ;
 CODE WG-BINDFRAMEBUFFER t h -- { J.wg.go(g => g.bindFramebuffer(t, J.wg.h(h, 5))) } ;          CODE WG-BINDRENDERBUFFER t h -- { J.wg.go(g => g.bindRenderbuffer(t, J.wg.h(h, 6))) } ;
 CODE WG-ACTIVETEXTURE u -- { J.wg.go(g => g.activeTexture(u)) } ;
@@ -122,7 +127,7 @@ CODE WG-UNIFORM? p l -- x n { const [x, n] = J.wg.ask(g => { const o = J.wg.h(p,
 CODE WG-ENABLEARRAY i -- { J.wg.go(g => g.enableVertexAttribArray(i)) } ;                     CODE WG-DISABLEARRAY i -- { J.wg.go(g => g.disableVertexAttribArray(i)) } ;
 CODE WG-VERTEXATTRIB i a b c d -- { const f = J.wg.f; J.wg.go(g => g.vertexAttrib4f(i, f(a), f(b), f(c), f(d))) } ;
 CODE WG-ATTRIBPOINTER i n y z s o -- { J.wg.go(g => g.vertexAttribPointer(i, n, y, !!z, s, o)) } ;
-CODE WG-ATTRIBDIVISOR i n -- { J.wg.go(g => g.getExtension('ANGLE_instanced_arrays').vertexAttribDivisorANGLE(i, n)) } ;
+CODE WG-ATTRIBDIVISOR i n -- { J.wg.go((g, c) => c.flags & 64 ? g.vertexAttribDivisor(i, n) : g.getExtension('ANGLE_instanced_arrays').vertexAttribDivisorANGLE(i, n)) } ;
 CODE WG-ATTRIB? i k -- x n { const [x, n] = J.wg.ask(g => k === 0x8645 ? g.getVertexAttribOffset(i, k) : g.getVertexAttrib(i, k)) } ;
 CODE WG-ENABLE k -- { J.wg.go(g => g.enable(k)) } ;   CODE WG-DISABLE k -- { J.wg.go(g => g.disable(k)) } ;   CODE WG-ENABLED? k -- f { const f = J.wg.go(g => +g.isEnabled(k)) } ;
 CODE WG-BLENDCOLOR a b c d -- { const f = J.wg.f; J.wg.go(g => g.blendColor(f(a), f(b), f(c), f(d))) } ;   CODE WG-CLEARCOLOR a b c d -- { const f = J.wg.f; J.wg.go(g => g.clearColor(f(a), f(b), f(c), f(d))) } ;
@@ -144,8 +149,8 @@ CODE WG-CHECKFRAMEBUFFERSTATUS a -- n { const n = J.wg.go(g => g.checkFramebuffe
 \ --- drawing, questions ---
 CODE WG-DREW  J.wg.go((g, c) => { if (!g.getParameter(g.FRAMEBUFFER_BINDING)) c.drew = 1; }) ;
 CODE (CLEAR)  m -- { J.wg.go(g => g.clear(m)) } ;      : WG-CLEAR ( mask -- ) (CLEAR) WG-DREW ;
-CODE (ARRAYS) m a n i -- { J.wg.go(g => i === 1 ? g.drawArrays(m, a, n) : g.getExtension('ANGLE_instanced_arrays').drawArraysInstancedANGLE(m, a, n, i)) } ;
-CODE (ELEMENTS) m n y o i -- { J.wg.go(g => i === 1 ? g.drawElements(m, n, y, o) : g.getExtension('ANGLE_instanced_arrays').drawElementsInstancedANGLE(m, n, y, o, i)) } ;
+CODE (ARRAYS) m a n i -- { J.wg.go((g, c) => i === 1 ? g.drawArrays(m, a, n) : c.flags & 64 ? g.drawArraysInstanced(m, a, n, i) : g.getExtension('ANGLE_instanced_arrays').drawArraysInstancedANGLE(m, a, n, i)) } ;
+CODE (ELEMENTS) m n y o i -- { J.wg.go((g, c) => i === 1 ? g.drawElements(m, n, y, o) : c.flags & 64 ? g.drawElementsInstanced(m, n, y, o, i) : g.getExtension('ANGLE_instanced_arrays').drawElementsInstancedANGLE(m, n, y, o, i)) } ;
 : WG-DRAWARRAYS ( mode first n instances -- ) (ARRAYS) WG-DREW ;   : WG-DRAWELEMENTS ( mode n type offset instances -- ) (ELEMENTS) WG-DREW ;
 CODE WG-FLUSH J.wg.go(g => g.flush()) ;   CODE WG-FINISH J.wg.go(g => g.finish()) ;
 CODE WG-READPIXELS a b w h f y to u -- { J.wg.go(g => { if (!to) return g.readPixels(a, b, w, h, f, y, null); const d = B.slice(to, to + u); g.readPixels(a, b, w, h, f, y, y === 0x1401 ? d : new Uint16Array(d.buffer, 0, u >> 1)); B.set(d, to); }) } ;
@@ -154,7 +159,8 @@ CODE WG-LOST? -- f { const f = J.wg.on && !J.wg.on.g.isContextLost() ? 0 : -1 } 
 CODE WG-GETPARAMETER k -- x n { const [x, n] = J.wg.param(k) } ;                              CODE WG-TEXPARAMETER? t k -- x n { const [x, n] = J.wg.ask(g => g.getTexParameter(t, k)) } ;
 CODE WG-BUFFER? t k -- x n { const [x, n] = J.wg.ask(g => g.getBufferParameter(t, k)) } ;     CODE WG-RENDERBUFFER? t k -- x n { const [x, n] = J.wg.ask(g => g.getRenderbufferParameter(t, k)) } ;
 CODE WG-ATTACHMENT? t a k -- x n { const [x, n] = J.wg.ask(g => g.getFramebufferAttachmentParameter(t, a, k)) } ;
-: WG-EXTENSIONS ( -- a u ) S" OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context" ;
+CODE WG-WEBGL2-ON? -- f { const f = J.wg.on?.flags & 64 ? -1 : 0 } ;
+: WG-EXTENSIONS ( -- a u ) WG-WEBGL2-ON? IF S" WEBGL_lose_context" EXIT THEN S" OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object" ;
 CODE (EXTENSION) a u b n -- f { const s = J.wg.text(a, u).toLowerCase(), x = J.wg.text(b, n).split(' ').find(x => x.toLowerCase() === s), f = x && J.wg.go(g => g.getExtension(x) ? -1 : 0) || 0 } ;
 : WG-EXTENSION ( a u -- f ) WG-EXTENSIONS (EXTENSION) ;
 CODE WG-PRECISION k -- a b c { const f = k < 0x8DF3, a = f ? 127 : 31, b = f ? 127 : 30, c = f ? 23 : 0 } ;

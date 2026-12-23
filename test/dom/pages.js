@@ -151,6 +151,62 @@ for (const [o, l] of [
   ["window.MediaQueryList.prototype", "addEventListener addListener matches media onchange removeListener"],
 ]) { const t = at(o); console.log(o, t == null ? "missing" : l.split(" ").filter(n => !(n in Object(t))).join(" ")); }`)),
 // how they behave: observers' entries, Range and Selection, streams, channels, and what fails as offline
+p('storage', js(`
+localStorage.clear(); sessionStorage.clear();
+localStorage.setItem("k", "first"); localStorage.extra = "hello";
+sessionStorage.setItem("k", "session");
+console.log("start", localStorage.getItem("k"), sessionStorage.getItem("k"), localStorage.length);
+setTimeout(() => location.href = "next.htm", 30);
+`), { ms: 4000, files: {
+  "next.htm": '<!DOCTYPE html><title>Next</title>' + js(`
+console.log("same origin", localStorage.k, sessionStorage.k, localStorage.extra);
+localStorage.k = "second"; delete localStorage.extra; localStorage.setItem("unicode", "h\u00e9\u20ac");
+setTimeout(() => location.href = location.href.replace("127.0.0.1", "localhost").replace("next.htm", "foreign.htm"), 30);
+`),
+  "foreign.htm": '<!DOCTYPE html><title>Foreign</title>' + js(`
+console.log("foreign origin", localStorage.getItem("k"), sessionStorage.getItem("k"));
+localStorage.k = "foreign"; sessionStorage.k = "foreign";
+setTimeout(() => location.href = location.href.replace("localhost", "127.0.0.1").replace("foreign.htm", "last.htm"), 30);
+`),
+  "last.htm": '<!DOCTYPE html><title>Last</title>' + js(`
+console.log("return", localStorage.k, sessionStorage.k, localStorage.getItem("extra"), localStorage.unicode);
+localStorage.clear(); sessionStorage.clear();
+console.log("clear", localStorage.length, sessionStorage.length);
+`)
+}}),
+p('storage-quota', js(`
+localStorage.clear(); localStorage.k = "kept";
+try { localStorage.k = "x".repeat(140000); } catch (e) { console.log(e.name); }
+console.log(localStorage.k, localStorage.length);
+localStorage.clear();
+`), { want: ["QuotaExceededError", "kept 1"], ms: 3000 }),
+p('selection', '<p id=sel>abc<b>def</b>ghi</p>' + js(`
+const p = document.getElementById("sel"), a = p.firstChild, b = p.querySelector("b").firstChild, c = p.lastChild;
+const s = getSelection(), L = console.log, E = f => { try { f(); return "ok"; } catch (e) { return e.name; } };
+const state = () => [s.rangeCount, s.type, s.direction, s.anchorNode?.nodeName, s.anchorOffset, s.focusNode?.nodeName, s.focusOffset, JSON.stringify(String(s))].join("|");
+let changes = 0;
+document.addEventListener("selectionchange", e => { changes++; L("change", changes, e.target === document, e.bubbles, e.cancelable, e.isTrusted, state()); });
+L("identity", s === document.getSelection(), s === Document.prototype.getSelection.call(document), E(() => new Selection()), state());
+const r = new Range(); r.setStart(a, 1); r.setEnd(c, 2); s.addRange(r); L("add", s.getRangeAt(0) === r, state());
+r.setStart(a, 2); L("mutated range", state());
+s.setBaseAndExtent(c, 1, a, 1); L("backward", state(), s.getRangeAt(0) === r);
+const detached = document.createTextNode("lost");
+L("detached", E(() => s.collapse(detached, 1)), state(), E(() => s.extend(detached, 0)), state());
+L("invalid", E(() => s.setBaseAndExtent(a, 0, b, 99)), state());
+L("contains", s.containsNode(document), s.containsNode(p), s.containsNode(p, true), s.containsNode(a), s.containsNode(a, true));
+s.getRangeAt(0).collapse(true); L("range collapse", state());
+s.setBaseAndExtent(a, 1, c, 1); L("forward", state());
+s.extend(a, 1); L("extend caret", state());
+s.setBaseAndExtent(c, 1, a, 1);
+
+setTimeout(() => {
+  L("after", changes);
+  s.collapseToEnd(); L("collapse", state());
+  s.selectAllChildren(b); L("text children", state());
+  s.removeAllRanges(); s.removeAllRanges(); L("empty", state());
+  setTimeout(() => L("final changes", changes), 100);
+}, 100);
+`)),
 p('apis2', '<p id=p>ab<b>cd</b>ef</p><div id=d style="width:50px;height:20px">x</div>' + js(`const L = console.log, A = [], Z = (...a) => A.push(a.join(" ")), T = f => { try { return f(); } catch (e) { return e.name; } }, b = p.querySelector("b");
 const r = document.createRange(); r.setStart(p.firstChild, 1); r.setEnd(p.lastChild, 1); L(r.toString(), r.collapsed, r.commonAncestorContainer === p, r.startOffset, r.endOffset);
 L(r.cloneContents().textContent, r.compareBoundaryPoints(Range.START_TO_START, r), r.isPointInRange(b, 0), r.intersectsNode(b), r.comparePoint(p, 0));

@@ -159,10 +159,13 @@ VARIABLE SENT-BODY   VARIABLE SENT-BODY#
   FOR COUNT ASK# @ ASK-BUF + SWAP DUP 7C = IF DROP D OVER C! 1+ 1 ASK# +! A THEN SWAP C! 1 ASK# +! NEXT DROP ;
 : A+DATA   ( a u -- ) DUP >R ASK-BUF ASK# @ + SWAP BYTES> R> ASK# +! ;
 : A+10     ( n -- ) A U/MOD ?DUP IF RECURSE THEN 30 + ASK-BUF ASK# @ + C! 1 ASK# +! ;
+\ Optional top-level navigation callbacks. Empty for ordinary HTTP users.
+VARIABLE 'NAV-OUT  0 'NAV-OUT !  VARIABLE 'NAV-IN  0 'NAV-IN !
 : ASKED    ( -- ) \ builds it
   0 ASK# !  METHOD COUNT A+DATA S"  " A+  URL-PATH OVER C@ 2F = 0= IF S" /" A+ THEN A+DATA
   S"  HTTP/1.1|Host: " A+ URL-SITE A+DATA  S" |User-Agent: Mozilla/5.0|Accept: */*|" A+
   MINE# @ 0= SENT-BODY# @ 0= AND IF S" Accept-Encoding: gzip|" A+ THEN  MINE MINE# @ A+DATA
+  'NAV-OUT @ ?DUP IF EXECUTE THEN
   METHOD COUNT S" GET" HAS? METHOD COUNT S" HEAD" HAS? OR 0= SENT-BODY# @ OR
   IF S" Content-Length: " A+ SENT-BODY# @ A+10 S" |" A+ THEN  S" |" A+ ;
 : SENT     ( -- ) \ a short body goes along. That it fails shows when no answer comes
@@ -172,7 +175,7 @@ VARIABLE SENT-BODY   VARIABLE SENT-BODY#
   ELSE SENT SENT-BODY @ SENT-BODY# @ STREAM-SEND DROP THEN  ASK-BUF ASK-ROOM BLANK ;
 : TALK     ( -- ) \ asks, and takes the head of the answer
   ANYBODY? @ GET? MINE# @ 0= AND 0= AND IF S" only for a GET without lines of ours" COMPLAIN THEN
-  BEGIN LINK-UP  0 IN-AT ! 0 IN-END !  OUT FILL 0 > IF DROP HEAD-IN FRAME EXIT THEN
+  BEGIN LINK-UP  0 IN-AT ! 0 IN-END !  OUT FILL 0 > IF DROP HEAD-IN FRAME  'NAV-IN @ ?DUP IF EXECUTE THEN EXIT THEN
     HANG-UP GET? AND 0= UNTIL  S" no answer" COMPLAIN ;     \ an old link may have died: a new one then,
                                                   \ but a POST may have been done already
 : ANSWER-HEAD ( -- a u ) HEAD HEAD# @ ;           \ its lines, each with A at its end

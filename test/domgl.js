@@ -60,6 +60,39 @@ async function main() {
       say((await look())[0] !== held2[0], 'cube: a finger turns it'); await mouse('mouseReleased', 780, 700);
       console.log('     ', await forth('page-address type'), '\n' + await screen());
     }
+    if (only.includes('boxes')) {
+      // Inspect the compositor's own frame, before the host presents it.
+      await type("hex : box-test gl-prepare 0 most-gl for r@ 1- entry gl-eligible? if 1+ then next 3f00000 ! ; ' box-test 'before-tiles ! decimal");
+      await type('s" /web/boxes.htm" open-typed drop browse-gpu');
+      const ready = async expected => {
+        for (const end = Date.now() + 30000; Date.now() < end; await sleep(50)) {
+          if (await js('typeof gl !== "undefined" && !!gl && face !== canvas && I[0x3f00000 >> 2] === ' + expected)) return true;
+        }
+        return false;
+      };
+      say(await ready(1), 'boxes: one direct canvas and one rounded fallback');
+      const sample = () => js(`new Promise(resolve => {
+        const p = picture;
+        picture = () => {
+          const last = I[0x10B0A4 >> 2]; p();
+          if (I[0x10B0A4 >> 2] === last) return;
+          const colors = [[35, 60], [55, 70], [100, 100], [35, 276], [100, 350], [35, 35]].map(([x,y]) => {
+            const d = new Uint8Array(4); gl.readPixels(x, 1919-y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); return [...d.slice(0,3)];
+          });
+          picture = p; resolve(colors);
+        };
+        setTimeout(() => { picture = p; resolve([]); }, 10000);
+      })`);
+      const pixels = await sample();
+      say(JSON.stringify(pixels.slice(0, 3)) === JSON.stringify([[0,0,255],[0,255,0],[255,0,0]]), 'boxes: blue border, green padding, red content', JSON.stringify(pixels));
+      say(JSON.stringify(pixels.slice(3, 5)) === JSON.stringify([[255,255,255],[255,0,0]]), 'boxes: rounded fallback retains its background and image');
+      await shot('domgl-boxes-gpu');
+      say(await ready(0), 'boxes: changing border radius disables direct composition');
+      const changed = await sample();
+      say(JSON.stringify(changed[2]) === JSON.stringify([255,0,0]) && JSON.stringify(changed[5]) === JSON.stringify([255,255,255]), 'boxes: updated fallback has a rounded corner and current image', JSON.stringify(changed));
+      await keys('q'); await sleep(500);
+      return;
+    }
     for (const n of CHECKS.filter(n => !only.length || only.includes(n.replace('.htm', '')))) {
       await type(`s" /web/${n}" browse-on`); await up(); let t = '';
       await sleep(3000); await keys("q"); await sleep(500); t = await screen(); t = t.slice(Math.max(0, t.lastIndexOf("/web/" + n)));
@@ -95,7 +128,7 @@ async function arm() {
       h => cdn(h).replace('<script src="webgl-demo.js" type="module">', '<script src="demo.js" defer>')],
     ['mdn-modules', M + 'index.html', 60, '', { 'webgl-demo.js': src(M + 'webgl-demo.js'), 'init-buffers.js': src(M + 'init-buffers.js'), 'draw-scene.js': src(M + 'draw-scene.js'), ...mdn }, cdn],
     ['toy', 'test/domgl/classic-toy.htm', 4, small], ['crate', 'test/domgl/classic-textured.htm', 8, ''], ['sparks', 'web/sparks.htm', 12, ''],
-    ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
+    ['vao', 'test/domgl/vao.htm', 2, ''], ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
     .filter(p => only.length ? only.includes(p[0]) : !['mdn', 'mdn-modules'].includes(p[0])).map(([name, f, k, more, files, fix = h => h]) => ({ name, files, html: tries(fix(src(f))).replace(/<script\b/, more + look(k) + '$&') }));
   // the image: as test/dom.js makes it for arm, and the WebGL of the phone with glslcpu.fth for the GPU, first, as gl.fth on the phone (html.fth
   // has another PARSE); names of its own it hides
@@ -114,10 +147,10 @@ NATIVE-OFF 2D00000 DP !
   const files = [...entries(PAGES)].map(([n, e]) => [n, ...lay(bytes(e))]);
   const loop = `HEX 4800000 JS-AT !  2600000 JS-ROOM !  3 SCRIPTS !  7800000 CANVAS-AT !  800000 CANVAS-ROOM !  10000000 WEBGL-AT !  2000000 WEBGL-ROOM !
 ${files.map(([n, a, l]) => `S" ${n}" DATA ${hex(a)} + ${hex(l)} SERVED`).join('\n')}
-VARIABLE T0  VARIABLE ENDS  VARIABLE UP  VARIABLE DONE
-: SAID ( a u -- ) OVER S" @p" DROP 2 SAME? IF -1 DONE ! THEN 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !
+VARIABLE T0  VARIABLE ENDS  VARIABLE UP  VARIABLE DONE  VARIABLE DONE-AT
+: SAID ( a u -- ) OVER S" @p" DROP 2 SAME? IF -1 DONE ! TICKS DONE-AT ! THEN 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !
 VARIABLE DRAWERS0 'DRAWERS @ DRAWERS0 !   : IS-UP ( -- ) ." up after " T0 @ MS-SINCE . CR  TICKS T0 !  -1 UP !  EA60 SPENT !  DRAWERS0 @ EXECUTE ;   ' IS-UP 'DRAWERS !
-: MY-IDLE ( -- ) NATIVE-OFF  DONE @ T0 @ MS-SINCE ENDS @ > OR IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
+: MY-IDLE ( -- ) NATIVE-OFF  DONE @ IF DONE-AT @ MS-SINCE 100 > ELSE 0 THEN T0 @ MS-SINCE ENDS @ > OR IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
 : AT-END ( -- ) SLEEPS ;   ' AT-END 'DOM-END !
 : NO-SHOW ( -- ) 0 MORE ! ;
 : PAGE ( url u ends -- ) ENDS ! CR ." PAGE " 2DUP TYPE CR 0 UP ! 0 DONE !  EA60 SPENT !  OPEN-TYPED DROP TICKS T0 ! ['] NO-SHOW ['] VIEWER CATCH ?DUP IF ." threw " . THEN DROP ;

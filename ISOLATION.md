@@ -171,8 +171,12 @@ to a page goes into one inside, and one inside never has two pages. The cut runs
 - **Scrolling, the bar and the address stay outside.** A page whose script hangs can still be moved, left and closed, and cannot paint an address of its own into the bar.
 - **The origin is ours.** The box never says who it is. CORS is judged outside, before a byte goes in. Addresses of the own network (10., 172.16., 192.168., 169.254., 127., fc00:, names
   that lead there) are refused to pages from elsewhere: a phone is a door into a home.
-- **Pictures and scripts of other origins lie in the page's box**, where a broken engine can read them. That is harmless only as long as requests carry no cookies, as now. Before cookies
-  come, decoders for foreign pictures get a box of their own, and what is neither picture, script, style nor allowed by CORS does not go in. Frames of another origin: a box each, or none, as now.
+- **Pictures and scripts of other origins lie in the page's box**, where a broken engine can read them. These subresource requests must remain cookieless. Before authenticated subresources are enabled, decoders for foreign pictures get a box of their own, and what is neither picture, script, style nor allowed by CORS does not go in. Frames of another origin: a box each, or none, as now.
+- **Opt-in phone navigation cookies** stay outside the box. Only the selected HTTPS origin receives them on a top-level load.
+  A URL-encoded form submission consumes a recent gesture. The browser checks the recorded source and destination against the selected origin.
+  A gesture does not prove that the user intended a particular submission. This experimental feature needs further review before use with personal accounts.
+- **Web Storage** uses the origin recorded outside the box and the host tab identifier. The host copies a bounded serialized value through a fixed transfer area.
+  Scripts of that origin can read it. It is separate from the navigation cookie jar.
 - **The GPU is a second way out.** Its SMMU shows it the framebuffer, its tables at 3B00000 and the 64 MB at 10000000 (gpu.fth). A shader of one page
   that reads out of bounds sees the textures of every other page there, and if the GPU can write its own tables, all memory. So WebGL waits until
   the compiler bounds every index and every page has its own GPU memory, and somebody (GLSL) has shown that the tables are out of the GPU's reach.

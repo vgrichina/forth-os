@@ -16,10 +16,23 @@ const PAGE = CSS + `<img src=a.png width=20 height=15><hr><img src="/b.png"><hr>
 <img class=o src=c.png><hr><img width=30 height=30><img src="" width=30 height=30><img src="https://gone.test/x.png" width=30 height=30><hr><img src=j.png alt="words for it"><hr><svg width=20 height=20></svg><hr><img src="data:image/gif;base64,AAAA" srcset="no.png 100w, k.png 400w, no2.png 2000w" width=30 height=30><hr><img src=l.avif width=30 height=30><div style="height:5000px"></div><img src=i.png width=30 height=30>
 <hr><img src=m.svg style="width:60px"><hr><div style="color:#c86400"><svg viewBox="0 0 10 10" style="display:block;width:40px;height:40px"><rect width=5 height=10 /><rect x=5 width=5 height=5 fill="#0064c8" /></svg></div>`;
 const MANY = CSS + Array.from({ length: 14 }, (_, i) => `<img src="${i}.png" style="width:100%;height:240px">`).join('');
+const dataPNG = png(40, 20, 180, 70, 120), percent = b => [...b].map(n => '%' + n.toString(16).padStart(2, '0')).join('');
+const dataJPEG = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wAARCAAIAAgDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAECP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AD2YvR//2Q==';
+const dataSVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="40" height="20" fill="#3264c8"/></svg>';
+const DATA_PAGE = CSS + [
+  'data:image/png;base64,' + dataPNG.toString('base64'),
+  'data:image/png,' + percent(dataPNG),
+  'DATA:IMAGE/JPEG;BASE64,' + dataJPEG.replace(/\+/g, '%2B').replace(/=/g, '%3D'),
+  'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(dataSVG),
+  'data:image/svg+xml;charset=utf-8;base64,' + Buffer.from(dataSVG).toString('base64').replace(/=+$/, ''),
+  'data:image/png;base64,AA!A', 'data:image/png,%ZZ', 'data:image/png;base64,AAA===',
+].map(src => `<img src="${src}" width=40 height=20>`).join('')
+  + `<div style="width:40px;height:20px;background:url('data:image/png;base64,${dataPNG.toString('base64')}')"></div>`;
 // pictures behind boxes, 60 apart: each 100 x 50
 const BACK = CSS + '<link rel=stylesheet href=s/x.css><style>div{position:relative;width:100px;height:50px;margin-bottom:10px;background-color:#eee}.q::before{content:"";position:absolute;left:50px;top:0;width:40px;height:30px;background:url("a.png")}</style>'
   + ['background-image:url(c.png);background-size:cover;border-radius:20px', 'background:#eee url(a.png) no-repeat center', "background-image:url('a.png')", 'background:url(b.png) 0 0/contain no-repeat #eee', '" class=q x="', '" class=y x="', '" class=z x="', 'background:url(no.avif)', 'background:url(a.png) right bottom no-repeat,url(b.png);opacity:.5'].map(s => `<div style="${s}"></div>`).join('');
 const files = { page: Buffer.from(PAGE), abs: Buffer.from(CSS + '<img src="a.png" style="position:absolute;left:15px;top:20px;width:40px;height:30px">'), back: Buffer.from(BACK), 's/x.css': Buffer.from('.y{background:url(q.png)}.z{background:url(../a.png)}'), 's/q.png': png(100, 50, 0, 120, 120), 'no.avif': Buffer.from('no'), many: Buffer.from(MANY), 'a.png': png(40, 30, 200, 0, 0), 'b.png': png(60, 20, 0, 200, 0), 'c.png': png(100, 50, 200, 200, 0), 'd.jpg': gif({ w: 10, h: 10, p: Buffer.alloc(100, 2), colors: [[0, 0, 0], [1, 1, 1], [10, 200, 30], [3, 3, 3]], size: 2 }), 'k.png': png(30, 30, 90, 0, 90), 'm.svg': Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h5v10H0z" fill="#00f"/></svg>'), 'e.png': png(9, 9, 1, 1, 1), 'f.png': broken, 'h.png': png(1, 1, 1, 1, 1), 'i.png': png(30, 30, 0, 200, 200), 'j.png': png(800, 100, 200, 0, 200) };
+files['data-page'] = Buffer.from(DATA_PAGE);
 for (let i = 0; i < 14; i++) files[i + '.png'] = png(1000, 720, 100 + i, 10 * i, 0);
 const table = [], blobs = []; let at = 0; for (const [n, b] of Object.entries(files)) { table.push(`S" ${n}" DATA ${hex(at)} + ${hex(b.length)} FILE`); blobs.push(b, Buffer.alloc(-b.length & 3)); at += b.length + (-b.length & 3); }
 const FORTH = `
@@ -48,7 +61,10 @@ const TEST = `HEX SUM DECIMAL S" https://p.test/page" OPEN ." LAID " PAGE-H . CR
 5 25 SEE 50 25 SEE 1 1 SEE  5 65 SEE 31 85 SEE 50 85 SEE 90 85 SEE  41 165 SEE 50 165 SEE 97 125 SEE 85 165 SEE  5 190 SEE 50 190 SEE 50 225 SEE  45 245 SEE 51 245 SEE 70 245 SEE 70 275 SEE
 5 325 SEE 50 325 SEE 1 385 SEE 20 385 SEE 50 445 SEE 80 505 SEE 20 505 SEE 97 525 SEE 1 QUIET !  3 ZOOM !  ." MANY" CR
 S" https://p.test/many" OPEN HEX LOOP-MANY GUARD? SUM DECIMAL
-1 ZOOM ! 0 QUIET ! ." ABS" CR S" https://p.test/abs" OPEN PICTURES ." ABSH " PAGE-H . CR 30 30 SEE ." DONE" CR
+1 ZOOM ! 0 QUIET ! ." ABS" CR S" https://p.test/abs" OPEN PICTURES ." ABSH " PAGE-H . CR 30 30 SEE
+." DATA" CR S" https://p.test/data-page" OPEN PICTURES
+20 10 SEE 20 30 SEE 20 50 SEE 20 70 SEE 20 90 SEE 20 110 SEE 20 130 SEE 20 150 SEE 20 170 SEE
+HEX 0 DATA-PIC-MAX 1+ DATA-PICTURE GUARD? SUM DECIMAL ." DONE" CR
 BYE`;
 // each screen of the second page in turn, at 3 pixels to one of CSS: more than there is room for
 const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WHILE REPEAT DROP ALL-BYTES POOL# > IF ." TOO MANY" CR THEN  21C SWAP 100 + SEE NEXT ;`;
@@ -72,13 +88,17 @@ const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WH
     const drawn = [...between('DRAWN', 'BOXES').matchAll(/IS (.*?) *$/gm)].map(m => m[1]).join(', ');
     say(drawn === '0 0 255, 255 255 255, 200 100 0, 0 100 200, 255 255 255', 'drawings, one of them in the page and in the color of its text: sharp at any size', drawn);
     say(/ img 0 25 60 20 /.test(between('BOXES', 'AGAIN')), 'the page is laid out with a size that came with the picture', between('BOXES', 'AGAIN').match(/.* img .*/g)?.slice(0, 3).join(' | '));
-    { const sums = [...out.matchAll(/SUM (.*)/g)].map(m => m[1]); say(sums.length === 2 && sums[0] === sums[1], 'nothing is written into the files', sums.join(' ')); }
+    { const sums = [...out.matchAll(/SUM (.*)/g)].map(m => m[1]); say(sums.length === 3 && sums.every(s => s === sums[0]), 'nothing is written into the files', sums.join(' ')); }
     say(see(between('AGAIN', 'MANY'), 30, 15) === '200 0 0', 'and at another zoom');
     { const back = between('BACK', 'MANY'), want = { '5 25': '0 0 255', '50 25': '200 200 0', '1 1': '255 255 255', '5 65': '238 238 238', '31 85': '0 0 255', '50 85': '200 0 0', '90 85': '238 238 238', '41 165': '0 0 255', '50 165': '200 0 0', '97 125': '200 0 0', '85 165': '200 0 0',
         '5 190': '0 0 255', '50 190': '0 200 0', '50 225': '238 238 238', '45 245': '238 238 238', '51 245': '0 0 255', '70 245': '200 0 0', '70 275': '238 238 238', '5 325': '0 0 255', '50 325': '0 120 120', '1 385': '0 0 255', '20 385': '200 0 0', '50 445': '255 255 255', '80 505': '228 127 127', '20 505': '255 255 255', '97 525': '127 127 255' };
       const off = Object.entries(want).filter(([p, c]) => (see(back, ...p.split(' ')) || 'x').split(' ').some((v, i) => !(Math.abs(v - c.split(' ')[i]) < 3))).map(([p, c]) => p + ': ' + see(back, ...p.split(' ')) + ' instead of ' + c);
       say(!off.length, 'pictures behind boxes: large and small, once and again, by ::before and from a sheet elsewhere', off.join(' | ')); say(asked(back) === 'back s/x.css c.png a.png b.png s/q.png a.png', 'each asked for once, but for one that is written in two ways', asked(back)); }
-    const abs = between('ABS', 'DONE'); say(/ABSH 0 /.test(abs) && asked(abs) === 'abs a.png' && see(abs, 30, 30) === '200 0 0', 'an absolute picture is fetched and painted in a zero-height page', abs);
+    const abs = between('ABS', 'DATA'); say(/ABSH 0 /.test(abs) && asked(abs) === 'abs a.png' && see(abs, 30, 30) === '200 0 0', 'an absolute picture is fetched and painted in a zero-height page', abs);
+    const data = between('DATA', 'DONE'), colors = [10,30,50,70,90,110,130,150,170].map(y => see(data,20,y));
+    const jpegOK = colors[2]?.split(' ').every((c,i) => Math.abs(Number(c) - [180,50,100][i]) <= 4);
+    say(asked(data) === 'data-page' && colors[0] === '180 70 120' && colors[1] === colors[0] && jpegOK && colors[3] === '50 100 200' && colors[4] === colors[3] && colors.slice(5,8).every(c => c === '238 238 238') && colors[8] === colors[0], 'data images: PNG, JPEG, SVG, CSS background, invalid payloads and no image network requests', colors.join(' | '), asked(data));
+    say(/GUARD 0 DEPTH F0000/.test(data), 'oversize data image is refused with memory guard intact');
     const many = between('MANY', 'ABS'), wrong = Array.from({ length: 14 }, (_, i) => [see(many, '21C', hex(i * 720 + 256)), `${hex(100 + i)} ${hex(10 * i)} 0`]).filter(([a, b]) => a !== b);
     say(!wrong.length && !/TOO MANY/.test(many) && /GUARD 0 DEPTH F0000/.test(many), 'more than there is room for: those we look at are there', wrong.slice(0, 3).join(' | '), many.match(/GUARD.*/)?.[0]);
   }));

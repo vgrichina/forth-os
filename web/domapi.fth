@@ -39,6 +39,10 @@ const check = (n, i) => { if (!n || !n.nodeType) throw new TypeError("parameter 
   i = i >>> 0; if (i > len(n)) fail("The offset " + i + " is larger than the node's length (" + len(n) + ").", "IndexSizeError"); return i; };
 const parentOf = n => { const p = n.parentNode; if (!p) fail("the given Node has no parent.", "InvalidNodeTypeError"); return p; };
 const S = new WeakMap(), st = r => S.get(r);
+const updateRange = (r, sc, so, ec, eo) => {
+  const s = st(r); if (s.sc === sc && s.so === so && s.ec === ec && s.eo === eo) return;
+  O.assign(s, { sc, so, ec, eo }); if (r === only) changed();
+};
 const inside = (n, r) => { const s = st(r); return rootOf(n) === rootOf(s.sc) && order(n, 0, s.sc, s.so) > 0 && order(n, len(n), s.ec, s.eo) < 0; };
 const textOf = r => { const s = st(r); if (s.sc === s.ec && s.sc.nodeType === 3) return s.sc.data.slice(s.so, s.eo); let t = "";
   if (s.sc.nodeType === 3) t += s.sc.data.slice(s.so);
@@ -47,7 +51,7 @@ const textOf = r => { const s = st(r); if (s.sc === s.ec && s.sc.nodeType === 3)
 const carry = (r, cut) => { // the spec's "clone the contents" and "extract", in one
   const s = st(r), f = doc.createDocumentFragment(); if (s.sc === s.ec && s.so === s.eo) return f;
   const { sc, so, ec, eo } = s, chars = n => n.nodeType === 3 || n.nodeType === 4 || n.nodeType === 7 || n.nodeType === 8;
-  if (sc === ec && chars(sc)) { const c = sc.cloneNode(); c.data = sc.data.slice(so, eo); f.append(c); if (cut) sc.data = sc.data.slice(0, so) + sc.data.slice(eo); return f; }
+  if (sc === ec && chars(sc)) { const c = sc.cloneNode(); c.data = sc.data.slice(so, eo); f.append(c); if (cut) { sc.deleteData(so, eo - so); updateRange(r, sc, so, sc, so); } return f; }
   let common = sc; while (!(common === ec || common.contains(ec))) common = common.parentNode;
   const kids = [...common.childNodes], first = sc.contains(ec) ? null : kids.find(k => k.contains(sc)), last = ec.contains(sc) ? null : kids.find(k => k.contains(ec));
   const whole = kids.filter(k => inside(k, r)); let nn = sc, no = so;
@@ -55,20 +59,20 @@ const carry = (r, cut) => { // the spec's "clone the contents" and "extract", in
   const part = (k, a, ao, b, bo) => { if (chars(k)) { const c = k.cloneNode(); c.data = k.data.slice(ao, bo); f.append(c); if (cut) k.data = k.data.slice(0, ao) + k.data.slice(bo); return; }
     const c = k.cloneNode(), sub = new Range(); sub.setStart(a, ao); sub.setEnd(b, bo); c.append(carry(sub, cut)); f.append(c); };
   if (first) part(first, sc, so, first, len(first)); for (const k of whole) f.append(cut ? k : k.cloneNode(true)); if (last) part(last, last, 0, ec, eo);
-  if (cut) { s.sc = s.ec = nn; s.so = s.eo = no; } return f; };
+  if (cut) updateRange(r, nn, no, nn, no); return f; };
 class AbstractRange {}
 class Range extends AbstractRange {
   constructor() { super(); S.set(this, { sc: doc, so: 0, ec: doc, eo: 0 }); }
   get startContainer() { return st(this).sc; } get startOffset() { return st(this).so; } get endContainer() { return st(this).ec; } get endOffset() { return st(this).eo; }
   get collapsed() { const s = st(this); return s.sc === s.ec && s.so === s.eo; }
   get commonAncestorContainer() { let n = st(this).sc; const e = st(this).ec; while (!(n === e || n.contains(e))) n = n.parentNode; return n; }
-  setStart(n, i) { i = check(n, i); const s = st(this); s.sc = n; s.so = i; if (rootOf(n) !== rootOf(s.ec) || order(n, i, s.ec, s.eo) > 0) { s.ec = n; s.eo = i; } }
-  setEnd(n, i) { i = check(n, i); const s = st(this); s.ec = n; s.eo = i; if (rootOf(n) !== rootOf(s.sc) || order(n, i, s.sc, s.so) < 0) { s.sc = n; s.so = i; } }
+  setStart(n, i) { i = check(n, i); const s = st(this); if (rootOf(n) !== rootOf(s.ec) || order(n, i, s.ec, s.eo) > 0) updateRange(this, n, i, n, i); else updateRange(this, n, i, s.ec, s.eo); }
+  setEnd(n, i) { i = check(n, i); const s = st(this); if (rootOf(n) !== rootOf(s.sc) || order(n, i, s.sc, s.so) < 0) updateRange(this, n, i, n, i); else updateRange(this, s.sc, s.so, n, i); }
   setStartBefore(n) { this.setStart(parentOf(n), index(n)); } setStartAfter(n) { this.setStart(parentOf(n), index(n) + 1); }
   setEndBefore(n) { this.setEnd(parentOf(n), index(n)); } setEndAfter(n) { this.setEnd(parentOf(n), index(n) + 1); }
   selectNode(n) { const p = parentOf(n), i = index(n); this.setStart(p, i); this.setEnd(p, i + 1); }
-  selectNodeContents(n) { check(n, 0); const s = st(this); s.sc = s.ec = n; s.so = 0; s.eo = len(n); }
-  collapse(start = false) { const s = st(this); if (start) { s.ec = s.sc; s.eo = s.so; } else { s.sc = s.ec; s.so = s.eo; } }
+  selectNodeContents(n) { check(n, 0); updateRange(this, n, 0, n, len(n)); }
+  collapse(start = false) { const s = st(this), n = start ? s.sc : s.ec, i = start ? s.so : s.eo; updateRange(this, n, i, n, i); }
   cloneRange() { const r = new Range(); S.set(r, { ...st(this) }); return r; } detach() {}
   compareBoundaryPoints(how, r) { if (how >>> 0 > 3) fail("The comparison method provided must be one of 'START_TO_START', 'START_TO_END', 'END_TO_END', or 'END_TO_START'.", "NotSupportedError");
     const a = st(this), b = st(r); if (rootOf(a.sc) !== rootOf(b.sc)) fail("The two Ranges are not in the same tree.", "WrongDocumentError");
@@ -81,7 +85,7 @@ class Range extends AbstractRange {
   toString() { return textOf(this); }
   cloneContents() { return carry(this, false); } extractContents() { return carry(this, true); } deleteContents() { carry(this, true); }
   insertNode(n) { const s = st(this), was = this.collapsed; let p = s.sc, at; if (p.nodeType === 3) { at = p.splitText(s.so); p = at.parentNode; } else at = p.childNodes[s.so] || null;
-    const to = (at ? index(at) : p.childNodes.length) + (n.nodeType === 11 ? n.childNodes.length : 1); p.insertBefore(n, at); if (was) { s.ec = p; s.eo = to; } }
+    const to = (at ? index(at) : p.childNodes.length) + (n.nodeType === 11 ? n.childNodes.length : 1); p.insertBefore(n, at); if (was) updateRange(this, s.sc, s.so, p, to); }
   surroundContents(n) { const f = this.extractContents(); while (n.firstChild) n.firstChild.remove(); this.insertNode(n); n.append(f); this.selectNode(n); }
   createContextualFragment(t) { const n = st(this).sc, e = n.nodeType === 1 ? n : n.parentElement || doc.body, b = doc.createElement(e.localName === "html" ? "body" : e.localName); b.innerHTML = t; const f = doc.createDocumentFragment(); f.append(...b.childNodes); return f; }
   getBoundingClientRect() { const n = st(this).sc, e = n.nodeType === 1 ? n : n.parentElement; return e ? e.getBoundingClientRect() : new G.DOMRect(); }
@@ -89,30 +93,40 @@ class Range extends AbstractRange {
 O.entries({ START_TO_START: 0, START_TO_END: 1, END_TO_END: 2, END_TO_START: 3 }).forEach(([k, v]) => { def(Range, k, v); def(Range.prototype, k, v); });
 class StaticRange extends AbstractRange { constructor(o) { super(); if (!o) throw new TypeError("Failed to construct 'StaticRange': 1 argument required, but only 0 present."); for (const k of ["startContainer", "startOffset", "endContainer", "endOffset"]) this[k] = o[k]; }
   get collapsed() { return this.startContainer === this.endContainer && this.startOffset === this.endOffset; } }
-let only = null, back = false;                                     // the selection: one range; backwards if the focus is before the anchor
-const changed = () => later(doc, new G.Event("selectionchange"));
+let only = null, direction = "none", pendingChange = false;    // one range, with an optional direction
+const fireSelectionChange = G["\x01selectionchange"];
+const changed = () => { if (!pendingChange) { pendingChange = true; soon(() => { pendingChange = false; fireSelectionChange(); }); } };
+const select = (r, dir = "none") => { only = r; direction = dir; changed(); };
+const connected = n => { if (!(n instanceof G.Node)) throw new TypeError("parameter is not a Node"); return rootOf(n) === doc; };
+const makeSelection = (a, ao, f, fo) => {
+  const r = new Range(), back = order(a, ao, f, fo) > 0;
+  if (back) updateRange(r, f, fo, a, ao); else updateRange(r, a, ao, f, fo);
+  select(r, back ? "backward" : "forward");
+};
 class Selection {
+  constructor() { throw new TypeError("Illegal constructor"); }
   get rangeCount() { return only ? 1 : 0; } get isCollapsed() { return !only || only.collapsed; } get type() { return !only ? "None" : only.collapsed ? "Caret" : "Range"; }
-  get anchorNode() { return only ? back ? only.endContainer : only.startContainer : null; } get anchorOffset() { return only ? back ? only.endOffset : only.startOffset : 0; }
-  get focusNode() { return only ? back ? only.startContainer : only.endContainer : null; } get focusOffset() { return only ? back ? only.startOffset : only.endOffset : 0; }
-  get direction() { return !only ? "none" : only.collapsed ? "none" : back ? "backward" : "forward"; }
+  get anchorNode() { return only ? direction === "backward" ? only.endContainer : only.startContainer : null; } get anchorOffset() { return only ? direction === "backward" ? only.endOffset : only.startOffset : 0; }
+  get focusNode() { return only ? direction === "backward" ? only.startContainer : only.endContainer : null; } get focusOffset() { return only ? direction === "backward" ? only.startOffset : only.endOffset : 0; }
+  get direction() { return this.isCollapsed ? "none" : direction; }
   getRangeAt(i) { if (i >>> 0 !== 0 || !only) fail("The index provided (" + i + ") is greater than or equal to the maximum bound (" + this.rangeCount + ").", "IndexSizeError"); return only; }
-  addRange(r) { if (!only && rootOf(r.startContainer) === doc) { only = r; back = false; changed(); } }
-  removeRange(r) { if (r !== only) fail("The given range isn't in document.", "NotFoundError"); only = null; changed(); }
-  removeAllRanges() { if (only) { only = null; changed(); } } empty() { this.removeAllRanges(); }
-  collapse(n, i = 0) { if (n === null) return this.removeAllRanges(); const r = new Range(); r.setStart(n, i); only = r; back = false; changed(); } setPosition(n, i) { this.collapse(n, i); }
+  addRange(r) { if (!(r instanceof Range)) throw new TypeError("parameter is not a Range"); if (!only && rootOf(r.startContainer) === doc) select(r); }
+  removeRange(r) { if (!(r instanceof Range)) throw new TypeError("parameter is not a Range"); if (r !== only) fail("The given range isn't in document.", "NotFoundError"); select(null); }
+  removeAllRanges() { if (only) select(null); } empty() { this.removeAllRanges(); }
+  collapse(n, i = 0) { if (n === null) return this.removeAllRanges(); if (!connected(n)) return; const r = new Range(); r.setStart(n, i); select(r); } setPosition(n, i) { this.collapse(n, i); }
   collapseToStart() { if (!only) fail("there is no selection.", "InvalidStateError"); this.collapse(only.startContainer, only.startOffset); }
   collapseToEnd() { if (!only) fail("there is no selection.", "InvalidStateError"); this.collapse(only.endContainer, only.endOffset); }
-  extend(n, i = 0) { if (!only) fail("This Selection object doesn't have any Ranges.", "InvalidStateError"); const a = this.anchorNode, ao = this.anchorOffset, r = new Range(); i = check(n, i);
-    if (order(n, i, a, ao) < 0) { r.setStart(n, i); r.setEnd(a, ao); back = true; } else { r.setStart(a, ao); r.setEnd(n, i); back = false; } only = r; changed(); }
-  setBaseAndExtent(a, ao, f, fo) { this.collapse(a, ao); this.extend(f, fo); }
-  selectAllChildren(n) { const r = new Range(); r.selectNodeContents(n); only = r; back = false; changed(); }
-  containsNode(n, part = false) { if (!only || rootOf(n) !== doc) return false; const r = new Range(); r.selectNode(n);
-    return part ? only.intersectsNode(n) : only.compareBoundaryPoints(0, r) <= 0 && only.compareBoundaryPoints(2, r) >= 0; }
+  extend(n, i = 0) { if (!connected(n)) return; if (!only) fail("This Selection object doesn't have any Ranges.", "InvalidStateError"); makeSelection(this.anchorNode, this.anchorOffset, n, check(n, i)); }
+  setBaseAndExtent(a, ao, f, fo) { if (!connected(a) || !connected(f)) return; ao = check(a, ao); fo = check(f, fo); makeSelection(a, ao, f, fo); }
+  selectAllChildren(n) { if (!connected(n)) return; check(n, 0); const r = new Range(); updateRange(r, n, 0, n, n.childNodes.length); select(r, "forward"); }
+  containsNode(n, part = false) { if (!(n instanceof G.Node)) throw new TypeError("parameter is not a Node"); if (!only || rootOf(n) !== doc || !n.parentNode) return false;
+    const s = st(only), p = n.parentNode, i = index(n);
+    return part ? only.intersectsNode(n) : (s.sc === n || order(s.sc, s.so, p, i) <= 0) && (s.ec === n || order(s.ec, s.eo, p, i + 1) >= 0); }
   deleteFromDocument() { if (only) only.deleteContents(); } modify() {} toString() { return only ? only.toString() : ""; } }
-const selection = new Selection(), give = () => selection;
+const selection = O.create(Selection.prototype), give = () => selection;
 put("Range", Range); put("StaticRange", StaticRange); put("Selection", Selection); put("AbstractRange", AbstractRange);
-put("getSelection", give); def(doc, "getSelection", give); def(doc, "createRange", () => new Range());
+O.defineProperty(Selection.prototype, Symbol.toStringTag, { value: "Selection", configurable: true });
+put("getSelection", give); def(G.Document.prototype, "getSelection", give); def(G.Document.prototype, "createRange", () => new Range());
 
 // --- streams, small: what is written comes out in order; no sizes, no backpressure but the queue ---
 const each = (r, f) => r.read().then(x => x.done ? undefined : Promise.resolve(f(x.value)).then(() => each(r, f)));   // all a reader gives, in order

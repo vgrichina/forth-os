@@ -1,4 +1,4 @@
-\ domgl.fth: getContext("webgl") for scripts, over the words of webgl.fth (web-os: /sys/webgl.fth). Load it after dom.fth and
+\ domgl.fth: getContext("webgl") for scripts, and a WebGL 2 subset when the host backend supports it. Load it after dom.fth and
 \ domcanvas.fth; webgl.fth and the glsl files before the js files, as some names are in both. See ../BROWSER.md, "Scripts".
 \ A context is a host object, its number an entry here; buffers, textures .. are host objects whose number is the handle of
 \ webgl.fth, which checks kind, context and life of each. When the script no longer knows one, WG-LET-GO lets it go.
@@ -10,17 +10,20 @@
 HEX  NATIVE-OFF
 VARIABLE WEBGL-AT   VARIABLE WEBGL-ROOM   0 WEBGL-ROOM !
 VARIABLE OPEN?   0 OPEN? !            \ on this page: 0 not yet, -1 open, 1 it failed
-VARIABLE C-GL   VARIABLE C-LOC   CREATE C-OBJECTS 7 4 * ALLOT        \ classes: contexts, places of uniforms, objects 1 to 6
+VARIABLE C-GL   VARIABLE C-GL2   VARIABLE C-LOC   CREATE C-OBJECTS 9 4 * ALLOT        \ classes: contexts, places of uniforms, objects 1 to 8
 : CLASS#    ( kind -- class ) 4 * C-OBJECTS + @ ;
 VARIABLE EVENTS   VARIABLE TYPED  \ kept: functions of GL-JS
 
-\ --- contexts: 0 node, 4 c of webgl.fth or 0 once it is lost, 8 flags, C canvas of canvas2d.fth or 0, 10 state: 1 the
+\ --- contexts: 0 node, 4 c of webgl.fth or 0 once it is lost, 8 flags (40: WebGL 2), C canvas of canvas2d.fth or 0, 10 state: 1 the
 \ script was told that it is lost, 2 it may come back, 4 getError said so; 14 age, 18 w, 1C h ---
 20 CONSTANT MOST-GL   CREATE GLS MOST-GL 20 * ALLOT   VARIABLE AGE   0 AGE !
 : ENTRY     ( n -- e ) 20 * GLS + ;          : ENTRY# ( e -- n ) GLS - 5 RSHIFT ;
 CREATE LATE-K MOST-GL 4 * ALLOT   LATE-K MOST-GL 4 * ERASE     \ for each: the canvas's pixels are older than the GPU's frame
 : LATE-K'   ( e -- a ) ENTRY# 4 * LATE-K + ;
-: THIS-E    ( -- e ) C-GL @ THIS-HOST ENTRY ;
+: GL-HOST? ( v -- n -1 | 0 )
+  2DUP C-GL @ HOST? IF >R 2DROP R> -1 EXIT THEN C-GL2 @ ?DUP IF HOST? ELSE 2DROP 0 THEN ;
+: GL-CLASS ( e -- class ) 8 + @ 40 AND IF C-GL2 @ ELSE C-GL @ THEN ;
+: THIS-E    ( -- e ) THIS GL-HOST? 0= IF S" Illegal invocation" JS-TYPEERROR THEN ENTRY ;
 : THIS-GL   ( -- ) THIS-E 4 + @ WG-ON ;
 : NODE-E    ( node -- e | 0 ) MOST-GL FOR R@ 1- ENTRY 2DUP @ = IF NIP R> DROP EXIT THEN DROP NEXT DROP 0 ;
 : FREE-E    ( -- e | 0 ) 0 NODE-E ;
@@ -48,7 +51,7 @@ CREATE LATE-K MOST-GL 4 * ALLOT   LATE-K MOST-GL 4 * ERASE     \ for each: the c
 : L-ARG     ( i -- program l ) \ null: nothing happens
   ARG 2DUP NULLISH? IF 2DROP 0 -1 EXIT THEN  C-LOC @ HOST? 0= IF WRONG THEN  LOC-AT DUP @ SWAP 4 + @ ;
 : ONE-ARG   ( i c -- .. ) \ i W>N, ~ float, ? boolean, z size, x text, l place of a uniform, p program, s shader, . none,
-  DUP 69 = IF DROP W-ARG EXIT THEN  DUP 7E = IF DROP ~ARG EXIT THEN  DUP 3F = IF DROP F-ARG EXIT THEN     \ 1 to 6 objects
+  DUP 69 = IF DROP W-ARG EXIT THEN  DUP 7E = IF DROP ~ARG EXIT THEN  DUP 3F = IF DROP F-ARG EXIT THEN     \ 1 to 8 objects
   DUP 7A = IF DROP Z-ARG EXIT THEN  DUP 78 = IF DROP T-ARG EXIT THEN  DUP 6C = IF DROP L-ARG EXIT THEN    \ or null
   DUP 70 = IF DROP 4 O-ARG EXIT THEN  DUP 73 = IF DROP 3 O-ARG EXIT THEN  DUP 2E = IF 2DROP EXIT THEN  30 - H-ARG ;
 
@@ -77,7 +80,7 @@ VARIABLE L-INT
   TYPED? IF TYPED @ KEPT >JS JUNDEF ANS-K @ INT>V >JS THEN
   0 BEGIN DUP ANS-N @ < WHILE DUP 4 * ANS + @ ANS-K @ ONE>V >JS 1+ REPEAT DROP  ANS-N @ JARRAY
   TYPED? IF 2 JS-CALL 0= IF JTHROW THEN THEN JS> ;
-: RESULT    ( .. c -- v ) \ - nothing, n whole, ? boolean, k answer, s text, 1 to 6 a new object
+: RESULT    ( .. c -- v ) \ - nothing, n whole, ? boolean, k answer, s text, 1 to 8 a new object
   DUP 2D = IF DROP UNDEF EXIT THEN  DUP 6E = IF DROP INT>V EXIT THEN  DUP 3F = IF DROP BOOL>V EXIT THEN
   DUP 6B = IF DROP ANSWER>V EXIT THEN  DUP 73 = IF DROP TEXT>V EXIT THEN
   30 - CLASS# OVER WG-LOST? 0= AND IF HOST ELSE 2DROP NULL THEN ;                \ none from a lost context
@@ -104,8 +107,8 @@ VARIABLE GL-E
 : VA1 0 0 3F800000 WG-VERTEXATTRIB ;   : VA2 0 3F800000 WG-VERTEXATTRIB ;   : VA3 3F800000 WG-VERTEXATTRIB ;
 : BLEND-EQ DUP WG-BLENDEQUATION ;   : BLEND-F 2DUP WG-BLENDFUNC ;   : DRAW-A 1 WG-DRAWARRAYS ;   : DRAW-E 1 WG-DRAWELEMENTS ;
 : S-FUNC >R >R >R 408 R> R> R> WG-STENCILFUNC ;   : S-MASK 408 SWAP WG-STENCILMASK ;   : S-OP >R >R >R 408 R> R> R> WG-STENCILOP ;
-: DEL1 1 WG-DELETE ;  : DEL2 2 WG-DELETE ;  : DEL3 3 WG-DELETE ;  : DEL4 4 WG-DELETE ;  : DEL5 5 WG-DELETE ;  : DEL6 6 WG-DELETE ;
-: IS1 1 WG-IS? ;  : IS2 2 WG-IS? ;  : IS3 3 WG-IS? ;  : IS4 4 WG-IS? ;  : IS5 5 WG-IS? ;  : IS6 6 WG-IS? ;
+: DEL1 1 WG-DELETE ;  : DEL2 2 WG-DELETE ;  : DEL3 3 WG-DELETE ;  : DEL4 4 WG-DELETE ;  : DEL5 5 WG-DELETE ;  : DEL6 6 WG-DELETE ;  : DEL7 7 WG-DELETE ;  : DEL8 8 WG-DELETE ;
+: IS1 1 WG-IS? ;  : IS2 2 WG-IS? ;  : IS3 3 WG-IS? ;  : IS4 4 WG-IS? ;  : IS5 5 WG-IS? ;  : IS6 6 WG-IS? ;  : IS7 7 WG-IS? ;  : IS8 8 WG-IS? ;
 : OFFSET?   ( i name -- n ) DUP 8645 = IF WG-ATTRIB? DROP WG-ANSWER @ ELSE 2DROP 500 WG-ERROR! 0 THEN ;
 : NO-FORMAT 2DROP 2DROP 2DROP 500 WG-ERROR! ;   : NO-FORMAT' DROP NO-FORMAT ;      \ we have no compressed textures
 
@@ -145,6 +148,10 @@ GL: uniform1i li - U1I   GL: uniform2i lii - U2I   GL: uniform3i liii - U3I   GL
 GL: useProgram 4 - WG-USEPROGRAM   GL: validateProgram p - WG-VALIDATEPROGRAM
 GL: vertexAttrib1f i~ - VA1   GL: vertexAttrib2f i~~ - VA2   GL: vertexAttrib3f i~~~ - VA3   GL: vertexAttrib4f i~~~~ - WG-VERTEXATTRIB
 GL: vertexAttribPointer iii?iz - WG-ATTRIBPOINTER   GL: viewport iiii - WG-VIEWPORT
+GL: _createVertexArray - 7 WG-CREATEVERTEXARRAY  GL: _bindVertexArray 7 - WG-BINDVERTEXARRAY
+GL: _deleteVertexArray 7 - DEL7  GL: _isVertexArray 7 ? IS7
+GL: _createVertexArray2 - 8 WG-CREATEVERTEXARRAY  GL: _bindVertexArray2 8 - WG-BINDVERTEXARRAY
+GL: _deleteVertexArray2 8 - DEL8  GL: _isVertexArray2 8 ? IS8
 GL: _arraysInstanced iiii - WG-DRAWARRAYS   GL: _elementsInstanced iiizi - WG-DRAWELEMENTS   GL: _divisor ii - WG-ATTRIBDIVISOR
 GL: _lose - - WG-LOSE   GL: _extensions - s WG-EXTENSIONS
 
@@ -212,15 +219,15 @@ LIB: GL-ROOT
   OPEN-GL 0= IF 2DROP 2DROP NULL EXIT THEN  FREE-E ?DUP 0= IF 2DROP 2DROP NULL EXIT THEN  >R
   2PICK R@ 18 + !  OVER R@ 1C + !  DUP R@ 8 + !  NEW-C ?DUP 0= IF DROP R> DROP NULL EXIT THEN
   R@ 4 + !  R@ !  0 R@ 10 + !  1 AGE +! AGE @ R@ 14 + !  CANVAS-ROOM @ IF WG-SIZE? K-MAKE ELSE 0 THEN R@ C + !
-  R> ENTRY# C-GL @ HOST ;   4 M: context
+  R> DUP GL-CLASS SWAP ENTRY# SWAP HOST ;   4 M: context
 : GL-SIZE   \ (context, w, h): canvas.width or height was set
-  3 NEEDS 1 SIDE-ARG 2 SIDE-ARG  0 ARG C-GL @ HOST? 0= IF 2DROP UNDEF EXIT THEN  ENTRY >R
+  3 NEEDS 1 SIDE-ARG 2 SIDE-ARG  0 ARG GL-HOST? 0= IF 2DROP UNDEF EXIT THEN  ENTRY >R
   2DUP R@ 1C + ! R@ 18 + !  R@ 4 + @ ?DUP IF WG-ON WG-SIZE R@ K-AGAIN ELSE 2DROP THEN  R> @ CANVAS-NEW UNDEF ;   3 M: size
 : GL-EVENTS 0 ARG KEEP EVENTS ! UNDEF ;   1 M: events
 : GL-TYPED  0 ARG KEEP TYPED ! UNDEF ;   1 M: typed
 
 TEXT{ GL-JS
-(function ($, proto) { "use strict";
+(function ($, proto, proto2) { "use strict";
 const G = globalThis, O = Object, C = proto.constructor, own = {}; for (const k of O.getOwnPropertyNames(proto)) if (k[0] === "_") { own[k.slice(1)] = proto[k]; delete proto[k]; }
 const def = (o, k, value) => O.defineProperty(o, k, { value, enumerable: true }), lost = proto.isContextLost;
 // The constants of WebGL 1, from its IDL: name=value in hex, or one more than the one before
@@ -255,8 +262,8 @@ let n = 0; for (const w of `DEPTH_BUFFER_BIT=100 STENCIL_BUFFER_BIT=400 COLOR_BU
   FRAMEBUFFER_COMPLETE=8CD5 FRAMEBUFFER_INCOMPLETE_ATTACHMENT FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT FRAMEBUFFER_INCOMPLETE_DIMENSIONS=8CD9 FRAMEBUFFER_UNSUPPORTED=8CDD
   FRAMEBUFFER_BINDING=8CA6 RENDERBUFFER_BINDING MAX_RENDERBUFFER_SIZE=84E8
   UNPACK_FLIP_Y_WEBGL=9240 UNPACK_PREMULTIPLY_ALPHA_WEBGL CONTEXT_LOST_WEBGL UNPACK_COLORSPACE_CONVERSION_WEBGL BROWSER_DEFAULT_WEBGL`.split("\n").join(" ").split(" ")) if (w) {
-  const [k, v] = w.split("="); n = v === undefined ? n + 1 : parseInt(v, 16); def(proto, k, n); def(C, k, n); }
-for (let i = 0; i < 32; i++) { def(proto, "TEXTURE" + i, 0x84C0 + i); def(C, "TEXTURE" + i, 0x84C0 + i); }
+  const [k, v] = w.split("="); n = v === undefined ? n + 1 : parseInt(v, 16); def(proto, k, n); def(C, k, n); if (proto2) def(proto2.constructor, k, n); }
+for (let i = 0; i < 32; i++) { def(proto, "TEXTURE" + i, 0x84C0 + i); def(C, "TEXTURE" + i, 0x84C0 + i); if (proto2) def(proto2.constructor, "TEXTURE" + i, 0x84C0 + i); }
 const key = {}, illegal = k => { if (k !== key) throw new TypeError("Illegal constructor"); };
 class WebGLActiveInfo { #a; constructor(k, a) { illegal(k); this.#a = a; } get name() { return this.#a[0]; } get size() { return this.#a[1]; } get type() { return this.#a[2]; } }
 class WebGLShaderPrecisionFormat { #a; constructor(k, a) { illegal(k); this.#a = a; } get rangeMin() { return this.#a[0]; } get rangeMax() { return this.#a[1]; } get precision() { return this.#a[2]; } }
@@ -264,6 +271,8 @@ class WebGLContextEvent extends G.Event { #m; constructor(type, o = {}) { super(
 for (const [k, value] of O.entries({ WebGLActiveInfo, WebGLShaderPrecisionFormat, WebGLContextEvent })) O.defineProperty(G, k, { value, writable: true, configurable: true });
 const EXT = { ANGLE_instanced_arrays: gl => ({ VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE: 0x88FE, drawArraysInstancedANGLE: (m, f, c, n) => own.arraysInstanced.call(gl, m, f, c, n),
     drawElementsInstancedANGLE: (m, c, t, o, n) => own.elementsInstanced.call(gl, m, c, t, o, n), vertexAttribDivisorANGLE: (i, d) => own.divisor.call(gl, i, d) }),
+  OES_vertex_array_object: gl => ({ VERTEX_ARRAY_BINDING_OES: 0x85B5, createVertexArrayOES: () => own.createVertexArray.call(gl),
+    bindVertexArrayOES: a => own.bindVertexArray.call(gl, a), deleteVertexArrayOES: a => own.deleteVertexArray.call(gl, a), isVertexArrayOES: a => own.isVertexArray.call(gl, a) }),
   OES_standard_derivatives: () => ({ FRAGMENT_SHADER_DERIVATIVE_HINT_OES: 0x8B8B }), OES_element_index_uint: () => ({}),
   WEBGL_lose_context: gl => ({ loseContext() { own.lose.call(gl); }, restoreContext() { if (own.restore.call(gl, false)) G.setTimeout(() => {
     if (own.restore.call(gl, true)) gl.canvas.dispatchEvent(new WebGLContextEvent("webglcontextrestored")); }, 0); } }) }, exts = new WeakMap();
@@ -289,35 +298,52 @@ $.events(c => { const e = new WebGLContextEvent("webglcontextlost", { cancelable
 $.typed((k, a) => k === 1 ? new G.Int32Array(a) : new G.Float32Array(a));
 const GL = "\x01gl", num = (n, k, d) => { const v = parseInt(n.getAttribute(k), 10); return v >= 0 ? v : d; }, CP = G.HTMLCanvasElement.prototype, getWas = CP.getContext;
 const flags = o => { o = o == null ? {} : O(o); const on = k => o[k] === undefined || !!o[k]; return (on("alpha") ? 1 : 0) | (on("depth") ? 2 : 0) | (o.stencil ? 4 : 0) | (on("premultipliedAlpha") ? 16 : 0) | (o.preserveDrawingBuffer ? 32 : 0); };
-O.defineProperty(CP, "getContext", { value: function getContext(kind, o) { kind = String(kind); // a canvas has one kind of context
-  if (kind === "webgl" || kind === "experimental-webgl") return this["\x012d"] ? null : getWas.call(this, "webgl", o); return this[GL] ? null : getWas.call(this, kind, o); }, writable: true, configurable: true });
-return (what, n, o) => { // 0: getContext("webgl"), 1: width or height was written
+if (proto2) {
+  for (const k of O.getOwnPropertyNames(proto)) if (k !== "constructor") O.defineProperty(proto2, k, O.getOwnPropertyDescriptor(proto, k));
+  for (const [k, v] of O.entries({ VERTEX_ARRAY_BINDING: 0x85B5, VERTEX_ATTRIB_ARRAY_DIVISOR: 0x88FE })) { def(proto2, k, v); def(proto2.constructor, k, v); }
+  methods(proto2, { createVertexArray: own.createVertexArray2, bindVertexArray: own.bindVertexArray2, deleteVertexArray: own.deleteVertexArray2,
+    isVertexArray: own.isVertexArray2, drawArraysInstanced: own.arraysInstanced, drawElementsInstanced: own.elementsInstanced, vertexAttribDivisor: own.divisor });
+}
+const makeContext = (what, n, o, two = false) => {
   const c = n[GL]; if (what) { if (c) $.size(c, num(n, "width", 300), num(n, "height", 150)); return; } if (c) return c;
-  const d = $.context(n, num(n, "width", 300), num(n, "height", 150), flags(o)); if (!d) return null; O.defineProperty(n, GL, { value: d }); O.defineProperty(d, "canvas", { value: n, enumerable: true }); return d; };
+  const d = $.context(n, num(n, "width", 300), num(n, "height", 150), flags(o) | (two ? 64 : 0)); if (!d) return null; O.defineProperty(n, GL, { value: d }); O.defineProperty(d, "canvas", { value: n, enumerable: true }); return d;
+};
+O.defineProperty(CP, "getContext", { value: function getContext(kind, o) { kind = String(kind);
+  const two = kind === "webgl2"; if (two || kind === "webgl" || kind === "experimental-webgl") {
+    if (this["\x012d"] || (two && !proto2)) return null;
+    const c = this[GL]; if (c && (two !== (proto2 !== null && c instanceof proto2.constructor))) return null;
+    return makeContext(0, this, o, two);
+  } return this[GL] ? null : getWas.call(this, kind, o); }, writable: true, configurable: true });
+return makeContext;
 })
 }TEXT
 
 \ --- with the page ---
 : CTX-GONE  ( n -- ) ENTRY DUP 4 + @ ?DUP IF WG-GONE THEN  DUP C + @ ?DUP IF K-GONE THEN  20 ERASE ;
 : LOC-GONE  ( n -- ) LOC-AT 0 OVER ! 0 SWAP 4 + ! ;
-: GONE1 1 LET-GO ;  : GONE2 2 LET-GO ;  : GONE3 3 LET-GO ;  : GONE4 4 LET-GO ;  : GONE5 5 LET-GO ;  : GONE6 6 LET-GO ;
+: GONE1 1 LET-GO ;  : GONE2 2 LET-GO ;  : GONE3 3 LET-GO ;  : GONE4 4 LET-GO ;  : GONE5 5 LET-GO ;  : GONE6 6 LET-GO ;  : GONE7 7 LET-GO ;  : GONE8 8 LET-GO ;
 : GL-CLASSES ( -- )
-  0 S" WebGLRenderingContext" HOST-CLASS C-GL !  0 S" WebGLUniformLocation" HOST-CLASS C-LOC !  0 S" WebGLObject" HOST-CLASS >R
+  0 S" WebGLRenderingContext" HOST-CLASS C-GL !  0 C-GL2 !
+  WG-WEBGL2? IF 0 S" WebGL2RenderingContext" HOST-CLASS C-GL2 ! THEN
+  0 S" WebGLUniformLocation" HOST-CLASS C-LOC !  0 S" WebGLObject" HOST-CLASS >R
   R@ S" WebGLBuffer" HOST-CLASS  R@ S" WebGLTexture" HOST-CLASS  R@ S" WebGLShader" HOST-CLASS  R@ S" WebGLProgram" HOST-CLASS
-  R@ S" WebGLFramebuffer" HOST-CLASS  R> S" WebGLRenderbuffer" HOST-CLASS  6 FOR R@ 4 * C-OBJECTS + ! NEXT
+  R@ S" WebGLFramebuffer" HOST-CLASS  R@ S" WebGLRenderbuffer" HOST-CLASS  R@ S" WebGLVertexArrayObjectOES" HOST-CLASS  7 FOR R@ 4 * C-OBJECTS + ! NEXT
+  C-GL2 @ IF R@ S" WebGLVertexArrayObject" HOST-CLASS C-OBJECTS 20 + ! THEN R> DROP
   GL-LIB C-GL @ CLASS-PROTO DROP INSTALL  ['] SAME-LIFE ['] CTX-GONE C-GL @ CLASS-LIFE  ['] SAME-LIFE ['] LOC-GONE C-LOC @ CLASS-LIFE
   ['] SAME-LIFE ['] GONE1 1 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE2 2 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE3 3 CLASS# CLASS-LIFE
-  ['] SAME-LIFE ['] GONE4 4 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE5 5 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE6 6 CLASS# CLASS-LIFE ;
+  ['] SAME-LIFE ['] GONE4 4 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE5 5 CLASS# CLASS-LIFE  ['] SAME-LIFE ['] GONE6 6 CLASS# CLASS-LIFE
+  ['] SAME-LIFE ['] GONE7 7 CLASS# CLASS-LIFE
+  C-GL2 @ IF ['] SAME-LIFE ['] CTX-GONE C-GL2 @ CLASS-LIFE  ['] SAME-LIFE ['] GONE8 8 CLASS# CLASS-LIFE THEN ;
 VARIABLE GL-DRAWERS   VARIABLE GL-DRAWN   VARIABLE GL-PIXELS   VARIABLE GL-END
 : FORGET-GL ( -- ) OPEN? @ -1 = IF WG-TIDY THEN  0 OPEN? !  GLS MOST-GL 20 * ERASE  LATE-K MOST-GL 4 * ERASE  0 #LOCS !  0 #ORPHANS !  0 EVENTS !  0 TYPED ! ;
 : GL-BEGINS ( -- ) \ with a page that has scripts
   GL-DRAWERS @ EXECUTE  FORGET-GL  WEBGL-ROOM @ 0= IF EXIT THEN  GL-CLASSES
   GL-JS DUP 4 + SWAP @ ['] JS-RUN WITH-SCRIPT 0= IF COMPLAINED EXIT THEN
-  JUNDEF NEW-OBJECT GL-ROOT OVER INSTALL O>V >JS  C-GL @ CLASS-PROTO >JS
-  2 ['] JS-CALL WITH-SCRIPT 0= IF COMPLAINED EXIT THEN  JS> KEEP S" webgl" +CONTEXT ;
+  JUNDEF NEW-OBJECT GL-ROOT OVER INSTALL O>V >JS  C-GL @ CLASS-PROTO >JS  C-GL2 @ ?DUP IF CLASS-PROTO ELSE NULL THEN >JS
+  3 ['] JS-CALL WITH-SCRIPT 0= IF COMPLAINED EXIT THEN  JS> KEEP S" webgl" +CONTEXT ;
 : TELL-LOST ( e -- ) \ once: the event, and its context goes
   DUP 10 + @ 1 AND IF DROP EXIT THEN  DUP 10 + DUP @ 1 OR SWAP !  DUP 4 + @ ?DUP IF WG-GONE THEN  0 OVER 4 + !
-  EVENTS @ 0= IF DROP EXIT THEN  EVENTS @ KEPT >JS JUNDEF  DUP ENTRY# C-GL @ HOST >JS
+  EVENTS @ 0= IF DROP EXIT THEN  EVENTS @ KEPT >JS JUNDEF  DUP DUP GL-CLASS SWAP ENTRY# SWAP HOST >JS
   1 ['] JS-CALL WITH-SCRIPT IF JS> TRUTH IF DUP 10 + DUP @ 2 OR SWAP ! THEN ELSE COMPLAINED THEN DROP ;
 \ Each frame is copied into the canvas's pixels, as the page's other pictures, and its lines of the glass are painted again: 4 MB
 \ for a canvas of 1008 x 1008, in 26 ms, and as long again for the tiles. Unless gltiles.fth draws the frame from the GPU's memory
@@ -325,12 +351,14 @@ VARIABLE GL-DRAWERS   VARIABLE GL-DRAWN   VARIABLE GL-PIXELS   VARIABLE GL-END
 VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: may it be drawn straight
 : NOT-DIRECT ( -- f ) 0 ;   VARIABLE 'DIRECT   ' NOT-DIRECT 'DIRECT !     \ ( -- f ) with the viewer that runs now?
 : DIRECT?   ( -- f ) GL-DIRECT @ IF 'DIRECT @ EXECUTE ELSE 0 THEN ;
+: ANY-ENTRY ( e -- f ) DROP -1 ;  VARIABLE 'DIRECT-ENTRY  ' ANY-ENTRY 'DIRECT-ENTRY !
+: DIRECT-ENTRY? ( e -- f ) DIRECT? IF 'DIRECT-ENTRY @ EXECUTE ELSE DROP 0 THEN ;
 : COPY-BACK ( e -- ) \ the frame into the canvas's pixels
   0 OVER LATE-K' !  DUP 4 + @ ?DUP 0= IF DROP EXIT THEN  WG-ON
   DUP C + @ ?DUP IF K-PIXELS * 4 * DUP WG-SIZE? * 4 * = IF 2PICK 4 + @ WG-PIXELS ELSE 2DROP THEN THEN  DROP ;
 : SHOW      ( e -- ) \ what was drawn in this turn
   DUP @ 0= IF DROP EXIT THEN  DUP 4 + @ ?DUP 0= IF TELL-LOST EXIT THEN  WG-ON WG-LOST? IF TELL-LOST EXIT THEN
-  DUP 4 + @ WG-FRAME 0= IF DROP EXIT THEN  DIRECT? IF FPS-ENABLED @ IF DUP @ FPS-CANVAS-BOX IF 2 FPS-CANVAS THEN THEN
+  DUP 4 + @ WG-FRAME 0= IF DROP EXIT THEN  DUP DIRECT-ENTRY? IF FPS-ENABLED @ IF DUP @ FPS-CANVAS-BOX IF 2 FPS-CANVAS THEN THEN
     -1 SWAP LATE-K' !  -1 MORE ! EXIT THEN
   DUP COPY-BACK  @ CANVAS-NEW ;
 : GL-SHOWN  ( -- ) GL-DRAWN @ EXECUTE  OPEN? @ -1 = 0= IF EXIT THEN  MOST-GL FOR R@ 1- ENTRY SHOW NEXT  RETRY ;
@@ -340,7 +368,8 @@ VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: may it be drawn straight
   SOURCING @ 0 SOURCING ! SWAP  DUP LAID-E ?DUP 0= IF NIP GL-PIXELS @ EXECUTE EXIT THEN  NIP                ( asked e )
   SWAP IF DUP LATE-K' @ IF DUP COPY-BACK THEN
   ELSE \ Do not paint a second, possibly stale copy under a transparent GPU layer.
-    DIRECT? IF DUP 4 + @ ?DUP IF WG-IMAGE IF DROP 0 EXIT THEN THEN THEN
+    DUP DIRECT-ENTRY? IF DUP 4 + @ ?DUP IF WG-IMAGE IF DROP 0 EXIT THEN THEN THEN
+    DUP LATE-K' @ IF DUP COPY-BACK THEN
   THEN
   C + @ DUP IF K-PIXELS DUP 0= IF 2DROP DROP 0 THEN THEN ;
 : GL-ENDS   ( -- ) GL-END @ EXECUTE  FORGET-GL ;

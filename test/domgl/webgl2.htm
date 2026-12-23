@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<title>WebGL2 host subset</title>
+<canvas id=c width=64 height=64></canvas>
+<script>
+const c = document.getElementById("c"), gl = c.getContext("webgl2", { preserveDrawingBuffer: true });
+const check = (ok, what) => console.log((ok ? "ok " : "FAIL ") + what);
+if (typeof WebGL2RenderingContext === "undefined") {
+  check(gl === null && c.getContext("webgl") !== null, "WebGL1 fallback when WebGL2 is unavailable");
+} else if (gl) {
+  check(gl instanceof WebGL2RenderingContext && !(gl instanceof WebGLRenderingContext), "WebGL2 context identity");
+  check(c.getContext("webgl2") === gl && c.getContext("webgl") === null && c.getContext("2d") === null, "one context mode per canvas");
+  check(gl.getParameter(gl.VERSION).includes("WebGL 2"), "native WebGL2 backend");
+  const a = gl.createVertexArray(); gl.bindVertexArray(a);
+  check(a instanceof WebGLVertexArrayObject && gl.isVertexArray(a) && gl.getParameter(gl.VERTEX_ARRAY_BINDING) === a, "core VAO identity");
+  const vertices = [
+    [-.42, -.42, .42, -.42, 0, .42],
+    [-.5, 0, .5, 0]
+  ];
+  vertices.forEach((data, i) => {
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 2, gl.FLOAT, false, 0, 0);
+  });
+  gl.vertexAttribDivisor(1, 1);
+  check(gl.getVertexAttrib(1, gl.VERTEX_ATTRIB_ARRAY_DIVISOR) === 1, "core attribute divisor");
+  const p = gl.createProgram();
+  for (const [kind, source] of [[gl.VERTEX_SHADER, `#version 300 es
+layout(location=0) in vec2 pt; layout(location=1) in vec2 shift; out vec3 color;
+void main(){ gl_Position=vec4(pt+shift,0.,1.); color=gl_InstanceID==0?vec3(1.,0.,0.):vec3(0.,1.,0.); }`], [gl.FRAGMENT_SHADER, `#version 300 es
+precision mediump float; in vec3 color; out vec4 frag; void main(){frag=vec4(color,1.);}`]]) {
+    const s = gl.createShader(kind); gl.shaderSource(s, source); gl.compileShader(s);
+    check(gl.getShaderParameter(s, gl.COMPILE_STATUS), "GLSL ES 3 shader compilation");
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p); check(gl.getProgramParameter(p, gl.LINK_STATUS), "GLSL ES 3 link");
+  gl.useProgram(p); gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, 2);
+  const left = new Uint8Array(4), right = new Uint8Array(4);
+  gl.readPixels(16, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, left); gl.readPixels(48, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, right);
+  check(left[0] === 255 && left[1] === 0 && right[0] === 0 && right[1] === 255, "native instanced draw");
+  gl.deleteVertexArray(a); check(!gl.isVertexArray(a) && gl.getParameter(gl.VERTEX_ARRAY_BINDING) === null, "core VAO deletion");
+  check(gl.getExtension("OES_vertex_array_object") === null && gl.getError() === 0, "core VAOs need no extension");
+  c.width = 96; check(gl.drawingBufferWidth === 96 && c.getContext("webgl2") === gl, "resize retains WebGL2 ownership");
+} else check(false, "native WebGL2 context creation");
+console.log("done");
+</script>

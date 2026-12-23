@@ -5,6 +5,7 @@ const fs = require('fs'); process.chdir(__dirname + '/..');
 const { phone, say, sleep, until, failed } = require('./canvas.js'), D = 'build/canvas-test';
 const page = s => '<!DOCTYPE html><title>Box</title><body style="margin:0;background:#fffbe8"><p id=a>words</p><div style="height:3000px"></div><script>' + s + '</script>';
 const PAGES = {
+  field: '<body style="margin:0"><form method=post action=/session><input name=sample type=password id=field style="width:240px;height:80px"></form><script>field.oninput=()=>document.title=String(field.value.length)</script>',
   box1: page('document.body.style.background = "#ff0000"; addEventListener("click", () => document.body.style.background = "#0000ff");'
     + ' addEventListener("keydown", e => { if (e.key === "x") document.body.style.background = "#00ff00" }); addEventListener("scroll", () => document.title = "at " + scrollY)'),
   box3: page('addEventListener("click", () => { document.body.style.background = "#0000ff"; location = "http://192.168.1.1/admin" })'),
@@ -25,6 +26,18 @@ const PAGES = {
     for (let y = 1300; y >= 500; y -= 100) { down(500, y); await sleep(30); } await sleep(100); down(); await still(); await sleep(300);
     const y = parseInt(await word('VIEW-Y @ U.'), 16), said = await line('S" console.log(document.title, scrollY)" VIEW-BOX @ SCRIPT> .'), at = said.match(/at (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)/) || [];
     const went = y > 0 && Math.abs(at[2] - y / 3) < 1; say(went, 'box: scrolling goes in', y, at[0]); if (!went) console.log(said, await line('BOX-TOLD-Y @ . BOX-WANT# @ . ZOOM @ . VIEW-Y @ .')); c = await color(); say(c === '0,255,0', 'box: and the box paints it there', c);
+    await to('http://qnet.test/web/field.htm'); say(await boxed(), 'box: form is running'); await still();
+    await tap(160, 80); await until(async () => { await sleep(100); return await word('TYPING @ U.') === '2'; }, 3500); await still();
+    say(await word('TYPING @ U. TYPED-N @ U.') === '2 0', 'box: keyboard opens without copying the field');
+    await line('78 DO-KEY'); await still();
+    const length = await line('S" console.log(1234,document.title)" VIEW-BOX @ SCRIPT> .');
+    say(/1234 1/.test(length), 'box: key reaches the field');
+    await line('1B DO-KEY'); await still();
+    say(await word('TYPING @ U.') === '0', 'box: escape dismisses the keyboard');
+    await line(': TRY-FORM S" document.forms[0].submit()" VIEW-BOX @ SCRIPT> DROP VIEW-BOX @ GO> ;');
+    const post = await line('TICKS VIEW-BOX @ BOX-TAPPED BOX\'S ! TRY-FORM . 2DUP TYPE SPACE POST-BYTES POST-COUNT @ TYPE SPACE SUBMIT-BOX POST-COUNT @ .');
+    say(/4 http:\/\/qnet.test\/session sample=x 0/.test(post), 'box: POST body is separate and cleared on HTTP refusal', post.slice(-120));
+    say(await word('TRY-FORM . . .') === '-1 0 0', 'box: a form cannot reuse the gesture');
     await to('http://qnet.test/web/box3.htm'); say(await boxed(), 'box: a page that sends us into the home');
     let d3 = await word('DOC# @ U.'); await tap(500, 1000); await until(async () => { await sleep(100); return await color() === '0,0,255'; }, 5000); await sleep(2000);
     const d4 = await word('DOC# @ U.'); say(d4 === d3 && await word('VIEW-BOX @ U.') !== '0', 'box: and stays: into the home goes only what the user types', d3, d4);

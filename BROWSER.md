@@ -51,6 +51,28 @@ the number of intervals over 25 ms, tiles repainted and total time in DOM
 turns. A tile still waiting for paint can delay a frame. A script callback or
 a cached redraw alone does not count.
 
+## WebGL capabilities
+
+The phone's native GPU backend implements WebGL 1 with GLSL ES 1.00 shaders,
+including the `OES_vertex_array_object`, `ANGLE_instanced_arrays`,
+`OES_element_index_uint` and `OES_standard_derivatives` extensions. Vertex
+array objects keep separate element bindings and attribute array state,
+including instancing divisors. The phone returns null for
+`getContext("webgl2")`.
+
+In web-os, the browser can expose a separate `WebGL2RenderingContext`
+using the host browser's native WebGL 2 OffscreenCanvas. The available
+subset supports GLSL ES 3.00, core vertex array objects, core instanced drawing,
+and the shared WebGL 1 methods. The DOM bridge still lacks the full WebGL 2
+interface, including 3D textures, uniform buffers, transform feedback, multiple
+render targets, and the additional query and synchronization APIs. The phone's
+GPU compiler and state model would also need WebGL 2 extensions before enabling
+a WebGL 2 context there.
+
+Run `node test/domgl.js arm vao` to compare the phone's vertex-array
+state and rendered output with Chrome. Run `node test/domgl.js webgl2 vao`
+to test the host's WebGL 2 subset and WebGL 1 extension.
+
 ## What is built
 
 | file | what |
@@ -237,10 +259,35 @@ A page that comes back by the back button begins again. A node lives as long as 
 
 Requests: one at a time, before the pictures. All that a page may ask of the world is in `ASK-NET`, whether it may see the answer in `MAY-SEE?`: what
 is from elsewhere needs the header `access-control-allow-origin`. A request to elsewhere that a browser would have to ask for first (another method, own headers, JSON) is refused.
-A page from the network gets nothing from `http://disk` or this machine, one that came over https asks nothing over http. No cookies are kept or sent.
+A page from the network gets nothing from `http://disk` or this machine, one that came over https asks nothing over http. Picture, script and page API requests carry no browser cookies.
 
-Not there: modules, workers, WebSocket, shadow DOM, animations, selections, `document.write` after the page has come, cookies, storage that outlives the page,
-more than one finger.
+### Phone forms and storage
+
+The start page includes [berrry.io](https://berrry.io/). Its remote styling script needs network scripts enabled.
+To try a boxed form, load the browser, opt in to one HTTPS site and open the page again.
+
+    INCLUDE /web.fth
+    2 S" SCRIPTS" IN-WEB 4 + @ EXECUTE !
+    S" https://berrry.io/" LOGIN-SITE .
+    S" https://berrry.io/login" S" OPEN-TYPED" IN-WEB 4 + @ EXECUTE .
+
+A successful selection prints `-1`. Selecting a site clears the previous jar. `FORGET-LOGIN` clears it and disables submission.
+This is experimental. Use test accounts. Only a boxed page of the selected origin can submit a URL-encoded POST to that same origin,
+with a recent tap or key and a nonempty body shorter than 8192 bytes. A 301, 302 or 303 can continue as GET. The browser never retries the POST.
+An ordinary HTML page without a running box cannot submit this way.
+
+Top-level verified HTTPS navigations can keep up to eight host-only Secure cookies with explicit Path=/.
+Session cookies and Max-Age work. Domain, Partitioned, SameSite=Strict and Expires without Max-Age are unsupported.
+There is no document.cookie interface. This does not implement general authenticated fetch, SSO or durable login.
+
+Web Storage survives navigation while the browser house stays in RAM. localStorage is shared by origin,
+sessionStorage by origin and tab. Closing a tab releases its session. The table holds 512 KiB total
+with at most 128 KiB of encoded data per record. Nothing is saved to flash. Clearing cookies leaves Web Storage untouched.
+
+Run `node test/login.js`, `node test/boxview.js`, `node test/password-layout.js` and `node test/storage.js` for coverage.
+
+
+Remaining gaps include workers, WebSocket, shadow DOM, `document.write` after loading and multitouch.
 
 Tests: `node test/dom.js [js|arm|x86] [page ..]` runs small pages of `test/dom/pages.js` in an emulator, with a network of its own
 (`test/dom/server.js`, `test/dom/net.fth`), and compares what they log and the tree at the end with what headless Chrome gave

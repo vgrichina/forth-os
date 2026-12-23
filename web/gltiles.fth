@@ -3,11 +3,9 @@
 \ (WG-IMAGE) over the canvas's box instead, colors times alpha; the painter leaves the page background beneath the layer.
 \ A script that wants the pixels (drawImage, createPattern, texImage2D from the canvas) gets them copied then. The cube: 7 frames a second with the copy, 29 without.
 \ Only while the viewer is that of tiles.fth: in canvas mode it is the copy. After tiles.fth and domgl.fth; off:   0 GL-DIRECT !
-\ Not yet: border and padding of the canvas (the picture fills its whole box).
+\ Safe direct canvases occupy their content rectangle; rounded, clipped, or covered canvases use the painter.
 HEX  NATIVE-ON
 : AT-BOX?  ( node -- f ) LAID-AT DUP 0 > IF DUP 1+ 0 BOXED? ELSE DROP 0 THEN ;     \ U-LEFT .. U-DOWN, pixels of the page
-: GLASS-BOX ( -- ) U-LEFT @ VIEW-X @ - X0 !  U-RIGHT @ VIEW-X @ - X1 !  U-TOP @ VIEW-Y @ - Y0 !  U-DOWN @ VIEW-Y @ - Y1 !
-  X0 TO-SCALE X1 TO-SCALE Y0 TO-SCALE Y1 TO-SCALE ;
 : BY-TILES? ( -- f ) 'SHOW @ ['] SHOW-TILES = ;
 
 \ One small 2D canvas can be put above the page when the paint list proves that
@@ -152,8 +150,52 @@ VARIABLE C2D-CACHEABLE VARIABLE C2D-EQUAL
   C2D-X @ C2D-R @ + C2D-BOTTOM C2D-R @ - C2D-RIGHT C2D-R @ - C2D-BOTTOM C2D-RECT
   0 DEEP0 ! 3F800000 BAR-DEEP ! 0 GL-BLEND
   FPS-PENDING @ 2 AND IF 2 FPS-DIRECT-MADE ! THEN ;
-' C2D-PREPARE 'BEFORE-TILES !  ' C2D-READY 'READY-TILES !
+' C2D-READY 'READY-TILES !
 ' C2D-SUPPRESS? 'CANVAS-DIRECT? !  ' C2D-NEW? 'CANVAS-FRAME? !
+\ One direct rectangle per WebGL entry, cached for the layout. The
+\ picture record includes border and padding in its position already.
+CREATE GL-RECTS MOST-GL 18 * ALLOT  GL-RECTS MOST-GL 18 * ERASE
+: GL-RECT ( e -- rec ) ENTRY# 18 * GL-RECTS + ;
+VARIABLE GL-PAGE  -1 GL-PAGE !
+: GL-ELIGIBLE? ( e -- f )
+  GL-PAGE @ PAGE# @ = IF DUP GL-RECT DUP 14 + @ >R @ SWAP 4 + @ = R> AND ELSE DROP 0 THEN ;
+: GL-SAFE-LIST? ( a n -- f )
+  0 C2D-FOUND ! 0 C2D-CLIP !
+  FOR DUP C@ DUP 8 = OVER 9 = OR IF 2DROP R> DROP 0 EXIT THEN
+    5 = IF DUP C2D-CLIP ! ELSE
+      DUP C2D-REC? IF C2D-FOUND @ IF DROP R> DROP 0 EXIT THEN
+        DUP C2D-BOUNDS C2D-CLIP @ ?DUP IF C2D-INSIDE? 0= IF DROP R> DROP 0 EXIT THEN THEN
+        -1 C2D-FOUND ! ELSE C2D-FOUND @ IF DUP C@ 7 = OVER C2D-OVERLAP? OR IF DROP R> DROP 0 EXIT THEN THEN THEN THEN
+    20 + NEXT DROP C2D-FOUND @ C2D-W @ 0 > AND C2D-H @ 0 > AND C2D-R @ 0= AND ;
+: GL-SAFE? ( e -- f )
+  #STUCK @ #HITS @ OR IF DROP 0 EXIT THEN
+  @ DUP AT-BOX? 0= IF DROP 0 EXIT THEN LAID-AT C2D-NODE !
+  U-TOP @ U-DOWN @ OVER - PAINT-LIST GL-SAFE-LIST? ;
+: GL-BASE-CHANGED ( rec -- )
+  >R R@ 4 + @ R@ C + @ R@ 8 + @ R> 10 + @ REPAINT-RECT
+  #TILES FOR R@ 1- TILE DUP FRESH? OVER .STALE @ 0= 0= AND IF 2 OVER STALE! THEN DROP NEXT ;
+: GL-PREPARE-ENTRY ( e -- )
+  DUP GL-RECT >R DUP 4 + @ DUP R@ @ = IF 2DROP R> DROP EXIT THEN
+  VIEW-IN-TURN? IF 2DROP R> DROP MORE-VIEW! EXIT THEN
+  DUP R@ ! 0 R@ 14 + ! IF DUP GL-SAFE? IF
+    C2D-X @ R@ 4 + ! C2D-Y @ R@ 8 + ! C2D-W @ R@ C + ! C2D-H @ R@ 10 + !
+    -1 R@ 14 + ! R@ GL-BASE-CHANGED ELSE DUP LATE-K' @ IF DUP COPY-BACK THEN THEN
+  THEN DROP R> DROP ;
+: GL-FALLBACK ( -- )
+  GL-PAGE @ PAGE# @ = IF
+    MOST-GL FOR R@ 1- ENTRY DUP GL-ELIGIBLE? IF
+      DUP LATE-K' @ IF DUP COPY-BACK THEN DUP GL-RECT GL-BASE-CHANGED THEN DROP NEXT THEN
+  -1 GL-PAGE ! ;
+: GL-PREPARE ( -- )
+  C2D-PREPARE
+  DIRECT? OPEN? @ -1 = AND 0= IF GL-FALLBACK EXIT THEN
+  GL-PAGE @ PAGE# @ = 0= IF PAGE# @ GL-PAGE ! GL-RECTS MOST-GL 18 * ERASE THEN
+  MOST-GL FOR R@ 1- ENTRY GL-PREPARE-ENTRY NEXT ;
+: GL-RECT-BOX ( e -- )
+  GL-RECT DUP 4 + @ DUP VIEW-X @ - X0 ! OVER C + @ + VIEW-X @ - X1 !
+  DUP 8 + @ DUP VIEW-Y @ - Y0 ! SWAP 10 + @ + VIEW-Y @ - Y1 !
+  X0 TO-SCALE X1 TO-SCALE Y0 TO-SCALE Y1 TO-SCALE ;
+' GL-PREPARE 'BEFORE-TILES !  ' GL-ELIGIBLE? 'DIRECT-ENTRY !
 : GL-COVER ( -- )
   C2D-ACTIVE @ C2D-OPAQUE @ AND HOLES# @ 0= AND C2D-VISIBLE? AND IF
     C2D-X @ VIEW-X @ - 10 LSHIFT COVER-L !  C2D-RIGHT VIEW-X @ - 10 LSHIFT COVER-R !
@@ -161,11 +203,14 @@ VARIABLE C2D-CACHEABLE VARIABLE C2D-EQUAL
     C2D-BOTTOM C2D-R @ - VIEW-Y @ - 10 LSHIFT COVER-B ! EXIT THEN
   DIRECT? OPEN? @ -1 = AND 0= IF EXIT THEN
   MOST-GL FOR R@ 1- ENTRY DUP 8 + @ 1 AND 0= IF
-    DUP 4 + @ DUP IF WG-IMAGE THEN IF DUP @ AT-BOX? IF GLASS-BOX COVER-BOX THEN THEN
+    DUP GL-ELIGIBLE? IF DUP 4 + @ WG-IMAGE IF DUP GL-RECT-BOX COVER-BOX THEN THEN
   THEN DROP NEXT ;
 ' GL-COVER 'COVERAGE !
-: OVER-GL  ( e -- ) DUP 4 + @ DUP IF WG-IMAGE THEN ?DUP 0= IF DROP EXIT THEN  SWAP DUP 8 + @ 1 AND IF 4 ELSE 0 THEN GL-BLEND @ AT-BOX? IF
-    FPS-PENDING @ 2 AND IF FPS-VISIBLE? IF 2 FPS-DIRECT-MADE ! THEN THEN GLASS-BOX RECTANGLE ELSE DROP THEN ;
+: OVER-GL ( e -- )
+  DUP GL-ELIGIBLE? 0= IF DROP EXIT THEN DUP 4 + @ WG-IMAGE ?DUP 0= IF DROP EXIT THEN
+  SWAP DUP 8 + @ 1 AND IF 4 ELSE 0 THEN GL-BLEND
+  DUP @ AT-BOX? IF FPS-PENDING @ 2 AND IF FPS-VISIBLE? IF 2 FPS-DIRECT-MADE ! THEN THEN THEN
+  GL-RECT-BOX RECTANGLE ;
 : GL-OVER  ( -- )                    \ its lowest line comes first: v from 1 at the top to 0
   C2D-OVER DIRECT? OPEN? @ -1 = AND 0= IF EXIT THEN  3F800000 DEEP0 !  0 BAR-DEEP !
   MOST-GL FOR R@ 1- ENTRY OVER-GL NEXT  0 DEEP0 !  3F800000 BAR-DEEP !  0 GL-BLEND ;

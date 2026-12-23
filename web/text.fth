@@ -301,8 +301,9 @@ VARIABLE 'BESIDE                   \ ( bytes -- ) a text so long is there: now t
   THE-PAGE @ DUP NO-PAGE = IF DROP 0 THEN  WEB> @ DUP THE-PAGE ! !
   0 TOP-LINE !  -1 THE-LINK !  NEW-TEXT 3 PAGE'S !  4 PAGE'S !  PLAIN @ 5 PAGE'S !
   NEW-ADDRESS NEW-ADDRESS# @ DUP 6 PAGE'S ! 7 PAGE'S SWAP BYTES> ;
+VARIABLE 'NAV-LOAD  ' LOAD-PAGE 'NAV-LOAD !
 : HOME-LOAD ( -- ) \ LOAD-PAGE, for a page: did it come from the home?
-  0 'WENT @ !  LOAD-PAGE  'WENT @ @ 'RUNNING @ EXECUTE @ = HOME-OK ! ;
+  0 'WENT @ !  'NAV-LOAD @ EXECUTE  'WENT @ @ 'RUNNING @ EXECUTE @ = HOME-OK ! ;
 CREATE AIMED 100 ALLOT   VARIABLE AIMED#       \ in PAUSE the painter needs HREF for the addresses of pictures
 : CALLED?  ( n name u -- f ) ATTR-OF IF DUP AIMED# @ = IF AIMED SWAP SAME? ELSE 2DROP 0 THEN ELSE 0 THEN ;
 : AIM-AT   ( a u -- ) \ at the node with this id or name; 0 if none has

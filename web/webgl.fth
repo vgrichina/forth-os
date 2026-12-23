@@ -8,6 +8,7 @@
 \ --- contexts, for who shows the page ---
 \   WG-OPEN ( a n -- ok? )       once, after GPU-OPEN (GL-OPEN): a n is memory for shaders and tables, 400000 bytes or more.
 \                                All contexts of before are gone. Also after the GPU was opened again: until then they are lost
+\   WG-WEBGL2? ( -- f )          0 here; web-os may offer a native WebGL 2 context.
 \   WG-NEW ( w h flags -- c | 0 )  a context. flags as in getContext: 1 alpha 2 depth 4 stencil 10 premultipliedAlpha
 \                                20 preserveDrawingBuffer; the usual is 13. antialias (8) we have not. This also does WG-ON
 \   WG-ON ( c -- )               all words further down are for this one; cheap     WG-GONE ( c -- )  the canvas is gone
@@ -28,7 +29,7 @@
 \
 \ --- the calls, named and with arguments as in WebGL ---
 \   WG-CREATEBUFFER WG-CREATETEXTURE WG-CREATEPROGRAM WG-CREATEFRAMEBUFFER WG-CREATERENDERBUFFER ( -- h )  WG-CREATESHADER ( type -- h )
-\   WG-DELETE ( h kind -- )      kind 1 buffer 2 texture 3 shader 4 program 5 framebuffer 6 renderbuffer
+\   WG-DELETE ( h kind -- )      kind 1 buffer 2 texture 3 shader 4 program 5 framebuffer 6 renderbuffer 7 vertex array
 \   WG-LET-GO ( h kind -- gone? )  nobody knows this object any more: as WG-DELETE, but 0 and nothing if it is bound or part of
 \                                a framebuffer; ask again then. Whichever context is on
 \   WG-IS? ( h kind -- f )       isBuffer ..; as there, an object that was never bound is none
@@ -72,8 +73,9 @@
 \   WG-GETPARAMETER ( name -- kind n )  WG-TEXPARAMETER? ( target name -- kind n )  WG-BUFFER? ( target name -- kind n )
 \   WG-RENDERBUFFER? ( target name -- kind n )  WG-ATTACHMENT? ( target attachment name -- kind n )
 \   WG-EXTENSION ( a u -- f )    getExtension: is it there? It is on from then. WG-EXTENSIONS ( -- a u ) all names, spaces between:
-\                                OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context;
-\                                WG-LOSE ( -- ) is its loseContext. No vertex array objects
+\                                OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object;
+\   WG-CREATEVERTEXARRAY ( -- h ) WG-BINDVERTEXARRAY ( h -- ) OES_vertex_array_object, with 0 the default array.
+\                                WG-LOSE ( -- ) is its loseContext.
 \ How a script's values become these numbers is the caller's matter: a long is mod 2^32, a float rounded to 32 bits.
 \ Here:  WG-PRECISION ( kind -- min max bits )  getShaderPrecisionFormat, kind 8DF0 to 8DF5
 \ Not as others do: no antialiasing; textures are R G B A bytes inside whatever the format; a level of a texture that does not
@@ -115,6 +117,7 @@ AT# @ CONSTANT .STATE
 1 CELLS: .IN-ALIGN   1 CELLS: .OUT-ALIGN   1 CELLS: .FLIP   1 CELLS: .TIMES-A   1 CELLS: .COLORS
 4 CELLS: .SCISSOR   4 CELLS: .VIEW   9 CELLS: .ON   1 CELLS: .UNIT   1 CELLS: .VERTICES   1 CELLS: .INDICES   1 CELLS: .TARGET   1 CELLS: .RB
 1 CELLS: .PROGRAM   20 CELLS: .TEXTURES   C0 CELLS: .ARRAYS
+1 CELLS: .VAO   1 CELLS: .VAO-LIST   81 CELLS: .DEFAULT-VAO
 AT# @ CONSTANT STATE#
 1.0 CONSTANT ONE
 CREATE START-AS                      \ field, how many, what
@@ -180,13 +183,55 @@ VARIABLE OBJ>
 : KEEP-IN  ( a u field -- )          \ a text; field and the cell after it say where
   >R  R@ @ R@ 4 + @ GIVE-BACK  0 R@ !  0 R@ 4 + !  DUP IF DUP ROOM DUP R@ ! OVER R@ 4 + ! SWAP POUR ELSE 2DROP THEN R> DROP ;
 
+\ Vertex arrays store element binding and the first 20 bytes of each attribute.
+\ Generic attribute values and ARRAY_BUFFER remain context state.
+204 CONSTANT VAO#
+: VAO-STATE ( h -- a ) ?DUP IF 7 OBJECT 10 + @ ELSE .DEFAULT-VAO S. THEN ;
+: VAO-ARRAY ( a i -- a' ) 5 LSHIFT + 4 + ;
+: VAO-INIT ( a -- ) DUP VAO# ERASE
+  10 FOR DUP R@ 1- VAO-ARRAY DUP 4 SWAP 8 + ! 1406 SWAP C + ! NEXT DROP ;
+: VAO-SAVE ( a -- ) .INDICES S@ OVER !
+  10 FOR .ARRAYS R@ 1- 30 * + S. OVER R@ 1- VAO-ARRAY 20 MOVE NEXT DROP ;
+: VAO-LOAD ( a -- ) DUP @ .INDICES S!
+  10 FOR DUP R@ 1- VAO-ARRAY .ARRAYS R@ 1- 30 * + S. 20 MOVE NEXT DROP ;
+: VAO-REF? ( h a -- f ) DUP @ 2 PICK = IF 2DROP -1 EXIT THEN
+  10 FOR 2DUP R@ 1- VAO-ARRAY 4 + @ = IF 2DROP R> DROP -1 EXIT THEN NEXT 2DROP 0 ;
+: INACTIVE-REF? ( h -- f )
+  .VAO-LIST S@ 0= IF DROP 0 EXIT THEN
+  .VAO S@ IF DUP .DEFAULT-VAO S. VAO-REF? IF DROP -1 EXIT THEN THEN
+  .VAO-LIST S@ BEGIN DUP WHILE
+    DUP HANDLE .VAO S@ = 0= IF DUP 10 + @ ?DUP IF 2 PICK SWAP VAO-REF? IF 2DROP -1 EXIT THEN THEN THEN
+  14 + @ REPEAT 2DROP 0 ;
+: BUFFER-HELD? ( h -- f )
+  DUP .VERTICES S@ = OVER .INDICES S@ = OR IF DROP -1 EXIT THEN
+  10 FOR DUP .ARRAYS R@ 1- 30 * + 4 + S@ = IF DROP R> DROP -1 EXIT THEN NEXT INACTIVE-REF? ;
+: REAP-BUFFER ( h -- )
+  DUP 1 LIVE ?DUP IF DUP 28 + @ IF OVER BUFFER-HELD? 0= IF
+    DUP 10 + @ OVER 14 + @ GIVE-BACK 0 OVER ! THEN THEN DROP THEN DROP ;
+: VAO-BIND ( h -- )
+  DUP .VAO S@ = IF DROP EXIT THEN
+  DUP IF DUP 7 OBJECT DUP 10 + @ 0= IF VAO# ROOM DUP VAO-INIT OVER 10 + ! THEN 1 SWAP C + ! THEN
+  .VAO S@ VAO-STATE VAO-SAVE  DUP .VAO S! VAO-STATE VAO-LOAD ;
+: (BIND-VAO) ( -- ) .EXT S@ 10 AND 0= ?OP P1 VAO-BIND ;
+: WG-BINDVERTEXARRAY 1 ARGS ['] (BIND-VAO) GUARD ;
+: (CREATE-VAO) ( -- h )
+  .EXT S@ 10 AND 0= ?OP 7 MAKE .VAO-LIST S@ OVER 14 + ! DUP .VAO-LIST S! HANDLE ;
+: WG-CREATEVERTEXARRAY ['] (CREATE-VAO) GUARD1 ;
+: REAP-VAO ( a -- ) DUP @ REAP-BUFFER
+  10 FOR DUP R@ 1- VAO-ARRAY 4 + @ REAP-BUFFER NEXT DROP ;
+: UNLINK-VAO ( obj -- )
+  .VAO-LIST S. BEGIN DUP @ DUP WHILE 2 PICK = IF OVER 14 + @ SWAP ! DROP EXIT THEN @ 14 + REPEAT 2DROP DROP ;
+: DELETE-VAO ( obj -- )
+  DUP HANDLE .VAO S@ = IF 0 VAO-BIND THEN
+  DUP UNLINK-VAO 0 OVER ! 10 + @ ?DUP IF DUP REAP-VAO VAO# GIVE-BACK THEN ;
+
 VARIABLE DIRTY                       \ memory has changed that the GPU may have in its cache
 \ --- buffers: 10 where 14 bytes 18 target 1C until when the GPU uses it 20 usage 24 how often changed ---
 CREATE BUF-TARGETS 8892 , 8893 , 0 ,
 CREATE USAGES 88E0 , 88E4 , 88E8 , 0 ,
 : BUF-PLACE ( target -- field ) BUF-TARGETS ?LISTED 2 LSHIFT .VERTICES + ;
 : (BIND-BUFFER) ( target h -- )
-  P1 BUF-PLACE  P2 IF P2 1 OBJECT  DUP 18 + @ DUP 0= SWAP P1 = OR 0= ?OP  P1 OVER 18 + !  1 SWAP C + ! THEN  P2 SWAP S! ;
+  P1 BUF-PLACE  P2 IF P2 1 OBJECT  DUP 28 + @ ?OP DUP 18 + @ DUP 0= SWAP P1 = OR 0= ?OP  P1 OVER 18 + !  1 SWAP C + ! THEN  DUP S@ >R  P2 SWAP S!  R> REAP-BUFFER ;
 : WG-BINDBUFFER 2 ARGS ['] (BIND-BUFFER) GUARD ;
 : THE-BUFFER ( target -- b ) BUF-PLACE S@ 1 OBJECT ;
 : FILLED   ( from to u -- )          \ from 0: zeros
@@ -705,7 +750,7 @@ VARIABLE NEW-VALUES                  \ the values have changed, or it is another
 : BYTES-OF ( type -- n ) DUP 1406 = IF DROP 4 ELSE 1400 - DUP 4 U< 0= ?ENUM 1 RSHIFT 1+ THEN ;
 : (POINTER) ( i size type normalized? stride offset -- )
   P1 ARRAY  P2 1- 4 U< 0= ?VALUE  P3 BYTES-OF 1-  P5 0< P5 FF > OR P6 0< OR ?VALUE  P5 P6 OR AND ?OP  .VERTICES S@ 0= P6 0= 0= AND ?OP
-  .VERTICES S@ OVER 4 + !  P2 OVER 8 + !  P3 OVER C + !  P4 YES? OVER 10 + !  P5 OVER 14 + !  P6 SWAP 18 + ! ;
+  DUP 4 + @ >R  .VERTICES S@ OVER 4 + !  P2 OVER 8 + !  P3 OVER C + !  P4 YES? OVER 10 + !  P5 OVER 14 + !  P6 SWAP 18 + ! R> REAP-BUFFER ;
 : WG-ATTRIBPOINTER 6 ARGS ['] (POINTER) GUARD ;
 : (ATTRIB?) ( i name -- )
   P1 ARRAY  P2 8622 = IF @ 3 ANSWER EXIT THEN  P2 889F = IF 4 + @ DUP 1 LIVE IF ANSWER-H ELSE DROP 0 0 ANSWERS THEN EXIT THEN
@@ -823,14 +868,16 @@ VARIABLE ALL-CTX                     \ how many there have been
 : START    ( -- )                    \ the state as a new context has it
   CTX @ .STATE + STATE# .STATE - ERASE
   START-AS BEGIN DUP 4 + @ WHILE  DUP 8 + @ OVER 4 + @ FOR OVER @ R@ 1- 2 LSHIFT + OVER SWAP S! NEXT DROP  C + REPEAT DROP
-  0 0 WG-SIZE? .VIEW SET4  0 0 WG-SIZE? .SCISSOR SET4  10 FOR .ARRAYS R@ 1- 30 * +  ONE OVER 2C + S!  4 OVER 8 + S!  1406 SWAP C + S! NEXT ;
+  0 0 WG-SIZE? .VIEW SET4  0 0 WG-SIZE? .SCISSOR SET4  10 FOR .ARRAYS R@ 1- 30 * +  ONE OVER 2C + S!  4 OVER 8 + S!  1406 SWAP C + S! NEXT  .DEFAULT-VAO S. VAO-SAVE ;
 : FREE-CTX ( -- c | 0 )
   8 FOR 1 ALL-CTX +!  ALL-CTX @ 7 AND C LSHIFT STATES + .ID + @ 0= IF R> DROP ALL-CTX @ EXIT THEN NEXT 0 ;
 : UNBIND   ( h field n -- )          \ this handle in n cells of the state: 0
   FOR 2DUP R@ 1- 2 LSHIFT + S@ = IF 0 OVER R@ 1- 2 LSHIFT + S! THEN NEXT 2DROP ;
 : (DELETE) ( h kind -- )
   P1 0= IF EXIT THEN  P1 P2 LIVE ?DUP 0= IF P1 OBJ 8 + @ P1 = P1 OBJ @ 0= 0= AND ?OP EXIT THEN  >R
-  P2 1 = IF P1 .VERTICES 2 UNBIND  10 FOR P1 .ARRAYS R@ 1- 30 * + 4 + 1 UNBIND NEXT  R@ 10 + @ R@ 14 + @ GIVE-BACK THEN
+  P2 1 = IF R@ 28 + @ IF R> DROP EXIT THEN  P1 .VERTICES 2 UNBIND
+    10 FOR P1 .ARRAYS R@ 1- 30 * + 4 + 1 UNBIND NEXT  1 R> 28 + ! P1 REAP-BUFFER EXIT THEN
+  P2 7 = IF R> DELETE-VAO EXIT THEN
   P2 2 = IF P1 .TEXTURES 20 UNBIND  .TARGET S@ 5 LIVE ?DUP IF DUP 14 + @ P1 = IF DUP 10 + @ 8D41 = 0= IF 0 OVER 10 + ! 0 OVER 14 + ! THEN THEN DROP THEN  R@ NO-STORE THEN
   P2 3 = IF R@ 2C + @ IF 1 R> 28 + ! ELSE R> NO-SHADER THEN EXIT THEN
   P2 4 = IF .PROGRAM S@ P1 = IF 1 R> 24 + ! ELSE R> NO-PROGRAM THEN EXIT THEN
@@ -847,7 +894,7 @@ VARIABLE ALL-CTX                     \ how many there have been
   0 1000 FOR R@ 1- 8 LSHIFT TABLES @ + DUP @ 5 = OVER 4 + @ CTX @ = AND IF
     DUP 14 + @ P1 = OVER 10 + @ 8D41 = P2 6 = = AND  3 FOR OVER 20 + R@ 1- 2 LSHIFT + @ P1 = P2 6 = AND OR NEXT  ROT OR SWAP THEN DROP NEXT ;
 : USED?    ( -- f )
-  P2 1 = IF .VERTICES 2 HELD?  10 FOR .ARRAYS R@ 1- 30 * + 4 + 1 HELD? OR NEXT EXIT THEN
+  P2 1 = IF P1 BUFFER-HELD? EXIT THEN  P2 7 = IF P1 .VAO S@ = EXIT THEN
   P2 2 = IF .TEXTURES 20 HELD? IN-FRAMES? OR EXIT THEN  P2 5 = IF .TARGET 1 HELD? EXIT THEN
   P2 6 = IF .RB 1 HELD? IN-FRAMES? OR ELSE 0 THEN ;
 : (LET-GO) ( h kind -- gone? ) USED? IF 0 ELSE (DELETE) -1 THEN ;
@@ -858,12 +905,13 @@ VARIABLE ALL-CTX                     \ how many there have been
 : WG-ERROR! ( code -- ) LOST? IF DROP ELSE ERR THEN ;
 : (IS?)    ( h kind -- f )
   P1 P2 LIVE ?DUP 0= IF 0 EXIT THEN
+  P2 1 = IF DUP 28 + @ IF DROP 0 EXIT THEN THEN
   P2 3 = P2 4 = OR IF DROP 1 ELSE C + @ YES? THEN ;
 : WG-IS? 2 ARGS ['] (IS?) GUARD1 ;
 \ all that a context has
 : (GONE)   ( -- )
   1000 FOR R@ 1- 8 LSHIFT TABLES @ + DUP @ OVER 4 + @ CTX @ = AND IF
-    DUP @ >R  R@ 1 = R@ 6 = OR IF DUP 10 + @ OVER 14 + @ GIVE-BACK THEN  R@ 2 = IF DUP NO-STORE THEN
+    DUP @ >R  R@ 1 = R@ 6 = OR IF DUP 10 + @ OVER 14 + @ GIVE-BACK THEN  R@ 2 = IF DUP NO-STORE THEN  R@ 7 = IF DUP 10 + @ VAO# GIVE-BACK THEN
     R@ 3 = IF DUP NO-SHADER THEN  R> 4 = IF DUP UNLINK DUP 1C TEXT-OF GIVE-BACK DUP 30 + @ 1000 GIVE-BACK THEN  0 SWAP ! ELSE DROP THEN NEXT
   NO-TARGETS ;
 : WG-GONE  ( c -- )
@@ -876,7 +924,8 @@ VARIABLE GIVEN'   VARIABLE GIVEN#    \ of WG-OPEN
   DUP 7 AND C LSHIFT STATES + CTX !  .ID S!  .FLAGS S!  SIZE!  OPENED# @ .TIMES S!  0 .GONE S! 0 .ERROR S! 0 .EXT S! 0 .FRONT S!
   0 .C-AT S! 0 .C-AT 4 + S! 0 .Z-AT S!  0 .PICTURE 10 + S!
   0 LAST-AT !  -1 NEW-VALUES !  ['] SOME-TARGETS CATCH IF .ID S@ WG-GONE 0 ELSE START .ID S@ THEN ;
-: WG-NEW   ( w h flags -- c | 0 ) TABLES @ 0= DEAD @ OR IF 2DROP DROP 0 ELSE NEWEST THEN ;
+: WG-WEBGL2? ( -- f ) 0 ;
+: WG-NEW   ( w h flags -- c | 0 ) DUP 40 AND TABLES @ 0= OR DEAD @ OR IF 2DROP DROP 0 ELSE NEWEST THEN ;
 : BUILT    ( vs-text u fs-text u -- p )
   1 GLSL-COMPILE >R 0 GLSL-COMPILE R> 2DUP 0= SWAP 0= OR 505 ?E  GLSL-LINK DUP 0= 505 ?E  DUP GLSL-READY 0= 505 ?E ;
 : SHEET    ( -- a u ) S" attribute vec2 p; uniform float z; void main() { gl_Position = vec4(p, z * 2. - 1., 1.); }" ;
@@ -926,13 +975,13 @@ VARIABLE TO'   VARIABLE TO#
 : WG-GETERROR ( -- n ) CTX @ 0= IF 0 EXIT THEN  LOST? DROP  .ERROR S@ 0 .ERROR S! ;
 : WG-LOST? ( -- f ) CTX @ 0= IF -1 EXIT THEN  LOST? ;
 : WG-LOSE  ( -- ) LOST? 0= IF 1 .GONE S! 0 .ERROR S! 9242 ERR ELSE CTX @ IF 502 ERR THEN THEN ;
-: WG-EXTENSIONS ( -- a u ) S" OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context" ;
+: WG-EXTENSIONS ( -- a u ) S" OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object" ;
 : ALIKE    ( a u a -- f )            \ whatever the case
   SWAP FOR OVER C@ OVER C@ XOR 5F AND IF R> 2DROP DROP 0 EXIT THEN 1+ SWAP 1+ SWAP NEXT 2DROP -1 ;
-CREATE NAMES# 0 C, 16 C,  17 C, 18 C,  30 C, 16 C,  47 C, 12 C,         \ where and how long
+CREATE NAMES# 0 C, 16 C,  17 C, 18 C,  30 C, 16 C,  47 C, 12 C, 5A C, 17 C,          \ where and how long
 : WG-EXTENSION ( a u -- f )
   LOST? IF 2DROP 0 EXIT THEN
-  4 FOR R@ 1- 2* NAMES# + >R  DUP R@ 1+ C@ = IF 2DUP R@ C@ WG-EXTENSIONS DROP + ALIKE ELSE 0 THEN R> DROP
+  5 FOR R@ 1- 2* NAMES# + >R  DUP R@ 1+ C@ = IF 2DUP R@ C@ WG-EXTENSIONS DROP + ALIKE ELSE 0 THEN R> DROP
     IF 2DROP 1 R> 1- LSHIFT .EXT S@ OR .EXT S! -1 EXIT THEN NEXT 2DROP 0 ;
 : WG-PRECISION ( kind -- min max bits ) 8DF3 < IF 7F 7F 17 ELSE 1F 1E 0 THEN ;
 \ getParameter: name, kind, how many, field of the state; + 100: the number itself; + 200: a handle of that kind
@@ -957,6 +1006,7 @@ CREATE PARAMETERS
   DUP D55 = IF DROP T-OPAQUE @ IF 0 ELSE 8 THEN EXIT THEN  DUP D56 = IF DROP T-HAS @ 1 AND 18 * EXIT THEN
   D57 = IF T-HAS @ 1 RSHIFT 8 * ELSE -1 THEN ;
 : (PARAMETER) ( name -- )
+  P1 85B5 = .EXT S@ 10 AND 0= 0= AND IF .VAO S@ ANSWER-H EXIT THEN
   P1 84E0 = IF .UNIT S@ 84C0 + 1 ANSWER EXIT THEN
   P1 8069 = IF .UNIT S@ 0 UNIT' S@ ANSWER-H EXIT THEN  P1 8514 = IF .UNIT S@ -1 UNIT' S@ ANSWER-H EXIT THEN
   P1 D3A = IF 1000 WG-ANSWER ! 1000 WG-ANSWER 4 + ! 2 11 ANSWERS EXIT THEN

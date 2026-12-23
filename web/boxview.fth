@@ -3,7 +3,7 @@
 \ the box paints it, in strips or tiles through TILE>, and fingers, keys and scrolling go in through INPUT>. No port call
 \ takes more of the viewer's turn than FRAME-MS: what a box has not painted in time is white, and is painted again once
 \ it answers. The address bar, Back and Close are ours, and work while a box hangs; when it dies we paint the page again.
-\ Not yet: pictures in a box, the keyboard of the glass for its fields, a page that keeps a finger, another zoom.
+\ Not yet: pictures in a box, a page that keeps a finger, another zoom.
 \ After domout.fth, pageinside.fth and view.fth (tiles.fth, if it is there).
 HEX  NATIVE-OFF
 VARIABLE VIEW-BOX   0 VIEW-BOX !      \ the box that paints the page on the glass; 0: we do
@@ -18,6 +18,23 @@ VARIABLE BOX-TOLD-Y   VARIABLE BOX-TURN-AT   VARIABLE BOX-EDITS   VARIABLE BOX-H
 VARIABLE OUR-W   VARIABLE OUR-H       \ the size of the page as we laid it out
 : QUICK     ( -- ) FRAME-MS @ PAGE-HURRY ! ;
 : BOXED?    ( -- f ) VIEW-BOX @ 0= 0=  DOC# @ ON-DOC @ = AND  ZOOM @ ON-ZOOM @ = AND ;
+
+\ --- storage requests from a box: the address and tab are ours; only bounded data is copied ---
+VARIABLE STORE-BOX   VARIABLE STORE-BOX#   VARIABLE STORE-BOX-KIND
+: STORE-BOX-DENIED ( -- n ) STORE-BOX# @ -1 = IF -1 ELSE 0 THEN ;
+: STORE-BOX-PORT ( kind length box -- n )
+  STORE-BOX ! STORE-BOX# ! STORE-BOX-KIND !
+  STORE-BOX-KIND @ 1 U> STORE-INIT 0= OR IF STORE-BOX-DENIED EXIT THEN
+  STORE-BOX @ ITS-ADDRESS STORE-CHOOSE STORE-ORIGIN# @ 0= IF STORE-BOX-DENIED EXIT THEN
+  STORE-BOX-KIND @ IF STORE-BOX @ BOX-TABS BOX'S @ DUP 0= IF DROP STORE-BOX-DENIED EXIT THEN ELSE 0 THEN STORE-SCOPE !
+  STORE-BOX# @ -1 = IF
+    STORE-SCOPE @ STORE-FIND ?DUP IF STORE-DATA ELSE S" []" THEN
+    DUP >R P-STORAGE SWAP STORE-BOX @ >BOX IF R> ELSE R> DROP -1 THEN EXIT THEN
+  STORE-BOX# @ DUP STORE-LIMIT U> IF DROP 0 EXIT THEN
+  P-STORAGE STORE-SCRATCH ROT STORE-BOX @ BOX> IF
+    STORE-SCRATCH STORE-BOX# @ STORE-SCOPE @ STORE-SAVE ELSE 0 THEN
+  STORE-SCRATCH STORE-BOX# @ ERASE ;
+' TAB-ID 'BOX-TAB-ID !   ' STORE-BOX-PORT 'BOX-STORE !
 
 \ --- its pixels: as PAINT-TO, in pieces as large as TILE# ---
 : WHITE     ( a line w h -- ) DUP 1 < IF 2DROP 2DROP EXIT THEN
@@ -40,9 +57,12 @@ VARIABLE B-A   VARIABLE B-LINE   VARIABLE B-W   VARIABLE B-X   VARIABLE B-Y   VA
 : BOX-ON    ( box zoom -- ) \ the zoom it was made at: at another we paint
   ON-ZOOM !  VIEW-BOX !  DOC# @ ON-DOC !  PAGE-W OUR-W !  PAGE-H OUR-H !  -1 BOX-TOLD-Y !  0 BOX-EDITS !  0 BOX-LATE !  0 BOX-HAS !
   0 BOX-WANT# !  0 GOT-AT !  TICKS BOX-TURN-AT !  ['] BOX-PAINT 'PAINT-TO !  0 #STUCK !  BOX-SIZE-IN  ALL-ANEW ;
+VARIABLE BOX-FOCUS-DUE
+: BOX-FOCUS? ( -- f ) 1 VIEW-BOX @ PAGE-WANTS 0= 0= ;
+: BOX-KEYS-OFF ( -- ) 0 BOX-FOCUS-DUE ! TYPING @ 2 = IF 0 TYPED-N ! 0 TYPING ! CHANGED-BAR KEEP-IN THEN ;
 : BOX-OFF   ( -- ) \ its page is gone, or the viewer
   -1 BOX-FOR !  NEW-BOX @ ?DUP IF 0 NEW-BOX ! KILL-INSIDE THEN
-  VIEW-BOX @ ?DUP IF 0 VIEW-BOX !  KILL-INSIDE  ['] PAINT-TO 'PAINT-TO ! THEN ;
+  VIEW-BOX @ ?DUP IF BOX-KEYS-OFF 0 VIEW-BOX !  KILL-INSIDE  ['] PAINT-TO 'PAINT-TO ! THEN ;
 : BOX-GONE  ( -- ) \ it died, or hangs for good: we paint the page we laid out
   DOC# @ ON-DOC @ =  BOX-OFF  IF OUR-W @ WIDEST !  OUR-H @ PAGE-END !  KEEP-IN  1 PAGE# +!  ALL-ANEW THEN ;
 
@@ -68,8 +88,17 @@ VARIABLE BOX-DOC   -1 BOX-DOC !
 
 \ --- its turn: what we tell it, and what it wants ---
 : BOX-INPUT ( x y what -- ok? ) QUICK VIEW-BOX @ INPUT> DUP IF 1 BOX-WANT# +! THEN ;
+
+: SUBMIT-BOX ( a u -- )
+  DUP POST-TARGET# ! POST-TARGET SWAP MOVE
+  VIEW-BOX @ ITS-ADDRESS POST-ALLOWED? POST-TARGET POST-TARGET# @ POST-ALLOWED? AND
+  POST-BYTES POST-COUNT @ LOGIN-CLEAN? AND IF
+    POST-BYTES FORM-AT ! POST-COUNT @ FORM-COUNT ! 0 POST-COUNT !
+    NO-LOADER POST-TARGET POST-TARGET# @ ['] POST-OPEN OPEN-WITH EXIT THEN
+  POST-CLEAR S" Forms require the selected HTTPS login site" FORM-NOTE 2 NOTICE ! ;
+
 : BOX-GO    ( -- ) \ where it sends the page, as GO> has judged it; as domout's GO-THERE
-  QUICK VIEW-BOX @ GO>  DUP 3 = IF DROP 2DROP STEP-BACK EXIT THEN  0< OVER 0= OR IF 2DROP EXIT THEN
+  QUICK VIEW-BOX @ GO>  DUP 4 = IF DROP SUBMIT-BOX EXIT THEN DUP 3 = IF DROP 2DROP STEP-BACK EXIT THEN  0< OVER 0= OR IF 2DROP EXIT THEN
   URL-PARSE DUP 0= IF 2DROP EXIT THEN  2DUP OWN-DISK? IF 2DROP EXIT THEN  NO-LOADER ['] OPEN-URL OPEN-WITH ;
 VARIABLE GETTER
 : BOX-GETS  ( -- ) GETTER @ GET> DROP ;
@@ -79,6 +108,7 @@ VARIABLE GETTER
   VIEW-BOX @ GETTER !  ['] GOT 'LOADED !  ['] BOX-GETS S" box request" RUN-TASK DUP LOADER# !  0= IF GOT THEN ;
 : BOX-WANTS-DO ( -- )
   BOX-SIZE-IN
+  BOX-FOCUS-DUE @ IF 0 BOX-FOCUS-DUE ! BOX-FOCUS? IF 2 ASK-FOR KEEP-IN ELSE BOX-KEYS-OFF THEN THEN
   0 VIEW-BOX @ PAGE-WANTS DUP 0< IF DROP ELSE VIEW-Y ! 0 SPEED ! KEEP-IN  VIEW-Y @ BOX-TOLD-Y ! THEN
   3 VIEW-BOX @ PAGE-WANTS BOX-EDITS SAME! 0= BOX-LATE @ OR IF 0 BOX-LATE !  ALL-ANEW THEN
   5 VIEW-BOX @ PAGE-WANTS 0< 0= IF BOX-GO EXIT THEN  ?BOX-GET ;
@@ -98,12 +128,16 @@ VARIABLE WAS-TURN     'DOM-TURN @ WAS-TURN !     VARIABLE WAS-END    'DOM-END @ 
   DUP 1 = IF 1 XY SEEN-H < BOX-HAS ! THEN  BOX-HAS @ 0= IF DROP EXIT THEN
   DUP 2 > IF 0 BOX-HAS !  FX @ ZOOM @ /  FY @ ZOOM @ / ELSE CSS-XY THEN ROT BOX-INPUT DROP ;
 : B-KEPT    ( -- n ) BOXED? IF 0 ELSE WAS-KEPT @ EXECUTE THEN ;
-: B-TAPPED  ( x y -- f ) BOXED? 0= IF WAS-TAPPED @ EXECUTE EXIT THEN  ZOOM @ / SWAP ZOOM @ / SWAP 5 BOX-INPUT ;    \ else our links
-: B-KEYED   ( c -- f ) BOXED? 0= IF WAS-KEYED @ EXECUTE EXIT THEN  DUP 0 6 BOX-INPUT IF 2 VIEW-BOX @ PAGE-WANTS = 0= ELSE DROP 0 THEN ;
+\ Only an actual tap opens the keyboard. The field value stays in the page.
+: B-TAPPED  ( x y -- f ) BOXED? 0= IF WAS-TAPPED @ EXECUTE EXIT THEN
+  -1 BOX-FOCUS-DUE ! ZOOM @ / SWAP ZOOM @ / SWAP 5 BOX-INPUT ;
+: B-KEYED   ( c -- f ) BOXED? 0= IF WAS-KEYED @ EXECUTE EXIT THEN  DUP 0 6 BOX-INPUT IF
+    DUP 1B = BOX-FOCUS? 0= OR IF BOX-KEYS-OFF THEN 2 VIEW-BOX @ PAGE-WANTS = 0= ELSE
+    DUP 1B = IF BOX-KEYS-OFF THEN DROP 0 THEN ;
 : B-TURN    ( -- ) WAS-TURN @ EXECUTE  ?BOX-PAGE  ?NEW-BOX  BOXED? IF BOX-TURN THEN ;
 : B-END     ( -- ) BOX-OFF  -1 BOX-DOC !  WAS-END @ EXECUTE ;
 \ --- tabs of view.fth: a page that goes aside keeps its box, which paints it again when it comes back ---
-: BOX-ASIDE ( -- box | 0 ) VIEW-BOX @ DUP IF 0 VIEW-BOX !  ['] PAINT-TO 'PAINT-TO ! THEN ;
+: BOX-ASIDE ( -- box | 0 ) VIEW-BOX @ DUP IF BOX-KEYS-OFF 0 VIEW-BOX !  ['] PAINT-TO 'PAINT-TO ! THEN ;
 : BOX-BACK  ( box -- ) ?DUP IF DOC# @ BOX-DOC !  NEW-BOX @ ?DUP IF KILL-INSIDE THEN  NEW-BOX !  DOC# @ NEW-DOC ! THEN ;
 ' BOX-ASIDE 'TAB-OUT !   ' BOX-BACK 'TAB-IN !   ' KILL-INSIDE 'TAB-KILL !
 ' B-FINGER 'FINGER !   ' B-KEPT 'KEPT !   ' B-TAPPED 'TAPPED !   ' B-KEYED 'KEYED !   ' B-TURN 'DOM-TURN !   ' B-END 'DOM-END !

@@ -20,7 +20,19 @@ function run(cpu, id, files, text, data = Buffer.alloc(4), time = 90000) {
   fs.writeFileSync(d + '/vars.fth', '0 VP !\nHEX\n' + (cpu === 'js' ? 'DISK? DROP\n' : ''));
   fs.writeFileSync(d + '/test.fth', `HEX ${c.data.toString(16)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DATA\n${text}\n`);
   // an image holds 512 KB, and the browser with its comments is more: they stay out
-  files = files.map(f => { if (!f.startsWith('web/')) return f; const to = d + '/' + f.slice(4); fs.writeFileSync(to, fs.readFileSync(f, 'latin1').replace(/^\\ .*\n/gm, '').replace(/ {3,}\\ .*$/gm, ''), 'latin1'); return to; });
+  files = files.flatMap(f => {
+    if (!f.startsWith('web/')) return [f];
+    const clean = s => s.replace(/^\\ .*\n/gm, '').replace(/ {3,}\\ .*$/gm, '');
+    const source = fs.readFileSync(f, 'latin1'), plain = clean(source), to = d + '/' + f.slice(4);
+    // cross.js encodes each source length in 16 bits. Split a large source only at its top-level sections.
+    if (plain.length <= 0x10000) { fs.writeFileSync(to, plain, 'latin1'); return [to]; }
+    const chunks = [];
+    for (const section of source.split(/(?=^\\ --- )/m).map(clean)) {
+      if (!chunks.length || chunks.at(-1).length + section.length > 0x10000) chunks.push(section);
+      else chunks[chunks.length - 1] += section;
+    }
+    return chunks.map((chunk, i) => { const path = to + '.' + i; fs.writeFileSync(path, chunk, 'latin1'); return path; });
+  });
   const img = d + '/forth.img';
   execFileSync('node', ['tools/cross.js', img, ...c.files.split(' ').flatMap(f => [...f === 'text' && cpu === 'arm' ? [d + '/quiet.fth'] : [], f.includes('/') ? f + '.fth' : `forth/${f}.fth`]),
     d + '/vars.fth', ...files, d + '/test.fth', ...cpu === 'js' ? [] : ['forth/start.fth']]);

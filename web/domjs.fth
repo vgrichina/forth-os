@@ -167,6 +167,7 @@ const dispatch = (o, ev, target = o) => { // -> false if somebody said preventDe
 const KINDS = {}; // as they were before a script could change them
 for (const k of ["Event", "CustomEvent", "UIEvent", "MouseEvent", "PointerEvent", "WheelEvent", "TouchEvent", "KeyboardEvent", "InputEvent", "FocusEvent", "ErrorEvent", "PromiseRejectionEvent", "MessageEvent", "PopStateEvent", "HashChangeEvent", "ProgressEvent", "SubmitEvent", "StorageEvent", "PageTransitionEvent", "MediaQueryListEvent"]) KINDS[k] = G[k];
 const fire = (o, type, Kind = "Event", init, target) => { const ev = new KINDS[Kind](type, init); ev.isTrusted = true; return dispatch(o, ev, target); };
+set(G, "\x01selectionchange", () => fire(doc, "selectionchange"));
 O.setPrototypeOf(P("Node"), EventTarget.prototype);
 class Window { constructor() { throw new TypeError("Illegal constructor"); } }
 all({ EventTarget, Touch, Window });
@@ -503,7 +504,7 @@ const picks = { get selectionStart() { return selects(this) ? caret(this)[0] : n
   get selectionDirection() { return selects(this) ? "none" : null; }, setSelectionRange(a, b) { noPick(this); set(this, VAL + "s", a); set(this, VAL + "f", b); }, select() { if (selects(this)) this.setSelectionRange(0, this.value.length); },
   setRangeText(s, a = this.selectionStart, b = this.selectionEnd) { noPick(this); const v = this.value; this.value = v.slice(0, a) + s + v.slice(b); } };
 gets(P("HTMLInputElement"), picks); gets(P("HTMLTextAreaElement"), picks);
-const setValue = (n, s) => { touched(); set(n, VAL, s); n[VAL + "s"] = n[VAL + "f"] = undefined; $.show(n, s); };
+const setValue = (n, s) => { touched(); set(n, VAL, s); n[VAL + "s"] = n[VAL + "f"] = undefined; $.show(n, n.localName === "input" && n.type === "password" ? "*".repeat(Math.min(255, s.length)) : s); };
 const noNumber = n => { if (!kindOf(n)) fail("InvalidStateError", "This input element does not accept a number."); }, noDate = n => { if (!kindOf(n) || !words("date month week time").includes(typeOf(n))) fail("InvalidStateError", "This input element does not support Date values."); };
 gets(P("HTMLInputElement"), { get type() { const t = low($.attr(this, "type") || "text"); return TYPES.includes(t) ? t : "text"; }, set type(v) { setAttr(this, "type", v); },
   get value() { if (valueMode(this)) return clean(this, this[VAL] ?? $.attr(this, "value") ?? ""); return $.attr(this, "value") ?? (isBox(this) ? "on" : ""); },
@@ -569,7 +570,8 @@ const submitForm = (form, by, plain) => { // plain: form.submit(), without check
   if (p === "javascript:") return follow(u.href);
   if (method === "get" || !(p === "http:" || p === "https:")) { if (method === "get" && /^(https?|ftp|data|file):$/.test(p)) { const h = u.hash; u.hash = ""; u.search = ""; return follow(u.href + "?" + new URLSearchParams(plainOf(l)).toString() + h); } return follow(u.href); }
   const [body, kind] = type === "multipart/form-data" ? multipart(l) : type === "text/plain" ? [$.toUtf8(plainOf(l).map(([k, v]) => k + "=" + v + "\r\n").join("")), "text/plain"] : [new URLSearchParams(plainOf(l)).toString(), type];
-  if (!$.post) return void $.log(1, "A form with method=post is not sent here: this browser cannot post a page yet"); $.post(u.href, 0, body, kind); };
+  if ($.urlPost && type === "application/x-www-form-urlencoded") return void $.urlPost(u.href, body);
+  if (!$.post) return void $.log(1, "This form cannot be submitted here"); $.post(u.href, 0, body, kind); };
 class FormData { constructor(form, by) { set(this, "\x01l", []); if (form === undefined) return; if (!(form instanceof G.HTMLFormElement)) throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
     if (by !== undefined && by !== null) { if (!isSubmit(by)) throw new TypeError("Failed to construct 'FormData': The specified element is not a submit button."); if (formOf(by) !== form) fail("NotFoundError", "Failed to construct 'FormData': The specified element is not owned by this form element."); }
     const l = entries(form, by); if (!l) fail("InvalidStateError", "Failed to construct 'FormData': The form is already being built."); this["\x01l"] = l; }
@@ -799,10 +801,33 @@ const media = q => String(q).split(",").some(one => { one = low(one).trim(); let
 const length = s => { const n = parseFloat(s); return s.endsWith("em") ? n * 16 : n; };
 class MediaQueryList extends EventTarget { constructor(q) { super(); this.media = String(q); this.onchange = null; set(this, "\x01was", media(q)); queries.push(this); } get matches() { return media(this.media); } addListener(f) { this.addEventListener("change", f); } removeListener(f) { this.removeEventListener("change", f); } }
 const queries = [];
-class Storage { constructor() { set(this, "\x01m", new Map()); } get length() { return this["\x01m"].size; } key(i) { return [...this["\x01m"].keys()][i] ?? null; } getItem(k) { return this["\x01m"].get(String(k)) ?? null; } setItem(k, v) { k = String(k); v = String(v); if (v.length > 2500000) fail("QuotaExceededError", "Setting the value of '" + k + "' exceeded the quota."); this["\x01m"].set(k, v); } removeItem(k) { this["\x01m"].delete(String(k)); } clear() { this["\x01m"].clear(); } }
-const storage = () => { const s = new Storage(); if (!G.Proxy) return s; const own = k => typeof k === "string" && !(k in s); return new Proxy(s, { get(o, k) { if (own(k)) return s["\x01m"].get(k); const v = s[k]; return typeof v === "function" ? v.bind(s) : v; }, set(o, k, v) { s.setItem(k, v); return true; }, has(o, k) { return k in s || s["\x01m"].has(k); }, deleteProperty(o, k) { s.removeItem(k); return true; }, ownKeys: () => [...s["\x01m"].keys()], getOwnPropertyDescriptor(o, k) { const v = s["\x01m"].get(k); return v === undefined ? undefined : { value: v, writable: true, enumerable: true, configurable: true }; } }); };
+const STORAGE_MAP = "\x01m", STORAGE_KIND = "\x01storage", STORAGE_TEXT = "\x01saved";
+const parseStore = text => { try { return new Map(JSON.parse(text).filter(p => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && typeof p[1] === "string")); } catch (e) { return new Map(); } };
+const mapOf = s => { // another tab of this origin may have written while its box was away
+  const kind = s[STORAGE_KIND]; if (kind !== null) { const text = $.storageRead(kind); if (text !== null && text !== s[STORAGE_TEXT]) { s[STORAGE_MAP] = parseStore(text); s[STORAGE_TEXT] = text; } }
+  return s[STORAGE_MAP];
+};
+const store = (s, m) => {
+  const kind = s[STORAGE_KIND], text = JSON.stringify([...m]);
+  if (text.length > 131072 || kind !== null && !$.storageWrite(kind, text)) fail("QuotaExceededError", "The storage quota has been exceeded.");
+  s[STORAGE_MAP] = m; s[STORAGE_TEXT] = text;
+};
+class Storage {
+  constructor() { throw new TypeError("Illegal constructor"); }
+  get length() { return mapOf(this).size; } key(i) { return [...mapOf(this).keys()][i >>> 0] ?? null; }
+  getItem(k) { return mapOf(this).get(String(k)) ?? null; }
+  setItem(k, v) { k = String(k); v = String(v); const m = mapOf(this); if (m.get(k) === v) return; const copy = new Map(m); copy.set(k, v); store(this, copy); }
+  removeItem(k) { k = String(k); const m = mapOf(this); if (!m.has(k)) return; const copy = new Map(m); copy.delete(k); store(this, copy); }
+  clear() { if (mapOf(this).size) store(this, new Map()); }
+}
+const storage = kind => {
+  const s = O.create(Storage.prototype), text = $.storageRead?.(kind) ?? null;
+  set(s, STORAGE_MAP, parseStore(text)); set(s, STORAGE_KIND, text === null ? null : kind); set(s, STORAGE_TEXT, text);
+  if (!G.Proxy) return s; const own = k => typeof k === "string" && !(k in s);
+  return new Proxy(s, { get(o, k) { if (own(k)) return mapOf(s).get(k); const v = s[k]; return typeof v === "function" ? v.bind(s) : v; }, set(o, k, v) { s.setItem(k, v); return true; }, has(o, k) { return k in s || mapOf(s).has(k); }, deleteProperty(o, k) { s.removeItem(k); return true; }, ownKeys: () => [...mapOf(s).keys()], getOwnPropertyDescriptor(o, k) { const v = mapOf(s).get(k); return v === undefined ? undefined : { value: v, writable: true, enumerable: true, configurable: true }; } });
+};
 const lazy = (name, make) => { let v; get(G, name, () => v === undefined ? v = make() : v, x => { set(G, name, x); }); };
-lazy("localStorage", storage); lazy("sessionStorage", storage); lazy("crypto", () => ({ getRandomValues(a) { const n = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); if (n.length > 65536) fail("QuotaExceededError", "too many"); for (let i = 0; i < n.length; i++) n[i] = $.random(); return a; }, randomUUID() { const h = Array.from({ length: 16 }, () => $.random()); h[6] = h[6] & 15 | 64; h[8] = h[8] & 63 | 128; const s = h.map(b => low(HEX[b >> 4] + HEX[b & 15])).join(""); return [s.slice(0, 8), s.slice(8, 12), s.slice(12, 16), s.slice(16, 20), s.slice(20)].join("-"); }, subtle: undefined }));
+lazy("localStorage", () => storage(0)); lazy("sessionStorage", () => storage(1)); lazy("crypto", () => ({ getRandomValues(a) { const n = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); if (n.length > 65536) fail("QuotaExceededError", "too many"); for (let i = 0; i < n.length; i++) n[i] = $.random(); return a; }, randomUUID() { const h = Array.from({ length: 16 }, () => $.random()); h[6] = h[6] & 15 | 64; h[8] = h[8] & 63 | 128; const s = h.map(b => low(HEX[b >> 4] + HEX[b & 15])).join(""); return [s.slice(0, 8), s.slice(8, 12), s.slice(12, 16), s.slice(16, 20), s.slice(20)].join("-"); }, subtle: undefined }));
 const navigator = { userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Forth/1.0 Mobile", appName: "Netscape", appVersion: "5.0", appCodeName: "Mozilla", product: "Gecko", platform: "Linux armv8l", vendor: "", language: "en-US", languages: O.freeze(["en-US", "en"]), onLine: true, cookieEnabled: false, hardwareConcurrency: 1, maxTouchPoints: 5, doNotTrack: "1", webdriver: false, deviceMemory: 2, pdfViewerEnabled: false, plugins: [], mimeTypes: [], javaEnabled: () => false, sendBeacon: () => false, vibrate: () => false, getGamepads: () => [], clipboard: { writeText: () => Promise.reject(new DOMException("not there", "NotAllowedError")), readText: () => Promise.reject(new DOMException("not there", "NotAllowedError")) }, permissions: { query: () => Promise.resolve({ state: "denied", addEventListener() {} }) } };
 const screen = { get width() { return $.view(0); }, get height() { return $.view(1); }, get availWidth() { return $.view(0); }, get availHeight() { return $.view(1); }, colorDepth: 24, pixelDepth: 24, orientation: { type: "portrait-primary", angle: 0, addEventListener() {}, removeEventListener() {}, lock: () => Promise.reject(new DOMException("no", "NotSupportedError")) } };
 const CSS = { escape(s) { s = String(s); let r = ""; for (let i = 0; i < s.length; i++) { const c = s[i], n = s.charCodeAt(i), digit = n > 47 && n < 58; if (n >= 128 || c === "_" || n > 64 && n < 91 || n > 96 && n < 123 || c === "-" && s.length > 1 || digit && i && !(i === 1 && s[0] === "-")) r += c; else r += digit || n < 32 || n === 127 ? "\\" + n.toString(16) + " " : "\\" + c; } return r; }, supports(p, v) { return v === undefined ? !String(p).includes("selector(") : PROPS.includes(low(p)); } };

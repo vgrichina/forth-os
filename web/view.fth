@@ -79,8 +79,12 @@ CREATE BMS 1000 ALLOT   VARIABLE BMS#   0 BMS# !
 : #BM       ( -- n ) 0 BMS BEGIN DUP BMS BMS# @ + < WHILE BM-NEXT SWAP 1+ SWAP REPEAT DROP ;
 VARIABLE FIRST-MARK   0 FIRST-MARK !                 \ the first one in the list
 \ tabs: 4 pages at most. Each: the length of its address, how far down, the box it has (boxview.fth), the address
-CREATE TABS 410 4 * ALLOT   VARIABLE #TABS   0 #TABS !   VARIABLE THIS-TAB   0 THIS-TAB !
+CREATE TABS 410 4 * ALLOT  TABS 410 4 * ERASE   VARIABLE #TABS   0 #TABS !   VARIABLE THIS-TAB   0 THIS-TAB !
 : TAB       ( i -- a ) 410 * TABS + ;
+VARIABLE TAB-SERIAL  0 TAB-SERIAL !  \ stable identity for the session storage of each tab
+: NEW-TAB-ID ( -- ) 1 TAB-SERIAL +! TAB-SERIAL @ THIS-TAB @ TAB C + ! ;
+: TAB-ID ( -- n ) THIS-TAB @ TAB C + @ ?DUP 0= IF NEW-TAB-ID TAB-SERIAL @ THEN ;
+VARIABLE 'TAB-SESSION-END   ' DROP 'TAB-SESSION-END !
 : TAB-NAME  ( i -- a u ) TAB DUP 10 + SWAP @ ;
 VARIABLE 'TAB-OUT   ' NO-FINGERS 'TAB-OUT !          \ ( -- box | 0 ) the box of the page goes aside, and lives on
 VARIABLE 'TAB-IN    ' DROP 'TAB-IN !                 \ ( box -- ) it shows the page that has come again
@@ -384,10 +388,10 @@ CREATE BM-HASH 20 ALLOT   CREATE BM-SUM 40 ALLOT
 : TAB-TO    ( i -- ) \ alone
   DUP THIS-TAB @ = IF DROP EXIT THEN  TAB-AWAY THIS-TAB !  THIS-TAB @ TAB-NAME DUP 0= IF 2DROP EXIT THEN
   ['] OPEN-URL OPEN-WITH  THIS-TAB @ TAB 4 + @ VIEW-Y ! KEEP-IN  THIS-TAB @ TAB 8 + DUP @ 0 ROT ! 'TAB-IN @ EXECUTE ;
-: NEW-TAB   ( -- ) #TABS @ 4 < IF TAB-AWAY  #TABS @ THIS-TAB !  1 #TABS +!  KEEP-TAB  ASK THEN ;
+: NEW-TAB   ( -- ) #TABS @ 4 < IF TAB-AWAY  #TABS @ THIS-TAB !  1 #TABS +!  NEW-TAB-ID  KEEP-TAB  ASK THEN ;
 : SHUT-TAB  ( n -- ) \ alone: this one; the one before it, or after, comes
   DROP #TABS @ 2 < IF EXIT THEN  THIS-TAB @ >R  R@ IF R@ 1- ELSE 1 THEN TAB-TO
-  R@ TAB 8 + @ ?DUP IF 'TAB-KILL @ EXECUTE THEN  R@ 1+ TAB R@ TAB #TABS @ R@ - 1- 410 * MOVE  -1 #TABS +!
+  R@ TAB 8 + @ ?DUP IF 'TAB-KILL @ EXECUTE THEN  R@ TAB C + @ 'TAB-SESSION-END @ EXECUTE  R@ 1+ TAB R@ TAB #TABS @ R@ - 1- 410 * MOVE  -1 #TABS +!
   THIS-TAB @ R> > IF -1 THIS-TAB +! THEN ;
 : KILL-TABS ( -- ) \ their boxes, when the viewer ends
   #TABS @ FOR R@ 1- TAB 8 + DUP @ ?DUP IF 'TAB-KILL @ EXECUTE THEN 0 SWAP ! NEXT ;

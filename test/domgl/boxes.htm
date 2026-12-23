@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<title>WebGL content boxes</title>
+<meta name=viewport content="width=device-width">
+<style>
+body { margin: 0; background: #fff }
+canvas { display: block; margin: 10px 0 0 10px; width: 80px; height: 40px; padding: 10px; border: 6px solid blue; background: lime }
+#round { border-radius: 25px }
+</style>
+<canvas id=plain width=80 height=40></canvas>
+<canvas id=round width=80 height=40></canvas>
+<script>
+const contexts = [document.getElementById("plain"), document.getElementById("round")].map(c => c.getContext("webgl", { alpha: false, depth: false }));
+setTimeout(() => { document.getElementById("plain").setAttribute("style", "border-radius:25px"); }, 8000);
+function frame() {
+  for (const gl of contexts) { gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+console.log("done");
+</script>
