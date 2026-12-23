@@ -35,9 +35,10 @@ LIB: 2D-LIB
 : C-ARC 5 NEEDS 5 F-ARG >R  5 ~ARGS 2PICK ?SIZE THIS-2D R> K-ARC UNDEF ;   5 M: arc
 : C-ELLIPSE 7 NEEDS 7 F-ARG >R  2 ~ARG ?SIZE 3 ~ARG ?SIZE  7 ~ARGS THIS-2D R> K-ELLIPSE UNDEF ;   7 M: ellipse
 : C-ARCTO 5 NEEDS 5 ~ARGS DUP ?SIZE THIS-2D K-ARCTO UNDEF ;   5 M: arcTo
-: C-FILL-RECT 4 ON-2D K-FILL-RECT UNDEF ;   4 M: fillRect       : C-CLEAR-RECT 4 ON-2D K-CLEAR-RECT UNDEF ;   4 M: clearRect
+\ A script may spend much of its frame in fills; look at the clock between completed drawing operations.
+: C-FILL-RECT 4 ON-2D K-FILL-RECT WATCH UNDEF ;   4 M: fillRect       : C-CLEAR-RECT 4 ON-2D K-CLEAR-RECT UNDEF ;   4 M: clearRect
 : C-STROKE-RECT 4 ON-2D K-STROKE-RECT UNDEF ;   4 M: strokeRect
-: C-FILL 0 F-ARG THIS-2D K-FILL UNDEF ;   0 M: _fill             : C-CLIP 0 F-ARG THIS-2D K-CLIP UNDEF ;   0 M: _clip
+: C-FILL 0 F-ARG THIS-2D K-FILL WATCH UNDEF ;   0 M: _fill             : C-CLIP 0 F-ARG THIS-2D K-CLIP UNDEF ;   0 M: _clip
 : C-STROKE THIS-2D K-STROKE UNDEF ;   0 M: _stroke
 : C-IN-PATH 2 F-ARG >R 2 ON-2D R> K-IN-PATH? BOOL>V ;   3 M: _inPath
 : C-IN-STROKE 2 ON-2D K-IN-STROKE? BOOL>V ;   2 M: _inStroke
@@ -267,9 +268,14 @@ VARIABLE DRAWERS-WAS   VARIABLE DRAWN-WAS
   U-RIGHT @ VIEW-X @ >  U-LEFT @ VIEW-X @ GLASS-W FPS-EXTENT + < AND
   U-DOWN @ VIEW-Y @ > AND  U-TOP @ VIEW-Y @ SEEN-H FPS-EXTENT + < AND ;
 : FPS-CANVAS ( mask -- ) FPS-ENABLED @ IF FPS-VISIBLE? IF FPS-MARK EXIT THEN THEN DROP ;
+: CANVAS-REDRAW ( y h -- ) \ CPU scaling can take longer than the interval between finger positions
+  'REDRAW @ ['] RING-ANEW = 0= IF 'REDRAW @ EXECUTE EXIT THEN
+  OVER + R-END @ MIN SWAP R-TOP @ MAX SWAP OVER -
+  BEGIN DUP 0 > WHILE DUP 80 MIN >R OVER R@ RING-ANEW
+    R@ - SWAP R> + SWAP  CANVAS-FINGER-TURN REPEAT 2DROP ;
 : CANVAS-NEW ( node -- ) \ its lines of the glass are painted again; if the page is laid out anew, all is
   -1 MORE !  D-CHANGED? FPS-ENABLED @ 0= AND IF DROP EXIT THEN  FPS-CANVAS-BOX IF
-    1 FPS-CANVAS  D-CHANGED? 0= IF U-TOP @ U-DOWN @ OVER - 'REDRAW @ EXECUTE THEN THEN ;
+    1 FPS-CANVAS  D-CHANGED? 0= IF U-TOP @ U-DOWN @ OVER - CANVAS-REDRAW THEN THEN ;
 : 2D-DRAWN  ( -- ) \ what is new in them has to go to the glass
   DRAWN-WAS @ EXECUTE  AWAKE @ 0= IF EXIT THEN  #CANVASES @ FOR R@ 1- 8 * CANVASES + DUP 4 + @ K-ON K-CHANGED IF 2DROP 2DROP @ CANVAS-NEW ELSE DROP THEN NEXT ;
 'DRAWERS @ DRAWERS-WAS !   ' 2D-BEGINS 'DRAWERS !   'DRAWN @ DRAWN-WAS !   ' 2D-DRAWN 'DRAWN !

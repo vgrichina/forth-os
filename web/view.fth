@@ -499,6 +499,9 @@ VARIABLE TOLD-X   VARIABLE TOLD-Y
   1 > IF HELD @ 3 = IF PINCH ELSE 1 XY 3 XY MAX SEEN-H < IF PINCH-ON ELSE 4 HELD ! THEN THEN EXIT THEN
   HELD @  DUP 0= IF START THEN  DUP 1 = OVER 6 = OR IF ?TELL THEN
   DUP 1 = OVER 5 = OR IF ?MOVED THEN  DUP 2 = IF DRAG THEN  3 = IF PINCH-OFF 4 HELD ! THEN ;
+: CANVAS-FINGER-TURN ( -- ) \ between strips, defer page changes as in a viewer turn during loading
+  IN-TURN @ DRAWER @ OR TYPING @ OR IF EXIT THEN
+  1 IN-TURN ! ['] FINGERS? CATCH 0 IN-TURN ! THROW ;
 
 \ --- the loop. The prompt over USB or the serial line lives in INKEY ---
 CREATE WATCHED VIEW-X , VIEW-Y , SCALE , ZOOM , PAGE# , BAR# ,   CREATE WAS 18 ALLOT       \ shown again if one changes

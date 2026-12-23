@@ -19,18 +19,21 @@ VARIABLE SENT-IN                   \ ticks it took
 ' TO-PANEL 'TO-GLASS !
 
 VARIABLE #DOWN                     \ fingers
+VARIABLE WEB-TOUCH-AT
 : FINGER>   ( i -- ) \ if it is down, to TOUCHES
   8 * FINGERS + DUP C@ 3 AND IF
     #DOWN @ 8 * TOUCHES + OVER 1+ W@ OVER !  SWAP 3 + W@ SWAP 4 + !  1 #DOWN +! ELSE DROP THEN ;
 : LOOK-VIEW ( -- ok? ) \ in place of LOOK-TAP and LOOK-PAGE; the keyboard of the text screen sees nobody
+  TICKS WEB-TOUCH-AT @ - HZ 3E8 / F * U< IF -1 EXIT THEN
+  TICKS WEB-TOUCH-AT !
   LOOK DUP IF 0 #DOWN ! 0 FINGER> 1 FINGER> 0 FINGERS C! 0 FINGERS 8 + C! THEN ;
-: DOWN#     ( -- n ) #DOWN @ ;
+: DOWN#     ( -- n ) LOOK-VIEW DROP #DOWN @ ;    \ sample now, even if the keyboard has not been polled
 VARIABLE VOLUME                    \ its buttons turn pages
 : PANEL-IDLE ( -- )
   TCP-DO
   BUTTONS @ 6 AND DUP VOLUME SAME! IF DROP EXIT THEN  DUP 2 = IF C9 DO-KEY THEN  4 = IF D1 DO-KEY THEN ;
 : HANDS-ON  ( xt -- )
-  0 #DOWN !  LOOKING @ >R  ['] LOOK-VIEW LOOKING !  CATCH  R> LOOKING !  0 #DOWN !  THROW ;
+  0 #DOWN !  0 WEB-TOUCH-AT !  LOOKING @ >R  ['] LOOK-VIEW LOOKING !  CATCH  R> LOOKING !  0 #DOWN !  THROW ;
 ' DOWN# 'TOUCH !   ' PANEL-IDLE 'IDLE !   ' HANDS-ON 'HANDS !
 
 : BY-CPU    ( -- ) ['] SHOW-CANVAS VIEWER ;

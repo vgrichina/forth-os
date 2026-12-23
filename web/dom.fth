@@ -222,11 +222,16 @@ VARIABLE O-DP   VARIABLE O-LATEST   VARIABLE O-LO   VARIABLE O-SPAN
 \ --- what fingers and keys want, until no script runs. Three cells each: what, x, y ---
 40 CONSTANT MOST-WAIT   CREATE WAITS MOST-WAIT C * ALLOT   VARIABLE #WAITS
 : WAIT-AT  ( i -- a ) C * WAITS + ;
-: +WAIT    ( x y what -- ) \ of moves the last one is enough; when full a move gives way, so that a finger that goes is said
-  #WAITS @ IF DUP 2 = #WAITS @ 1- WAIT-AT @ 2 = AND IF -1 #WAITS +! THEN THEN
-  #WAITS @ MOST-WAIT = IF DUP 2 = #WAITS @ 1- WAIT-AT @ 2 = 0= OR IF DROP 2DROP EXIT THEN  -1 #WAITS +! THEN  #WAITS @ WAIT-AT SWAP OVER ! SWAP OVER 8 + ! 4 + !  1 #WAITS +! ;
+: DROP-WAIT ( i -- )
+  DUP 1+ WAIT-AT OVER WAIT-AT ROT #WAITS @ SWAP - 1- C * MOVE  -1 #WAITS +! ;
+: ROOM-WAIT? ( -- f ) \ when full, make room by dropping the oldest move
+  #WAITS @ MOST-WAIT < IF -1 EXIT THEN
+  #WAITS @ 0 BEGIN 2DUP > WHILE DUP WAIT-AT @ 2 = IF NIP DROP-WAIT -1 EXIT THEN 1+ REPEAT 2DROP 0 ;
+: +WAIT    ( x y what -- ) \ keep the sampled positions between a finger's coming and going
+  ROOM-WAIT? 0= IF DROP 2DROP EXIT THEN
+  #WAITS @ WAIT-AT SWAP OVER ! SWAP OVER 8 + ! 4 + !  1 #WAITS +! ;
 : WAIT-1   ( -- x y what ) \ the first
-  WAITS DUP 4 + @ SWAP DUP 8 + @ SWAP @  -1 #WAITS +!  WAITS C + WAITS #WAITS @ C * MOVE ;
+  WAITS DUP 4 + @ SWAP DUP 8 + @ SWAP @  0 DROP-WAIT ;
 : SINCE?    ( ticks ms -- f ) HZ 3E8 / * SWAP TICKS SWAP - U> 0= ;
 VARIABLE KEEPS     VARIABLE KEEPS-SINCE                     \ 0: we do not know, 1: the page may move, 2: the script keeps the finger
 : LISTENS? ( -- f ) AWAKE @ OPENING? @ 0= AND ;         \ not while another page comes: then only the viewer
