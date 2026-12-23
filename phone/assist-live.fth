@@ -202,13 +202,13 @@ VARIABLE FIRST-RESULT
 : ]RESULTS ( -- ) S" ]}" HIST B+ ;
 
 \ --- what is shown: a line for each step, kept for the screen ---
-2000 BUF: SHOWN
+2000 BUF: STEPS                                    \ not SHOWN: sys/vga.fth clears the text screen's SHOWN by name
 : NO-SHOW  ( -- ) ;
-VARIABLE 'SHOW   ' NO-SHOW 'SHOW !               \ ( -- ) draws SHOWN again, for the screen
+VARIABLE 'SHOW   ' NO-SHOW 'SHOW !               \ ( -- ) draws STEPS again, for the screen
 VARIABLE ON-SCREEN   0 ON-SCREEN !               \ 0: at the prompt, steps are typed
 : STEP     ( a u color -- ) \ one line of SHOWN: its color, its length, the text
   >R 0FF MIN  ON-SCREEN @ 0= IF CR 2DUP TYPE THEN
-  SHOWN @ OVER + 2 + SHOWN 4 + @ < 0= IF SHOWN B0 THEN  R> SHOWN BC  DUP SHOWN BC  SHOWN B+  'SHOW @ EXECUTE ;
+  STEPS @ OVER + 2 + STEPS 4 + @ < 0= IF STEPS B0 THEN  R> STEPS BC  DUP STEPS BC  STEPS B+  'SHOW @ EXECUTE ;
 
 \ --- the loop ---
 : STOP?    ( a u -- f ) >R >R S" `stop_reason`:`" Q RESP-STR R> R> TOKEN= ;
@@ -259,9 +259,9 @@ VARIABLE MARK
   S" tool_use" STOP? IF RESULTS[ ['] ON-BLOCK EACH-BLOCK ]RESULTS
     TEXT$ @ IF TEXT$ B$ 0E STEP THEN OVERFULL @ IF -1 ELSE 0 THEN EXIT THEN
   ['] ON-BLOCK EACH-BLOCK 1 ;
-: ASK      ( a u -- ) \ the answer into TEXT$, the steps into SHOWN
+: ASK      ( a u -- ) \ the answer into TEXT$, the steps into STEPS
   HIST @ HIST 4 + @ 1 RSHIFT > IF HIST B0 THEN  0 OVERFULL !  HIST @ MARK !
-  SHOWN B0  0 CALLS# !  2DUP 0F STEP  SAID
+  STEPS B0  0 CALLS# !  2DUP 0F STEP  SAID
   8 BEGIN DUP WHILE ONE-TURN DUP IF 0< IF GONE-WRONG THEN DROP TEXT$ B$ 0E STEP EXIT THEN DROP 1- REPEAT DROP
   MARK @ HIST !  TEXT$ B0  S" Sorry, that took too many steps." TEXT$ B+  TEXT$ B$ 0E STEP ;
 CREATE TYPED 100 ALLOT   VARIABLE TYPED#   0 TYPED# !
@@ -289,12 +289,12 @@ VARIABLE B-COL
   DOING @ DUP 1 = IF ." THE MICROPHONE IS ON. Speak, then tap" ELSE DUP 2 = IF ." Listening to it" ELSE
   DUP 3 = IF ." Asking Claude" ELSE DUP 4 = IF ." Speaking" ELSE ." ASSISTANT" THEN THEN THEN THEN DROP ;
 : .STEPS   ( -- ) \ SHOWN, line by line
-  SHOWN B$ OVER + SWAP BEGIN 2DUP > POS @ 50 / F < AND WHILE
+  STEPS B$ OVER + SWAP BEGIN 2DUP > POS @ 50 / F < AND WHILE
     COUNT ATTR !  COUNT  2DUP + >R  POS @ 50 MOD IF CR THEN
     ATTR @ 0B = IF ." > " ELSE ATTR @ 0A = ATTR @ 0C = OR IF ." = " THEN THEN  WRAPPED R> REPEAT 2DROP ;
 : ALL-TEXT ( -- )
   PAGE TOP-LINE  F 0 2 INKED
-  SHOWN @ IF .STEPS ELSE DOING @ 0= IF ." Tap SPEAK, ask something, tap again." THEN THEN
+  STEPS @ IF .STEPS ELSE DOING @ 0= IF ." Tap SPEAK, ask something, tap again." THEN THEN
   7 2 10 INKED  DOING @ 0= TEXT$ @ AND IF MS-HEAR @ ?DUP IF ." heard in " .MS ." , " THEN ." Claude's last answer in " MS-API @ .MS THEN
   DOING @ 1 = IF S" STOP" 4F ELSE S" SPEAK" 2F THEN 1 BUTTON  S" SAY AGAIN" TEXT$ @ DOING @ 0= AND IF 1F ELSE 8 THEN 1B BUTTON
   S" LEAVE" 70 35 BUTTON  7 0 16 INKED ." space: speak, stop   S: say again   Q: leave.  Nothing is kept." ;
@@ -303,13 +303,13 @@ VARIABLE B-COL
 : KEEP-IT  ( a n -- ) TAKE# HAVE @ - MIN  DUP IF 2DUP 2* HAVE @ 2* TAKE + SWAP CARRY  DUP HAVE +! THEN 2DROP ;
 : SPOKEN   ( -- ) TEXT$ @ IF 4 DOING ! SHOW-ALL TICKS >R TEXT$ B$ SAY TICKS R> - HZ 3E8 / / MS-SAY ! -1 TAP-CELL ! THEN 0 DOING ! SHOW-ALL ;
 : ASKED    ( -- ) \ the heard text to Claude, the answer aloud
-  HEARD# @ 0= IF SHOWN B0 S" (no words heard)" 7 STEP 0 DOING ! SHOW-ALL EXIT THEN
+  HEARD# @ 0= IF STEPS B0 S" (no words heard)" 7 STEP 0 DOING ! SHOW-ALL EXIT THEN
   3 DOING !  ['] SHOW-ALL 'SHOW !  HEARD-AT @ HEARD# @ ASK  ['] NO-SHOW 'SHOW !  SPOKEN ;
 : READ-IT  ( -- )
-  2 DOING !  0 HEARD# !  SHOWN B0  SHOW-ALL  TICKS >R  TAKE HAVE @ HEAR  HEARD# ! HEARD-AT !
+  2 DOING !  0 HEARD# !  STEPS B0  SHOW-ALL  TICKS >R  TAKE HAVE @ HEAR  HEARD# ! HEARD-AT !
   TICKS R> - HZ 3E8 / / MS-HEAR !  TAKE HAVE @ 2* ERASE  ASKED ;   \ the sound is gone at once
 : BEGINS   ( -- )
-  0 HAVE !  -1 SECOND !  2 DOING !  SHOWN B0  TEXT$ B0  SHOW-ALL
+  0 HAVE !  -1 SECOND !  2 DOING !  STEPS B0  TEXT$ B0  SHOW-ALL
   ['] KEEP-IT VOICE-ON IF 1 DOING ! SHOW-ALL ELSE 0 DOING ! S" no microphone" ERROR THEN ;
 : ENDS     ( -- ) VOICE-OFF READ-IT ;
 
@@ -318,19 +318,19 @@ VARIABLE B-COL
 \ the microphone gets its turn there ---
 NATIVE-ON
 VARIABLE LOOPING   0 LOOPING !
-: ROOM-TAP ( -- f ) LOOPING @ IF VOICE-DO THEN  PCM-LEFT PIECES-MAX < ;
-: DONE-TAP ( -- f ) LOOPING @ IF VOICE-DO THEN  AUDIO-GET DROP SILENT @ ;
+: ROOM-TAP ( -- f ) LOOPING @ IF VOICE-DO THEN  PAUSE  PCM-LEFT PIECES-MAX < ;   \ PAUSE: a picture may move meanwhile
+: DONE-TAP ( -- f ) LOOPING @ IF VOICE-DO THEN  PAUSE  AUDIO-GET DROP SILENT @ ;
 NATIVE-OFF
 ' ROOM-TAP ' PCM-ROOM? REPLACE   ' DONE-TAP ' PCM-DONE? REPLACE
 : SELF-SAID ( a u -- ) \ records while it says it
-  0 HAVE !  -1 SECOND !  SHOWN B0  TEXT$ B0
+  0 HAVE !  -1 SECOND !  STEPS B0  TEXT$ B0
   ['] KEEP-IT VOICE-ON 0= IF 2DROP S" no microphone" ERROR THEN  1 DOING ! SHOW-ALL
   -1 LOOPING !  ['] SAY CATCH  0 LOOPING !  ?DUP IF VOICE-OFF THROW THEN
   TICKS BEGIN VOICE-DO 28 MS TICKS OVER - HZ U< 0= UNTIL DROP  VOICE-OFF READ-IT ;
 : SELF-TEST ( -- ) DOING @ TYPED# @ 0= OR IF EXIT THEN  TYPED TYPED# @ SELF-SAID ;
 : SAY-AGAIN ( -- ) DOING @ 0= TEXT$ @ AND IF SPOKEN THEN ;
 : TYPED-ASK ( -- ) \ key a: asks what S" ..." TYPED! put there, as if heard: to try it without speaking
-  DOING @ TYPED# @ 0= OR IF EXIT THEN  SHOWN B0 TEXT$ B0  TYPED HEARD-AT !  TYPED# @ HEARD# !  0 MS-HEAR !  ASKED ;
+  DOING @ TYPED# @ 0= OR IF EXIT THEN  STEPS B0 TEXT$ B0  TYPED HEARD-AT !  TYPED# @ HEARD# !  0 MS-HEAR !  ASKED ;
 : ACT      ( button -- leave? ) DUP 2 = IF 0< 0= EXIT THEN  IF SAY-AGAIN ELSE DOING @ IF ENDS ELSE BEGINS THEN THEN 0 ;
 : PRESSED  ( key -- leave? )
   DUP BB = IF DROP TAP-CELL @ -1 TAP-CELL !  DUP 0< IF EXIT THEN
@@ -340,7 +340,7 @@ NATIVE-OFF
 : SESSION  ( -- )
   S" tiny-eco" MODEL 0= IF S" no tiny-eco in the store. On the computer: node tools/put.js build/speech/eco.fwts=tiny-eco" ERROR THEN
   KEY# @ 0= IF S" no key: ( tool ) S quote sk-... quote KEY!" ERROR THEN
-  0 DOING !  0 HAVE !  0 HEARD# !  0 MS-HEAR !  -1 TAP-CELL !  -1 ON-SCREEN !  SHOWN B0  TEXT$ B0
+  0 DOING !  0 HAVE !  0 HEARD# !  0 MS-HEAR !  -1 TAP-CELL !  -1 ON-SCREEN !  STEPS B0  TEXT$ B0
   NET-AT NET-MEMORY !  LOAD-NET  3 FOR R@ CORE-ON DROP NEXT  SHOW-ALL
   BEGIN STEPS-ON INKEY PRESSED UNTIL ;
 : FINISH   ( -- ) \ whatever happens: the microphone off, then all that was heard erased
