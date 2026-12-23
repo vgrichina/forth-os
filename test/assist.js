@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // node test/assist.js [local|https|phone] — by default all three. Build with ./build.sh and sh phone/build.sh fake first.
+// node test/assist.js phone core exercises the native panel and all four rotations.
 // Local runs without network; https needs loopback sockets.
 // The optional recorded-speech test uses ffmpeg, build/speech/eco.fwts and the LibriSpeech fixture below.
 const fs = require('fs'), { spawn, execFileSync } = require('child_process'), assert = require('node:assert/strict');
@@ -195,17 +196,31 @@ async function phoneTest() {
     if (args.includes('core')) {
       const touch = async (x,y) => {
         const b = Buffer.alloc(7); b[0] = 1;
-        b.writeUInt16LE(1079 - Math.round(y * 2.25), 1);
-        b.writeUInt16LE(240 + Math.round(x * 2.25), 3);
+        b.writeUInt16LE(x,1); b.writeUInt16LE(y,3);
         p.write(fingers,b); await sleep(400); p.write(fingers,Buffer.alloc(1)); await sleep(500);
       };
+      await run('DECIMAL VARIABLE AX VARIABLE AY : ACCEL AX @ AY @ 0 ;');
       await c.type('TYPE-IN INCLUDE /core.fth\r');
       await sleep(3500);
-      const ready = await number('CORE-READY @');
-      check('orb starts', () => assert.equal(ready,-1));
-      const capture = () => fs.writeFileSync(dir+'/orb.bgra',p.read(BASE+0x1040000,640*480*4));
-      capture();
-      await touch(230,450); await show('orb key editor', /API key \(hidden\)/,5000);
+      const expectWord = async (label,word,n) => {
+        const got = await number(word);
+        check(label, () => assert.equal(got,n));
+      };
+      await expectWord('orb starts','CORE-READY @',-1);
+      const turn = async (x,y,t) => {
+        await run(`DECIMAL ${x} AX ! ${y} AY !`); await sleep(900);
+        await expectWord('orientation '+t,'TURN# @',t);
+        await expectWord('native width','CW @',t%2?1920:1080);
+        await expectWord('native height','CH @',t%2?1080:1920);
+      };
+      await turn(0,980,0);
+      await touch(330,1810); await expectWord('portrait key editor','CORE-EDIT @',3);
+      await turn(980,0,1);
+      await touch(1079-520,100); await expectWord('landscape keyboard','AS-EDIT# @',1);
+      await touch(1079-68,1780); await sleep(800);
+      await expectWord('cancel erases key','AS-KEY# @',0);
+      await turn(0,-980,2);
+      await touch(1079-330,1919-1810); await expectWord('inverted key editor','CORE-EDIT @',3);
       await c.type('TYPE-IN '+f.key+'\r'); await sleep(1500);
       await load(`DECIMAL VARIABLE CORE-CALLS
 : CORE-POST 2DROP 1 CORE-CALLS +! CORE-CALLS @ 1 = IF
@@ -213,18 +228,22 @@ async function phoneTest() {
   ELSE AJ" {"stop_reason":"end_turn","content":[{"type":"text","text":"Five."}]}| AS-PIECE THEN 200 ;
 ' CORE-POST AS-POST-XT !
 `);
-      await touch(95,450); await show('orb question editor', /Question\. Enter sends/,5000);
+      await turn(-980,0,3);
+      await turn(0,0,3);
+      await turn(690,720,3);
+      await touch(970,1919-160); await expectWord('reverse landscape type','CORE-EDIT @',2);
+      await turn(0,980,0);
       await c.type('TYPE-IN What is two plus three?\r'); await sleep(3000);
       const calls = await number('CORE-CALLS @');
       check('orb tool round trip', () => assert.equal(calls,2));
       const history = p.read(BASE+await number('AS-HISTORY'),await number('AS-H# @')).toString();
       check('orb result', () => assert.ok(history.includes('"content":"5 "') && history.includes('Five.')));
-      capture();
-      await touch(170,236);
-      check('orb microphone starts', () => assert.ok(d.on()));
-      await touch(470,450);
+      await touch(540,455);
+      if (fs.existsSync(model) && fs.existsSync(recording)) check('orb microphone starts', () => assert.ok(d.on()));
+      else check('orb keeps mic off without model', () => assert.ok(d.off()));
+      await touch(740,1810);
       check('orb stop silences mic', () => assert.ok(d.off()));
-      await touch(570,450); await show('orb leaves', /Press any key/,10000);
+      await touch(950,1810); await show('orb leaves', /Press any key/,10000);
       return;
     }
     await c.type('TYPE-IN INCLUDE /assist.fth\r'); await show('assist starts with no key', /ASSIST[^]*Key needed[^]*TALK/);
