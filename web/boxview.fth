@@ -79,9 +79,37 @@ VARIABLE M-DOC   VARIABLE M-ZOOM   VARIABLE M-BOX   VARIABLE NO-MOULD   0 NO-MOU
   IF NEW-BOX @ ?DUP IF KILL-INSIDE THEN  M-DOC @ NEW-DOC !  M-ZOOM @ NEW-ZOOM !  M-BOX @ NEW-BOX !  -1 BOX-FOR ! EXIT THEN
   M-BOX @ ?DUP IF KILL-INSIDE THEN  M-DOC @ BOX-FOR @ = IF -1 BOX-FOR ! THEN ;
 : BOX-MAKER ( -- ) BEGIN BOX-FOR @ -1 = 0= WHILE ['] MAKE-ONE CATCH IF M-BOX @ ?DUP IF KILL-INSIDE THEN  -1 BOX-FOR !  -1 NO-MOULD ! THEN REPEAT ;
-: BOX-WANTED? ( -- f ) \ SCRIPTS 2, a page of the network, and it has scripts
-  SCRIPTS @ 2 = JS-ROOM @ 0= 0= AND  THE-PAGE @ NO-PAGE = 0= AND  DUP IF DROP PAGE-ADDRESS OWN-DISK? 0= THEN  DUP IF DROP HAS-SCRIPTS? THEN ;
+: BOX-WANTED? ( -- f ) \ SCRIPTS 2, a page of the network, and it needs scripts or form controls
+  JS-ROOM @ 0= THE-PAGE @ NO-PAGE = OR IF 0 EXIT THEN
+  PAGE-ADDRESS OWN-DISK? IF 0 EXIT THEN
+  SCRIPTS @ 2 = 0= IF SCRIPTS @ 1 = LOGIN-LEN @ 0= 0= AND 0= IF 0 EXIT THEN
+    PAGE-ADDRESS POST-ALLOWED? 0= IF 0 EXIT THEN THEN
+  T form FIRST-OF IF -1 ELSE HAS-SCRIPTS? THEN ;
 VARIABLE BOX-DOC   -1 BOX-DOC !
+\ Bind confirmation to the document the browser named, even if a page navigates.
+VARIABLE SITE-DOC  -1 SITE-DOC !
+: SITE-READY? ( -- f )
+  SCRIPTS @ 1 3 WITHIN JS-ROOM @ 0= 0= AND VIEW-IN-TURN? 0= AND 0= IF 0 EXIT THEN
+  PAGE-ADDRESS URL-PARSE NIP 0= IF 0 EXIT THEN URL-SECURE? URL-SITE NIP 1 19 WITHIN AND ;
+: SITE-MENU ( -- )
+  S" Site login (experimental)" DRAWER-HEAD -1 SITE-DOC !
+  LOGIN-LEN @ IF
+    LOGIN-HOST LOGIN-LEN @ 18 MIN 0 DRAWER-ROW
+    S" Clears login cookies only" 1 DRAWER-ROW S" Site data stays in RAM" 2 DRAWER-ROW
+    S" Clear login" 0 THIRD-KEY
+  ELSE SITE-READY? IF
+    DOC# @ SITE-DOC ! URL-SITE 0 DRAWER-ROW
+    S" Allow scripts in a box," 1 DRAWER-ROW S" forms and RAM cookies?" 2 DRAWER-ROW
+    S" Test accounts only" 3 DRAWER-ROW S" Allow" 0 THIRD-KEY
+  ELSE S" Open an HTTPS site first" 0 DRAWER-ROW THEN THEN
+  S" Cancel" 2 THIRD-KEY ;
+: SITE-TAP ( x i -- )
+  4 = 0= IF DROP EXIT THEN SHUT-DRAWER 168 < 0= VIEW-IN-TURN? OR IF EXIT THEN
+  LOGIN-LEN @ IF FORGET-LOGIN ELSE
+    SITE-DOC @ DOC# @ = 0= IF EXIT THEN SITE-READY? 0= IF EXIT THEN
+    PAGE-ADDRESS LOGIN-SITE 0= IF EXIT THEN THEN
+  -1 BOX-DOC ! ;
+' SITE-MENU 'SITE-MENU !  ' SITE-TAP 'SITE-TAP !
 : ?BOX-PAGE ( -- ) \ another page: its box, if it is to have one
   DOC# @ BOX-DOC SAME! IF EXIT THEN  BOX-OFF  BOX-WANTED? 0= IF EXIT THEN
   DOC# @ BOX-FOR !  MAKER# @ TASK? 0= IF ['] BOX-MAKER S" box maker" RUN-TASK MAKER# ! THEN ;
@@ -101,6 +129,10 @@ VARIABLE BOX-DOC   -1 BOX-DOC !
   QUICK VIEW-BOX @ GO>  DUP 4 = IF DROP SUBMIT-BOX EXIT THEN DUP 3 = IF DROP 2DROP STEP-BACK EXIT THEN  0< OVER 0= OR IF 2DROP EXIT THEN
   URL-PARSE DUP 0= IF 2DROP EXIT THEN  2DUP OWN-DISK? IF 2DROP EXIT THEN  NO-LOADER ['] OPEN-URL OPEN-WITH ;
 VARIABLE GETTER
+: BOX-NET-GET ( url u -- a u code end u )
+  GET-HOME @ JS-AT @ 0= JS-ROOM @ NET-ROOM U< OR IF OUT-GET EXIT THEN
+  REQ-TEXT-AT PAGE-TEXT# 2000 - 400000 MIN OUT-GET-IN ;           \ reserved host network scratch, as much as the box can receive
+' BOX-NET-GET 'BOX-GET !
 : BOX-GETS  ( -- ) GETTER @ GET> DROP ;
 : GOT       ( -- ) BOX-WANT# @ GOT-AT ! ;
 : ?BOX-GET  ( -- ) \ a request: a task asks, as LOADER#; then it waits for a new turn of the box

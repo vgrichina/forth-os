@@ -143,8 +143,10 @@ VARIABLE 'ASK-WEB   0 'ASK-WEB !   \ ( url u -- a u ) of domnet.fth: a request w
 VARIABLE SEEN-DOC  0 SEEN-DOC !    \ DOC# of the page that we have looked at
 : MAY-RUN? ( -- f ) \ here: those of our disk with 1 or 2, all with 3. With 2 a page of the network has a box, see boxview.fth
   JS-ROOM @ 0= IF 0 EXIT THEN  SCRIPTS @ DUP 3 = IF DROP -1 EXIT THEN  IF PAGE-ADDRESS OWN-DISK? ELSE 0 THEN ;
+: NO-MEDIA-END ;
+VARIABLE 'MEDIA-END  ' NO-MEDIA-END 'MEDIA-END !
 : SLEEPS   ( -- ) \ all that the scripts had is over
-  AWAKE @ 0= IF EXIT THEN  0 AWAKE !  REQ @ 2 = LOADER# @ AND IF NO-LOADER THEN  RESET-ALL KEYS-OFF  JS-CLOSE D-OFF ;
+  AWAKE @ 0= IF EXIT THEN  0 AWAKE !  'MEDIA-END @ EXECUTE  REQ @ 2 = LOADER# @ AND IF NO-LOADER THEN  RESET-ALL KEYS-OFF  JS-CLOSE D-OFF ;
 : WAKES    ( -- )
   OUTSIDE  RESET-ALL STORE-PREP  0 LOG# !  D-ON 0= IF S" no room for its scripts" TO-LOG EXIT THEN
   JS-AT @ JS-ROOM @ NET-ROOM - STORE-ROOM - STORE-LIMIT - JS-OPEN  ['] BREATH 'JS-PAUSE !  -1 AWAKE !

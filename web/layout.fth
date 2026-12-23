@@ -250,7 +250,7 @@ VARIABLE PW   VARIABLE PH   VARIABLE RW   VARIABLE RH           \ size here; tha
 : BY-RATIO ( -- ) RW @ IF PW @ RH @ RW @ SCALE PH ! THEN ;
 : NO-WIDER ( w auto? -- ) OVER PW @ < IF SWAP PW ! IF BY-RATIO THEN ELSE 2DROP THEN ;
 : PICTURE-SIZE ( n -- w h )
-  DUP TAG-OF T canvas = 1 AND >R  DUP S" width" 12C R@ * ATTR# RW !  DUP S" height" 96 R> * ATTR# RH !
+  DUP TAG-OF IN{ canvas video } 1 AND >R  DUP S" width" 12C R@ * ATTR# RW !  DUP S" height" 96 R> * ATTR# RH !
   RW @ 0= RH @ 0= OR  .HIGH HIGH? .WIDE GIVEN? AND 0= AND IF DUP 'PICTURE @ EXECUTE RH ! RW ! THEN
   .HIGH HIGH? IF .HIGH ROW-HIGH PADS-Y - ELSE -1 THEN PH !  .WIDE GIVEN? IF .WIDE LEN OUTSIDE PADS-X - ELSE -1 THEN PW !
   PW @ 0< IF PH @ 0< IF RW @ ZOOM @ * PW !  RH @ ZOOM @ * PH !  RW @ 0= IF TAG-OF T svg = IF SIZE# @ DUP PW ! PH ! THEN ELSE DROP THEN
@@ -288,9 +288,9 @@ VARIABLE WHICH                     \ the node ALONE-M is for
   DUP BUTTON? IF DROP ['] M-VALUE ALONE-M NIP ELSE S" size" 14 ATTR# SIZE# @ * 8D 100 SCALE THEN LINE-H THEN THEN
   .HIGH HIGH? IF DROP .HIGH ROW-HIGH PADS-Y - THEN  .WIDE GIVEN? IF NIP .WIDE LEN OUTSIDE PADS-X - SWAP THEN
   SWAP .MAX-WIDE GIVEN? IF .MAX-WIDE LEN OUTSIDE PADS-X - MIN THEN  FITTED @ IF CW @ PADS-X - 0 MAX MIN THEN SWAP ;
-: PICTURE? ( n -- f ) TAG-OF IN{ img svg embed canvas } ;
+: PICTURE? ( n -- f ) TAG-OF IN{ img svg embed canvas video } ;
 : FORM?    ( n -- f ) TAG-OF IN{ input select textarea } ;
-: REPLACED? ( n -- f ) TAG-OF IN{ img svg embed canvas input select textarea } ;
+: REPLACED? ( n -- f ) TAG-OF IN{ img svg embed canvas video input select textarea } ;
 : OWN-SIZE ( n -- w h ) DUP PICTURE? IF PICTURE-SIZE ELSE FORM-SIZE THEN ;
 : LIKE-LETTERS? ( n -- f ) \ a picture of which we know nothing: its alt text
   DUP TAG-OF T img = IF DUP STYLE-AT DUP PICTURE-SIZE OR IF DROP 0 ELSE

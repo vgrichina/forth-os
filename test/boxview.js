@@ -5,7 +5,7 @@ const fs = require('fs'); process.chdir(__dirname + '/..');
 const { phone, say, sleep, until, failed } = require('./canvas.js'), D = 'build/canvas-test';
 const page = s => '<!DOCTYPE html><title>Box</title><body style="margin:0;background:#fffbe8"><p id=a>words</p><div style="height:3000px"></div><script>' + s + '</script>';
 const PAGES = {
-  field: '<body style="margin:0"><form method=post action=/session><input name=sample type=password id=field style="width:240px;height:80px"></form><script>field.oninput=()=>document.title=String(field.value.length)</script>',
+  field: '<body style="margin:0"><form method=post action=/session><input name=sample type=password id=field style="width:240px;height:80px"></form>',
   box1: page('document.body.style.background = "#ff0000"; addEventListener("click", () => document.body.style.background = "#0000ff");'
     + ' addEventListener("keydown", e => { if (e.key === "x") document.body.style.background = "#00ff00" }); addEventListener("scroll", () => document.title = "at " + scrollY)'),
   box3: page('addEventListener("click", () => { document.body.style.background = "#0000ff"; location = "http://192.168.1.1/admin" })'),
@@ -17,6 +17,16 @@ const PAGES = {
     const boxed = async (ms = 60000) => until(async () => { await sleep(200); return !['0', undefined].includes(await word('VIEW-BOX @ U.')); }, ms);
     const color = async () => px(await still(), 1000, 1000);
     await to('http://qnet.test/web/box1.htm'); say(await word('VIEW-BOX @ U. AWAKE @ U.') === '0 0' && await color() === '255,251,232', 'box: with 1 SCRIPTS ! a page of the network has no box and runs nothing');
+    await line('MENU 3A0 0 MENU-DOES'); await still();
+    say(await word('DRAWER @ . SITE-READY? .') === '4 0', 'box: site login drawer refuses HTTP');
+    await line('0 4 SITE-TAP');
+    // Replace only this fixture's recorded address, without a TLS connection.
+    await line(": TEST-ADDRESS DUP 6 PAGE'S ! 7 PAGE'S SWAP MOVE ;");
+    await line('S" https://qnet.test/web/box1.htm" TEST-ADDRESS MENU 3A0 0 MENU-DOES'); await still();
+    say(await word('SITE-DOC @ DOC# @ = . SITE-READY? .') === '-1 -1', 'box: site login confirmation names the current HTTPS page');
+    say(await word('0 4 SITE-TAP LOGIN-LEN @ U. SCRIPTS @ . BOX-WANTED? .') === '9 1 -1', 'box: Allow enables a box only for the selected site');
+    await line('S" http://qnet.test/web/box1.htm" TEST-ADDRESS');
+    say(await word('BOX-WANTED? . 0 4 SITE-TAP LOGIN-LEN @ .') === '0 0', 'box: no HTTP opt-in and Clear erases selection');
     await line('2 SCRIPTS !'); let t = Date.now(); await to('http://qnet.test/web/box1.htm');
     const has = await boxed(); say(has, 'box: with 2 SCRIPTS ! it has one, after', Date.now() - t, 'ms'); if (!has) console.log(await line('BOX-FOR @ . MAKER# @ . NO-MOULD @ . THE-PAGE-MOULD @ . BOX-DOC @ . DOC# @ . NEW-BOX @ . HAS-SCRIPTS? . SCRIPTS @ . JS-ROOM @ . .INSIDE')); if (!has) for (const s of (process.env.DIAG || "' PAGE-MOULD CATCH . . .INSIDE").split('|')) console.log(await line(s, 120000)); let c = await color(); shot('box-red', await still());
     say(c === '255,0,0' && await word('AWAKE @ U.') === '0', 'box: its script ran there, not here, and the box paints the page', c);
@@ -26,11 +36,11 @@ const PAGES = {
     for (let y = 1300; y >= 500; y -= 100) { down(500, y); await sleep(30); } await sleep(100); down(); await still(); await sleep(300);
     const y = parseInt(await word('VIEW-Y @ U.'), 16), said = await line('S" console.log(document.title, scrollY)" VIEW-BOX @ SCRIPT> .'), at = said.match(/at (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)/) || [];
     const went = y > 0 && Math.abs(at[2] - y / 3) < 1; say(went, 'box: scrolling goes in', y, at[0]); if (!went) console.log(said, await line('BOX-TOLD-Y @ . BOX-WANT# @ . ZOOM @ . VIEW-Y @ .')); c = await color(); say(c === '0,255,0', 'box: and the box paints it there', c);
-    await to('http://qnet.test/web/field.htm'); say(await boxed(), 'box: form is running'); await still();
+    await to('http://qnet.test/web/field.htm'); say(await boxed(), 'box: plain HTML form gets controls without a page script'); await still();
     await tap(160, 80); await until(async () => { await sleep(100); return await word('TYPING @ U.') === '2'; }, 3500); await still();
     say(await word('TYPING @ U. TYPED-N @ U.') === '2 0', 'box: keyboard opens without copying the field');
     await line('78 DO-KEY'); await still();
-    const length = await line('S" console.log(1234,document.title)" VIEW-BOX @ SCRIPT> .');
+    const length = await line('S" console.log(1234,document.forms[0].elements[0].value.length)" VIEW-BOX @ SCRIPT> .');
     say(/1234 1/.test(length), 'box: key reaches the field');
     await line('1B DO-KEY'); await still();
     say(await word('TYPING @ U.') === '0', 'box: escape dismisses the keyboard');

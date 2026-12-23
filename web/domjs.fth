@@ -131,7 +131,7 @@ class EventTarget {
     if (!(ev instanceof Event)) throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
     if (ev.eventPhase) fail("InvalidStateError", "The event is already being dispatched.");
     ev.isTrusted = false; return dispatch(this || G, ev); } }
-const HANDLERS = words("abort animationend animationstart beforeinput blur cancel canplay change click close contextmenu dblclick drag dragend dragover dragstart drop ended error focus focusin focusout input invalid keydown keypress keyup load loadeddata loadedmetadata mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup pause play pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup reset resize scroll select submit timeupdate toggle touchcancel touchend touchmove touchstart transitionend wheel");
+const HANDLERS = words("abort animationend animationstart beforeinput blur cancel canplay canplaythrough change click close contextmenu dblclick drag dragend dragover dragstart drop durationchange ended error focus focusin focusout input invalid keydown keypress keyup load loadstart loadeddata loadedmetadata mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup reset resize scroll seeked seeking select submit timeupdate toggle touchcancel touchend touchmove touchstart transitionend waiting wheel");
 const compiled = new Map();
 const handlerOf = (o, type) => { // onclick=".." in the page counts until a script sets the property
   const l = o[LIST]?.[type]?.find(l => l.on); if (l) return l.f;
@@ -270,7 +270,7 @@ gets(P("DocumentFragment"), parentNode); gets(P("DocumentFragment"), { getElemen
 // --- attributes, classes, style ---
 const setAttr = (n, name, v) => { name = low(name); v = String(v); const old = observers.length || customs.size ? $.attr(n, name) : null;
   if (!$.setAttr(n, name, v)) fail("InvalidCharacterError", "'" + name + "' is not a valid attribute name."); if (observers.length) tell(n, "attributes", { attributeName: name, oldValue: old }); if (customs.size) attrChanged(n, name, old, v); loadAttr(n, name); };
-const noAttr = (n, name) => { name = low(name); const old = $.attr(n, name); if (old === null) return; $.noAttr(n, name); if (observers.length) tell(n, "attributes", { attributeName: name, oldValue: old }); if (customs.size) attrChanged(n, name, old, null); };
+const noAttr = (n, name) => { name = low(name); const old = $.attr(n, name); if (old === null) return; $.noAttr(n, name); if (observers.length) tell(n, "attributes", { attributeName: name, oldValue: old }); if (customs.size) attrChanged(n, name, old, null); if ($.mediaLoad && n instanceof G.HTMLMediaElement) loadAttr(n, name); };
 class Attr { constructor(owner, name, value) { this.ownerElement = owner; this.name = this.localName = this.nodeName = name; set(this, VAL, value); } get value() { return this.ownerElement ? $.attr(this.ownerElement, this.name) : this[VAL]; } set value(v) { if (this.ownerElement) setAttr(this.ownerElement, this.name, v); else this[VAL] = String(v); }
   get nodeValue() { return this.value; } get specified() { return true; } get nodeType() { return 2; } }
 class DOMTokenList {
@@ -390,8 +390,68 @@ gets(P("HTMLImageElement"), { get width() { return parseInt($.attr(this, "width"
   get complete() { return this[RAN] !== 1; }, get naturalWidth() { return this[RAN]?.w || 0; }, get naturalHeight() { return this[RAN]?.h || 0; }, get currentSrc() { return this.src; }, get x() { return round(this, 0); }, get y() { return round(this, 1); }, decode() { return new Promise((ok, no) => { if (this[RAN] !== 1) return this.naturalWidth ? ok() : no(new DOMException("The source image cannot be decoded.", "EncodingError")); this.addEventListener("load", () => ok()); this.addEventListener("error", () => no(new DOMException("The source image cannot be decoded.", "EncodingError"))); }); } });
 const contexts = O.create(null);                                          // what getContext knows: (0, canvas, options) -> the context, (1, canvas): its width or height was written
 gets(P("HTMLCanvasElement"), { getContext(kind, o) { const f = contexts[kind]; return f ? f(0, this, o) : null; }, toDataURL() { return "data:,"; }, toBlob(f) { G.setTimeout(f, 0, null); } });
-gets(P("HTMLMediaElement"), { play() { return Promise.reject(new DOMException("There is no sound and no video.", "NotSupportedError")); }, pause() {}, load() {}, canPlayType() { return ""; }, get paused() { return true; }, get ended() { return false; }, get duration() { return NaN; }, get currentTime() { return 0; }, set currentTime(v) {}, get readyState() { return 0; }, get networkState() { return 3; },
-  get muted() { return this.defaultMuted; }, set muted(v) {}, get volume() { return this[VAL] ?? 1; }, set volume(v) { set(this, VAL, +v); }, get playbackRate() { return 1; }, set playbackRate(v) {}, get buffered() { return { length: 0 }; }, get error() { return null; }, addTextTrack() { return {}; } });
+// Media is decoded only on hosts that have a real playback bridge.
+const MEDIA = "\x01media", mediaEntries = new Set(), mediaEvents = words("loadstart loadedmetadata loadeddata canplay canplaythrough play playing pause ended timeupdate seeking seeked durationchange error waiting");
+let mediaTimer = 0;
+const mediaError = () => new DOMException("The media source is not supported.", "NotSupportedError");
+const mediaProp = (n, i, d) => n[MEDIA]?.state?.[i] ?? d;
+const mediaSource = n => { const raw = $.attr(n, "src") || $.attr(n.querySelector("source") || n, "src") || ""; return !raw || raw.startsWith("data:") ? raw : absolute(raw); };
+const mediaData = src => {
+  if (src.startsWith("data:") && src.includes(";base64,")) return Promise.resolve(src);
+  if (src.startsWith("data:") || src.startsWith("blob:")) { const r = inline(src); return r ? Promise.resolve("data:" + lines(r.head)[0]?.[1].split(";")[0] + ";base64," + btoa(r.body)) : Promise.reject(mediaError()); }
+  if (new URL(src).origin !== location.origin) return Promise.reject(mediaError());
+  return fetch(src, { mode: "same-origin" }).then(r => { if (!r.ok) throw mediaError(); return r.blob(); }).then(b => {
+    if (b.size > 1500000) throw mediaError();
+    let type = b.type.split(";")[0]; if (!type.startsWith("audio/") && !type.startsWith("video/")) {
+      const ext = low(new URL(src).pathname).split(".").pop();
+      type = { wav: "audio/wav", mp3: "audio/mpeg", m4a: "audio/mp4", oga: "audio/ogg", ogg: "audio/ogg", ogv: "video/ogg", webm: "video/webm", mp4: "video/mp4" }[ext];
+    }
+    if (!type) throw mediaError(); return "data:" + type + ";base64," + btoa(b["\x01b"]);
+  });
+};
+const mediaCommand = (n, op, value = 0) => { const r = n[MEDIA]; if (r?.id) $.mediaOp(r.id, op, value); };
+const releaseMedia = n => { const r = n[MEDIA]; if (!r) return; if (r.id) $.mediaOp(r.id, 7, 0); r.play?.no(new DOMException("The media load was interrupted.", "AbortError")); mediaEntries.delete(n); n[MEDIA] = null; };
+const mediaPoll = () => {
+  for (const n of [...mediaEntries]) {
+    const r = n[MEDIA]; if (!r?.id) continue; const state = $.mediaState(r.id); if (!state) continue; r.state = state;
+    for (let i = 0; i < mediaEvents.length && n[MEDIA] === r; i++) if (state[9] & 1 << i) fire(n, mediaEvents[i]);
+    if (r.play && (state[8] === 2 || state[8] < 0 || state[7])) { const p = r.play; r.play = null;
+      if (state[8] === 2) p.ok(); else p.no(state[8] === -1 ? new DOMException("Playback needs a user gesture.", "NotAllowedError") : mediaError()); }
+  }
+  if (!mediaEntries.size) { clearInterval(mediaTimer); mediaTimer = 0; }
+};
+const loadMedia = (n, force = false) => {
+  if (!$.mediaLoad) return Promise.reject(mediaError()); const src = mediaSource(n); if (!src) return Promise.reject(mediaError());
+  if (!force && n[MEDIA]?.src === src) return n[MEDIA].ready;
+  releaseMedia(n); const r = { src, id: 0, state: null, play: null }; set(n, MEDIA, r); mediaEntries.add(n);
+  r.ready = Promise.resolve().then(() => mediaData(src)).then(data => {
+    if (n[MEDIA] !== r) throw new DOMException("The media load was interrupted.", "AbortError");
+    r.id = $.mediaLoad(n, data, (n.localName === "video" ? 1 : 0) | (n.muted ? 2 : 0) | (n.loop ? 4 : 0));
+    if (!r.id) throw mediaError();
+    mediaCommand(n, 4, Math.round(n.volume * 1000)); mediaCommand(n, 5, Math.round(n.playbackRate * 1000));
+    if (n["\x01seek"] !== undefined) mediaCommand(n, 2, Math.round(n["\x01seek"] * 1000));
+    if (!mediaTimer) mediaTimer = setInterval(mediaPoll, 50); return r;
+  }).catch(e => { if (n[MEDIA] === r) { r.state = [1, 0, 3, -1, 0, 0, 0, 4]; mediaEntries.delete(n); fire(n, "error"); } throw e; });
+  return r.ready;
+};
+const preloadMedia = n => { if ($.mediaLoad && mediaSource(n) && n.preload !== "none") loadMedia(n).catch(() => {}); };
+gets(P("HTMLMediaElement"), {
+  play() { return loadMedia(this).then(r => { if (r.play) return r.play.promise; if (r.state && !(r.state[0] & 1)) return;
+    const p = {}; p.promise = new Promise((ok, no) => { p.ok = ok; p.no = no; }); r.play = p; mediaCommand(this, 0); return p.promise; }); },
+  pause() { mediaCommand(this, 1); }, load() { if ($.mediaLoad) loadMedia(this, true).catch(() => {}); },
+  canPlayType(t) { const type = low(t).split(";")[0].trim(); return $.mediaLoad && ($.mediaCanPlayType ? $.mediaCanPlayType(type) : ["audio/wav","audio/wave","audio/x-wav","audio/mpeg","audio/mp4","audio/ogg","audio/webm","video/mp4","video/webm","video/ogg"].includes(type)) ? "maybe" : ""; },
+  get paused() { return !!(mediaProp(this, 0, 1) & 1); }, get ended() { return !!(mediaProp(this, 0, 1) & 2); },
+  get duration() { const ms = mediaProp(this, 3, -1); return ms < 0 ? NaN : ms / 1000; },
+  get currentTime() { return mediaProp(this, 4, (this["\x01seek"] || 0) * 1000) / 1000; },
+  set currentTime(v) { v = +v; if (!Number.isFinite(v) || v < 0) throw new TypeError("invalid time"); set(this, "\x01seek", v); mediaCommand(this, 2, Math.round(v * 1000)); },
+  get readyState() { return mediaProp(this, 1, 0); }, get networkState() { return mediaProp(this, 2, $.mediaLoad ? 0 : 3); },
+  get currentSrc() { return this[MEDIA]?.src || ""; },
+  get muted() { return this["\x01muted"] ?? this.defaultMuted; }, set muted(v) { set(this, "\x01muted", !!v); mediaCommand(this, 3, +!!v); },
+  get volume() { return this[VAL] ?? 1; }, set volume(v) { v = +v; if (!(v >= 0 && v <= 1)) fail("IndexSizeError", "volume is outside [0,1]"); set(this, VAL, v); mediaCommand(this, 4, Math.round(v * 1000)); },
+  get playbackRate() { return this["\x01rate"] ?? 1; }, set playbackRate(v) { v = +v; if (!(v >= .25 && v <= 4)) fail("NotSupportedError", "unsupported playback rate"); set(this, "\x01rate", v); mediaCommand(this, 5, Math.round(v * 1000)); },
+  get buffered() { const s = this[MEDIA]?.state, length = s?.[15] ? 1 : 0; return { length, start(i) { if (i !== 0 || !length) fail("IndexSizeError", "no such range"); return s[13] / 1000; }, end(i) { if (i !== 0 || !length) fail("IndexSizeError", "no such range"); return s[14] / 1000; } }; }, get error() { const code = mediaProp(this, 7, 0); return code ? { code, message: "media error" } : null; }, addTextTrack() { return {}; }
+});
+gets(P("HTMLVideoElement"), { get videoWidth() { return mediaProp(this, 5, 0); }, get videoHeight() { return mediaProp(this, 6, 0); } });
 gets(P("HTMLIFrameElement"), { get contentWindow() { return null; }, get contentDocument() { return null; } });
 const rowsOf = n => found(n, "tr", true);
 gets(P("HTMLTableElement"), { get rows() { return live(() => rowsOf(this)); }, get tBodies() { return live(() => kids(this).filter(n => n.localName === "tbody")); }, get tHead() { return kids(this).find(n => n.localName === "thead") || null; }, get tFoot() { return kids(this).find(n => n.localName === "tfoot") || null; }, get caption() { return kids(this).find(n => n.localName === "caption") || null; },
@@ -595,6 +655,7 @@ const clickOn = (n, trusted, init) => { // with what a click does of itself
   for (let e = n.nodeType === 1 ? n : n.parentElement; e; e = e.parentElement) { const k = e.localName;
     if (k === "a" && $.attr(e, "href") !== null) { follow(e.href); break; } if ((k === "button" || k === "input") && e.disabled) break;
     if (k === "button" || k === "input" && ["submit", "image", "reset", "button"].includes(typeOf(e))) { const f = formOf(e), t = typeOf(e); if (f && t !== "button") t === "reset" ? f.reset() : submitForm(f, e, false); break; }
+    if (k === "video" && e.controls && trusted) { e.paused ? e.play().catch(() => {}) : e.pause(); break; }
     if (k === "input" || k === "textarea") break;
     if (k === "select" && trusted && !e.disabled) { const l = optionsOf(e); if (l.length > 1) { let i = e.selectedIndex; do i = (i + 1) % l.length; while (l[i].disabled && i !== e.selectedIndex); e.selectedIndex = i; both(e); } break; }
     if (k === "label") { const c = e.control; if (c && !c.contains(n) && !c.disabled) { if (trusted) focus(c); clickOn(c, trusted); } break; }
@@ -691,6 +752,7 @@ const start = () => { // all scripts that came with the page; those with nomodul
     if (isMap(n)) { runMap(n); continue; }
     if (isMod(n)) { if ($.attr(n, "async") !== null) runModule(n); else deferred.push({ n, mod: 1 }); continue; }
     if (src) { const own = $.attr(n, "async") !== null; if (own) { loadThen(n, r => outcome(n, r)); continue; } loadThen(n, r => { item.r = r; }); } (src && $.attr(n, "defer") !== null ? deferred : waiting).push(item); }
+  if ($.mediaLoad) for (const n of found(doc, "audio,video", true)) { preloadMedia(n); if (n.autoplay) n.play().catch(() => {}); }
   scriptTrace?.("queued"); step(); };
 const step = () => $.step();                                             // dom.fth calls next soon
 const next = () => { // runs one; each is a turn of its own, so that the page stays alive between them
@@ -700,7 +762,7 @@ const next = () => { // runs one; each is a turn of its own, so that the page st
   if (!told2) { told2 = true; scriptTrace?.("dom-content-loaded"); touched(); fire(doc, "DOMContentLoaded", "Event", { bubbles: true }); return step(); }
   if (state === "interactive" && !pending && !pictures) { state = "complete"; fire(doc, "readystatechange"); fire(G, "load", "Event", {}, doc); fire(G, "pageshow", "PageTransitionEvent"); if (location.hash) $.aim(location.hash.slice(1)); scriptTrace?.("complete"); } };
 let pictures = 0;                                                        // that a script asked for with new Image or src=
-const loadAttr = (n, name) => { if ((name === "width" || name === "height") && n.localName === "canvas") { for (const k in contexts) contexts[k](1, n); return; } if (name === "src" && n instanceof G.HTMLImageElement) { set(n, RAN, 1); const url = absolute($.attr(n, "src")); pictures++; ask("GET", url || "", "", "", 3); answers.set(asked, r => { pictures--; if (url !== absolute($.attr(n, "src"))) return step(); set(n, RAN, r.w ? { w: r.w, h: r.h } : 0); if (r.w && !n.isConnected) $.keepPicture?.(n); fire(n, r.w ? "load" : "error"); step(); }); } else if (name === "src" && fresh.has(n) && n.isConnected) runFresh(); };
+const loadAttr = (n, name) => { if ($.mediaLoad && n instanceof G.HTMLMediaElement) { if (name === "src") { releaseMedia(n); preloadMedia(n); } else if (name === "loop") mediaCommand(n, 6, +n.loop); } if ((name === "width" || name === "height") && n.localName === "canvas") { for (const k in contexts) contexts[k](1, n); return; } if (name === "src" && n instanceof G.HTMLImageElement) { set(n, RAN, 1); const url = absolute($.attr(n, "src")); pictures++; ask("GET", url || "", "", "", 3); answers.set(asked, r => { pictures--; if (url !== absolute($.attr(n, "src"))) return step(); set(n, RAN, r.w ? { w: r.w, h: r.h } : 0); if (r.w && !n.isConnected) $.keepPicture?.(n); fire(n, r.w ? "load" : "error"); step(); }); } else if (name === "src" && fresh.has(n) && n.isConnected) runFresh(); };
 
 // --- elements of the page's own making ---
 const customs = new Map(), hopes = new Map(); let raising = null;

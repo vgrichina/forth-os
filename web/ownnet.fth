@@ -49,7 +49,10 @@ VARIABLE GUARDING   0 GUARDING !   VARIABLE WAS-HOP   VARIABLE WAS-DIAL   VARIAB
 : GUARDED-OUT ( i*x xt home? -- j*x ) DUP >R GUARD-ON  CATCH  R> GUARD-OFF  THROW ;
 8000 CONSTANT OUT-ROOM   CREATE OUT-BODY OUT-ROOM ALLOT     \ the browser may give it more room: OUT-AT, OUT#
 VARIABLE OUT-AT   OUT-BODY OUT-AT !   VARIABLE OUT#   OUT-ROOM OUT# !
-: OUT-GET  ( url u home? -- a u code end u ) \ no cookies, no lines of ours in the head
-  >R  2DUP R@ (HOP-OK?) 0= IF R> DROP 2DROP 0 0 0 0 0 EXIT THEN
-  ROOM-AT @ >R  ROOM# @ >R  OUT-AT @ OUT# @ REGION  ['] GET R> R> R> SWAP >R SWAP >R GUARDED-OUT  R> R> SWAP REGION
+: (OUT-GET-IN) ( url u home? -- a u ) ['] GET SWAP GUARDED-OUT ;
+: OUT-GET-IN ( url u home? a n -- a u code end u ) \ an already reserved buffer; the same cookie-free, guarded GET
+  >R >R >R 2DUP R@ (HOP-OK?) 0= IF R> DROP R> DROP R> DROP 2DROP 0 0 0 0 0 EXIT THEN
+  R> R> R> ROOM-AT @ >R ROOM# @ >R REGION  ['] (OUT-GET-IN) CATCH R> R> SWAP REGION THROW
   WHY# @ IF 2DROP 0 0 0 ELSE HTTP-CODE @ THEN  PAGE-URL ;
+: OUT-GET  ( url u home? -- a u code end u ) \ no cookies, no lines of ours in the head
+  OUT-AT @ OUT# @ OUT-GET-IN ;

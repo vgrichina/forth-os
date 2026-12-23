@@ -76,7 +76,7 @@ TAGS: #document #text #comment #doctype html head body title base basefont bgsou
   frame frameset h1 h2 h3 h4 h5 h6 header hgroup hr i iframe image img input keygen li listing main marquee
   menu nav nobr noembed object ol optgroup option p param plaintext pre rb rp rt rtc ruby s search section
   select small source span strike strong sub summary sup table tbody td textarea tfoot th thead tr track tt
-  u ul var wbr xmp canvas svg math ;
+  u ul var wbr xmp canvas svg math audio video ;
 #TAGS @ CONSTANT HTML-TAGS         \ from here on only inside svg and math
 TAGS: mi mo mn ms mtext annotation-xml foreignobject desc malignmark mglyph ;
 : T        ( "name" -- tag )

@@ -284,7 +284,7 @@ VARIABLE PW   VARIABLE PH          \ how large that picture is to be
   DUP KIND-OF 2 = IF
     BX @ 3 RIM +  BY @ 0 RIM +  BW @ 3 RIM - 1 RIM - 0 MAX  BH @ 0 RIM - 2 RIM - 0 MAX  2DUP ROUND-OF >R
     .HOW S@ 4 RSHIFT 3 AND 3 OUT,  R> 0 RIM LESS-ROUND 1C O!
-    NODE-AT DUP 18 O!  TAG-OF T canvas = IF PAINT> @ 14 + DUP @ 8 OR SWAP ! THEN ELSE DROP THEN ;
+    NODE-AT DUP 18 O!  TAG-OF IN{ canvas video } IF PAINT> @ 14 + DUP @ 8 OR SWAP ! THEN ELSE DROP THEN ;
 VARIABLE LET>   VARIABLE LETS      \ where the next letter goes, and the first
 : FOR-LETTERS ( n -- ) 2* 7 + -4 AND BORROW DUP LET> ! LETS ! ;
 : LET,     ( c -- ) LET> @ W!  2 LET> +! ;

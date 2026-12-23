@@ -1,6 +1,7 @@
 // Synthetic responses only. Exercise the real URL parser and HTTP header builder.
 const {run} = require('./paint.js'), fs = require('fs');
 const src = name => fs.readFileSync(name, 'latin1');
+const clock = src('forth/clock.fth');
 const http = src('web/http.fth');
 const part = (a,b) => http.slice(http.indexOf(a),http.indexOf(b,http.indexOf(a)));
 const probe = `HEX
@@ -16,6 +17,7 @@ ${part('2000 CONSTANT MINE-ROOM',': SENT ')}
 ${part(': ANSWER-HEAD','\\ --- the two words')}
 ${part(': METHOD!',': GET-IT')}
 : LOAD-PAGE -9 THROW ;
+${clock.slice(clock.indexOf(': YMD '),clock.indexOf(': HERE-NOW '))}
 ${src('phone/web/login.fth')}
 VARIABLE ERRORS 0 ERRORS !
 : CHECK 0= IF 1 ERRORS +! THEN ;
@@ -52,6 +54,14 @@ S" Cookie: id=new" SENT? CHECK S" id=a=b" SENT? 0= CHECK
 S" Set-Cookie: id=; Secure; Path=/; Max-Age=0" INCOMING NONE
 S" Set-Cookie: a=first; Secure; Path=/|Set-Cookie: A=second; Secure; Path=/" INCOMING
 S" a=first" SENT? CHECK S" A=second" SENT? CHECK
+S" Set-Cookie: d=live; Secure; Path=/; Expires=Thu, 01 Jan 1970 00:05:17 GMT" INCOMING
+S" d=live" SENT? CHECK 13D CLOCK ! S" d=live" SENT? 0= CHECK
+S" Set-Cookie: d=leap; Secure; Path=/; Expires=Thu, 29 Feb 2024 12:34:56 GMT" INCOMING
+S" d=leap" SENT? CHECK
+S" Set-Cookie: d=bad; Secure; Path=/; Expires=Fri, 29 Feb 2025 12:34:56 GMT" INCOMING
+S" d=leap" SENT? CHECK
+S" Set-Cookie: d=; Secure; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT" INCOMING
+S" d=leap" SENT? 0= CHECK
 S" POST" METHOD! NONE
 -1 LOGIN-POSTING ! S" Cookie:" SENT? CHECK 0 LOGIN-POSTING !
 : COMPLAIN 2DROP -9 THROW ;

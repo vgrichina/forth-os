@@ -73,6 +73,27 @@ Run `node test/domgl.js arm vao` to compare the phone's vertex-array
 state and rendered output with Chrome. Run `node test/domgl.js webgl2 vao`
 to test the host's WebGL 2 subset and WebGL 1 extension.
 
+## Audio on the phone
+
+The phone browser plays uncompressed 16-bit PCM WAV audio with the existing
+ADSP sound driver. It accepts mono and stereo WAV sources from 8 to 48 kHz,
+with a single active source of up to 1.5 MiB decoded data. Playback, pause,
+seek, looping, mute and volume are supported. Playback rate can vary within
+the PCM stream rate range and changes pitch. The phone's media capability
+check advertises WAV audio only. PCM parsing, queuing and playback state
+can be tested with `node test/phone-media.js` using an emulated sound driver.
+On the Nexus 5X, a 400 ms test WAV reached the PCM queue, resolved play() and fired ended at 0.4 s. Audible output was not measured.
+
+## Audio and video in web-os
+
+The web host uses the browser's media decoders. Forth handles same-origin requests and passes the resulting bytes
+to the decoder. Inline data URLs also work. The bridge allows four elements per page, up to 1,500,000 fetched
+bytes or a 2 MiB base64 URL per source. Decoded video frames fit within 320 by 180 pixels. Tapping a video
+with controls toggles playback. Available formats and autoplay depend on the host browser.
+
+Run `node test/media.js` for WAV audio, WebM video, playback events, video pixels and navigation cleanup.
+Streaming, DRM and a full set of native controls remain unsupported. Network pages isolated in phone boxes have no media bridge.
+
 ## What is built
 
 | file | what |
@@ -237,7 +258,7 @@ each node, else to the lines. "Behind the page" are nodes, styles, boxes and lin
 
 `SCRIPTS` is the switch: 0 no script runs, 1 those of pages on our own disk, and so it begins, 2 those of the network too, but
 only in a box of `web/pageinside.fth`, behind the wall of ISOLATION.md (`web/boxview.fth`: the box paints the page, fingers and keys go in;
-without it they do not run), 3 all of them here, for tests: then a fault in the engine is a fault in the system. A page without scripts costs nothing. Without memory
+without it they do not run), 3 all of them here, for tests: then a fault in the engine is a fault in the system. A network form in mode 2 also gets a box so the DOM can handle its fields without a page script. Without memory
 for the engine (`JS-AT JS-ROOM`, set by whoever loads the files) none runs either.
 
     2 SCRIPTS !                        from the next page on
@@ -263,21 +284,23 @@ A page from the network gets nothing from `http://disk` or this machine, one tha
 
 ### Phone forms and storage
 
-The start page includes [berrry.io](https://berrry.io/). Its remote styling script needs network scripts enabled.
-To try a boxed form, load the browser, opt in to one HTTPS site and open the page again.
+The start page includes [berrry.io](https://berrry.io/). On the phone its Tailwind script downloads in boxed mode but exceeds the execution limit, so some styling is missing.
+On the phone, open an HTTPS page, choose **Menu > Site login**, check the displayed host and tap **Allow**.
+In the default script mode this runs network scripts in a box only on the selected origin.
+The menu supports addresses whose host and port fit in 24 characters. **Clear login** removes the selection and cookies.
+The REPL also accepts a site directly.
 
     INCLUDE /web.fth
-    2 S" SCRIPTS" IN-WEB 4 + @ EXECUTE !
     S" https://berrry.io/" LOGIN-SITE .
     S" https://berrry.io/login" S" OPEN-TYPED" IN-WEB 4 + @ EXECUTE .
 
 A successful selection prints `-1`. Selecting a site clears the previous jar. `FORGET-LOGIN` clears it and disables submission.
 This is experimental. Use test accounts. Only a boxed page of the selected origin can submit a URL-encoded POST to that same origin,
 with a recent tap or key and a nonempty body shorter than 8192 bytes. A 301, 302 or 303 can continue as GET. The browser never retries the POST.
-An ordinary HTML page without a running box cannot submit this way.
+When a site can run boxed scripts, a form gets a box even if the page has no scripts.
 
 Top-level verified HTTPS navigations can keep up to eight host-only Secure cookies with explicit Path=/.
-Session cookies and Max-Age work. Domain, Partitioned, SameSite=Strict and Expires without Max-Age are unsupported.
+Session cookies, Max-Age and standard GMT Expires dates from 1970 through 2099 work. Domain, Partitioned and SameSite=Strict are unsupported.
 There is no document.cookie interface. This does not implement general authenticated fetch, SSO or durable login.
 
 Web Storage survives navigation while the browser house stays in RAM. localStorage is shared by origin,

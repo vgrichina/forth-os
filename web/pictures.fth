@@ -179,6 +179,9 @@ VARIABLE 'EACH
 : WANTED?  ( e -- f )
   DUP >STATE @ DUP 0= IF 2DROP -1 EXIT THEN  DUP 2 = IF DROP >RANK @ 2 = EXIT THEN  1 = OVER >PIXELS @ AND 0= IF DROP 0 EXIT THEN
   DUP >W @ OVER >W0 @ <  OVER >DRAWN @ OR  SWAP DUP >BOX-W @ SWAP >MADE-FOR @ > AND ;
+: CAN-GET? ( e -- f ) \ a failed network must not suppress pictures already in the page
+  FAILED @ 3 < IF DROP -1 EXIT THEN >NODE @ DUP INLINE? IF DROP -1 EXIT THEN
+  SRC-OF IF DATA-URL? >R 2DROP R> ELSE 0 THEN ;
 : BETTER   ( e n -- ) DUP BEST# @ > IF BEST# ! BEST ! ELSE 2DROP THEN ;
 : RANK     ( y h -- 1 | 2 ) OVER + IN-Y @ >  SWAP IN-Y @ IN-H @ + < AND 1 AND 1+ ;
 : MAX!     ( n a -- ) DUP @ ROT MAX SWAP ! ;
@@ -187,10 +190,10 @@ VARIABLE 'EACH
   R@ >SEEN @ THIS-LOOK @ = 0= IF THIS-LOOK @ R@ >SEEN !  0 R@ >RANK !  0 R@ >BOX-W !  0 R@ >BOX-H ! THEN
   DUP 14 + @ 4 AND IF DUP 2C + @ ?DUP 0= IF VW @ ZOOM @ * THEN OVER 30 + @ ELSE DUP C + @ OVER 10 + @ THEN      \ behind a box: as the record after it says
   R@ >BOX-H MAX!  R@ >BOX-W MAX!  DUP 8 + @ SWAP 10 + @ RANK R@ >RANK MAX!
-  R@ WANTED?  R@ >BOX-W @ R@ >BOX-H @ MAX ZOOM @ > AND                                   \ one of 1 x 1 only counts visitors
+  R@ WANTED? R@ CAN-GET? AND  R@ >BOX-W @ R@ >BOX-H @ MAX ZOOM @ > AND                    \ one of 1 x 1 only counts visitors
   IF R@ R@ >RANK @ BETTER THEN R> DROP ;
 : LOOK-AT-UNKNOWN ( -- ) \ those without a size may have no place yet
-  #PICTURES @ FOR R@ 1- ENTRY DUP >STATE @ 0= OVER >ASKED @ PAGE-NOW = AND IF
+  #PICTURES @ FOR R@ 1- ENTRY DUP >STATE @ 0= OVER >ASKED @ PAGE-NOW = AND OVER CAN-GET? AND IF
     DUP >NODE @ NODE-Y IN-Y @ IN-H @ - IN-Y @ IN-H @ 2* + WITHIN IF THIS-LOOK @ OVER >SEEN !  1 OVER >RANK !  1 BETTER ELSE DROP THEN ELSE DROP THEN NEXT ;
 : ?OTHER-PAGE ( -- ) \ another page, another chance
   PAGE-NOW THIS-PAGE @ = IF EXIT THEN  PAGE-NOW THIS-PAGE !  0 TRIED ! 0 FAILED ! 0 SIZES? !
@@ -200,7 +203,7 @@ VARIABLE TOP-Y   VARIABLE END-Y         \ from where to where it is to be drawn 
   DUP 18 + @ PICTURE-OF MINE @ = IF DUP 8 + @ DUP TOP-Y @ MIN TOP-Y !  OVER 10 + @ + END-Y @ MAX END-Y ! THEN DROP ;
 : PICTURE-NEXT ( y h -- f ) \ MINE is the one that is wanted most
   ?OTHER-PAGE  IN-H ! IN-Y !  1 THIS-LOOK +!  0 BEST# !
-  TRIED @ MOST-PICTURES < FAILED @ 3 < AND 0= IF 0 EXIT THEN                             \ the network is gone, or it is enough
+  TRIED @ MOST-PICTURES < 0= IF 0 EXIT THEN                                               \ enough pictures for this page
   IN-Y @ IN-H @ - IN-H @ 3 * ['] LOOK-AT EACH-PICTURE  LOOK-AT-UNKNOWN
   #PICTURES @ FOR R@ 1- ENTRY DUP >STATE @ 2 = OVER >SEEN @ THIS-LOOK @ = 0= AND IF 0 SWAP >STATE ! ELSE DROP THEN NEXT
   BEST# @ 0= IF 0 EXIT THEN

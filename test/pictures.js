@@ -28,11 +28,14 @@ const DATA_PAGE = CSS + [
   'data:image/png;base64,AA!A', 'data:image/png,%ZZ', 'data:image/png;base64,AAA===',
 ].map(src => `<img src="${src}" width=40 height=20>`).join('')
   + `<div style="width:40px;height:20px;background:url('data:image/png;base64,${dataPNG.toString('base64')}')"></div>`;
+const AFTER_PAGE = CSS + Array.from({ length: 4 }, (_, i) => `<img src="missing-${i + 1}.png" width=40 height=20>`).join('')
+  + `<img src="data:image/png;base64,${dataPNG.toString('base64')}" width=40 height=20><svg width=40 height=20 style="display:block"><rect width="40" height="20" fill="#3264c8"/></svg>`;
 // pictures behind boxes, 60 apart: each 100 x 50
 const BACK = CSS + '<link rel=stylesheet href=s/x.css><style>div{position:relative;width:100px;height:50px;margin-bottom:10px;background-color:#eee}.q::before{content:"";position:absolute;left:50px;top:0;width:40px;height:30px;background:url("a.png")}</style>'
   + ['background-image:url(c.png);background-size:cover;border-radius:20px', 'background:#eee url(a.png) no-repeat center', "background-image:url('a.png')", 'background:url(b.png) 0 0/contain no-repeat #eee', '" class=q x="', '" class=y x="', '" class=z x="', 'background:url(no.avif)', 'background:url(a.png) right bottom no-repeat,url(b.png);opacity:.5'].map(s => `<div style="${s}"></div>`).join('');
 const files = { page: Buffer.from(PAGE), abs: Buffer.from(CSS + '<img src="a.png" style="position:absolute;left:15px;top:20px;width:40px;height:30px">'), back: Buffer.from(BACK), 's/x.css': Buffer.from('.y{background:url(q.png)}.z{background:url(../a.png)}'), 's/q.png': png(100, 50, 0, 120, 120), 'no.avif': Buffer.from('no'), many: Buffer.from(MANY), 'a.png': png(40, 30, 200, 0, 0), 'b.png': png(60, 20, 0, 200, 0), 'c.png': png(100, 50, 200, 200, 0), 'd.jpg': gif({ w: 10, h: 10, p: Buffer.alloc(100, 2), colors: [[0, 0, 0], [1, 1, 1], [10, 200, 30], [3, 3, 3]], size: 2 }), 'k.png': png(30, 30, 90, 0, 90), 'm.svg': Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h5v10H0z" fill="#00f"/></svg>'), 'e.png': png(9, 9, 1, 1, 1), 'f.png': broken, 'h.png': png(1, 1, 1, 1, 1), 'i.png': png(30, 30, 0, 200, 200), 'j.png': png(800, 100, 200, 0, 200) };
 files['data-page'] = Buffer.from(DATA_PAGE);
+files['data-after-failure'] = Buffer.from(AFTER_PAGE);
 for (let i = 0; i < 14; i++) files[i + '.png'] = png(1000, 720, 100 + i, 10 * i, 0);
 const table = [], blobs = []; let at = 0; for (const [n, b] of Object.entries(files)) { table.push(`S" ${n}" DATA ${hex(at)} + ${hex(b.length)} FILE`); blobs.push(b, Buffer.alloc(-b.length & 3)); at += b.length + (-b.length & 3); }
 const FORTH = `
@@ -64,7 +67,8 @@ S" https://p.test/many" OPEN HEX LOOP-MANY GUARD? SUM DECIMAL
 1 ZOOM ! 0 QUIET ! ." ABS" CR S" https://p.test/abs" OPEN PICTURES ." ABSH " PAGE-H . CR 30 30 SEE
 ." DATA" CR S" https://p.test/data-page" OPEN PICTURES
 20 10 SEE 20 30 SEE 20 50 SEE 20 70 SEE 20 90 SEE 20 110 SEE 20 130 SEE 20 150 SEE 20 170 SEE
-HEX 0 DATA-PIC-MAX 1+ DATA-PICTURE GUARD? SUM DECIMAL ." DONE" CR
+HEX 0 DATA-PIC-MAX 1+ DATA-PICTURE GUARD? SUM DECIMAL
+." AFTER" CR S" https://p.test/data-after-failure" OPEN PICTURES 20 90 SEE 20 110 SEE ." DONE" CR
 BYE`;
 // each screen of the second page in turn, at 3 pixels to one of CSS: more than there is room for
 const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WHILE REPEAT DROP ALL-BYTES POOL# > IF ." TOO MANY" CR THEN  21C SWAP 100 + SEE NEXT ;`;
@@ -95,10 +99,12 @@ const MANYTEST = `: LOOP-MANY E FOR E R@ - 2D0 * DUP BEGIN DUP 600 PICTURE-IN WH
       const off = Object.entries(want).filter(([p, c]) => (see(back, ...p.split(' ')) || 'x').split(' ').some((v, i) => !(Math.abs(v - c.split(' ')[i]) < 3))).map(([p, c]) => p + ': ' + see(back, ...p.split(' ')) + ' instead of ' + c);
       say(!off.length, 'pictures behind boxes: large and small, once and again, by ::before and from a sheet elsewhere', off.join(' | ')); say(asked(back) === 'back s/x.css c.png a.png b.png s/q.png a.png', 'each asked for once, but for one that is written in two ways', asked(back)); }
     const abs = between('ABS', 'DATA'); say(/ABSH 0 /.test(abs) && asked(abs) === 'abs a.png' && see(abs, 30, 30) === '200 0 0', 'an absolute picture is fetched and painted in a zero-height page', abs);
-    const data = between('DATA', 'DONE'), colors = [10,30,50,70,90,110,130,150,170].map(y => see(data,20,y));
+    const data = between('DATA', 'AFTER'), colors = [10,30,50,70,90,110,130,150,170].map(y => see(data,20,y));
     const jpegOK = colors[2]?.split(' ').every((c,i) => Math.abs(Number(c) - [180,50,100][i]) <= 4);
     say(asked(data) === 'data-page' && colors[0] === '180 70 120' && colors[1] === colors[0] && jpegOK && colors[3] === '50 100 200' && colors[4] === colors[3] && colors.slice(5,8).every(c => c === '238 238 238') && colors[8] === colors[0], 'data images: PNG, JPEG, SVG, CSS background, invalid payloads and no image network requests', colors.join(' | '), asked(data));
     say(/GUARD 0 DEPTH F0000/.test(data), 'oversize data image is refused with memory guard intact');
+    const after = between('AFTER', 'DONE');
+    say(asked(after) === 'data-after-failure missing-1.png missing-2.png missing-3.png' && see(after, 20, 90) === '180 70 120' && see(after, 20, 110) === '50 100 200', 'inline data and SVG still render after three failed network images', asked(after), see(after, 20, 90), see(after, 20, 110));
     const many = between('MANY', 'ABS'), wrong = Array.from({ length: 14 }, (_, i) => [see(many, '21C', hex(i * 720 + 256)), `${hex(100 + i)} ${hex(10 * i)} 0`]).filter(([a, b]) => a !== b);
     say(!wrong.length && !/TOO MANY/.test(many) && /GUARD 0 DEPTH F0000/.test(many), 'more than there is room for: those we look at are there', wrong.slice(0, 3).join(' | '), many.match(/GUARD.*/)?.[0]);
   }));
