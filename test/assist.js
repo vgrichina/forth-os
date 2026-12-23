@@ -192,6 +192,41 @@ async function phoneTest() {
     if (fs.existsSync(model) && fs.existsSync(recording)) {
       let n = c.heard().length; await require('../tools/put.js').put('tiny-eco', fs.readFileSync(model), { send: b => c.feed(b), heard: () => { const h = c.heard().slice(n); n += h.length; return h; } });
     }
+    if (args.includes('core')) {
+      const touch = async (x,y) => {
+        const b = Buffer.alloc(7); b[0] = 1;
+        b.writeUInt16LE(1079 - Math.round(y * 2.25), 1);
+        b.writeUInt16LE(240 + Math.round(x * 2.25), 3);
+        p.write(fingers,b); await sleep(400); p.write(fingers,Buffer.alloc(1)); await sleep(500);
+      };
+      await c.type('TYPE-IN INCLUDE /core.fth\r');
+      await sleep(3500);
+      const ready = await number('CORE-READY @');
+      check('orb starts', () => assert.equal(ready,-1));
+      const capture = () => fs.writeFileSync(dir+'/orb.bgra',p.read(BASE+0x1040000,640*480*4));
+      capture();
+      await touch(230,450); await show('orb key editor', /API key \(hidden\)/,5000);
+      await c.type('TYPE-IN '+f.key+'\r'); await sleep(1500);
+      await load(`DECIMAL VARIABLE CORE-CALLS
+: CORE-POST 2DROP 1 CORE-CALLS +! CORE-CALLS @ 1 = IF
+  AJ" {"stop_reason":"tool_use","content":[{"type":"tool_use","name":"run_forth","id":"orb","input":{"code":"2 3 + ."}}]}| AS-PIECE
+  ELSE AJ" {"stop_reason":"end_turn","content":[{"type":"text","text":"Five."}]}| AS-PIECE THEN 200 ;
+' CORE-POST AS-POST-XT !
+`);
+      await touch(95,450); await show('orb question editor', /Question\. Enter sends/,5000);
+      await c.type('TYPE-IN What is two plus three?\r'); await sleep(3000);
+      const calls = await number('CORE-CALLS @');
+      check('orb tool round trip', () => assert.equal(calls,2));
+      const history = p.read(BASE+await number('AS-HISTORY'),await number('AS-H# @')).toString();
+      check('orb result', () => assert.ok(history.includes('"content":"5 "') && history.includes('Five.')));
+      capture();
+      await touch(170,236);
+      check('orb microphone starts', () => assert.ok(d.on()));
+      await touch(470,450);
+      check('orb stop silences mic', () => assert.ok(d.off()));
+      await touch(570,450); await show('orb leaves', /Press any key/,10000);
+      return;
+    }
     await c.type('TYPE-IN INCLUDE /assist.fth\r'); await show('assist starts with no key', /ASSIST[^]*Key needed[^]*TALK/);
     const initialState = await number('AS-REC @'); check('microphone off before touch', () => assert.ok(d.off() && initialState === 0)); await sleep(500);
     const webHouse = await number('2 NOTE-OF @'), undated = await number('S" DATED" AS-WEB @');
