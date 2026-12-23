@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node test/assist.js [local|https|phone] — by default all three. Build with ./build.sh and sh phone/build.sh fake first.
 // Local runs without network; https needs loopback sockets.
+// The optional recorded-speech test uses ffmpeg, build/speech/eco.fwts and the LibriSpeech fixture below.
 const fs = require('fs'), { spawn, execFileSync } = require('child_process'), assert = require('node:assert/strict');
 const f = require('../tools/fakeclaude.js'), { StringDecoder } = require('string_decoder');
 const asciiJSON = s => JSON.stringify(s).replace(/[^\x00-\x7f]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
@@ -262,9 +263,9 @@ async function phoneTest() {
     check('malformed response preserves completed history and key', () => assert.ok(afterMalformed === followupHistory && p.read(keyAt, f.key.length).toString() === f.key));
     await run("' AS-TEST-POST AS-POST-XT !");
     if (fs.existsSync(model) && fs.existsSync(recording)) {
-      const wav = `${dir}/record.wav`; execFileSync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@48000', '-c', '1', recording, wav]);
-      const w = fs.readFileSync(wav); let at = 12; while (w.toString('latin1', at, at + 4) !== 'data') at += 8 + w.readUInt32LE(at + 4);
-      const samples = new Int16Array(w.buffer.slice(w.byteOffset + at + 8, w.byteOffset + at + 8 + w.readUInt32LE(at + 4)));
+      // Decode directly to mono PCM. Some macOS versions reject FLAC resampling in afconvert.
+      const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', recording, '-ar', '48000', '-ac', '1', '-f', 's16le', 'pipe:1']);
+      const samples = new Int16Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.length));
       d.hears = i => (samples[i] || 0) / 4; await tap(12, 20); await show('recording red line', /THE MICROPHONE IS ON/); check('mic on only after Talk', () => assert.ok(d.on()));
       await sleep(samples.length / 48 + 700); await tap(12, 20); await show('HEAR transcribed recorded WAV', /little girl[^]*asleep/i, 90000);
       check('microphone off after second tap', () => assert.ok(d.off()));
