@@ -16,6 +16,7 @@ NET' HTTP-CODE CONSTANT 'CODE    NET' WHY CONSTANT 'WHY          NET' HTTP-FIELD
 NET' ONLINE? CONSTANT 'ONLINE?   NET' TODAY CONSTANT 'TODAY    \ TODAY: the date for certificates
 
 \ --- the key, only in memory ---
+: OLD-KEY  ( -- ) S" KEY$" FIND -1 SEEN ! ?DUP IF 4 + @ EXECUTE 100 ERASE THEN ;   OLD-KEY   \ when loaded again
 CREATE KEY$ 100 ALLOT   VARIABLE KEY#   0 KEY# !
 : KEY!     ( a u -- ) 100 MIN DUP KEY# ! KEY$ SWAP MOVE ;
 : NO-KEY   ( -- ) KEY$ 100 ERASE 0 KEY# ! ;
@@ -169,7 +170,11 @@ VARIABLE SP-AT                                    \ where the reading is in the 
 \ --- the conversation: HIST holds the messages, the model's content arrays byte for byte ---
 : SYSTEM   ( -- ) \ the prompt, into REQ inside a JSON string
   S" You are a voice assistant on a Nexus 5X phone that runs forth-os, a tiny Forth system without Android. " REQ BE
-  S" The user speaks; speech recognition may get words wrong, so guess what was meant. " REQ BE
+  S" The user speaks; a small offline recognizer turns it into text and often gets words wrong, so guess what " REQ BE
+  S" was meant from how it sounds: spreen or spring may be screen, driver brighter, doctor or daughter darker, " REQ BE
+  S" fowis full is. Do harmless lookups on your best guess; before a change " REQ BE
+  S" you are unsure of, ask back in a few words. Each request stands alone unless it is clearly a follow-up. " REQ BE
+  S" Write no text beside a run_forth call: only your final answer is shown and spoken. " REQ BE
   S" Answer in one or two short sentences of plain spoken English: no markdown, no lists, no emoji, no code. " REQ BE
   S" Your final text is spoken aloud by the phone. To find something out or to act on the phone, call run_forth. " REQ BE
   S" Only these words exist there, numbers are decimal: + - * / MOD DUP DROP SWAP OVER . EMIT SPACE CR " REQ BE
@@ -216,14 +221,32 @@ VARIABLE ON-SCREEN   0 ON-SCREEN !               \ 0: at the prompt, steps are t
   S" `type`:`text`" Q KIND? IF TEXT$ @ IF 20 TEXT$ BC THEN S" `text`:`" Q STRING-OF TEXT$ UN EXIT THEN
   S" `type`:`tool_use`" Q KIND? IF RUN-TOOL EXIT THEN 2DROP ;
 : RETRY?   ( -- f ) CODE@ DUP 0= OVER 1AD = OR OVER 211 = OR SWAP 1F4 258 WITHIN OR ;
-: PAUSE-MS ( try -- ms ) \ retry-after, or 1 2 4 s
+: PAUSE-MS ( try -- ms ) \ retry-after, or 1 2 4 8 s
   S" retry-after" 'FIELD EXECUTE SB-NUMBER IF NIP 1 MAX 14 MIN 3E8 * EXIT THEN DROP  1 SWAP LSHIFT 3E8 * ;
 VARIABLE TRY#   VARIABLE MS-API
+\ the Wi-Fi goes away now and then, and once the gateway's address was wrong: ONLINE? pings it and, if it
+\ does not answer, joins again and asks DHCP anew
+: REJOINED ( -- f ) 'ONLINE? EXECUTE ;
+\ a link kept open since the last question has mostly been closed by the server meanwhile: that cost 3 s
+NET' USE-LINK CONSTANT 'USE-LINK   NET' HANG-UP CONSTANT 'HANG-UP   VARIABLE LAST-CALL
+\ once the gateway's address held HERE's value: who wrote it is not found yet, so it is watched. GW-WHEN: 1 it
+\ changed during a POST, 2 between questions
+NET' GATEWAY CONSTANT 'GATEWAY   VARIABLE GW   VARIABLE GW-WHEN   0 GW-WHEN !
+: GW@      ( -- n ) 'GATEWAY EXECUTE @ ;
+: GW?      ( why -- ) GW @ IF GW@ GW @ = 0= IF GW-WHEN ! GW@ GW ! S" the gateway's address changed" 0C STEP EXIT THEN THEN
+  DROP GW@ GW ! ;
+: FRESH    ( -- ) TICKS LAST-CALL @ - HZ A * U< IF EXIT THEN  6 FOR R@ 1- 'USE-LINK EXECUTE 'HANG-UP EXECUTE NEXT ;
+CREATE CALL-MS 40 ALLOT   VARIABLE CALLS#      \ ms of each call for this question, 16 at most
 : CALL     ( -- ok? ) \ the request from HIST
-  REQUEST OVERFULL @ IF 0 EXIT THEN  0 TRY#  !
-  BEGIN TICKS POST DROP TICKS SWAP - HZ 3E8 / / MS-API !
-    CODE@ C8 = IF -1 EXIT THEN  RETRY? TRY# @ 3 < AND WHILE
-    S" busy, again in a moment" 7 STEP  TRY# @ PAUSE-MS MS 1 TRY# +! REPEAT 0 ;
+  REQUEST OVERFULL @ IF 0 EXIT THEN  0 TRY#  !  ['] FRESH CATCH IF 0 LAST-CALL ! THEN
+  2 GW?  ['] REJOINED CATCH IF 0 THEN DROP      \ the first packets after a pause often got lost: a ping first
+  0 GW !  2 GW?
+  BEGIN TICKS POST DROP 1 GW? TICKS DUP LAST-CALL ! SWAP - HZ 3E8 / / DUP MS-API !
+    CALLS# @ 10 < IF CALLS# @ 4 * CALL-MS + ! 1 CALLS# +! ELSE DROP THEN
+    CODE@ C8 = IF -1 EXIT THEN  RETRY? TRY# @ 4 < AND WHILE
+    CODE@ IF S" busy, again in a moment" 7 STEP TRY# @ PAUSE-MS MS
+    ELSE S" no connection: checking Wi-Fi" 7 STEP  1F4 MS  ['] REJOINED CATCH IF 0 THEN DROP THEN
+    1 TRY# +! REPEAT 0 ;
 VARIABLE MARK
 : GONE-WRONG ( -- ) \ the question is forgotten; what happened is the answer
   MARK @ HIST !  TEXT$ B0  S" Sorry, no answer. " TEXT$ B+
@@ -238,7 +261,7 @@ VARIABLE MARK
   ['] ON-BLOCK EACH-BLOCK 1 ;
 : ASK      ( a u -- ) \ the answer into TEXT$, the steps into SHOWN
   HIST @ HIST 4 + @ 1 RSHIFT > IF HIST B0 THEN  0 OVERFULL !  HIST @ MARK !
-  SHOWN B0  2DUP 0F STEP  SAID
+  SHOWN B0  0 CALLS# !  2DUP 0F STEP  SAID
   8 BEGIN DUP WHILE ONE-TURN DUP IF 0< IF GONE-WRONG THEN DROP TEXT$ B$ 0E STEP EXIT THEN DROP 1- REPEAT DROP
   MARK @ HIST !  TEXT$ B0  S" Sorry, that took too many steps." TEXT$ B+  TEXT$ B$ 0E STEP ;
 CREATE TYPED 100 ALLOT   VARIABLE TYPED#   0 TYPED# !
@@ -284,11 +307,27 @@ VARIABLE B-COL
   3 DOING !  ['] SHOW-ALL 'SHOW !  HEARD-AT @ HEARD# @ ASK  ['] NO-SHOW 'SHOW !  SPOKEN ;
 : READ-IT  ( -- )
   2 DOING !  0 HEARD# !  SHOWN B0  SHOW-ALL  TICKS >R  TAKE HAVE @ HEAR  HEARD# ! HEARD-AT !
-  TICKS R> - HZ 3E8 / / MS-HEAR !  ASKED ;
+  TICKS R> - HZ 3E8 / / MS-HEAR !  TAKE HAVE @ 2* ERASE  ASKED ;   \ the sound is gone at once
 : BEGINS   ( -- )
   0 HAVE !  -1 SECOND !  2 DOING !  SHOWN B0  TEXT$ B0  SHOW-ALL
   ['] KEEP-IT VOICE-ON IF 1 DOING ! SHOW-ALL ELSE 0 DOING ! S" no microphone" ERROR THEN ;
 : ENDS     ( -- ) VOICE-OFF READ-IT ;
+
+\ --- a test without people: the phone says the question while it records itself, with the user's leave.
+\ The microphone is on only while it speaks, and a second after. say.fth's own calls cannot be changed, but the sound's waits ask PCM-ROOM? and PCM-DONE? by EXECUTE: so meanwhile
+\ the microphone gets its turn there ---
+NATIVE-ON
+VARIABLE LOOPING   0 LOOPING !
+: ROOM-TAP ( -- f ) LOOPING @ IF VOICE-DO THEN  PCM-LEFT PIECES-MAX < ;
+: DONE-TAP ( -- f ) LOOPING @ IF VOICE-DO THEN  AUDIO-GET DROP SILENT @ ;
+NATIVE-OFF
+' ROOM-TAP ' PCM-ROOM? REPLACE   ' DONE-TAP ' PCM-DONE? REPLACE
+: SELF-SAID ( a u -- ) \ records while it says it
+  0 HAVE !  -1 SECOND !  SHOWN B0  TEXT$ B0
+  ['] KEEP-IT VOICE-ON 0= IF 2DROP S" no microphone" ERROR THEN  1 DOING ! SHOW-ALL
+  -1 LOOPING !  ['] SAY CATCH  0 LOOPING !  ?DUP IF VOICE-OFF THROW THEN
+  TICKS BEGIN VOICE-DO 28 MS TICKS OVER - HZ U< 0= UNTIL DROP  VOICE-OFF READ-IT ;
+: SELF-TEST ( -- ) DOING @ TYPED# @ 0= OR IF EXIT THEN  TYPED TYPED# @ SELF-SAID ;
 : SAY-AGAIN ( -- ) DOING @ 0= TEXT$ @ AND IF SPOKEN THEN ;
 : TYPED-ASK ( -- ) \ key a: asks what S" ..." TYPED! put there, as if heard: to try it without speaking
   DOING @ TYPED# @ 0= OR IF EXIT THEN  SHOWN B0 TEXT$ B0  TYPED HEARD-AT !  TYPED# @ HEARD# !  0 MS-HEAR !  ASKED ;
@@ -296,7 +335,7 @@ VARIABLE B-COL
 : PRESSED  ( key -- leave? )
   DUP BB = IF DROP TAP-CELL @ -1 TAP-CELL !  DUP 0< IF EXIT THEN
     50 U/MOD 10 > IF 1A / 2 MIN ELSE DROP 0 THEN ACT EXIT THEN
-  DUP 20 = IF DROP 0 ACT EXIT THEN  DUP 61 = IF DROP TYPED-ASK 0 EXIT THEN  DUP 1B = SWAP 20 OR  DUP 73 = IF 2DROP 1 ACT EXIT THEN  71 = OR ;
+  DUP 20 = IF DROP 0 ACT EXIT THEN  DUP 61 = IF DROP TYPED-ASK 0 EXIT THEN  DUP 74 = IF DROP SELF-TEST 0 EXIT THEN  DUP 1B = SWAP 20 OR  DUP 73 = IF 2DROP 1 ACT EXIT THEN  71 = OR ;
 : STEPS-ON ( -- ) DOING @ 1 = IF VOICE-DO .SECOND  HAVE @ TAKE# < 0= IF ENDS THEN THEN ;
 : SESSION  ( -- )
   S" tiny-eco" MODEL 0= IF S" no tiny-eco in the store. On the computer: node tools/put.js build/speech/eco.fwts=tiny-eco" ERROR THEN
