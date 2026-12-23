@@ -13,6 +13,8 @@ forth-os on a Nexus 5X
   hardware.fth  every part of the phone, what works, and buttons to try it; also
                 the brightness of the display and the volume
   say.fth       type something, the phone says it, like a robot
+  assist.fth    push to talk, or type a question; verified HTTPS, answers spoken aloud
+                Key enters the API key for this session. Leave erases the dialogue.
   voice.fth     voice notes: the red button records and stops, a tap on a note plays
                 it, DEL twice deletes it. A restart loses them: fetch them before
                 with tools/get.js

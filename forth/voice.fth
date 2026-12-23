@@ -153,6 +153,9 @@ CREATE S-IN 340 ALLOT   CREATE S-OUT 800 ALLOT          \ 44 samples from before
 : VOICE-END ( -- ) \ each of them whatever the others do, the microphone first
   ['] VOICE-OFF CATCH  ['] SPEAK-OFF CATCH DROP
   V-OURS @ SOUND-LIVE @ AND IF ['] SOUND-OFF CATCH DROP THEN  0 V-OURS !  THROW ;
+: VOICE-CLEAR ( -- ) \ opt-in erasure of private audio scratch after a recording/session
+  MIC-LIVE @ 0= IF V-IN 1A00 ERASE V-RAW 1000 ERASE V-OUT 800 ERASE THEN
+  PCM-LIVE @ 0= IF S-IN 340 ERASE S-OUT 800 ERASE THEN ;
 
 \ --- the screen and the disk, for programs that show it ---
 VARIABLE INK   VARIABLE B-HIGH
