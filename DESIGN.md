@@ -466,7 +466,9 @@ all is heard. Things that cost us time:
 Levels. Android plays at 0 dB digital and amplifier gain 04. We stay below: LOUD -10 (hex, -16 dB) and
 GAIN 3C, seven steps under 04; what a step is in dB we do not know. TONE is half of full scale.
 LOUD can not go above 0. SPEAKER-ON writes the stock limits of the amplifier and reads them back
-before it switches on. Nothing louder than LOUD -10, GAIN 3C has been tried.
+before it switches on. The radio's last three ticks allow -14, -12 and -10 dB during playback
+with GAIN unchanged at 3C. The codec settings were read back on the phone. Long-term speaker
+limits at these levels have not been measured. Stopping returns LOUD to at most -16 dB.
 
 `voice.fth` gives programs the microphone at 16 kHz: 207 weights, 69 dB down from 8 kHz on, DC removed, the gain found by
 itself. `' WORD VOICE-ON`, then VOICE-DO calls WORD ( a n -- ) with 1024 samples at a time; SPEAK is the way back.

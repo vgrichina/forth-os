@@ -77,7 +77,7 @@ to test the host's WebGL 2 subset and WebGL 1 extension.
 
 Join Wi-Fi with `wifi.fth`, then open `radio.fth` from the file commander. Hold the phone upright.
 Tap a preset for Radio Paradise, FIP or France Musique. Tap the active key again to stop.
-Turn the left knob to change system volume. The right knob moves the needle and tunes to the nearest preset on release.
+The left knob controls volume. Its last three steps add 2, 4 or 6 dB above the system ceiling during radio playback only. The right knob moves the needle and tunes to the nearest preset on release.
 The red button stops playback or exits when idle.
 
 The build renders the receiver face and sprites with `tools/radio.js`. On the phone the Forth code
