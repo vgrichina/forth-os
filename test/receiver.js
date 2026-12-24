@@ -1,0 +1,37 @@
+// sh phone/build.sh fake && node test/receiver.js
+// Exercise the same Forth drawing and touch path on the emulated phone.
+const fs = require('fs');
+const { phone, computer, sleep, until, FB, STRIDE } = require('./phone.js');
+const image = process.argv[2] || 'build/nc-fake';
+(async () => {
+  const p = phone('receiver', image+'.bin', image+'.rd', [], 120000), c = computer(p);
+  const say = async (line, want) => {
+    await c.type(line+'\r');
+    await until(() => / ok\r?\n|\? line /.test(c.heard()), 30000);
+    const reply=c.heard();
+    if (!/ ok\r?\n/.test(reply) || want && !want.test(reply)) throw Error(reply);
+    console.log('ok',line);
+  };
+  function shot(name){
+    const pixels=p.read(FB,STRIDE*1920);
+    for(let i=0;i<pixels.length;i+=3){const t=pixels[i];pixels[i]=pixels[i+2];pixels[i+2]=t;}
+    fs.writeFileSync('build/receiver-'+name+'.ppm',Buffer.concat([Buffer.from('P6\n1080 1920\n255\n'),pixels]));
+  }
+  try {
+    await c.running(); await sleep(1500); await c.event(0x101); await c.event(0x201);
+    await c.control(0,5,7,0,0); await c.control(0,9,1,0,0); await c.control(0x21,0x22,3,0,0);
+    await say('INCLUDE /web.fth INCLUDE /sys/radio.fth INCLUDE /sys/receiver.fth');
+    await say('DECIMAL LOAD-RECEIVER 1 BUSY ! 1 TUNED ! 24 VOL-NOTCH ! -13107 DIAL-ANGLE ! 0 PRESET ! 0 RECEIVER');
+    shot('idle');
+    await say('120 1720 KNOB-TOUCH DROP 380 1720 KNOB-TOUCH DROP LOUD @ . KNOB-RELEASE .',/-68 -1 /);
+    await say('380 1720 KNOB-TOUCH DROP LOUD @ . KNOB-RELEASE .',/-16 -1 /);
+    await say('250 1500 KNOB-TOUCH . KNOB-RELEASE . LOUD @ .',/-1 -1 -42 /);
+    await say('830 1500 KNOB-TOUCH . KNOB-RELEASE .',/-1 2 /);
+    await say('2 PRESET ! 1 RECEIVER 76 PANEL-TIME');
+    shot('live');
+    await say('DIAL-ANGLE @ . PRESET @ . TUNE-NOTCH @ .', /0 2 12 /);
+    await say('695 1660 KNOB-TOUCH DROP 830 1500 KNOB-TOUCH DROP 985 1650 KNOB-TOUCH DROP KNOB-RELEASE .',/3  ok/);
+    await say('540 1695 RECEIVER-HIT . 200 1260 RECEIVER-HIT . 855 1300 RECEIVER-HIT .',/0 1 3 /);
+    await say('0 BUSY ! ALL-CHANGED');
+  } finally { c.stop(); await sleep(50); p.stop(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -75,8 +75,14 @@ to test the host's WebGL 2 subset and WebGL 1 extension.
 
 ## Standalone MP3 radio on the Nexus 5X
 
-Join Wi-Fi with `wifi.fth`, then open `radio.fth` from the file commander. Tap Radio Paradise,
-FIP or France Musique. Tap again to stop and choose another station. Exit returns to the commander.
+Join Wi-Fi with `wifi.fth`, then open `radio.fth` from the file commander. Hold the phone upright.
+Tap a preset for Radio Paradise, FIP or France Musique. Tap the active key again to stop.
+Turn the left knob to change system volume. The right knob moves the needle and tunes to the nearest preset on release.
+The red button stops playback or exits when idle.
+
+The build renders the receiver face and sprites with `tools/radio.js`. On the phone the Forth code
+in `phone/sys/receiver.fth` draws the needle, knob pointers, switches and playback timer.
+Run `sh phone/build.sh fake` and `node test/receiver.js` for emulated dial tests and panel screenshots.
 The phone connects directly to the station over HTTPS. Playback needs no computer or proxy.
 As with the rest of this RAM image, booting it from the bootloader still needs a host.
 
