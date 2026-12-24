@@ -76,15 +76,21 @@ to test the host's WebGL 2 subset and WebGL 1 extension.
 ## Standalone MP3 radio on the Nexus 5X
 
 Join Wi-Fi with `wifi.fth`, then open `radio.fth` from the file commander. Hold the phone upright.
-Tap a preset for Radio Paradise, FIP or France Musique. Tap the active key again to stop.
+Turn the right knob to preview station names and release to tune. Tap a number on the
+dial to go straight to a station. Previous and Next wrap around the ends of the scale.
+The middle key plays or stops the selected station.
 The left knob controls volume. The last three steps add 2, 4 or 6 dB of digital gain during radio playback only.
-The last two also raise speaker amplifier gain by about 1.5 or 3 dB.
+With the DSP limiter these steps also select speaker amplifier levels 2, 4 and 5 of 8.
 All three upper steps use the codec's 150 Hz high-pass filter. Turning the volume back down
 or ending playback restores the previous filter settings. The DSP limits decoded MP3 peaks
 to half scale (about -6 dBFS) before the codec. Playback requires the limiter to start successfully.
 This does not monitor speaker temperature.
-The right knob moves the needle and tunes to the nearest preset on release.
 The red button stops playback or exits when idle.
+
+Edit `phone/stations.json` to change the lineup. Each entry pairs a display name
+(up to 16 uppercase letters, digits, spaces, periods or hyphens) with a direct HTTPS MP3 URL.
+The tuner fits 2 through 21 stations. Run `sh phone/build.sh` to regenerate both the artwork
+and the Forth station table. Install them together as `/sys/radio.gz` and `/sys/stations.fth`.
 
 The build renders the receiver face and sprites with `tools/radio.js`. On the phone the Forth code
 in `phone/sys/receiver.fth` draws the needle, knob pointers, switches and playback timer.

@@ -1,6 +1,20 @@
 // Render the receiver's static metalwork and sprite sheet at build time.
 // BGR24 scanlines for the Nexus panel. The moving pointer is drawn in Forth.
 const fs = require('fs'), zlib = require('zlib');
+const stations = require('../phone/stations.json');
+const count = stations.length;
+if (count < 2 || count > 21) throw Error('The tuner fits 2 to 21 stations');
+for (const [name,url] of stations) {
+  if (!/^[A-Z0-9 .-]{1,16}$/.test(name) || !/^https:\/\/[!-~]+$/.test(url) || url.includes('"'))
+    throw Error('Invalid station name or HTTPS stream: '+name);
+}
+const output = process.argv[2] || 'build/radio.gz';
+fs.writeFileSync(require('path').join(require('path').dirname(output),'stations.fth'), [
+  'DECIMAL '+count+' CONSTANT STATION-COUNT',
+  ': STATION-URL ( n -- a u )',
+  ...stations.map(([,url],i)=>'  DUP '+(i+1)+' = IF DROP S" '+url+'" EXIT THEN'),
+  '  DROP S" unknown station" ERROR ;',''
+].join('\n'));
 const {abs, min, max, hypot, sin, cos, PI, atan2, floor, round} = Math;
 const W = 1080, H = 1920, face = Buffer.alloc(W*H*3), atlas = [face];
 const clamp = t => max(0,min(1,t));
@@ -110,12 +124,13 @@ const point=(a,r)=>[cx+sin(a)*r,cy-cos(a)*r];
 function arc(r,a,b,w,c) {for(let i=0;i<200;i++)stroke(...point(a+(b-a)*i/200,r),...point(a+(b-a)*(i+1)/200,r),w,c);}
 const unit=PI/150;
 for(const r of [397,317,312])arc(r,-96*unit,96*unit,2,r===312?0x8198a4:gold);
-for(let i=-48;i<=48;i++){
-  const main=i%6===0, active=i%30===0;
-  stroke(...point(i*2*unit,390),...point(i*2*unit,active?324:main?341:i%3===0?353:368),active?8:main?4:2.4,active?gold:cream);
-  if(main&&!active)stroke(...point(i*2*unit,302),...point(i*2*unit,302),6,0x9cbbc9);
+const divisions=count>14?4:6, last=(count-1)*divisions;
+for(let i=-divisions;i<=last+divisions;i++){
+  const a=(i/last*120-60)*unit, major=i>=0&&i<=last&&i%divisions===0;
+  if(abs(a)>96*unit)continue;
+  stroke(...point(a,390),...point(a,major?324:i%(divisions/2)===0?350:368),major?6:2.4,major?gold:cream);
+  if(major)label(String(1+i/divisions).padStart(2,'0'),...point(a,276),min(30,274/(count-1)),cream,.2,.13);
 }
-for(let i=-1;i<=1;i++)label('0'+(i+2),...point(i*60*unit,265),45,cream,.24,.12);
 label('NET',cx-114,517,16,0xc2d6da,.35,.12);
 label('MP3',cx+114,517,16,0xc2d6da,.35,.12);
 // Turned spindle with concentric machining marks.
@@ -136,11 +151,10 @@ for(let y=cy-410;y<cy+410;y++)for(let x=cx-410;x<cx+410;x++){
 }
 rect(301,806,478,146,26,trim);rect(305,810,470,138,23,0x06090c);
 rect(311,816,458,126,18,gradient(0,0x100f0e,.5,0x291e13,1,0x120f0b));
-label('INTERNET RADIO',540,995,20,cream,.44,.11);
 arc(386,2.5,2*PI-2.5,2,gold);
 // Spring-loaded piano keys, recessed into a common well.
 rect(65,1184,950,226,36,recess);rect(71,1190,938,212,30,black);
-const keys=['RADIO PARADISE','FIP','FRANCE MUSIQUE'];
+const keys=['PREVIOUS','PLAY','NEXT'];
 function key(i,down){
   const x=84+i*308, y=1201+(down?12:0), mid=x+148;
   rect(x,1200,296,192,18,0x101114);
@@ -151,8 +165,14 @@ function key(i,down){
     gradient(0,0xfffaec,.08,0xefe6cf,.62,0xd2c5a9,.95,0xf7ecd1,1,0xc7bca3));
   rect(mid-42,y+20,84,12,6,0x625942); rect(mid-39,y+22,78,8,4,down?0xff4424:0x251e1a);
   if(down)rect(mid-32,y+24,64,3,1,0xffed80);
-  label('0'+(i+1),mid,y+79,48,0x292927,.24,.12);
-  label(keys[i],mid,y+134,18,0x2b2a27,.32,.17);
+  const ink=0x292927;
+  if(i===1&&down)rect(mid-21,y+57,42,42,4,ink);
+  else {
+    const dir=i===0?-1:1;
+    for(let j=-21;j<=21;j++)stroke(mid+dir*(j-3),y+78-(21-j)*.55,mid+dir*(j-3),y+78+(21-j)*.55,3,ink);
+    if(i!==1)stroke(mid+dir*24,y+56,mid+dir*24,y+100,6,ink);
+  }
+  label(down?'STOP':keys[i],mid,y+134,22,0x2b2a27,.36,.15);
 }
 for(let i=0;i<3;i++)key(i,false);
 // Two knurled bakelite controls with a bevel, a brushed insert and travel stops.
@@ -170,7 +190,7 @@ function knob(x,volume){
     stroke(x+166,y+90,x+166,y+112,3,cream);
   }else for(const i of [-1,0,1]){
     const a=i*PI*100/180;
-    label(String(i+2),x+192*sin(a),y-192*cos(a),21,cream,.2,.14);
+    if(i!==0||count%2)label(String(1+(i+1)*(count-1)/2),x+192*sin(a),y-192*cos(a),21,cream,.2,.14);
   }
   circle(x,y+9,143,(d,a)=>add(0x070c0e,d*.04));
   circle(x,y,140,(d,a)=>{
@@ -200,7 +220,7 @@ label('EXIT',540,1844,23,silver,.41,.13);
 function patch(x,y,w,h,fn){
   const old=cut(x,y,w,h); fn(); atlas.push(cut(x,y,w,h)); restore(old,x,y,w,h);
 }
-for(let i=0;i<3;i++)patch(84+308*i,1200,296,192,()=>key(i,true));
+patch(392,1200,296,192,()=>key(1,true));
 for(const s of ['READY','TUNING','ON AIR','NO WI-FI','OFFLINE','TRY AGAIN']){
   patch(324,830,432,98,()=>{
     const live=s==='ON AIR', x=live?421:540,h=live?25:36;
@@ -218,5 +238,10 @@ for(const s of segs)patch(515,844,44,70,()=>{
   if(s===':'){for(const y of [866,892])stroke(537,y,537,y,7,0xffb54d);return;}
   parts.forEach((p,i)=>stroke(...p,5,s.includes('abcdefg'[i])?0xffb54d:0x382613));
 });
+for(const [name] of stations)patch(360,960,360,56,()=>{
+  const h=min(26,342/name.length);
+  label(name,540,990,h,0x071019,.31,.18);
+  label(name,540,988,h,cream,.31,.13);
+});
 const data=Buffer.concat(atlas);
-fs.writeFileSync(process.argv[2]||'build/radio.gz',zlib.gzipSync(data,{level:6}));
+fs.writeFileSync(output,zlib.gzipSync(data,{level:6}));

@@ -1,11 +1,8 @@
-\ Portrait radio. Tap a preset to play, switch or stop. Power stops or exits.
+\ Portrait radio. Turn the tuner or step with the piano keys. Power stops or exits.
 INCLUDE /web.fth
 INCLUDE /sys/radio.fth
 INCLUDE /sys/receiver.fth
 DECIMAL NATIVE-OFF
-: STATION-URL ( n -- a u )
-  DUP 1 = IF DROP S" https://stream.radioparadise.com/mp3-128" EXIT THEN
-  2 = IF S" https://icecast.radiofrance.fr/fip-midfi.mp3" ELSE S" https://icecast.radiofrance.fr/francemusique-midfi.mp3" THEN ;
 : RADIO-LISTEN ( -- ) PRESET @ STATION-URL RADIO-PLAY ;
 : RADIO-APP
   LOAD-RECEIVER 1 BUSY ! 0 SKIP ! 2000 EDGE !

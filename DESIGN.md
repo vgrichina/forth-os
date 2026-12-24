@@ -467,7 +467,7 @@ Levels. Android plays at 0 dB digital and amplifier gain 04. We stay below: LOUD
 GAIN 3C, seven steps under 04. TONE is half of full scale.
 LOUD can not go above 0. SPEAKER-ON writes the stock limits of the amplifier and reads them back
 before it switches on. The radio's last three ticks allow -14, -12 and -10 dB during playback
-with amplifier settings 3C, 34 and 2C respectively. Stopping restores the system amplifier
+with amplifier settings 34, 24 and 1C respectively when the MP3 limiter is present. Stopping restores the system amplifier
 setting and caps LOUD at -16 dB. Long-term speaker limits have not been measured.
 
 Microphone 1 measured these half-scale sine tones at -10 dB digital, over 160 ms.
@@ -480,7 +480,7 @@ The columns show STRENGTH at the fundamental, second and third harmonics.
     24        3940  29  186       5321  62  62
 
 2C adds 2.8 to 2.9 dB over 3C. At 24 the third harmonic of 750 Hz reached
-4.7% of the fundamental, so the radio stops at 2C. These ratios include the mic and room.
+4.7% of the fundamental, so builds without the limiter stop at 2C. These ratios include the mic and room.
 
 For MP3, the mono speaker COPP (1070D) runs the Qualcomm MBDRC v2 limiter. One
 band, no sub-band compression, unity makeup, threshold 800 hex in Q12 (half scale).
