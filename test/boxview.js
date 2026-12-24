@@ -63,6 +63,10 @@ const PAGES = {
     t = Date.now(); await tap(108, 1860); const back = await until(async () => { await sleep(50); return await word('DOC# @ U.') !== doc; }, 5000);
     say(back, 'box: it hangs, Back works in', Date.now() - t, 'ms'); await still(); c = await color();
     say(await word('VIEW-BOX @ U.') === '0' && c === '255,251,232', 'box: and the page before is ours again', c);
+    say(await word('0 BOX-LATE ! 200 100 MISSED-ROWS 100 20 MISSED-ROWS 280 10 MISSED-ROWS LATE-TOP @ U. LATE-END @ U. 0 BOX-LATE !') === '100 300',
+      'box: late strips retry the union of missed rows');
+    await to('http://qnet.test/web/picbox.htm');
+    say(await boxed() && await until(async () => { await sleep(180); return px(await still(), 500, 500) === '24,150,91'; }, 12000), 'box: picture page paints again after leaving a stalled script');
     await line('3 SCRIPTS !'); await to('http://qnet.test/web/box1.htm'); c = await color();
     say(c === '255,0,0' && await word('VIEW-BOX @ U.') === '0' && await word('AWAKE @ U.') !== '0', 'box: 3 SCRIPTS ! runs it here, as 2 did before', c); await line('1 SCRIPTS !');
   }).catch(e => say(false, 'phone', e.stack)); process.exit(failed()); })();

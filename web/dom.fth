@@ -154,7 +154,8 @@ CREATE GO-URL URL-ROOM ALLOT   VARIABLE GO-URL#
 : X-LOG    1 T-ARG TO-LOG UNDEF ;   2 M: log
 : X-ADDRESS PAGE-ADDRESS TEXT>V ;   0 M: address
 : X-GO     0 T-ARG DUP URL-ROOM > IF 2DROP S" too long an address" JS-RANGEERROR THEN  DUP GO-URL# ! GO-URL SWAP MOVE  1 I-ARG GO-HOW ! UNDEF ;   2 M: go
-: X-EVAL   0 T-ARG JS-RUN 0= IF JTHROW THEN JS> ;   1 M: eval
+\ The loader already has a JS string. Keep it instead of encoding and decoding the entire script again.
+: X-EVAL   0 ARG V>S START-RUN RUN-STRING 0= IF JTHROW THEN JS> ;   1 M: eval
 0 CONSTANT 'MORE        \ jsmore.fth is gone; MORE-IN would now find jpeg.fth's word of that name
 S" JS-JOBS" MAYBE CONSTANT 'JOBS
 : JOBS     ( -- ) 'JOBS ?DUP IF EXECUTE THEN ;

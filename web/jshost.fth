@@ -9,9 +9,21 @@ ROOT TX0   ROOT TX1   ROOT TX2   ROOT TX3                  \ the last four stay
   3F AND 80 OR U, ;
 : STAYS   ( a -- ) TX2 @ TX3 !  TX1 @ TX2 !  TX0 @ TX1 !  TX0 ! ;
 : CHARS>U ( s i -- c n ) \ the character there, and how many of the text it is
+  OVER WIDE? 0= IF CHAR@ 1 EXIT THEN
   2DUP SWAP PAIR? IF 2DUP CHAR@ 3FF AND A LSHIFT 10000 + ROT ROT 1+ CHAR@ 3FF AND + 2 ELSE CHAR@ 1 THEN ;
+: UTF8-SIZE ( s -- n )
+  DUP WIDE? 0= IF
+    DUP LEN TUCK SWAP C + SWAP                         ( bytes addr len )
+    FOR DUP C@ 7 RSHIFT ROT + SWAP 1+ NEXT DROP EXIT
+  THEN
+  0 0 ROT >R BEGIN DUP R@ LEN U< WHILE                 ( bytes i )
+    R@ OVER CHARS>U ROT + >R                           ( bytes c )
+    DUP 80 < IF DROP 1 ELSE DUP 800 < IF DROP 2 ELSE 10000 U< IF 3 ELSE 4 THEN THEN THEN
+    + R>                                              ( bytes i )
+  REPEAT DROP R> DROP ;
 : S>TEXT  ( s -- a u )
-  FLAT DUP LEN 3 * 14 + %RAW ALLOC DUP STAYS 10 + DUP U-AT ! SWAP                                 ( a s )
+  FLAT DUP LEN 3 * 14 + DUP 400 U> IF DROP DUP UTF8-SIZE 14 + THEN  \ size large buffers from the actual text
+  %RAW ALLOC DUP STAYS 10 + DUP U-AT ! SWAP                                             ( a s )
   0 BEGIN 2DUP SWAP LEN U< WHILE 2DUP CHARS>U SWAP UTF8, + REPEAT 2DROP  U-AT @ OVER - ;
 : V>TEXT  ( v -- a u ) V>S S>TEXT ;
 : TEXT>V  ( a u -- v ) UTF8>S S>V ;

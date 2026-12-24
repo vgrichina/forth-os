@@ -50,8 +50,10 @@ VARIABLE INSIDE?   0 INSIDE? !     \ 1: this runs in forth/inside.fth, where the
 : START-RUN ( -- ) RUNS @ 0= IF SP@ SP-FROM ! RP@ RP-FROM !  RP@ RP-ROOM @ - JCTX C + !  LIMIT @ MS-LEFT !  0 STOP-IT !  0 ARGC# !  UNDEF NEWT V!  TICKS T-LAST !  WANT-GC @ 1 = IF COLLECT THEN THEN  1 RUNS +! ;   \ memory ran out before: free it now
 : JS-CALL ( n -- f ) \ function this arguments -> result
   START-RUN  DUP 2 + 8 * JSP@ SWAP - >R FP@ >R  ['] JCALL CATCH DUP IF NIP THEN  R> R> SWAP END-RUN ;
+: RUN-STRING ( s -- f ) \ after START-RUN, with a JS string already in the heap
+  JSP@ >R FP@ >R  ['] RUN-TEXT CATCH DUP IF NIP THEN  R> R> SWAP END-RUN ;
 : JS-RUN  ( a u -- f ) \ the text of a script -> its result
-  START-RUN  JSP@ >R FP@ >R  UTF8>S ['] RUN-TEXT CATCH DUP IF NIP THEN  R> R> SWAP END-RUN ;
+  START-RUN UTF8>S RUN-STRING ;
 : JS-JOBS ( -- ) \ what waits for the end of a script: promises, async functions. Call it after each JS-RUN and JS-CALL from outside
   RUN-JOBS @ ?DUP IF RUNS @ IF DROP ELSE O>V >JS JUNDEF 0 JS-CALL IF JDROP ELSE
     DROP-JOBS @ ?DUP IF O>V >JS JUNDEF 0 JS-CALL DROP JDROP THEN  JS> 'JS-THREW @ EXECUTE THEN THEN THEN ;   \ stopped: the jobs are dropped

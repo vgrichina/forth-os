@@ -8,6 +8,18 @@ const sent = (name, form, s, more = {}) => p(name, form + js(`const L = console.
 let fd = 0; f.addEventListener("formdata", e => { if (!fd++) L("formdata", e instanceof FormDataEvent, [...e.formData.keys()].join()); });   // Chrome fires it twice when there is no submitter
 ${s}`), { ms: 2500, files: { 'echo.js': ECHO }, ...more });
 module.exports = [
+p('script-utf8', '<script src="latin.js"></script><script src="mixed.js"></script>' + js(`
+  for (const text of ['éA'.repeat(350), 'aé€🍷'.repeat(150)]) {
+    const node = document.createTextNode(text);
+    console.log("roundtrip", node.data === text);
+  }
+`), {
+  files: {
+    'latin.js': '/*' + 'éA'.repeat(350) + '*/\nconsole.log("Latin", "é");',
+    'mixed.js': '/*' + 'ASCII '.repeat(16000) + '*/\nconsole.log("ASCII", "é", "€", "🍷");',
+  },
+  want: ['Latin é', 'ASCII é € 🍷', 'roundtrip true', 'roundtrip true'],
+}),
 p('document-write-frozen-scripts', js(`
 const sources = Object.freeze([
   "first.js", "second.js", "noop.js", "noop.js", "noop.js", "noop.js",

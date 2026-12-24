@@ -6,7 +6,8 @@ VARIABLE CODE0   VARIABLE CODE>   VARIABLE CODE-END        \ where all code goes
 VARIABLE W0                        \ where the cells start
 VARIABLE RELOCS                    \ list: offsets of the cells that are offsets
 28000 CONSTANT CELLS#              \ bytes of cells in one word: the stitcher has room for 40000
-: E,      ( cell -- ) HERE W0 @ - CELLS# > IF S" this function is too long" JS-RANGEERROR THEN , ;
+: E,      ( cell -- ) HERE W0 @ - CELLS# > IF S" this function is too long" JS-RANGEERROR THEN
+  HERE CODE-END @ U< 0= IF S" too much code" JS-RANGEERROR THEN , ;
 : ~       ( "word" -- ) ' [COMPILE] LITERAL ['] E, , ; IMMEDIATE            \ puts the word into the code
 : ~N      ( n -- ) ['] LIT E, E, ;
 : AT-OFF  ( -- off ) HERE W0 @ - ;
@@ -16,7 +17,9 @@ VARIABLE RELOCS                    \ list: offsets of the cells that are offsets
 : AHEAD-> ( -- off ) ['] BRANCH E, AT-OFF 0 OFF, ;         \ forward; for LANDS
 : UNLESS  ( -- off ) ['] 0BRANCH E, AT-OFF 0 OFF, ;        \ if the flag is 0
 : LANDS   ( off -- ) AT-OFF SWAP W0 @ + ! ;
-: BEGIN-CELLS ( -- ) ALIGN HERE LATEST @ , 0 , 0 C, ALIGN HERE OVER 4 + ! LATEST !  HERE W0 !  LIST RELOCS ! ;
+: BEGIN-CELLS ( -- )
+  ALIGN HERE 10 + CODE-END @ U> IF S" too much code" JS-RANGEERROR THEN
+  HERE LATEST @ , 0 , 0 C, ALIGN HERE OVER 4 + ! LATEST !  HERE W0 !  LIST RELOCS ! ;
 VARIABLE 'TRANSLATE   0 'TRANSLATE !   \ jsarm.fth: makes the code itself
 : END-CELLS ( -- xt )
   AT-OFF 10 * 400 + CODE-END @ HERE - > IF S" too much code" JS-RANGEERROR THEN

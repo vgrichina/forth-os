@@ -244,5 +244,8 @@ VARIABLE T-TO   VARIABLE T-LINE   VARIABLE T-BOX   VARIABLE T-ROW   VARIABLE T-R
 : (TILE>)  ( x y w h to line box -- ok? )
   T-BOX ! T-LINE ! T-TO !  2DUP SANE? 0= IF 2DROP 2DROP 0 EXIT THEN  ASK-FRESH DUP T-ROWS ! BOX-ASKED 0C + !  DUP 4 * T-ROW ! BOX-ASKED 8 + !
   BOX-ASKED 4 + ! BOX-ASKED !  S" TILE-IN" T-BOX @ BOX-ASKS 0= IF 0 EXIT THEN
-  T-BOX @ -1 BOX-SIZE! DROP  P-TILE  T-ROWS @ FOR  DUP T-TO @ T-ROW @ T-BOX @ BOX> 0= IF R> 2DROP 0 EXIT THEN  T-ROW @ +  T-LINE @ T-TO +!  NEXT  DROP -1 ;
+  T-BOX @ -1 BOX-SIZE! DROP
+  \ Packed GPU tiles need one checked copy. Cropped and padded targets still use their own stride.
+  T-LINE @ T-ROW @ = IF P-TILE T-TO @ T-ROW @ T-ROWS @ * T-BOX @ BOX> EXIT THEN
+  P-TILE  T-ROWS @ FOR  DUP T-TO @ T-ROW @ T-BOX @ BOX> 0= IF R> 2DROP 0 EXIT THEN  T-ROW @ +  T-LINE @ T-TO +!  NEXT  DROP -1 ;
 : TILE>    ( x y w h to line box -- ok? ) PORT-OPEN? IF ['] (TILE>) PORT-DONE ELSE 2DROP 2DROP 2DROP DROP 0 THEN ;
