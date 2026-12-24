@@ -531,10 +531,18 @@ CREATE PLACE VIEW-Y , ZOOM , PAGE# ,   CREATE PLACE-WAS C ALLOT
 : ?LOADED   ( -- ) LOADING? 0= LOADER# @ AND IF 0 LOADER# ! 'LOADED @ EXECUTE THEN ;
 : PICTURE-HERE ( -- ) 0 HOLD-OFF ! PICTURE-DONE -1 MORE ! ;
 : PICTURE-TASK ( -- ) TASK# @ LOADER# !  GET-MINE ;
-: ?PICTURE  ( -- ) \ one at a time, begun while nobody does anything
-  LOADER# @ IF EXIT THEN
-  HELD @ SPEED @ OR TYPING @ OR MORE @ OR SCALE @ 10000 = 0= OR IF EXIT THEN
+: PICTURE-PAUSED? ( -- f )
+  HELD @ TYPING @ OR MORE @ OR SCALE @ 10000 = 0= OR IF -1 EXIT THEN
+  \ At half a viewport per second the remaining glide is within the prefetched rows.
+  \ Defer changes to layout until the page has stopped.
+  SPEED @ DUP IF ABS SEEN-H 2 / SWAP U< AGAIN? @ OR THEN ;
+: ?PICTURE  ( -- ) \ one at a time
+  LOADER# @ IF EXIT THEN  PICTURE-PAUSED? IF EXIT THEN
   AGAIN? @ IF 1 ['] LAY-AGAIN WITH-TURNS EXIT THEN
+  \ Avoid walking the paint list for every pixel of a slow glide with a warm cache.
+  SPEED @ ALL-IN @ AND IF
+    PLACE-WAS @ VIEW-Y @ - ABS SEEN-H 8 / U<
+    PLACE-WAS 4 + @ ZOOM @ = AND PLACE-WAS 8 + @ PAGE# @ = AND IF EXIT THEN THEN
   -1 3 FOR R@ 1- 4 * DUP PLACE + @ @ SWAP PLACE-WAS + SAME! AND NEXT  ALL-IN @ AND IF EXIT THEN
   VIEW-Y @ SEEN-H PICTURE-NEXT DUP 0= ALL-IN !  0= IF SIZES AGAIN? ! EXIT THEN
   ['] PICTURE-HERE 'LOADED !  ['] PICTURE-TASK S" picture" RUN-TASK 0= IF GET-MINE PICTURE-HERE THEN ;           \ 0: no room for another task

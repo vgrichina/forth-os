@@ -16,6 +16,9 @@ const PAGES = {
 (async () => { for (const [n, s] of Object.entries(PAGES)) fs.writeFileSync(`${D}/${n}.htm`, s);
   await phone(Object.keys(PAGES).map(n => `web/=${D}/${n}.htm`), async ({ line, word, still, tap, down, shot, px, to }) => {
     await line('HEX DISK 48 + @ LATEST ! -1 SEEN !');
+    await line(': COAST? SPEED ! PICTURE-PAUSED? 0= IF 1 ELSE 0 THEN U. ;');
+    await line(': CHECK-COAST 1 COAST? -1 COAST? SEEN-H COAST? -1 AGAIN? ! 1 COAST? 0 AGAIN? ! 0 SPEED ! ;');
+    say(await word('CHECK-COAST') === '1 1 0 0', 'pictures load during slow glides in either direction, defer during a fling or pending layout');
     const boxed = async (ms = 60000) => until(async () => { await sleep(200); return !['0', undefined].includes(await word('VIEW-BOX @ U.')); }, ms);
     const color = async () => px(await still(), 1000, 1000);
     await to('http://qnet.test/web/box1.htm'); say(await word('VIEW-BOX @ U. AWAKE @ U.') === '0 0' && await color() === '255,251,232', 'box: with 1 SCRIPTS ! a page of the network has no box and runs nothing');

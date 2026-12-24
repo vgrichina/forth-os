@@ -5,7 +5,7 @@
 \ Only while the viewer is that of tiles.fth: in canvas mode it is the copy. After tiles.fth and domgl.fth; off:   0 GL-DIRECT !
 \ Safe direct canvases occupy their content rectangle; rounded, clipped, or covered canvases use the painter.
 HEX  NATIVE-ON
-: AT-BOX?  ( node -- f ) LAID-AT DUP 0 > IF DUP 1+ 0 BOXED? ELSE DROP 0 THEN ;     \ U-LEFT .. U-DOWN, pixels of the page
+: AT-BOX?  ( node -- f ) LAID-AT DUP 0 > IF DUP 1+ 0 D-BOUNDS? ELSE DROP 0 THEN ;     \ U-LEFT .. U-DOWN, pixels of the page
 : BY-TILES? ( -- f ) 'SHOW @ ['] SHOW-TILES = ;
 
 \ One small 2D canvas can be put above the page when the paint list proves that

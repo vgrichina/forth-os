@@ -122,7 +122,8 @@ CR ." END " .S CR 4 EMIT BYE`;
   for (const o of [q.stdout,q.stderr]) o.on('data', b => { chunks.push(b); fs.appendFileSync(d + '/live', b); tail = (tail + b.toString('latin1')).slice(-200); if (b.includes(4) || / \? line |CPU fault/.test(tail)) q.kill('SIGKILL'); });
   await new Promise((resolve, reject) => { q.on('close', resolve); q.on('error', reject); }); clearTimeout(timeout);
   const out = Buffer.concat(chunks).toString('latin1').replace(/\r/g, ''); w('out', out);
-  say(/\nEND /.test(out) && !/threw|TIMEOUT| \? line|CPU fault/.test(out), cpu, 'viewer runs through all pages', out.slice(-500));
+  // .S after END must be empty. A wrong bounds helper leaked three cells per frame.
+  say(/\nEND *\n/.test(out) && !/threw|TIMEOUT| \? line|CPU fault/.test(out), cpu, 'viewer finishes all pages with an empty stack', out.slice(-500));
   const parts = out.split(/\nPAGE http:\S+\n/);
   pages.forEach((p,i) => {
     if (tiled) {

@@ -268,8 +268,9 @@ phone, on a Mac with much other work, 8 to 25 ms, once 60, for long pages, with 
 styles and the layout lie 3 ms at most there (Wikipedia, 240 KB of sheets), on the phone about ten times that, which is not measured. A restart of the Wi-Fi chip, if the
 network is lost, takes seconds without an answer.
 
-**Pictures.** The text stands first. Then, while nobody touches anything, `view.fth` begins one picture after the other: those in
-the window, then those one window above and below. Which kind it is its first bytes say, not its name. All are made
+**Pictures.** Text appears first. `view.fth` loads one picture at a time, starting with visible pictures and then looking
+one window above and below. Loading can resume once a finger lifts and the glide slows to half a window per second.
+The viewer waits for scrolling to stop before changing the layout. The first bytes identify the image format. All are made
 in the size shown, row by row: smaller by the average, larger between four pixels. If the page gave no size it is laid out once more, and what was at the top stays there.
 The pixels lie behind the page, 7.6 MB; what was unseen for longest goes first, and if that is not enough a picture is made less fine.
 
