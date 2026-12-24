@@ -29,9 +29,7 @@ button,input,textarea,select{font:inherit;padding:0}button{background:none;color
 .rounded-sm{border-radius:.125rem}.rounded{border-radius:.25rem}.rounded-md{border-radius:.375rem}.rounded-lg{border-radius:.5rem}.rounded-xl{border-radius:.75rem}
 .rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.shadow,.shadow-sm{box-shadow:0 1px 3px rgba(0,0,0,.1)}
 .shadow-md{box-shadow:0 4px 6px rgba(0,0,0,.1)}.shadow-lg,.shadow-xl{box-shadow:0 10px 15px rgba(0,0,0,.1)}.opacity-50{opacity:.5}.opacity-75{opacity:.75}
-.text-black{color:#000}.bg-white{background:#fff}.bg-black{background:#000}@media (min-width:640px){.sm\:block{display:block}.sm\:inline{display:inline}
-.sm\:flex{display:flex}.sm\:hidden{display:none}.sm\:flex-row{flex-direction:row}}@media (min-width:768px){.md\:block{display:block}.md\:inline{display:inline}
-.md\:flex{display:flex}.md\:hidden{display:none}.md\:flex-row{flex-direction:row}}" ;
+.text-black{color:#000}.bg-white{background:#fff}.bg-black{background:#000}" ;
 : STEPS1    ( -- a u ) S" .p-~{padding:calc($*.25rem)}.m-~{margin:calc($*.25rem)}.gap-~{gap:calc($*.25rem)}.w-~{width:calc($*.25rem)}.h-~{height:calc($*.25rem)}" ;
 : STEPS2    ( -- a u ) S" .px-~{padding-left:calc($*.25rem);padding-right:calc($*.25rem)}.py-~{padding-top:calc($*.25rem);padding-bottom:calc($*.25rem)}
 .mx-~{margin-left:calc($*.25rem);margin-right:calc($*.25rem)}.my-~{margin-top:calc($*.25rem);margin-bottom:calc($*.25rem)}" ;
@@ -57,12 +55,46 @@ pink fdf2f8fce7f3fbcfe8f9a8d4f472b6ec4899db2777be185d9d174d831843" ;
 VARIABLE FILL>   VARIABLE TILDE-A   VARIABLE TILDE-U   VARIABLE DOLLAR-A   VARIABLE DOLLAR-U   VARIABLE CARET-A
 : +FILL    ( c -- ) FILL> @ C! 1 FILL> +! ;
 : +FILLS   ( a u -- ) FOR COUNT DUP 2E = IF 5C +FILL THEN +FILL NEXT DROP ;        \ a point in a name needs a \
+\ Generate breakpoint variants only for utilities actually requested by this
+\ tree. Hash collisions can add an unused selector, never page text to CSS.
+VARIABLE TW-PREFIX VARIABLE TW-LENGTH VARIABLE TW-ANY
+CREATE TW-USED 1000 ALLOT
+: TW-SLOT ( a u -- addr ) NAME-HASH FFF AND TW-USED + ;
+: TW-MARK ( a u -- )
+  DUP TW-LENGTH @ > IF OVER TW-PREFIX @ TW-LENGTH @ SAME? IF
+    TW-LENGTH @ - SWAP TW-LENGTH @ + SWAP TW-SLOT -1 SWAP C! -1 TW-ANY ! EXIT THEN THEN 2DROP ;
+: NEXT-WORD ( a u -- a u word u ) BEGIN DUP IF OVER C@ WHITE? ELSE 0 THEN WHILE STEP REPEAT  OVER >R BEGIN DUP IF OVER C@ WHITE? 0= ELSE 0 THEN WHILE STEP REPEAT  OVER R@ - R> SWAP ;
+: TW-COLLECT ( -- )
+  0 TW-ANY ! TW-USED 1000 ERASE
+  #NODES @ 1- FOR R@ TAG-OF 1 > IF R@ S" class" ATTR-OF IF
+    BEGIN NEXT-WORD DUP WHILE TW-MARK REPEAT 2DROP 2DROP THEN THEN NEXT ;
+\ Only the flat, trusted rules in this file reach this reader. Preserve a
+\ selector's sibling combinators and split comma lists before prefixing.
+VARIABLE TW-BODY VARIABLE TW-END VARIABLE TW-START
+: TW-COPY ( a u -- ) FOR COUNT +FILL NEXT DROP ;
+: TW-VARIANT ( -- )
+  ROOF @ >R 200 BORROW DUP FILL> ! >R
+  2E +FILL TW-PREFIX @ TW-LENGTH @ 1- TW-COPY 5C +FILL 3A +FILL
+  TW-START @ P> @ OVER - TW-COPY
+  TW-BODY @ TW-END @ OVER - TW-COPY
+  R> FILL> @ OVER - SHEET R> ROOF ! ;
+: TW-SEEK ( c -- ) BEGIN P@ DUP IF OVER = 0= ELSE DROP 0 THEN WHILE P+ REPEAT DROP ;
+: TW-SELECTORS ( -- )
+  BEGIN PAST-BLANKS P@ WHILE
+    P@ 2E = IF P+ P> @ TW-START ! IDENT TW-SLOT C@ ELSE 0 THEN
+    2C TW-SEEK IF TW-VARIANT THEN P+
+  REPEAT ;
+: TW-RULES ( -- )
+  BEGIN PAST-BLANKS P@ WHILE
+    P> @ 7B TW-SEEK P> @ TW-BODY ! 7D TW-SEEK P+ P> @ TW-END !
+    TW-BODY @ OVER - ['] TW-SELECTORS READING-IT
+  REPEAT ;
+: UTILITY-SHEET ( a u -- ) TW-LENGTH @ IF ['] TW-RULES READING-IT ELSE SHEET THEN ;
 : FILL-IN  ( a u -- ) \ a sheet with these words in place of ~ $ and ^
   ROOF @ >R  800 BORROW DUP FILL> ! >R
   FOR COUNT DUP 7E = IF DROP TILDE-A @ TILDE-U @ +FILLS ELSE  DUP 5E = IF DROP CARET-A @ 6 FOR COUNT +FILL NEXT DROP ELSE
     DUP 24 = IF DROP DOLLAR-A @ DOLLAR-U @ FOR COUNT +FILL NEXT DROP ELSE +FILL THEN THEN THEN NEXT DROP
-  R> FILL> @ OVER - SHEET  R> ROOF ! ;
-: NEXT-WORD ( a u -- a u word u ) BEGIN DUP IF OVER C@ WHITE? ELSE 0 THEN WHILE STEP REPEAT  OVER >R BEGIN DUP IF OVER C@ WHITE? 0= ELSE 0 THEN WHILE STEP REPEAT  OVER R@ - R> SWAP ;
+  R> FILL> @ OVER - UTILITY-SHEET  R> ROOF ! ;
 : SHADES   ( a -- ) \ ten of 6 digits
   DUP CARET-A ! S" 5" DOLLAR-U ! DOLLAR-A !  S" .text-~-50{color:#^}.bg-~-50{background:#^}.border-~-50{border-color:#^}" FILL-IN
   1 DOLLAR-U !  9 FOR  6 +  A R@ - S" 123456789" DROP + 1- DOLLAR-A !  DUP CARET-A !  COLORS-TEXT FILL-IN NEXT DROP ;
@@ -70,11 +102,16 @@ VARIABLE FILL>   VARIABLE TILDE-A   VARIABLE TILDE-U   VARIABLE DOLLAR-A   VARIA
   ROT >R BEGIN NEXT-WORD DUP WHILE
     2DUP TILDE-U ! TILDE-A ! DOLLAR-U ! DOLLAR-A !  R@ EXECUTE FILL-IN REPEAT 2DROP 2DROP R> DROP ;
 : EACH-STEP ( xt -- ) S" 0 0.5 1 1.5 2 2.5 3 3.5 4 5 6 7 8 10 12 14 16 20 24 32 40 48 64" EACH-OF ;
-: UTILITIES ( -- )
-  CLASSES-TEXT SHEET
+: TW-BASE ( -- )
+  CLASSES-TEXT UTILITY-SHEET
   ['] STEPS1 EACH-STEP ['] STEPS2 EACH-STEP ['] STEPS3 EACH-STEP ['] STEPS4 EACH-STEP ['] STEPS5 EACH-STEP
   ['] COUNTS1 S" 1 2 3 4 5 6 7 8 9 10 11 12" 2DUP >R >R EACH-OF  ['] COUNTS2 R> R> EACH-OF
   HUES BEGIN NEXT-WORD DUP WHILE TILDE-U ! TILDE-A !  NEXT-WORD DROP SHADES REPEAT 2DROP 2DROP ;
+: TW-AT ( prefix u width -- )
+  VW @ > IF 2DROP EXIT THEN TW-LENGTH ! TW-PREFIX ! TW-COLLECT TW-ANY @ IF TW-BASE THEN ;
+: UTILITIES ( -- )
+  0 TW-LENGTH ! TW-BASE
+  S" sm:" 280 TW-AT S" md:" 300 TW-AT S" lg:" 400 TW-AT S" xl:" 500 TW-AT S" 2xl:" 600 TW-AT ;
 ' UTILITIES 'CLASSES !
 NATIVE-OFF
 0 OF-PAGE !

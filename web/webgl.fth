@@ -73,7 +73,7 @@
 \   WG-GETPARAMETER ( name -- kind n )  WG-TEXPARAMETER? ( target name -- kind n )  WG-BUFFER? ( target name -- kind n )
 \   WG-RENDERBUFFER? ( target name -- kind n )  WG-ATTACHMENT? ( target attachment name -- kind n )
 \   WG-EXTENSION ( a u -- f )    getExtension: is it there? It is on from then. WG-EXTENSIONS ( -- a u ) all names, spaces between:
-\                                OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object;
+\                                OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object EXT_blend_minmax;
 \   WG-CREATEVERTEXARRAY ( -- h ) WG-BINDVERTEXARRAY ( h -- ) OES_vertex_array_object, with 0 the default array.
 \                                WG-LOSE ( -- ) is its loseContext.
 \ How a script's values become these numbers is the caller's matter: a long is mod 2^32, a float rounded to 32 bits.
@@ -716,10 +716,12 @@ CREATE CAPS BE2 , B44 , B71 , C11 , B90 , BD0 , 8037 , 809E , 80A0 , 0 ,        
 : (FRONTFACE) P1 900 - 2 U< 0= ?ENUM P1 .FACE S! ;                    : WG-FRONTFACE 1 ARGS ['] (FRONTFACE) GUARD ;
 : (LINEWIDTH) P1 1 < P1 7F800000 > OR ?VALUE P1 .LINE S! ;            : WG-LINEWIDTH 1 ARGS ['] (LINEWIDTH) GUARD ;
 : (POLYGONOFFSET) P1 .OFFSET S! P2 .OFFSET 4 + S! ;                   : WG-POLYGONOFFSET 2 ARGS ['] (POLYGONOFFSET) GUARD ;
-CREATE EQUATIONS 8006 , 800A , 800B , 0 ,
+CREATE EQUATIONS 8006 , 800A , 800B , 8007 , 8008 , 0 ,
 CREATE FACTORS   -1 , 1 , -1 , -1 , 300 , 301 , 302 , 303 , 306 , 307 , 304 , 305 , 8001 , 8002 , 8003 , 8004 , 308 , 0 ,   \ in the chip's order
 : FACTOR   ( n -- i ) DUP IF DUP -1 = ?ENUM FACTORS ?LISTED THEN ;
-: (BLENDEQ) P1 EQUATIONS ?LISTED P2 EQUATIONS ?LISTED 2DROP  P1 .BLEND-EQ S! P2 .BLEND-EQ 4 + S! ;   : WG-BLENDEQUATION 2 ARGS ['] (BLENDEQ) GUARD ;
+: (BLENDEQ)
+  P1 EQUATIONS ?LISTED P2 EQUATIONS ?LISTED MAX 2 > .EXT S@ 20 AND 0= AND ?ENUM
+  P1 .BLEND-EQ S! P2 .BLEND-EQ 4 + S! ;   : WG-BLENDEQUATION 2 ARGS ['] (BLENDEQ) GUARD ;
 : (BLENDFUNC) ( srgb drgb salpha dalpha -- )
   P2 308 = P4 308 = OR ?ENUM  P1 FACTOR 1 RSHIFT P2 FACTOR 1 RSHIFT  P3 FACTOR P4 FACTOR 2DROP
   8 * + DUP 37 = SWAP 3E = OR ?OP  P1 P2 P3 P4 .BLEND-F SET4 ;        \ constant color and constant alpha
@@ -803,10 +805,12 @@ VARIABLE PLAIN-UNITS   VARIABLE CUBE-UNITS
     .S-FUNC .S-OP STENCIL' .S-FUNC2 .S-OP2 STENCIL' C LSHIFT OR 7 OR 2106 GPU-SAY  .S-FUNC 0 MASKS' 210B GPU-SAY  .S-FUNC2 1 MASKS' 210C GPU-SAY
   ELSE 0 2106 GPU-SAY THEN ;
 : FACTOR'  ( field -- i ) S@ FACTOR T-OPAQUE @ IF DUP A = IF DROP 1 ELSE DUP B = OVER 10 = OR IF DROP 0 THEN THEN THEN ;
+: BLEND-HALF ( factors equation -- n )
+  S@ EQUATIONS ?LISTED DUP 2 > IF NIP 101 ELSE OVER FACTOR' ROT 4 + FACTOR' 8 LSHIFT OR THEN   \ min and max ignore factors
+  SWAP 5 LSHIFT OR ;
 : BLENDS   ( -- n )                  \ register BLEND_CONTROL; 20 does the same as 0, which stands for no blending
   0 ON? 0= IF 0 EXIT THEN
-  .BLEND-F FACTOR'  .BLEND-F 4 + FACTOR' 8 LSHIFT OR  .BLEND-F 8 + FACTOR' 10 LSHIFT OR  .BLEND-F C + FACTOR' 18 LSHIFT OR
-  .BLEND-EQ S@ EQUATIONS ?LISTED 5 LSHIFT OR  .BLEND-EQ 4 + S@ EQUATIONS ?LISTED 15 LSHIFT OR  ?DUP 0= IF 20 THEN ;
+  .BLEND-F .BLEND-EQ BLEND-HALF  .BLEND-F 8 + .BLEND-EQ 4 + BLEND-HALF 10 LSHIFT OR  ?DUP 0= IF 20 THEN ;
 : BYTE'    ( ~ -- n ) 437F0000 F* 3F000000 F+ F>N ;                   \ 0 to FF for 0 to 1
 : ~>HALF   ( ~ -- half ) DUP 38800000 < IF DROP 0 ELSE D RSHIFT 1C000 - THEN ;
 : SAY-COLORS ( -- )
@@ -975,13 +979,13 @@ VARIABLE TO'   VARIABLE TO#
 : WG-GETERROR ( -- n ) CTX @ 0= IF 0 EXIT THEN  LOST? DROP  .ERROR S@ 0 .ERROR S! ;
 : WG-LOST? ( -- f ) CTX @ 0= IF -1 EXIT THEN  LOST? ;
 : WG-LOSE  ( -- ) LOST? 0= IF 1 .GONE S! 0 .ERROR S! 9242 ERR ELSE CTX @ IF 502 ERR THEN THEN ;
-: WG-EXTENSIONS ( -- a u ) S" OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object" ;
+: WG-EXTENSIONS ( -- a u ) S" OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object EXT_blend_minmax" ;
 : ALIKE    ( a u a -- f )            \ whatever the case
   SWAP FOR OVER C@ OVER C@ XOR 5F AND IF R> 2DROP DROP 0 EXIT THEN 1+ SWAP 1+ SWAP NEXT 2DROP -1 ;
-CREATE NAMES# 0 C, 16 C,  17 C, 18 C,  30 C, 16 C,  47 C, 12 C, 5A C, 17 C,          \ where and how long
+CREATE NAMES# 0 C, 16 C,  17 C, 18 C,  30 C, 16 C,  47 C, 12 C, 5A C, 17 C, 72 C, 10 C,          \ where and how long
 : WG-EXTENSION ( a u -- f )
   LOST? IF 2DROP 0 EXIT THEN
-  5 FOR R@ 1- 2* NAMES# + >R  DUP R@ 1+ C@ = IF 2DUP R@ C@ WG-EXTENSIONS DROP + ALIKE ELSE 0 THEN R> DROP
+  6 FOR R@ 1- 2* NAMES# + >R  DUP R@ 1+ C@ = IF 2DUP R@ C@ WG-EXTENSIONS DROP + ALIKE ELSE 0 THEN R> DROP
     IF 2DROP 1 R> 1- LSHIFT .EXT S@ OR .EXT S! -1 EXIT THEN NEXT 2DROP 0 ;
 : WG-PRECISION ( kind -- min max bits ) 8DF3 < IF 7F 7F 17 ELSE 1F 1E 0 THEN ;
 \ getParameter: name, kind, how many, field of the state; + 100: the number itself; + 200: a handle of that kind

@@ -47,6 +47,9 @@ const DQ = add('document.getElementById("a").textContent + " " + document.queryS
 say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
 say(`14 14 5 P1 @ INPUT> . 3 P1 @ PAGE-WANTS 0= .  78 0 6 P1 @ INPUT> . 0 P1 @ PAGE-WANTS . 1 P1 @ PAGE-WANTS . 2 P1 @ PAGE-WANTS . 3 P1 @ PAGE-WANTS .`, /^-1 0\s+key x\s+-1 -1 0 78 [1-9]\d*$/, 'INPUT: a tap and a key go into the page; the key it did not stop comes back');
 say(`4 P1 @ PAGE-WANTS . 5 P1 @ PAGE-WANTS . 6 P1 @ PAGE-WANTS . 7 P1 @ PAGE-WANTS .  0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .  P1 @ KILL-INSIDE`, /^-1 -1 0 0\s+-1\s+tapped 1 360\s*-1$/, 'INPUT: a tap and a key go into the page; the key it did not stop, and what else it wants, come back');
+const RESP = add('<!doctype html><p>responsive</p><script>const q=matchMedia("(width >= 400px)"); q.onchange=e=>console.log("media",e.matches,e.isTrusted); console.log("start",q.matches);</script>');
+say(`PAGE-BOX P1 !  ${hex(RESP)} FILE# 1 168 P1 @ SHOW-INSIDE .  P1 @ WAKE-PAGE .  0 0 0 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  168 200 8 P1 @ INPUT> .  P1 @ KILL-INSIDE`, /^-1 -1\s+start false\s+-1 media true true\s+-1 -1 media false true\s+-1$/, 'isolated viewport changes only notify on a matching transition');
+
 // step 3: what a page may ask of the world is judged outside, against the address WE noted for it
 const NETPAGE = add('<!doctype html><body style="margin:0"><a href="/b?x=1&amp;y=2">first</a><br><a href="http://192.168.0.1/">second</a><script>console.log("awake")</script>');
 const ASKS = [['next.html', 'location.href = "next.html"'], ['home', 'location.href = "http://127.0.0.1:8080/"'], ['again', 'location.reload()'],

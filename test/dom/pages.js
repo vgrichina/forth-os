@@ -8,6 +8,26 @@ const sent = (name, form, s, more = {}) => p(name, form + js(`const L = console.
 let fd = 0; f.addEventListener("formdata", e => { if (!fd++) L("formdata", e instanceof FormDataEvent, [...e.formData.keys()].join()); });   // Chrome fires it twice when there is no submitter
 ${s}`), { ms: 2500, files: { 'echo.js': ECHO }, ...more });
 module.exports = [
+p('encoding', js(`
+const log = console.log, enc = new TextEncoder(), sample = "A\u20ac\ud83d\ude00B";
+for (let n=0; n<=9; n++) {
+  const dest = new Uint8Array(n), result = enc.encodeInto(sample,dest);
+  log(n,result.read,result.written,[...dest].join());
+}
+log([...enc.encode(String.fromCharCode(55296))].join());
+for (const [name, data] of [['utf8',[239,187,191,65,226,130,172,240,159,152,128,239,187,191]],['utf-16',[255,254,65,0,61,216,0,222]],['utf-16be',[254,255,0,65,216,61,222,0]],['latin1',[128,146,233]]]) {
+  const d = new TextDecoder(name);
+  const raw = new Uint8Array(data);
+  let all = '';
+  for(let i=0;i<raw.length;i++) all += d.decode(raw.subarray(i,i+1),{stream:true});
+  log(d.encoding,all+d.decode() === d.decode(raw),[...d.decode(raw)].map(x=>x.codePointAt(0)).join());
+}
+const d = new TextDecoder('utf-8',{fatal:true});
+try { d.decode(new Uint8Array([240,159]),{stream:true}); d.decode(); } catch(e) { log(e.name); }
+log(d.decode(new Uint8Array([65])),new TextDecoder('utf-8',{ignoreBOM:true}).decode(new Uint8Array([239,187,191])).length);
+for (const a of [[192,128],[237,160,128],[224,128,129],[244,144,128,128],[226,130,65]]) log([...new TextDecoder().decode(new Uint8Array(a))].map(x=>x.codePointAt(0)).join());
+try { new TextDecoder('nonsense'); } catch(e) { log(e.name); }
+`)),
 p('tree', '<div id=a><p>one<b>two</b></p><!--c--></div><ul id=l></ul>' + js(`
 const a = document.getElementById('a'), log = console.log; log(a.nodeName, a.childNodes.length, a.firstChild.textContent, a.lastChild.nodeType, a.lastChild.data);
 const l = document.querySelector('#l'); for (let i = 0; i < 4; i++) { const li = document.createElement('li'); li.textContent = 'x' + i; l.appendChild(li); }
@@ -180,6 +200,44 @@ try { localStorage.k = "x".repeat(140000); } catch (e) { console.log(e.name); }
 console.log(localStorage.k, localStorage.length);
 localStorage.clear();
 `), { want: ["QuotaExceededError", "kept 1"], ms: 3000 }),
+p('media-queries', js(`
+const L = console.log;
+for (const query of [
+  "", "SCREEN and ( min-width : 20em )", "(320px<=width<400px)", "(width=360px)",
+  "(width: 360nonsense)", "(width > 200px < 400px)", "(width > 400px) or (height > 500px)",
+  "not ((width < 400px) and (orientation: portrait))", "(aspect-ratio > 1 / 2)",
+  "(resolution >= 288dpi)", "(100vw = width)", "(prefers-reduced-motion)", "(pointer: coarse)",
+  "not print", "(unknown: x), (width >= 360px)", "screen and", "(width: 360px", "width: 360px)"
+]) { const m = matchMedia(query); L(JSON.stringify(m.media), m.matches); }
+const m = matchMedia("(width > 400px)"), seen = [], log = e => seen.push(e.matches + ":" + (e.target === m) + ":" + e.isTrusted);
+m.addListener(log); m.removeListener(log); m.addListener(log);
+m.onchange = function (e) { seen.push("on:" + (this === m) + ":" + e.media); };
+m.addEventListener("change", () => { seen.push("once"); throw new Error("change"); }, { once: true });
+m.addEventListener("change", () => seen.push("last"));
+m.dispatchEvent(new MediaQueryListEvent("change", { matches: true, media: m.media }));
+m.onchange = null; m.dispatchEvent(new MediaQueryListEvent("change", { matches: false, media: m.media }));
+L(seen.join("|"));
+`), { want: [
+  '"" true', '"screen and (min-width: 20em)" true', '"(320px <= width < 400px)" true', '"(width = 360px)" true',
+  '"(width: 360nonsense)" false', '"(width > 200px < 400px)" false', '"(width > 400px) or (height > 500px)" true',
+  '"not ((width < 400px) and (orientation: portrait))" false', '"(aspect-ratio > 1 / 2)" true',
+  '"(resolution >= 288dpi)" true', '"(100vw = width)" true', '"(prefers-reduced-motion)" false', '"(pointer: coarse)" true',
+  '"not print" true', '"(unknown: x), (width >= 360px)" true', '"not all" false', '"(width: 360px)" true', '"not all" false',
+  'Uncaught Error: change', 'true:true:false|on:true:(width > 400px)|once|last|false:true:false|last'
+] }),
+p('media-resize', js(`
+const q = matchMedia("(width >= 400px)"), c = new AbortController();
+const legacy = e => console.log("legacy", e.matches, e.target === q, e.isTrusted);
+q.addListener(legacy);
+q.onchange = function(e) { console.log("onchange", this === q, q.matches, e.media); };
+q.addEventListener("change", () => console.log("once"), { once: true });
+q.addEventListener("change", () => console.log("removed by signal"), { signal: c.signal }); c.abort();
+addEventListener("resize", () => console.log("resize", innerWidth));
+console.log("initial", q.matches);
+`), { act: [["resize", 420], ["resize", 420], ["resize", 360]], want: [
+  "initial false", "resize 420", "legacy true true true", "onchange true true (width >= 400px)", "once",
+  "resize 360", "legacy false true true", "onchange true false (width >= 400px)"
+] }),
 p('selection', '<p id=sel>abc<b>def</b>ghi</p>' + js(`
 const p = document.getElementById("sel"), a = p.firstChild, b = p.querySelector("b").firstChild, c = p.lastChild;
 const s = getSelection(), L = console.log, E = f => { try { f(); return "ok"; } catch (e) { return e.name; } };

@@ -55,7 +55,9 @@ a cached redraw alone does not count.
 
 The phone's native GPU backend implements WebGL 1 with GLSL ES 1.00 shaders,
 including the `OES_vertex_array_object`, `ANGLE_instanced_arrays`,
-`OES_element_index_uint` and `OES_standard_derivatives` extensions. Vertex
+`OES_element_index_uint`, `OES_standard_derivatives` and `EXT_blend_minmax` extensions.
+The last extension enables independent minimum and maximum blending for color and alpha.
+Run `node test/webgl-minmax.js` to check extension state and GPU command encoding. Vertex
 array objects keep separate element bindings and attribute array state,
 including instancing divisors. The phone returns null for
 `getContext("webgl2")`.
@@ -111,18 +113,24 @@ The phone collects 16 KiB before feeding the first batch to its Qualcomm audio D
 writes are 2 KiB. The DSP decodes Layer III. `RADIO-GAPS` counts empty queues observed before
 a write, not audible glitches. `BAD-PIECES` counts rejected writes. `RADIO-MAX` optionally limits
 a playback test in seconds, with zero for continuous listening. Run `node test/radio.js` for buffer tests.
-The MP3 path belongs to the radio app and the sound driver. It does not change the browser's
-HTML audio format support.
+The radio streams directly. Browser audio elements use the same limited decoder for complete files.
 
 ## Audio on the phone
 
-The phone browser plays uncompressed 16-bit PCM WAV audio with the existing
-ADSP sound driver. It accepts mono and stereo WAV sources from 8 to 48 kHz,
-with a single active source of up to 1.5 MiB decoded data. Playback, pause,
-seek, looping, mute and volume are supported. Playback rate can vary within
-the PCM stream rate range and changes pitch. The phone's media capability
-check advertises WAV audio only. PCM parsing, queuing and playback state
-can be tested with `node test/phone-media.js` using an emulated sound driver.
+Phone pages with the native media bridge can play a single source at a time.
+The input limit is 1.5 MiB after base64 decoding or 1,500,000 bytes for a same-origin fetch.
+The browser checks the type and media query of each child `<source>` in order.
+
+- WAV supports 16-bit PCM, mono or stereo from 8 to 48 kHz, with pause, seek, loop, mute and volume.
+  Varying playback rate changes pitch.
+- MP3 supports complete MPEG-1 Layer III files at a fixed sample rate, including variable bitrates.
+  An index of frame offsets gives frame-based times for seeking and resuming. Compressed playback
+  uses the default volume and speed. Muting or changing volume pauses MP3. A seek can lose
+  the first samples if a frame needs data from an earlier frame. Duration includes encoder padding.
+  Live streams and video remain unavailable to phone pages.
+
+Run `node test/phone-media.js --browser` for the ARM queue, parser and HTML audio tests with
+a simulated audio processor. The tests exercise frame delivery and events without decoding the samples.
 On the Nexus 5X, a 400 ms test WAV reached the PCM queue, resolved play() and fired ended at 0.4 s. Audible output was not measured.
 
 ## Audio and video in web-os
@@ -224,11 +232,13 @@ before its selector is read (`ANCS`).
 **Letters that no font has**, as little pictures and Chinese, are an empty box as wide as high. The phone uses Roboto from its own disk, web-os and the PC the letters of
 the PC; ticks, hearts, stars and triangles come from there. No font of ours is added. What sites draw with fonts of their own (E000 to F8FF) gets only the room.
 
-**classes.fth.** Many pages have no style of their own but the classes of Tailwind, whose sheet is made by a script that we do not
-run. Without it such a page is a heap of words. If a `<script src>` has "tailwind" in its address, the common classes count before
+**classes.fth.** Some pages rely on a script to generate their Tailwind stylesheet. The native fallback also works when scripts are disabled. If a `<script src>` has "tailwind" in its address, the common classes count before
 the page's own sheets: display, flex, spaces and sizes in steps (`p-4`), sizes and colors of letters, background, borders,
-`max-w-..`, `grid-cols-..`, `col-span-..`, `top-..`, `sm:` and `md:` for what shows and hides. Not: `hover:` and other states, `lg:` and up, `[12px]` in brackets,
-gradients, negative margins, a config of the page. About 4000 rules, kept only while LAYOUT runs.
+`max-w-..`, `grid-cols-..`, `col-span-..`, `top-..`, and responsive variants. At each active breakpoint from `sm:` through `2xl:`,
+the fallback indexes the class names in the current tree and generates the matching variants
+of its built-in utilities. Page styles come last. Unsupported cases include `hover:` and other
+states, arbitrary bracket values, gradients, negative margins and custom configuration.
+Run `ONE=responsive WIDE=1 node test/layout.js arm boxes` for comparison with Chrome at the five breakpoints.
 
 **Loading.** The page scrolls, zooms and takes taps while the network works, see "Tasks" in DESIGN.md. Pictures come in a task.
 While a page is opened the one before stays, and the bar says `Loading 12 KB, 3 s: address`; Back, Close or another link stop it at
@@ -322,6 +332,16 @@ A page that comes back by the back button begins again. A node lives as long as 
 Requests: one at a time, before the pictures. All that a page may ask of the world is in `ASK-NET`, whether it may see the answer in `MAY-SEE?`: what
 is from elsewhere needs the header `access-control-allow-origin`. A request to elsewhere that a browser would have to ask for first (another method, own headers, JSON) is refused.
 A page from the network gets nothing from `http://disk` or this machine, one that came over https asks nothing over http. Picture, script and page API requests carry no browser cookies.
+
+### Responsive scripts and text
+
+`matchMedia` supports range expressions, nested conditions, viewport units, aspect ratios and
+resolution. Registered lists receive change events on viewport updates when their result changes.
+The DOM tests include synthetic viewport transitions for direct and isolated pages.
+
+`TextDecoder` supports chunked UTF-8, UTF-16LE, UTF-16BE and Windows-1252 with fatal error
+handling and byte-order marks. `TextEncoder.encodeInto` writes complete UTF-8 characters.
+Run `node test/dom.js arm encoding media-queries media-resize`.
 
 ### Phone forms and storage
 

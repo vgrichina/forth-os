@@ -1,0 +1,24 @@
+<!doctype html><title>responsive</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+/* Chrome reference, skipped by the native fallback. */
+@media (min-resolution: .001dppx) {
+  * {box-sizing:border-box} body {margin:0} html {line-height:1.5}
+  .grid {display:grid} .grid-cols-1 {grid-template-columns: minmax(0,1fr)}
+  .p-2 {padding:.5rem} .h-5 {height:1.25rem} .hidden {display:none}
+  @media (min-width:640px) {
+    .sm\:grid-cols-2 {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .sm\:py-8 {padding-top:2rem;padding-bottom:2rem}
+    .sm\:gap-4 {gap:1rem} .sm\:block {display:block}
+    .sm\:space-x-6 > * + * {margin-left:1.5rem}
+    .sm\:text-3xl {font-size:1.875rem;line-height:2.25rem}
+  }
+  @media (min-width:768px) { .md\:hidden {display:none} .md\:py-12 {padding-top:3rem;padding-bottom:3rem} }
+  @media (min-width:1024px) { .lg\:grid-cols-4 {grid-template-columns:repeat(4,minmax(0,1fr))} }
+  @media (min-width:1280px) { .xl\:p-4 {padding:1rem} }
+  @media (min-width:1536px) { .\32 xl\:p-8 {padding:2rem} }
+}
+</style>
+<div class="p-2 sm:py-8 md:py-12 xl:p-4 2xl:p-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 sm:gap-4"><div class=h-5></div><div class=h-5></div><div class=h-5></div><div class=h-5></div></div>
+<div class="hidden sm:block md:hidden">Tablet only</div>
+<div class="sm:text-3xl sm:space-x-6"><span>First</span><span>Next</span></div>

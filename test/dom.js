@@ -48,12 +48,15 @@ VARIABLE GET-WAS  'GET @ GET-WAS !
 : FORM-GET ( url u -- a u ) FORM-OUT# @ 0< >R  DUP FORM-TO# @ = IF OVER FORM-TO FORM-TO# @ SAME? 0= ELSE -1 THEN R> OR IF  -1 FORM-OUT# ! GET-WAS @ EXECUTE EXIT THEN  WEB-ROOM REGION POST-IT PAGE-URL ADDRESS! WHY NOTE# ! NOTE ! MIME PLAIN? PLAIN ! ;   ' FORM-GET 'GET !
 : SAFE ( a u -- ) BEGIN DUP WHILE >R COUNT DUP 6 < IF 5 EMIT 30 + THEN EMIT R> 1- REPEAT 2DROP ;     \\ bytes 1 to 5 of a page are our marks: 5 and the byte + 30
 : SAID ( a u -- ) 1 EMIT SAFE 2 EMIT CR ;   ' SAID 'LOGGED !
+VARIABLE TEST-WIDTH  168 TEST-WIDTH !
+: TEST-V0 TEST-WIDTH @ INT>V ;  ' TEST-V0 0 VIEW:
 VARIABLE T0  VARIABLE ENDS  VARIABLE ACTS  VARIABLE DOWN 0 DOWN !  VARIABLE GOES  VARIABLE LAST-ACT
 : MY-TOUCH ( -- n ) DOWN @ ;   ' MY-TOUCH 'TOUCH !
 : GO-ACT ( n -- ) DROP GOES @ COUNT ['] OPEN-URL OPEN-WITH ;
 : ONE-ACT ( -- ) \\ kind x y. 1: a finger, first down, then up, 2: a key, 3: to another page, 0: the end
   ACTS @ @ DUP 0= IF DROP EXIT THEN
   DUP 4 = IF DROP C ACTS +! EXIT THEN
+  DUP 5 = IF DROP BUSY @ IF EXIT THEN ACTS @ 4 + @ TEST-WIDTH ! C ACTS +! 8 TELL EXIT THEN
   DUP 3 = IF DROP ACTS @ 4 + @ GOES ! C ACTS +! 0 ['] GO-ACT WHEN-ALONE EXIT THEN
   1 = IF DOWN @ IF 0 DOWN ! C ACTS +! ELSE ACTS @ 4 + @ ZOOM @ * TOUCHES ! ACTS @ 8 + @ ZOOM @ * TOUCHES 4 + ! 1 DOWN ! THEN ELSE ACTS @ 4 + @ DO-KEY C ACTS +! THEN ;
 VARIABLE UP                           \\ do scripts run already? The time of a page counts from then
@@ -66,11 +69,11 @@ VARIABLE GAP   ${hex(50 * slow)} GAP !         \\ ms between two acts: a slow ma
   T0 @ MS-SINCE 1F4 > IF LAST-ACT @ MS-SINCE GAP @ > IF TICKS LAST-ACT ! ONE-ACT THEN THEN  ACTS @ @ 0= T0 @ MS-SINCE ENDS @ > AND IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
 : AT-END ( -- ) ${process.env.TRACE ? 'CR ." SCRIPT closing " RUNS @ . REQ @ . STEP? @ . BUSY @ . CR ' : ''}AWAKE @ IF 3 EMIT D-ROOT -1 ['] SAFE D-AS-HTML 2 EMIT CR ELSE ." asleep" CR THEN SLEEPS ;   ' AT-END 'DOM-END !
 : NO-SHOW ( -- ) 0 MORE ! ;
-: PAGE ( url u acts ends -- ) ENDS ! ACTS ! CR ." PAGE " 2DUP TYPE CR 0 UP ! 0 DOM-LOAD-READY !  9C40 SPENT !  OPEN-TYPED DROP TICKS T0 ! TICKS LAST-ACT ! ['] NO-SHOW ['] VIEWER CATCH ?DUP IF ." threw " . THEN DROP ;
+: PAGE ( url u acts ends -- ) ENDS ! ACTS ! CR ." PAGE " 2DUP TYPE CR 0 UP ! 168 TEST-WIDTH ! 0 DOM-LOAD-READY !  9C40 SPENT !  OPEN-TYPED DROP TICKS T0 ! TICKS LAST-ACT ! ['] NO-SHOW ['] VIEWER CATCH ?DUP IF ." threw " . THEN DROP ;
 ${process.env.BEFORE || ''}
 ${process.env.HAND ? process.env.HAND : pages.map((p, i) => { const act = p.act || [];
   return act.filter(a => a[0] === 'go').map(a => `HERE S" http://127.0.0.1:1234/${a[1]}" DUP C, S, ALIGN CONSTANT GO${i}\n`).join('') +
-    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'wait' ? '4 , 0 , 0 ,' : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * slow)} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! ${p.waitLoad || process.env.WAIT_LOAD ? "-1" : "0"} DOM-WAIT-LOAD ! PAGE`; }).join('\n')}
+    `CREATE ACTS${i} ${act.map(([k, a, b]) => k === 'go' ? `3 , GO${i} , 0 ,` : k === 'wait' ? '4 , 0 , 0 ,' : k === 'resize' ? `5 , ${hex(a)} , 0 ,` : k === 'tap' ? `1 , ${hex(a)} , ${hex(b)} ,` : `2 , ${hex(KEYS[a] ?? a.charCodeAt(0))} , 0 ,`).join(' ')} 0 ,\nS" http://127.0.0.1:1234/${p.name}/" ACTS${i} ${hex((p.ms || 1500) * slow)} ${hex((p.spent || 10000) * slow)} MAY-TAKE ! ${p.waitLoad || process.env.WAIT_LOAD ? "-1" : "0"} DOM-WAIT-LOAD ! PAGE`; }).join('\n')}
 CR ." END " .S CR 4 EMIT BYE
 `;
 const plain = t => t && t.replace(/\x05([\x30-\x35])/g, (m, c) => String.fromCharCode(c.charCodeAt(0) - 0x30));

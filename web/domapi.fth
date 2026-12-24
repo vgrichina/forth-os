@@ -246,7 +246,6 @@ more("storage", { estimate: () => Promise.resolve({ quota: 0, usage: 0 }), persi
 const ua = { brands, mobile: true, platform: "Android", toJSON() { return { brands, mobile: true, platform: "Android" }; },
   getHighEntropyValues: h => Promise.resolve({ brands, mobile: true, platform: "Android", architecture: "arm", bitness: "64", model: "", platformVersion: "10.0.0", uaFullVersion: "1.0", fullVersionList: brands, wow64: false }) };
 more("userAgentData", ua);
-defaults(G.MediaQueryList, { media: "", onchange: null });
 getter(G.Element.prototype, "assignedSlot", () => null); tokens(G.Element, "part", "part");
 tokens(G.HTMLScriptElement, "blocking", "blocking"); reflect(G.HTMLScriptElement, "event", "event"); reflect(G.HTMLScriptElement, "htmlFor", "for");
 getter(G.HTMLScriptElement.prototype, "fetchPriority", function () { const v = (this.getAttribute("fetchpriority") || "").toLowerCase(); return v === "high" || v === "low" ? v : "auto"; }, function (v) { this.setAttribute("fetchpriority", v); });

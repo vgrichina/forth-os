@@ -139,10 +139,10 @@ const handlerOf = (o, type) => { // onclick=".." in the page counts until a scri
   const from = o === G ? doc.body : o; if (!from || o === doc.body && "\x01load\x01error\x01resize\x01scroll\x01hashchange\x01popstate\x01message\x01".includes("\x01" + type + "\x01")) return null;
   const s = $.attr(from, "on" + type); if (s === null) return null;
   let f = compiled.get(s); if (f === undefined) { try { f = $.eval("(function (event) {" + s + "\n})"); } catch (e) { report(e); f = null; } compiled.set(s, f); } return f; };
-const on = (o, names) => { for (const n of names) get(o, "on" + n, function () { return handlerOf(this || G, n); }, function (f) {
+const on = (o, names, after) => { for (const n of names) get(o, "on" + n, function () { return handlerOf(this || G, n); }, function (f) {
   const me = this || G; if (typeof f !== "function") f = null; let lists = me[LIST]; if (!lists) set(me, LIST, lists = O.create(null));
   const list = lists[n] || (lists[n] = []), l = list.find(l => l.on); if (HEEDED.includes(n) && !!f !== !!l?.f) $.rapt(rapt += f ? 1 : -1);
-  if (l) l.f = f; else list.push({ f, on: true, capture: false, once: false, quiet: false, gone: false }); }); };
+  if (l) l.f = f; else list.push({ f, on: true, capture: false, once: false, quiet: false, gone: false }); if (after) after(me); }); };
 let depth = 0;
 const callOn = (o, ev, phase) => { // phase: 1 down, 2 both, 3 up
   const type = ev.type; let list = o[LIST]?.[type]; const attr = phase !== 1 && !list?.some(l => l.on) && handlerOf(o, type);
@@ -395,7 +395,18 @@ const MEDIA = "\x01media", mediaEntries = new Set(), mediaEvents = words("loadst
 let mediaTimer = 0;
 const mediaError = () => new DOMException("The media source is not supported.", "NotSupportedError");
 const mediaProp = (n, i, d) => n[MEDIA]?.state?.[i] ?? d;
-const mediaSource = n => { const raw = $.attr(n, "src") || $.attr(n.querySelector("source") || n, "src") || ""; return !raw || raw.startsWith("data:") ? raw : absolute(raw); };
+const mediaSource = n => {
+  let raw = $.attr(n, "src");
+  if (raw === null) {
+    for (const source of n.children) {
+      if (source.localName !== "source") continue;
+      const src = $.attr(source, "src"), type = $.attr(source, "type"), query = $.attr(source, "media");
+      if (!src || type && !n.canPlayType(type) || query && !G.matchMedia(query).matches) continue;
+      raw = src; break;
+    }
+  }
+  return !raw ? "" : raw.startsWith("data:") ? raw : absolute(raw);
+};
 const mediaData = src => {
   if (src.startsWith("data:") && src.includes(";base64,")) return Promise.resolve(src);
   if (src.startsWith("data:") || src.startsWith("blob:")) { const r = inline(src); return r ? Promise.resolve("data:" + lines(r.head)[0]?.[1].split(";")[0] + ";base64," + btoa(r.body)) : Promise.reject(mediaError()); }
@@ -856,13 +867,117 @@ const copyOf = v => G.structuredClone(v), newPlace = (state, url, add) => { if (
 class History { get length() { return past.length; } get state() { return past[spot].state; } get scrollRestoration() { return "auto"; } set scrollRestoration(v) {} pushState(s, t, url) { newPlace(s, url, true); } replaceState(s, t, url) { newPlace(s, url, false); } go(n = 0) { soon(() => move(Math.trunc(n))); } back() { this.go(-1); } forward() { this.go(1); } }
 
 // --- window ---
-const media = q => String(q).split(",").some(one => { one = low(one).trim(); let not = false; if (one.startsWith("not ")) { not = true; one = one.slice(4); } if (one.startsWith("only ")) one = one.slice(5);
-  const yes = one.split(" and ").every(p => { p = p.trim(); if (p[0] !== "(") return p === "all" || p === "screen" || p === ""; p = p.slice(1, -1).trim(); const w = G.innerWidth, h = G.innerHeight, ops = p.includes("<") || p.includes(">"); if (ops) { const l = p.split(" ").filter(x => x), at = l.findIndex(x => x === "width" || x === "height"), have = l[at] === "width" ? w : h, cmp = (a, op, b) => op === ">=" ? a >= b : op === ">" ? a > b : op === "<=" ? a <= b : op === "<" ? a < b : a === b; return at >= 0 && (at < 2 || cmp(length(l[at - 2]), l[at - 1], have)) && (at + 2 >= l.length || cmp(have, l[at + 1], length(l[at + 2]))); }
-    const [k, v] = p.split(":").map(x => x.trim()); if (v === undefined) return ["width", "height", "color", "pointer", "any-pointer"].includes(k); const n = length(v);
-    return k === "min-width" ? w >= n : k === "max-width" ? w <= n : k === "width" ? w === n : k === "min-height" ? h >= n : k === "max-height" ? h <= n : k === "orientation" ? v === (w > h ? "landscape" : "portrait") : k === "prefers-color-scheme" ? v === "light" : k === "prefers-reduced-motion" ? v === "no-preference" : k === "pointer" || k === "any-pointer" ? v === "coarse" : k === "hover" || k === "any-hover" ? v === "none" : k === "min-resolution" || k === "-webkit-min-device-pixel-ratio" || k === "min-device-pixel-ratio" ? G.devicePixelRatio >= (v.endsWith("dpi") ? n / 96 : n) : k === "display-mode" ? v === "browser" : false; }); return yes !== not; });
-const length = s => { const n = parseFloat(s); return s.endsWith("em") ? n * 16 : n; };
-class MediaQueryList extends EventTarget { constructor(q) { super(); this.media = String(q); this.onchange = null; set(this, "\x01was", media(q)); queries.push(this); } get matches() { return media(this.media); } addListener(f) { this.addEventListener("change", f); } removeListener(f) { this.removeEventListener("change", f); } }
-const queries = [];
+const mediaParts = (text, separator) => {
+  let depth = 0, from = 0, parts = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")") depth--;
+    if (depth < 0) return [];
+    if (!depth && text.startsWith(separator, i)) { parts.push(text.slice(from, i)); from = i + separator.length; i = from - 1; }
+  }
+  parts.push(text.slice(from) + ")".repeat(depth));
+  return parts;
+};
+const mediaNumber = (text, feature) => {
+  const ratio = /^([\d.]+)(?:\s*\/\s*([\d.]+))?$/.exec(text);
+  if (feature === "aspect-ratio" || feature === "device-aspect-ratio") return ratio ? +ratio[1] / +(ratio[2] || 1) : NaN;
+  const m = /^([+-]?(?:\d*\.\d+|\d+))([a-z]*)$/.exec(text);
+  if (!m) return NaN;
+  const value = +m[1], unit = m[2];
+  if (feature === "resolution") return unit === "dpi" ? value / 96 : unit === "dpcm" ? value * 2.54 / 96 : unit === "dppx" || unit === "x" ? value : NaN;
+  if (feature === "device-pixel-ratio" || feature === "-webkit-device-pixel-ratio" || feature === "color" || feature === "monochrome" || feature === "color-index" || feature === "grid") return unit ? NaN : value;
+  return value * ({ px: 1, em: 16, rem: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, pt: 96 / 72, pc: 16,
+    vw: G.innerWidth / 100, vh: G.innerHeight / 100, vmin: Math.min(G.innerWidth, G.innerHeight) / 100, vmax: Math.max(G.innerWidth, G.innerHeight) / 100 }[unit] ?? (value === 0 && !unit ? 1 : NaN));
+};
+const mediaDiscrete = { color: 8, "color-index": 0, monochrome: 0, grid: 0, pointer: "coarse", "any-pointer": "coarse", hover: "none", "any-hover": "none",
+    "prefers-color-scheme": "light", "prefers-reduced-motion": "no-preference", "prefers-contrast": "no-preference", "forced-colors": "none",
+    "display-mode": "browser", "color-gamut": "srgb", update: "fast", "overflow-block": "scroll", "overflow-inline": "scroll" };
+const mediaValue = name => {
+  const w = G.innerWidth, h = G.innerHeight;
+  if (name === "width" || name === "device-width") return w;
+  if (name === "height" || name === "device-height") return h;
+  if (name === "aspect-ratio" || name === "device-aspect-ratio") return w / h;
+  if (name === "orientation") return w > h ? "landscape" : "portrait";
+  if (["resolution", "device-pixel-ratio", "-webkit-device-pixel-ratio"].includes(name)) return G.devicePixelRatio;
+  return O.hasOwn(mediaDiscrete, name) ? mediaDiscrete[name] : undefined;
+};
+const mediaCompare = (a, op, b) => op === "=" ? a === b : op === "<" ? a < b : op === "<=" ? a <= b : op === ">" ? a > b : a >= b;
+const mediaFeature = text => {
+  const sides = text.split(":").map(s => s.trim()); let name = sides[0], op = "=";
+  if (sides.length === 2 && sides[1]) {
+    if (name.startsWith("-webkit-min-") || name.startsWith("-webkit-max-")) { op = name.startsWith("-webkit-min-") ? ">=" : "<="; name = "-webkit-" + name.slice(12); }
+    else if (name.startsWith("min-") || name.startsWith("max-")) { op = name.startsWith("min-") ? ">=" : "<="; name = name.slice(4); }
+    const have = mediaValue(name);
+    return typeof have === "number" ? mediaCompare(have, op, mediaNumber(sides[1], name)) : op === "=" && have === sides[1];
+  }
+  if (/^[a-z-]+$/.test(text)) { const value = mediaValue(text); return !!value && value !== "none" && value !== "no-preference"; }
+  const parts = text.split(/(<=|>=|[<>=])/).map(s => s.trim());
+  if (parts.length === 3 || parts.length === 5) {
+    const index = parts.findIndex((s, i) => !(i & 1) && typeof mediaValue(s) === "number"), feature = parts[index];
+    if (index < 0 || parts.length === 5 && (index !== 2 || parts[1][0] !== parts[3][0] || parts[1] === "=")) return false;
+    const value = i => i === index ? mediaValue(feature) : mediaNumber(parts[i], feature);
+    return mediaCompare(value(0), parts[1], value(2)) && (parts.length === 3 || mediaCompare(value(2), parts[3], value(4)));
+  }
+  return null;
+};
+const mediaCondition = text => {
+  const and = mediaParts(text, " and "), or = mediaParts(text, " or ");
+  if (!and.length || !or.length || and.length > 1 && or.length > 1) return null;
+  if (and.length > 1 || or.length > 1) {
+    const terms = (and.length > 1 ? and : or).map(mediaCondition);
+    return terms.includes(null) ? null : and.length > 1 ? terms.every(Boolean) : terms.some(Boolean);
+  }
+  if (text.startsWith("not ")) { const result = mediaCondition(text.slice(4).trim()); return result === null ? null : !result; }
+  if (!text.startsWith("(") || !text.endsWith(")")) return null;
+  text = text.slice(1, -1).trim();
+  return text.startsWith("(") || text.startsWith("not ") ? mediaCondition(text) : mediaFeature(text);
+};
+const mediaSingle = text => {
+  if (text.startsWith("(") || text.startsWith("not (")) return mediaCondition(text);
+  const m = /^(?:(not|only) )?([a-z][\w-]*)(?: and (.+))?$/.exec(text);
+  if (!m || ["not", "only", "and", "or"].includes(m[2]) || m[3] && mediaParts(m[3], " or ").length > 1) return null;
+  const condition = m[3] ? mediaCondition(m[3]) : true;
+  if (condition === null) return null;
+  const matches = (m[2] === "all" || m[2] === "screen") && condition;
+  return m[1] === "not" ? !matches : matches;
+};
+const mediaList = text => {
+  text = low(text).replace(/\s+/g, " ").trim();
+  if (!text) return [];
+  const parts = mediaParts(text, ",");
+  return (parts.length ? parts : [text]).map(s => {
+    s = s.trim().replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").replace(/\s*:\s*/g, ": ").replace(/\s*(<=|>=|[<>=])\s*/g, " $1 ").replace(/\s*\/\s*/g, " / ");
+    return mediaSingle(s) === null ? "not all" : s;
+  });
+};
+const queries = new Set(), QUERY = "\x01query", QUERY_TEXT = "\x01queryText", QUERY_MATCH = "\x01was";
+const watchQuery = q => {
+  if (q[LIST]?.change?.some(l => l.f && !l.gone)) { if (!queries.has(q)) { q[QUERY_MATCH] = q.matches; queries.add(q); $.look(1); } }
+  else queries.delete(q);
+};
+class MediaQueryList extends EventTarget {
+  constructor() { throw new TypeError("Illegal constructor"); }
+  get media() { return this[QUERY_TEXT]; }
+  get matches() { const list = this[QUERY]; return !list.length || list.some(mediaSingle); }
+  addEventListener(...args) { super.addEventListener(...args); watchQuery(this); }
+  removeEventListener(...args) { super.removeEventListener(...args); watchQuery(this); }
+  addListener(f) { this.addEventListener("change", f); }
+  removeListener(f) { this.removeEventListener("change", f); }
+}
+on(MediaQueryList.prototype, ["change"], watchQuery);
+const matchMedia = function (text) {
+  if (!arguments.length) throw new TypeError("matchMedia requires a query");
+  const list = mediaList(text); let serialized = "";
+  for (const part of list) serialized += (serialized ? ", " : "") + part;
+  const q = O.create(MediaQueryList.prototype); set(q, QUERY, list); set(q, QUERY_TEXT, serialized); set(q, QUERY_MATCH, false); return q;
+};
+const mediaChanged = () => {
+  for (const q of [...queries]) {
+    const matches = q.matches;
+    if (matches !== q[QUERY_MATCH]) { q[QUERY_MATCH] = matches; fire(q, "change", "MediaQueryListEvent", { matches, media: q.media }); }
+    watchQuery(q);
+  }
+};
 const STORAGE_MAP = "\x01m", STORAGE_KIND = "\x01storage", STORAGE_TEXT = "\x01saved";
 const parseStore = text => { try { return new Map(JSON.parse(text).filter(p => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && typeof p[1] === "string")); } catch (e) { return new Map(); } };
 const mapOf = s => { // another tab of this origin may have written while its box was away
@@ -897,7 +1012,7 @@ for (const [k, i] of O.entries({ innerWidth: 0, innerHeight: 1, outerWidth: 0, o
 const toY = (a, now) => typeof a[0] === "object" && a[0] !== null ? a[0].top ?? now : +a[1] || 0;
 const windowProps = { window: G, self: G, top: G, parent: G, frames: G, document: doc, navigator, screen, CSS, customElements, history: new History(), name: "", closed: false, opener: null, length: 0, frameElement: null, isSecureContext: here.startsWith("https:"), crossOriginIsolated: false, status: "", visualViewport: null, chrome: undefined };
 O.assign(windowProps, { DOMRect, DOMRectReadOnly: DOMRect, MutationObserver, NodeList, HTMLCollection, Attr, DOMTokenList, CSSStyleDeclaration, CSSStyleSheet, FormData, Range, TreeWalker, NodeFilter, DOMParser, XMLSerializer, DOMImplementation, URL, URLSearchParams, Location, History, Storage, MediaQueryList,
-  matchMedia: q => new MediaQueryList(q), getComputedStyle: n => styleOf(n, true), getSelection: () => selection, scrollTo(...a) { $.scroll(toY(a, G.scrollY)); }, scroll(...a) { $.scroll(toY(a, G.scrollY)); }, scrollBy(...a) { $.scroll(G.scrollY + toY(a, 0)); }, alert(s = "") { $.log(1, "alert: " + s); }, confirm(s = "") { $.log(1, "confirm: " + s); return false; }, prompt(s = "") { $.log(1, "prompt: " + s); return null; }, print() {}, open(u) { if (u) follow(String(u)); return null; }, close() {}, stop() {}, focus() {}, blur() {}, moveTo() {}, resizeTo() {},
+  matchMedia, getComputedStyle: n => styleOf(n, true), getSelection: () => selection, scrollTo(...a) { $.scroll(toY(a, G.scrollY)); }, scroll(...a) { $.scroll(toY(a, G.scrollY)); }, scrollBy(...a) { $.scroll(G.scrollY + toY(a, 0)); }, alert(s = "") { $.log(1, "alert: " + s); }, confirm(s = "") { $.log(1, "confirm: " + s); return false; }, prompt(s = "") { $.log(1, "prompt: " + s); return null; }, print() {}, open(u) { if (u) follow(String(u)); return null; }, close() {}, stop() {}, focus() {}, blur() {}, moveTo() {}, resizeTo() {},
   postMessage(data) { const d = copyOf(data); soon(() => fire(G, "message", "MessageEvent", { data: d, origin: location.origin, source: G })); }, reportError: report });
 all(windowProps); get(G, "location", () => location, v => { follow(String(v)); });
 { delete G.WindowProperties; const names = $.names(); O.setPrototypeOf(names, EventTarget.prototype); O.setPrototypeOf(Window.prototype, names); try { O.setPrototypeOf(G, Window.prototype); } catch (e) {} }   // behind the window stand the elements that have an id
@@ -910,7 +1025,7 @@ class IntersectionObserver { constructor(f, o = {}) { set(this, "\x01f", f); set
   "\x01look"() { const h = G.innerHeight, w = G.innerWidth, m = words(this.rootMargin).map(s => s.endsWith("%") ? parseFloat(s) * h / 100 : parseFloat(s) || 0), up = m[0] || 0, dn = m[2] ?? up, list = []; for (const [n, was] of this["\x01m"]) { const b = n.isConnected && $.box(n) ? n.getBoundingClientRect() : new DOMRect(), y0 = Math.max(b.top, -up), y1 = Math.min(b.bottom, h + dn), hit = b.width + b.height > 0 && y1 >= y0 && b.right >= 0 && b.left <= w, ratio = hit ? b.height ? (y1 - y0) / b.height : 1 : 0; let step = hit ? 1 : 0; for (const t of this.thresholds) if (hit && ratio >= t && t > 0) step++; if (hit && !this.thresholds.some(t => ratio >= t)) step = 0; if (step !== was) { this["\x01m"].set(n, step); list.push({ target: n, isIntersecting: step > 0, intersectionRatio: ratio, boundingClientRect: b, intersectionRect: new DOMRect(b.x, y0, b.width, Math.max(0, y1 - y0)), rootBounds: new DOMRect(0, -up, w, h + up + dn), time: $.now() }); } } return list; } }
 class ResizeObserver { constructor(f) { set(this, "\x01f", f); set(this, "\x01m", new Map()); } observe(n) { this["\x01m"].set(n, ""); watchers.add(this); $.look(1); } unobserve(n) { this["\x01m"].delete(n); } disconnect() { this["\x01m"].clear(); watchers.delete(this); }
   "\x01look"() { const list = []; for (const [n, was] of this["\x01m"]) { const b = boxOf(n), k = b[2] + "x" + b[3]; if (k === was) continue; this["\x01m"].set(n, k); const pad = s => parseFloat($.seen(n, "padding-" + s)) || 0, w = Math.max(0, b[2] - border(n, "left") - border(n, "right") - pad("left") - pad("right")), h = Math.max(0, b[3] - border(n, "top") - border(n, "bottom") - pad("top") - pad("bottom")), s = [{ inlineSize: w, blockSize: h }]; list.push({ target: n, contentRect: new DOMRect(pad("left"), pad("top"), w, h), borderBoxSize: [{ inlineSize: b[2], blockSize: b[3] }], contentBoxSize: s, devicePixelContentBoxSize: s }); } return list; } }
-const look = () => { for (const o of [...watchers].sort((a, b) => (b instanceof ResizeObserver) - (a instanceof ResizeObserver))) { const list = o["\x01look"](); if (list.length) try { o["\x01f"].call(o, list, o); } catch (e) { report(e); } } if (!watchers.size) $.look(0); };
+const look = () => { for (const o of [...watchers].sort((a, b) => (b instanceof ResizeObserver) - (a instanceof ResizeObserver))) { const list = o["\x01look"](); if (list.length) try { o["\x01f"].call(o, list, o); } catch (e) { report(e); } } if (!watchers.size && !queries.size) $.look(0); };
 
 // --- the network: dom.fth fetches, one after the other, and says no where a page may not read ---
 const answers = new Map(), queue = []; let asked = 0, out1 = 0;           // out1: the one that is asked just now
@@ -964,8 +1079,89 @@ class XMLHttpRequest extends EventTarget { constructor() { super(); O.assign(thi
   get responseText() { return $.utf8(this["\x01b"]); } get responseXML() { return this.readyState === 4 ? new DOMParser().parseFromString(this.responseText, "text/xml") : null; } get response() { const t = this.responseType; if (t === "" || t === "text") return this.responseText; if (this.readyState !== 4 || !this.status) return null; if (t === "json") try { return JSON.parse(this.responseText); } catch (e) { return null; } return t === "arraybuffer" ? kept(this, "\x01ab", () => bytes(this["\x01b"])) : t === "blob" ? raw(this["\x01b"], this.getResponseHeader("content-type") || "") : this.responseXML; } }
 on(XMLHttpRequest.prototype, words("abort error load loadend loadstart progress readystatechange timeout")); on(XMLHttpRequestUpload.prototype, words("abort error load loadend loadstart progress timeout")); ["UNSENT", "OPENED", "HEADERS_RECEIVED", "LOADING", "DONE"].forEach((k, i) => { XMLHttpRequest[k] = i; XMLHttpRequest.prototype[k] = i; });
 const turn = (x, n) => { x.readyState = n; fire(x, "readystatechange"); }, progress = (x, t, n) => fire(x, t, "ProgressEvent", { lengthComputable: !!n, loaded: n, total: n });
-class TextEncoder { get encoding() { return "utf-8"; } encode(s = "") { return new Uint8Array(bytes($.toUtf8(String(s)))); } encodeInto(s, a) { const b = this.encode(s); a.set(b.subarray(0, a.length)); return { read: s.length, written: Math.min(b.length, a.length) }; } }
-class TextDecoder { constructor(name = "utf-8", o = {}) { this.encoding = low(name) === "utf8" ? "utf-8" : low(name); this.fatal = !!o.fatal; this.ignoreBOM = !!o.ignoreBOM; } decode(b) { if (b === undefined) return ""; const s = bytesOf(b); return this.encoding === "utf-8" ? $.utf8(s) : s; } }
+class TextEncoder {
+  get encoding() { return "utf-8"; }
+  encode(s = "") {
+    const a = new Uint8Array(bytes($.toUtf8(String(s))));
+    // The engine preserves unpaired UTF-16 surrogates internally. The web API replaces them.
+    for (let i = a.indexOf(237); i >= 0; i = a.indexOf(237, i + 1))
+      if (a[i+1] >= 160) { a[i] = 239; a[i+1] = 191; a[i+2] = 189; }
+    return a;
+  }
+  encodeInto(s, a) {
+    if (!(a instanceof Uint8Array)) throw new TypeError();
+    s = String(s);
+    let read = 0, written = 0;
+    while (read < s.length && written < a.length) {
+      const c = s.codePointAt(read), n = c < 128 ? 1 : c < 2048 ? 2 : c < 65536 ? 3 : 4;
+      if (written + n > a.length) break;
+      written += n; read += n === 4 ? 2 : 1;
+    }
+    a.set(this.encode(s.slice(0, read)));
+    return { read, written };
+  }
+}
+const DECODER = "\x01decoder";
+class TextDecoder {
+  constructor(name = "utf-8", o = {}) {
+    const k = low(name).trim();
+    const enc = ["utf-8","utf8","unicode-1-1-utf-8","unicode11utf8","unicode20utf8","x-unicode20utf8"].includes(k) ? "utf-8" :
+      ["utf-16","utf-16le","unicode","ucs-2","csunicode","unicodefeff","iso-10646-ucs-2"].includes(k) ? "utf-16le" :
+      ["utf-16be","unicodefffe"].includes(k) ? "utf-16be" :
+      ["windows-1252","cp1252","x-cp1252","ascii","us-ascii","iso-8859-1","iso8859-1","iso88591","latin1","l1","csisolatin1","iso-ir-100","iso_8859-1","iso_8859-1:1987","ibm819","cp819","ansi_x3.4-1968"].includes(k) ? "windows-1252" : "";
+    if (!enc) throw new RangeError("Unsupported text encoding");
+    set(this, DECODER, { enc, fatal: !!o?.fatal, ignore: !!o?.ignoreBOM, tail: "", started: false });
+  }
+  get encoding() { return this[DECODER].enc; }
+  get fatal() { return this[DECODER].fatal; }
+  get ignoreBOM() { return this[DECODER].ignore; }
+  decode(b, o = {}) {
+    if (b !== undefined && !(b instanceof ArrayBuffer) && !ArrayBuffer.isView(b)) throw new TypeError();
+    const d = this[DECODER], stream = !!o?.stream, s = d.tail + bytesOf(b), size = s.length;
+    d.tail = "";
+    let i = 0, out = "";
+    const bad = () => { if (d.fatal) { d.started = false; throw new TypeError("Invalid encoded text"); } out += "\ufffd"; };
+    if (d.enc === "windows-1252") {
+      const table = "\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178";
+      while (i < size) { const c = s.charCodeAt(i++); out += c >= 128 && c < 160 ? table[c-128] : String.fromCharCode(c); }
+      return out;
+    }
+    if (d.enc === "utf-8") {
+      while (i < size) {
+        const start = i, c = s.charCodeAt(i++);
+        if (c < 128) { out += s[start]; continue; }
+        if (c < 194 || c > 244) { bad(); continue; }
+        let more = c < 224 ? 1 : c < 240 ? 2 : 3, cp = c & (63 >> more);
+        let lo = c === 224 ? 160 : c === 240 ? 144 : 128, hi = c === 237 ? 159 : c === 244 ? 143 : 191;
+        while (more && i < size) {
+          const x = s.charCodeAt(i);
+          if (x < lo || x > hi) break;
+          cp = (cp << 6) | (x & 63); more--; i++; lo = 128; hi = 191;
+        }
+        if (!more) out += String.fromCodePoint(cp);
+        else if (stream && i === size) d.tail = s.slice(start);
+        else bad();
+      }
+    } else {
+      const le = d.enc === "utf-16le", word = j => s.charCodeAt(j+(le?0:1)) | (s.charCodeAt(j+(le?1:0)) << 8);
+      while (i + 1 < size) {
+        const c = word(i);
+        if (c >= 55296 && c < 56320) {
+          if (i + 3 >= size) break;
+          const low = word(i+2);
+          if (low >= 56320 && low < 57344) { out += String.fromCharCode(c, low); i += 4; continue; }
+          bad();
+        } else if (c >= 56320 && c < 57344) bad();
+        else out += String.fromCharCode(c);
+        i += 2;
+      }
+      if (i < size) { if (stream) d.tail = s.slice(i); else bad(); }
+    }
+    const first = !d.started;
+    d.started = stream && (d.started || out.length > 0);
+    return first && !d.ignore && out.charCodeAt(0) === 65279 ? out.slice(1) : out;
+  }
+}
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const btoa = s => { s = String(s); let r = ""; for (let i = 0; i < s.length; i += 3) { const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2); if (a > 255 || b > 255 || c > 255) fail("InvalidCharacterError", "The string to be encoded contains characters outside of the Latin1 range."); r += B64[a >> 2] + B64[(a & 3) << 4 | b >> 4] + (i + 1 < s.length ? B64[(b & 15) << 2 | c >> 6] : "=") + (i + 2 < s.length ? B64[c & 63] : "="); } return r; };
 const atob = s => { s = words(s).join(""); if (s.length % 4 === 0) s = s.endsWith("==") ? s.slice(0, -2) : s.endsWith("=") ? s.slice(0, -1) : s; if (s.length % 4 === 1) fail("InvalidCharacterError", "The string to be decoded is not correctly encoded."); let r = "", n = 0, bits = 0; for (const c of s) { const v = B64.indexOf(c); if (v < 0) fail("InvalidCharacterError", "The string to be decoded is not correctly encoded."); n = n << 6 & 0xFFFF | v; bits += 6; if (bits > 7) { bits -= 8; r += String.fromCharCode(n >> bits & 255); } } return r; };
@@ -987,7 +1183,7 @@ return (what, a, b, c, d, e, f) => { depth = 1; try {
     case 5: return tap(a, b);
     case 6: return keyOn(a);
     case 7: return answer(a, b, c, d, e, f);
-    case 8: { const s = $.view(0) + "x" + $.view(1); if (s !== size) { size = s; fire(G, "resize", "UIEvent"); for (const q of queries) { const m = q.matches; if (m !== q["\x01was"]) { q["\x01was"] = m; const ev = new G.MediaQueryListEvent("change", { matches: m, media: q.media }); if (typeof q.onchange === "function") q.onchange(ev); dispatch(q, ev); } } } return look(); }
+    case 8: { const s = $.view(0) + "x" + $.view(1); if (s !== size) { size = s; fire(G, "resize", "UIEvent"); } mediaChanged(); return look(); }
     case 9: fire(doc, "scroll", "Event", { bubbles: true }); return look();
     case 10: { const ok = fire(G, "beforeunload", "Event", { cancelable: true }); fire(G, "pagehide", "PageTransitionEvent"); fire(G, "unload"); return ok ? 0 : 1; }
     case 14: contexts[a] = b; return;

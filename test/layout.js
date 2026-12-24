@@ -95,10 +95,11 @@ async function boxes(cpus) {
   const autoX = {3:100.5, 4:186, 5:15, 6:88.5, 8:0, 9:261, 11:34.2, 12:147.6, 13:226.8,
     15:45, 16:0, 18:0, 19:261, 21:0, 22:261, 24:7.5, 25:52.5, 27:0};
   for (let i = 0; i < 8; i++) autoX[29 + i] = 25 * i + (2 * i + 1) * 106 / 16;
-  const kept = p => `${DIR}/chrome-${require('crypto').createHash('md5').update(p + ASK + FACES).digest('hex')}.json`, news = [];   // what Chrome said of the same page before
+  const widths = process.env.WIDE ? [640, 768, 1024, 1280, 1536] : [360, 500];
+  const kept = p => `${DIR}/chrome-${require('crypto').createHash('md5').update(p + ASK + FACES + (process.env.WIDE ? widths.join() : "")).digest('hex')}.json`, news = [];   // what Chrome said of the same page before
   for (const p of pages) if (!fs.existsSync(kept(p))) news.push(p);
   const asked = (async () => { if (autoSamples || flowSamples || flexMinSamples) return; if (news.length) await chrome(async send => {
-    for (const p of news) { const said = []; for (const w of [360, 500]) {
+    for (const p of news) { const said = []; for (const w of widths) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.floor(w * 16 / 9), deviceScaleFactor: 1, mobile: false });
       const { frameTree } = await send('Page.getFrameTree');
       await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html: (/<head>/.test(p) ? p.replace('<head>', `<head><style>${FACES}</style>`) : p.replace('<title', `<style>${FACES}</style><title`)).replace(/(<script[^>]*) src=/, '$1 not=') });
@@ -106,7 +107,7 @@ async function boxes(cpus) {
       if (!r.result.value) throw Error(JSON.stringify(r)); said.push(r.result.value);
     } fs.writeFileSync(kept(p), JSON.stringify(said)); } });
     for (const p of pages) want.push(...JSON.parse(fs.readFileSync(kept(p)))); })();
-  const text = WORDS + `: ALL FONTS ${pages.length} FOR PAGE PARSE 168 LAID 1F4 LAID NEXT ." DONE" CR ;\nALL BYE`.replace(`${pages.length} FOR`, pages.length.toString(16).toUpperCase() + ' FOR');
+  const text = WORDS + `: ALL FONTS ${pages.length} FOR PAGE PARSE ${widths.map(w => w.toString(16).toUpperCase() + " LAID").join(" ")} NEXT ." DONE" CR ;\nALL BYE`.replace(`${pages.length} FOR`, pages.length.toString(16).toUpperCase() + ' FOR');
   const outs = await Promise.all(cpus.map(c => run(c, 'boxes', files(c), text, packed(pages)))); await asked;
   let first;
   cpus.forEach((cpu, k) => {
@@ -121,24 +122,24 @@ async function boxes(cpus) {
         const expected = flowSamples ? flowBoxes : flexMinBoxes;
         const wrong = Object.entries(expected).filter(([i, r]) => !us.b[i] || r.some((v, k) => Math.abs(us.b[i][k] - v) > 1));
         bad += wrong.length;
-        console.log(`${own[n >> 1]} ${n & 1 ? 500 : 360}: ${Object.keys(expected).length - wrong.length} of ${Object.keys(expected).length} boxes`);
+        console.log(`${own[Math.floor(n / widths.length)]} ${widths[n % widths.length]}: ${Object.keys(expected).length - wrong.length} of ${Object.keys(expected).length} boxes`);
         for (const [i, r] of wrong) console.log(`  element ${i}: ${us.b[i]}, expected ${r}`);
         return;
       }
       if (autoSamples) {
         const wrong = Object.entries(autoX).filter(([i, x]) => !us.b[i] || Math.abs(us.b[i][0] - x) > 1);
         bad += wrong.length;
-        console.log(`${own[n >> 1]} ${n & 1 ? 500 : 360}: ${Object.keys(autoX).length - wrong.length} of ${Object.keys(autoX).length} auto margin positions`);
+        console.log(`${own[Math.floor(n / widths.length)]} ${widths[n % widths.length]}: ${Object.keys(autoX).length - wrong.length} of ${Object.keys(autoX).length} auto margin positions`);
         for (const [i, x] of wrong) console.log(`  element ${i}: x ${us.b[i]?.[0]}, expected ${x}`);
         return;
       }
-      const them = parts(want[n].out), name = own[n >> 1].slice(0, -4) + ' ' + (n & 1 ? 500 : 360), wrong = []; let off = 0, count = 0;
+      const them = parts(want[n].out), name = own[Math.floor(n / widths.length)].slice(0, -4) + ' ' + (widths[n % widths.length]), wrong = []; let off = 0, count = 0;
       const near = (a, b) => a && a.every((x, i) => { const d = Math.abs(x - b[i]); if (d <= 2 + (i === 1 ? b[1] / 400 : 0) + (/^old/.test(name) ? 2 : 0)) { off = Math.max(off, d); return true; } });
       if (/^old/.test(name)) for (const i of [1, 4]) delete them.b[i];         // without a doctype Chrome makes the body as high as the window
-      for (const i in them.b) { count++; if (!near(us.b[i], them.b[i])) wrong.push(`element ${i} ${[...pages[n >> 1].matchAll(/<([a-z0-9]+) i=(\d+)[^>]*/g)].find(m => m[2] === i)?.[0]}>: ${us.b[i]}, Chrome ${them.b[i]}`); }
+      for (const i in them.b) { count++; if (!near(us.b[i], them.b[i])) wrong.push(`element ${i} ${[...pages[Math.floor(n / widths.length)].matchAll(/<([a-z0-9]+) i=(\d+)[^>]*/g)].find(m => m[2] === i)?.[0]}>: ${us.b[i]}, Chrome ${them.b[i]}`); }
       const a = joined(us.l, name), b = joined(them.l, name);
       b.forEach((r, j) => { count++; const q = a.find(x => x[0] === r[0] && near(x.slice(1), r.slice(1))); if (!q) wrong.push(`letters in ${r[0]}: Chrome ${r.slice(1)}, ours ${a.filter(x => x[0] === r[0]).map(x => x.slice(1).join()).join(' / ')}`); });
-      for (const r of a) if (+r[0] && !new RegExp(`<input i=${r[0]} `).test(pages[n >> 1]) && !b.some(q => q[0] === r[0] && near(r.slice(1), q.slice(1)))) wrong.push(`letters in ${r[0]} at ${r.slice(1)}, not in Chrome`);
+      for (const r of a) if (+r[0] && !new RegExp(`<input i=${r[0]} `).test(pages[Math.floor(n / widths.length)]) && !b.some(q => q[0] === r[0] && near(r.slice(1), q.slice(1)))) wrong.push(`letters in ${r[0]} at ${r.slice(1)}, not in Chrome`);
       if (!/^old/.test(name) && !near([0, h], [0, want[n].h])) wrong.push(`page ${h} high, Chrome ${want[n].h}`);
       if (process.env.SHOW) console.log(lines.join('\n'), want[n].out.map(x => x.join(' ')).join('\n'));
       bad += wrong.length; console.log(`${name}: ${count - wrong.length} of ${count} the same, at most ${off.toFixed(1)} off${wrong.map(w => '\n  ' + w).join('')}`);

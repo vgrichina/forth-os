@@ -51,6 +51,8 @@ const { browser } = require('./web.js');
       await type('s" /web/media.htm" browse-on');
       const loaded = await wait(async () => { const l = await state(); return l.length === 2 && l.every(x => x[1] >= 2); }, 30000);
       say(loaded, 'real audio and video metadata loaded', await state()); if (!loaded) { await shot('media-failed'); return; }
+      // Chrome can decode both streams before Forth has painted the page and enabled input.
+      say(await wait(async () => { const p = await pixel(240,300); return p[0] > 180 && p[1] < 70 && p[2] < 70; }), 'first video frame painted before tapping Play');
       const r = await js('(r => [r.left,r.top,r.width,r.height])(face.getBoundingClientRect())');
       const point = { x:r[0]+240*r[2]/1080, y:r[1]+60*r[3]/1920 };
       for (const type of ['mousePressed','mouseReleased']) { await send('Input.dispatchMouseEvent', { type, ...point, button:'left', buttons:type==='mousePressed'?1:0, clickCount:1 }); await sleep(60); }
