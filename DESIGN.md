@@ -464,11 +464,23 @@ all is heard. Things that cost us time:
   "go on" (RESUME_TX). Without it the third SOUND-ON got no bus.
 
 Levels. Android plays at 0 dB digital and amplifier gain 04. We stay below: LOUD -10 (hex, -16 dB) and
-GAIN 3C, seven steps under 04; what a step is in dB we do not know. TONE is half of full scale.
+GAIN 3C, seven steps under 04. TONE is half of full scale.
 LOUD can not go above 0. SPEAKER-ON writes the stock limits of the amplifier and reads them back
 before it switches on. The radio's last three ticks allow -14, -12 and -10 dB during playback
-with GAIN unchanged at 3C. The codec settings were read back on the phone. Long-term speaker
-limits at these levels have not been measured. Stopping returns LOUD to at most -16 dB.
+with amplifier settings 3C, 34 and 2C respectively. Stopping restores the system amplifier
+setting and caps LOUD at -16 dB. Long-term speaker limits have not been measured.
+
+Microphone 1 measured these half-scale sine tones at -10 dB digital, over 160 ms.
+The columns show STRENGTH at the fundamental, second and third harmonics.
+
+    amp       750 Hz              1000 Hz
+    3C        2424   7   57       3238  18   7
+    34        2883  12   88       3837  25  17
+    2C        3341  19  131       4528  43  40
+    24        3940  29  186       5321  62  62
+
+2C adds 2.8 to 2.9 dB over 3C. At 24 the third harmonic of 750 Hz reached
+4.7% of the fundamental, so the radio stops at 2C. These ratios include the mic and room.
 
 `voice.fth` gives programs the microphone at 16 kHz: 207 weights, 69 dB down from 8 kHz on, DC removed, the gain found by
 itself. `' WORD VOICE-ON`, then VOICE-DO calls WORD ( a n -- ) with 1024 samples at a time; SPEAK is the way back.
