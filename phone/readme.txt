@@ -8,6 +8,7 @@ forth-os on a Nexus 5X
   beer.fth      a beer: tip the phone and drink
   vader.fth     the Imperial March, on the speaker and the vibration motor
   tracker.fth   music tracker with a demo song, a tap leaves
+  radio.fth     live MP3 radio over Wi-Fi, tap a station and tap again to stop
   ball.fth      a ball that rolls as you tilt the phone
   compass.fth   a compass: turn it in a figure of eight first, so it learns
   hardware.fth  every part of the phone, what works, and buttons to try it; also

@@ -73,6 +73,29 @@ Run `node test/domgl.js arm vao` to compare the phone's vertex-array
 state and rendered output with Chrome. Run `node test/domgl.js webgl2 vao`
 to test the host's WebGL 2 subset and WebGL 1 extension.
 
+## Standalone MP3 radio on the Nexus 5X
+
+Join Wi-Fi with `wifi.fth`, then open `radio.fth` from the file commander. Tap Radio Paradise,
+FIP or France Musique. Tap again to stop and choose another station. Exit returns to the commander.
+The phone connects directly to the station over HTTPS. Playback needs no computer or proxy.
+As with the rest of this RAM image, booting it from the bootloader still needs a host.
+
+For a custom HTTPS MP3 stream at the phone prompt, leave the browser viewer first.
+
+    INCLUDE /web.fth
+    INCLUDE /sys/radio.fth
+    S" https://stream.radioparadise.com/mp3-128" RADIO-PLAY
+    R-WHY EXECUTE TYPE
+
+The radio accepts audio/mpeg and audio/mp3. It follows HTTPS redirects and handles HTTP chunks.
+Use a direct stream URL. Playlist files, AAC and interleaved ICY metadata are unsupported.
+The phone collects 16 KiB before feeding the first batch to its Qualcomm audio DSP. Subsequent
+writes are 2 KiB. The DSP decodes Layer III. `RADIO-GAPS` counts empty queues observed before
+a write, not audible glitches. `BAD-PIECES` counts rejected writes. `RADIO-MAX` optionally limits
+a playback test in seconds, with zero for continuous listening. Run `node test/radio.js` for buffer tests.
+The MP3 path belongs to the radio app and the sound driver. It does not change the browser's
+HTML audio format support.
+
 ## Audio on the phone
 
 The phone browser plays uncompressed 16-bit PCM WAV audio with the existing
