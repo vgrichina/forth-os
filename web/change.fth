@@ -488,7 +488,7 @@ VARIABLE U-LEFT   VARIABLE U-TOP   VARIABLE U-RIGHT   VARIABLE U-DOWN      \ aro
 : AROUND,  ( rec -- )
   DUP X-OF DUP U-LEFT @ MIN U-LEFT !  OVER W-OF + U-RIGHT @ MAX U-RIGHT !  DUP Y-OF U-TOP @ MIN U-TOP !  REC-END U-DOWN @ MAX U-DOWN ! ;
 : LAID-AT  ( node -- n | -1 ) HAND DUP IF >LAID @ ELSE 1- THEN  PAINT-END @ 0= IF DROP -1 THEN ;
-: BOXED?   ( from to texts? -- f ) \ all records of these nodes into U-LEFT and so on
+: D-BOUNDS?   ( from to texts? -- f ) \ all records of these nodes into U-LEFT and so on
   >R  -1 LAST-NODE !  7FFFFFFF DUP U-LEFT ! U-TOP !  -80000000 DUP U-RIGHT ! U-DOWN !
   BOXES @ BEGIN DUP CHUNKS @ < WHILE                                               ( from to rec ; texts? )
     DUP KIND-OF 3 <  OVER KIND-OF 1 = R@ 0= AND 0= AND IF >R 2DUP R@ NODE-AT ROT ROT WITHIN R> SWAP IF DUP AROUND, THEN THEN 14 + REPEAT
@@ -496,7 +496,7 @@ VARIABLE U-LEFT   VARIABLE U-TOP   VARIABLE U-RIGHT   VARIABLE U-DOWN      \ aro
 : IN-CSS   ( n -- n' ) 40 * ZOOM @ / ;
 : D-BOX    ( node -- x y w h f )
   D-UPDATE  LAID-AT DUP 0 > 0= IF DROP 0 0 0 0 0 EXIT THEN
-  DUP DUP 1+ 0 BOXED? IF DROP ELSE DUP NEXT-OF -1 BOXED? 0= IF 0 0 0 0 0 EXIT THEN THEN          \ its own box, or that of all in it
+  DUP DUP 1+ 0 D-BOUNDS? IF DROP ELSE DUP NEXT-OF -1 D-BOUNDS? 0= IF 0 0 0 0 0 EXIT THEN THEN          \ its own box, or that of all in it
   U-LEFT @ IN-CSS U-TOP @ IN-CSS  U-RIGHT @ U-LEFT @ - IN-CSS  U-DOWN @ U-TOP @ - IN-CSS  -1 ;
 : D-AT     ( x y -- node | 0 )
   D-UPDATE  PAINT-END @ 0= IF 2DROP 0 EXIT THEN  -1 ALL-NODES !  LINK-AT-XY  0 ALL-NODES !

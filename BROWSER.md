@@ -238,6 +238,10 @@ the page's own sheets: display, flex, spaces and sizes in steps (`p-4`), sizes a
 the fallback indexes the class names in the current tree and generates the matching variants
 of its built-in utilities. Page styles come last. Unsupported cases include `hover:` and other
 states, arbitrary bracket values, gradients, negative margins and custom configuration.
+When this sheet is active, the browser skips the parser-inserted classic script at
+`https://cdn.tailwindcss.com/` (including query parameters). It sends the script element
+an error event because the JavaScript compiler and its plugins are unavailable.
+Other scripts continue in document order.
 Run `ONE=responsive WIDE=1 node test/layout.js arm boxes` for comparison with Chrome at the five breakpoints.
 
 **Loading.** The page scrolls, zooms and takes taps while the network works, see "Tasks" in DESIGN.md. Pictures come in a task.
@@ -257,7 +261,10 @@ The pixels lie behind the page, 7.6 MB; what was unseen for longest goes first, 
 All of it comes from strangers: lengths, check sums, sizes and palette are checked, and a broken picture stays the gray box. Gray stay also AVIF,
 `data:` addresses, and http in a page of https; a server that did not prove its name gives nothing.
 Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures are asked for on a page, and after three failures in a row no more.
-`srcset` is read if there is no `src` or only a place holder; `<source>` and `loading` are not.
+For `srcset`, the browser chooses the smallest adequate width or pixel density, or the
+largest available candidate. It treats `src` as the default 1x choice for density lists.
+Width selection uses the viewport. `sizes`, picture `<source>` and `loading` remain unsupported.
+Run `node test/srcset.js` for selection tests.
 
 | kind | what is read | what is not | memory while it is made |
 |---|---|---|---|
@@ -341,11 +348,19 @@ The DOM tests include synthetic viewport transitions for direct and isolated pag
 
 `TextDecoder` supports chunked UTF-8, UTF-16LE, UTF-16BE and Windows-1252 with fatal error
 handling and byte-order marks. `TextEncoder.encodeInto` writes complete UTF-8 characters.
-Run `node test/dom.js arm encoding media-queries media-resize`.
+`scrollWidth` and `scrollHeight` include descendant layout records, even when a
+zero-height parent clips the content. They reflect the browser's fitted layout widths.
+Run `node test/dom.js arm encoding media-queries media-resize overflow-size`.
+
+The JavaScript engine supports `Uint8Array.fromHex`, `toHex` and `setFromHex`.
+Run `node test/js262.js js arm test/js262-hex`.
 
 ### Phone forms and storage
 
-The start page includes [berrry.io](https://berrry.io/). On the phone its Tailwind script downloads in boxed mode but exceeds the execution limit, so some styling is missing.
+The start page includes [berrry.io](https://berrry.io/). The native utility sheet avoids a compiler timeout that previously blocked the mobile menu.
+Run `MENU_HTML=path/to/saved-home.html ONE=responsive node test/pageinside.js` for a saved
+berrry.io homepage. This offline test omits the analytics script and checks the menu opens
+with a positive height and closes on the next click.
 On the phone, open an HTTPS page, choose **Menu > Site login**, check the displayed host and tap **Allow**.
 In the default script mode this runs network scripts in a box only on the selected origin.
 The menu supports addresses whose host and port fit in 24 characters. **Clear login** removes the selection and cookies.

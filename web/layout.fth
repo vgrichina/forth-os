@@ -374,7 +374,7 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
   .MOVE 2 + SW@ R@ H-OF PART-OF-LINE +  SWAP .MOVE SW@ R> W-OF PART-OF-LINE + SWAP MOVED ;
 : IN-CLOSE ( h -- h' ) \ overflow: hidden cuts what is more
   .HOW S@ 40 AND 0 FR@ DISPLAY-OF @TD = 0= AND 0= IF EXIT THEN
-  3C FR@ .HIGH HIGH? OR IF DROP 2C FR@ EXIT THEN  .MAX-HIGH HIGH? IF .MAX-HIGH ROW-HIGH MIN .MIN-HIGH ROW-HIGH MAX THEN ;
+  3C FR@ .HIGH HIGH? OR IF DROP 2C FR@ THEN  .MAX-HIGH HIGH? IF .MAX-HIGH ROW-HIGH MIN .MIN-HIGH ROW-HIGH MAX THEN ;
 : BOX      ( n x w -- ) \ at Y; margins are up to who calls
   FR+ >R >R  8 FR! 4 FR! 0 FR!  APART @ 10 FR!  0 APART !  HIGH-IS @ 3C FR!  0 HIGH-IS !  HOST-H @ 40 FR!  RAISED-BY @ 44 FR!
   CX @ 14 FR!  CW @ 18 FR!  HOST-NODE @ 1C FR!  FLOATS0 @ 20 FR!  DECOS0 @ 24 FR!  ITEM# @ 30 FR!  SHIFTED-BY @ 34 FR!
@@ -382,7 +382,7 @@ VARIABLE 'TABLE   VARIABLE 'FLEX   \ ( n -- ) the inside of them
   0 FR@  DUP PICTURE? 2 AND  NOWHERE 4 FR@ 8 FR@ RECORD, UNSET,
   0 PADDED DUP 10 FR@ OR IF SETTLE THEN Y +!  2 PADDED 28 FR!
   .MIN-HIGH ROW-HIGH .HIGH ROW-HIGH MAX  0 FR@ DISPLAY-OF @TD = IF DROP 0 THEN  0 FR@ PICTURE? IF DROP 0 FR@ OWN-SIZE NIP PADS-Y + THEN  3C FR@ ?DUP IF NIP THEN 2C FR!
-  .HOW S@ 2 AND .HIGH SW@ 4000 = .MAX-HIGH SW@ 4000 = OR AND 38 FR!                      \ closed: there is something in it, but not to see
+  .HOW S@ 42 AND 2 = .HIGH SW@ 4000 = .MAX-HIGH SW@ 4000 = OR AND 38 FR!                      \ retain clipped children for scrollHeight
   .HIGH HIGH? 3C FR@ OR IF 2C FR@ PADS-Y - 0 MAX ELSE 0 THEN HOST-H !  0 RAISED-BY !
   4 FR@ 3 PADDED + CX !  8 FR@ PADS-X - 0 MAX CW !  0 FR@ HOST-NODE !
   #DECOS @ DECOS0 !  0 SHIFTED-BY !  10 FR@ IF #FLOATS @ FLOATS0 ! THEN

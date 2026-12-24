@@ -23,23 +23,53 @@ VARIABLE SIZES?
 : ITS-BASE ( a -- a u ) \ a url at a is meant from there: from its sheet, or from the page
   #LINKED @ FOR R@ 1- LINKED# 2DUP DUP 4 + @ SWAP 8 + @ >R - R> U< IF NIP DUP C + @ SWAP 10 + @ R> DROP EXIT THEN DROP NEXT DROP
   BASE-URL BASE-URL# @ ;
-\ Most pages give src, too, for browsers that know no more. If not, or only a data URL, one of srcset is taken if possible: the first
-\ that is as wide as the page, or the last. <source> is passed over
+\ Select the smallest candidate wide enough for the viewport, or the largest below it.
+\ Width descriptors use the viewport as the default source size.
 : DATA-URL? ( a u -- f ) 5 < IF DROP 0 ELSE S" data:" SAME? THEN ;
 : PLACE-HOLDER? ( a u -- f ) DUP 0= IF 2DROP -1 ELSE DATA-URL? THEN ;
 VARIABLE SET>   VARIABLE SET-END
-: SET-WORD ( -- a u ) \ up to a blank
-  BEGIN SET> @ SET-END @ U< IF SET> @ C@ 21 < ELSE 0 THEN WHILE 1 SET> +! REPEAT
-  SET> @ BEGIN SET> @ SET-END @ U< IF SET> @ C@ 20 > ELSE 0 THEN WHILE 1 SET> +! REPEAT  SET> @ OVER - ;
-: HOW-WIDE ( a u -- n ) \ 640w, or 2x: so many pages
-  0 ROT ROT FOR COUNT DUP 30 3A WITHIN IF 30 - ROT A * + FFFFF AND SWAP ELSE 78 = IF SWAP VW @ * SWAP THEN R> DROP DROP EXIT THEN NEXT DROP ;
-: FROM-SET ( a u -- a u ) \ of srcset
-  OVER + SET-END ! SET> !  0 0 BEGIN SET-WORD DUP WHILE                                    ( last this )
-    2SWAP 2DROP  2DUP + 1- C@ 2C = IF 1- 0 ELSE SET-WORD HOW-WIDE THEN  VW @ ZOOM @ * < 0= IF EXIT THEN REPEAT 2DROP ;
-: OWN-SRC  ( node -- a u -1 | 0 )
-  DUP S" src" ATTR-OF IF 2DUP PLACE-HOLDER? 0= IF ROT DROP -1 EXIT THEN 2DROP THEN
-  DUP S" srcset" ATTR-OF IF FROM-SET DUP IF ROT DROP -1 EXIT THEN 2DROP THEN
+VARIABLE SRCSET-BEST   VARIABLE SRCSET-TARGET   VARIABLE SRCSET-WIDTH?   VARIABLE SRCSET-ONE?
+: SRCSET-C@ ( -- c ) SET> @ SET-END @ U< IF SET> @ C@ ELSE 0 THEN ;
+: SRCSET-BLANKS ( -- ) BEGIN SRCSET-C@ WHITE? WHILE 1 SET> +! REPEAT ;
+: SRCSET-START ( -- )
+  BEGIN SRCSET-C@ DUP WHITE? SWAP 2C = OR WHILE 1 SET> +! REPEAT ;
+: SRCSET-URL ( -- a u )
+  SET> @ BEGIN SRCSET-C@ DUP 0= 0= SWAP WHITE? 0= AND WHILE 1 SET> +! REPEAT SET> @ OVER - ;
+: SRCSET-DESCRIPTOR ( -- n )
+  SRCSET-BLANKS SET> @
+  BEGIN SRCSET-C@ DUP 0= 0= OVER 2C = 0= AND SWAP WHITE? 0= AND WHILE 1 SET> +! REPEAT
+  SET> @ OVER -  SRCSET-BLANKS SRCSET-C@ DUP 0= SWAP 2C = OR 0= IF
+    2DROP BEGIN SRCSET-C@ DUP 0= 0= SWAP 2C = 0= AND WHILE 1 SET> +! REPEAT 0 EXIT THEN
+  DUP 0= IF 2DROP VW @ EXIT THEN
+  P-END @ >R P> @ >R  1- 2DUP + DUP C@ SWAP P-END ! NIP SWAP P> !   ( unit )
+  DUP 77 = IF 0 DIGITS-IN ELSE A-NUMBER THEN  P> @ P-END @ = 0= IF DROP 0 THEN
+  R> P> ! R> P-END ! SWAP
+  OVER 0 > 0= IF 2DROP 0 EXIT THEN
+  DUP 77 = IF DROP -1 SRCSET-WIDTH? ! EXIT THEN
+  78 = 0= IF DROP 0 EXIT THEN  13880 MIN VW @ * 3E8 / 1 MAX ;
+: SRCSET-SCORE ( n -- n ) SRCSET-TARGET @ - DUP 0< IF NEGATE 40000000 + THEN ;
+: FROM-SET ( a u -- a u )
+  OVER + SET-END ! SET> !  -1 SRCSET-BEST ! 0 SRCSET-WIDTH? ! 0 SRCSET-ONE? !
+  VW @ 1 MAX ZOOM @ 1 MAX * SRCSET-TARGET !  0 0
+  BEGIN SRCSET-START SRCSET-URL DUP WHILE                    ( best best# a u )
+    2DUP + 1- C@ 2C = IF
+      BEGIN DUP IF 2DUP + 1- C@ 2C = ELSE 0 THEN WHILE 1- REPEAT  VW @
+    ELSE SRCSET-DESCRIPTOR THEN
+    DUP VW @ = IF -1 SRCSET-ONE? ! THEN
+    DUP 0 > IF SRCSET-SCORE DUP SRCSET-BEST @ U< IF SRCSET-BEST ! 2SWAP ELSE DROP THEN ELSE DROP THEN 2DROP
+  REPEAT 2DROP ;
+: SRC-FALLBACK ( node -- a u -1 | 0 )
   S" src" ATTR-OF IF DUP IF -1 EXIT THEN 2DROP THEN 0 ;
+: OWN-SRC ( node -- a u -1 | 0 )
+  DUP S" srcset" ATTR-OF IF FROM-SET DUP IF
+    SRCSET-WIDTH? @ 0= SRCSET-ONE? @ 0= AND IF
+      VW @ SRCSET-SCORE SRCSET-BEST @ U< IF
+        ROT DUP >R SRC-FALLBACK IF
+          2DUP PLACE-HOLDER? 0= IF 2SWAP 2DROP R> DROP -1 EXIT THEN 2DROP
+        THEN R> ROT ROT
+      THEN
+    THEN ROT DROP -1 EXIT
+  THEN 2DROP THEN SRC-FALLBACK ;
 : INLINE?  ( node -- f ) DUP 0< IF DROP 0 ELSE TAG-OF T svg = THEN ;         \ a drawing in the page itself
 : SRC-OF   ( node -- base u url u -1 | 0 ) \ node + 80000000: the picture behind it
   DUP 0< 0= IF OWN-SRC DUP IF DROP DUP IF BASE-URL BASE-URL# @ 2SWAP -1 ELSE 2DROP 0 THEN THEN EXIT THEN

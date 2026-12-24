@@ -133,6 +133,11 @@ VARIABLE NAMES                         \ a class with one object, which has the 
 : TO-DATE  ( -- ) D-CHANGED? IF ['] D-UPDATE CATCH ?DUP IF DUP CANNOT-GO = IF DROP JS-STOP ELSE THROW THEN THEN THEN ;
 : >64      ( n -- ) N>F 0 3F900000 F* F>V >JS ;
 : X-BOX    0 N-ARG TO-DATE D-BOX 0= IF 2DROP 2DROP NULL EXIT THEN  >R >R SWAP >64 >64 R> >64 R> >64 4 JARRAY JS> ;   1 M: box
+\ Measure descendants separately, so a constrained box can report its overflowing content.
+: X-EXTENT 0 N-ARG TO-DATE LAID-AT DUP 0 > IF
+    DUP NEXT-OF SWAP 1+ SWAP -1 D-BOUNDS? IF U-RIGHT @ IN-CSS >64 U-DOWN @ IN-CSS >64 2 JARRAY JS> EXIT THEN
+  ELSE DROP THEN NULL ;  1 M: extent
+: X-UTILITIES BY-CLASSES @ 'CLASSES @ AND BOOL>V ;  0 M: nativeUtilities
 : X-SEEN   0 N-ARG 1 T-ARG TO-DATE D-SEEN ?TEXT ;   2 M: seen
 
 \ --- what waits for the loop ---

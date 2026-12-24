@@ -723,5 +723,14 @@
    "RangeError"
   ],
   "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><script>\nconst log = console.log, enc = new TextEncoder(), sample = \"A€😀B\";\nfor (let n=0; n<=9; n++) {\n  const dest = new Uint8Array(n), result = enc.encodeInto(sample,dest);\n  log(n,result.read,result.written,[...dest].join());\n}\nlog([...enc.encode(String.fromCharCode(55296))].join());\nfor (const [name, data] of [['utf8',[239,187,191,65,226,130,172,240,159,152,128,239,187,191]],['utf-16',[255,254,65,0,61,216,0,222]],['utf-16be',[254,255,0,65,216,61,222,0]],['latin1',[128,146,233]]]) {\n  const d = new TextDecoder(name);\n  const raw = new Uint8Array(data);\n  let all = '';\n  for(let i=0;i<raw.length;i++) all += d.decode(raw.subarray(i,i+1),{stream:true});\n  log(d.encoding,all+d.decode() === d.decode(raw),[...d.decode(raw)].map(x=>x.codePointAt(0)).join());\n}\nconst d = new TextDecoder('utf-8',{fatal:true});\ntry { d.decode(new Uint8Array([240,159]),{stream:true}); d.decode(); } catch(e) { log(e.name); }\nlog(d.decode(new Uint8Array([65])),new TextDecoder('utf-8',{ignoreBOM:true}).decode(new Uint8Array([239,187,191])).length);\nfor (const a of [[192,128],[237,160,128],[224,128,129],[244,144,128,128],[226,130,65]]) log([...new TextDecoder().decode(new Uint8Array(a))].map(x=>x.codePointAt(0)).join());\ntry { new TextDecoder('nonsense'); } catch(e) { log(e.name); }\n</script></body></html>"
+ },
+ "overflow-size": {
+  "log": [
+   "100 30 180 90",
+   "130",
+   "0 130",
+   "0 0"
+  ],
+  "tree": "<html><head><title>T</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><div id=\"outer\" style=\"width: 100px; height: 30px; overflow: hidden; border: 2px solid; max-height: 0px; display: none;\"><div style=\"position: relative; left: 80px; width: 100px; height: 130px;\"></div></div><script>\nconst el = document.getElementById('outer');\nconsole.log(el.clientWidth, el.clientHeight, el.scrollWidth, el.scrollHeight);\nel.firstElementChild.style.height = \"130px\";\nconsole.log(el.scrollHeight);\nel.style.maxHeight = \"0px\";\nconsole.log(el.clientHeight, el.scrollHeight);\nel.style.display = \"none\";\nconsole.log(el.scrollWidth, el.scrollHeight);\n</script></body></html>"
  }
 }

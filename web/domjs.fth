@@ -316,6 +316,11 @@ const dataOf = n => { const key = k => "data-" + dashed(String(k)), names = () =
 class DOMRect { constructor(x = 0, y = 0, width = 0, height = 0) { this.x = x; this.y = y; this.width = width; this.height = height; }
   get left() { return Math.min(this.x, this.x + this.width); } get right() { return Math.max(this.x, this.x + this.width); } get top() { return Math.min(this.y, this.y + this.height); } get bottom() { return Math.max(this.y, this.y + this.height); }
   toJSON() { const { x, y, width, height, top, right, bottom, left } = this; return { x, y, width, height, top, right, bottom, left }; } }
+const scrollSize = (n, axis) => {
+  const client = axis ? n.clientHeight : n.clientWidth, end = $.extent(n);
+  if (!end) return client;
+  return Math.max(client, Math.round(end[axis] - boxOf(n)[axis] - (axis ? n.clientTop : n.clientLeft)));
+};
 const boxOf = n => $.box(n) || [0, 0, 0, 0];
 const SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml", isBody = n => n === doc.body || n === doc.documentElement;
 const inside = (n, s) => { const t = $.make(n.nodeType === 1 && n.localName !== "html" ? n.localName : "body", 0); $.setHtml(t, String(s)); const f = $.fragment(); for (const c of kids(t)) $.put(c, f, null); return f; }; // s as nodes, as if they stood in n
@@ -338,8 +343,8 @@ gets(P("Element"), {
   matches(s) { if ($.marks) $.marks(s); const r = $.fits(this, String(s)); if (r === undefined) fail("SyntaxError", "'" + s + "' is not a valid selector."); return r; }, webkitMatchesSelector(s) { return this.matches(s); },
   closest(s) { let n = this; while (n && n.nodeType === 1) { if (n.matches(s)) return n; n = n.parentNode; } return null; },
   getBoundingClientRect() { const [x, y, w, h] = boxOf(this); return new DOMRect(x, y - G.scrollY, w, h); }, getClientRects() { return $.box(this) ? [this.getBoundingClientRect()] : []; }, checkVisibility() { return !!$.box(this); },
-  get clientWidth() { return isBody(this) ? G.innerWidth : Math.round(boxOf(this)[2] - border(this, "left") - border(this, "right")); }, get clientHeight() { return this === doc.documentElement ? G.innerHeight : Math.round(boxOf(this)[3] - border(this, "top") - border(this, "bottom")); },
-  get clientTop() { return border(this, "top"); }, get clientLeft() { return border(this, "left"); }, get scrollWidth() { return isBody(this) ? $.view(4) : this.clientWidth; }, get scrollHeight() { return isBody(this) ? $.view(5) : this.clientHeight; },
+  get clientWidth() { return isBody(this) ? G.innerWidth : Math.max(0, Math.round(boxOf(this)[2] - border(this, "left") - border(this, "right"))); }, get clientHeight() { return this === doc.documentElement ? G.innerHeight : Math.max(0, Math.round(boxOf(this)[3] - border(this, "top") - border(this, "bottom"))); },
+  get clientTop() { return border(this, "top"); }, get clientLeft() { return border(this, "left"); }, get scrollWidth() { return isBody(this) ? $.view(4) : scrollSize(this, 0); }, get scrollHeight() { return isBody(this) ? $.view(5) : scrollSize(this, 1); },
   get scrollTop() { return isBody(this) ? G.scrollY : 0; }, set scrollTop(y) { if (isBody(this)) $.scroll(+y); }, get scrollLeft() { return 0; }, set scrollLeft(x) {},
   scrollIntoView(o) { const b = boxOf(this), h = G.innerHeight, block = o === false ? "end" : o && o.block || "start"; $.scroll(block === "center" ? b[1] - (h - b[3]) / 2 : block === "end" ? b[1] + b[3] - h : block === "nearest" ? b[1] < G.scrollY ? b[1] : b[1] + b[3] > G.scrollY + h ? b[1] + b[3] - h : G.scrollY : b[1]); },
   scrollTo() { if (isBody(this)) G.scrollTo(...arguments); }, scrollBy() { if (isBody(this)) G.scrollBy(...arguments); }, setPointerCapture(id) { const t = down.get(id); if (t) t.captured = this; }, releasePointerCapture(id) { const t = down.get(id); if (t) t.captured = null; }, hasPointerCapture(id) { return down.get(id)?.captured === this; },
@@ -747,7 +752,7 @@ const isJs = n => { let t = $.attr(n, "type"); if (t === null) { t = $.attr(n, "
 const scriptTrace = $.scriptTrace && ((what, n) => $.scriptTrace(what, n ? $.attr(n, "src") === null ? 0 : 1 : -1, waiting.length, deferred.length, pending));
 const runScript = (n, s) => { const was = running; running = n; scriptTrace?.("begin", n); try { $.eval(s, n); scriptTrace?.("returned", n); } catch (e) { scriptTrace?.("exception", n); report(e); } finally { running = was; } };
 const loadThen = (n, f) => { pending++; scriptTrace?.("fetch", n); const own = absolute($.attr(n, "src")) || ""; if (own.startsWith("data:") || own.startsWith("blob:")) { const r = inline(own); soon(() => { pending--; f(r ? { ...r, ok: true, text: () => $.utf8(r.body) } : { ok: false, url: own }); step(); }); return; } ask("GET", absolute($.attr(n, "src")) || "", "", "", 2); answers.set(asked, r => { pending--; f(r); step(); }); };
-const outcome = (n, r) => { if (r.ok) { runScript(n, r.text()); fire(n, "load"); } else { scriptTrace?.("missing", n); $.log(2, "A script did not come: " + r.url); fire(n, "error"); } };
+const outcome = (n, r) => { if (r.nativeSheet) { fire(n, "error"); return; } if (r.ok) { runScript(n, r.text()); fire(n, "load"); } else { scriptTrace?.("missing", n); $.log(2, "A script did not come: " + r.url); fire(n, "error"); } };
 const isMod = n => !!$.module && low($.attr(n, "type") || "").trim() === "module";       // modules of jsmods.fth, through domapi.fth
 const isMap = n => !!$.importMap && low($.attr(n, "type") || "").trim() === "importmap";
 const runMap = n => { if ($.attr(n, "src") !== null) return fire(n, "error"); try { $.importMap(n.textContent); } catch (e) { report(e); } };
@@ -762,6 +767,10 @@ const start = () => { // all scripts that came with the page; those with nomodul
   for (const n of found(doc, "script", true)) { if (!ready(n)) continue; const src = $.attr(n, "src") !== null, item = { n, src, r: null };
     if (isMap(n)) { runMap(n); continue; }
     if (isMod(n)) { if ($.attr(n, "async") !== null) runModule(n); else deferred.push({ n, mod: 1 }); continue; }
+    // The native utility sheet already handled the CDN compiler. Keep other scripts in order.
+    if (src && $.nativeUtilities() && (absolute($.attr(n, "src")) || "").split("?")[0].split("#")[0] === "https://cdn.tailwindcss.com/") {
+      item.r = { nativeSheet: true }; ($.attr(n, "defer") !== null ? deferred : waiting).push(item); continue;
+    }
     if (src) { const own = $.attr(n, "async") !== null; if (own) { loadThen(n, r => outcome(n, r)); continue; } loadThen(n, r => { item.r = r; }); } (src && $.attr(n, "defer") !== null ? deferred : waiting).push(item); }
   if ($.mediaLoad) for (const n of found(doc, "audio,video", true)) { preloadMedia(n); if (n.autoplay) n.play().catch(() => {}); }
   scriptTrace?.("queued"); step(); };

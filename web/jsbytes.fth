@@ -118,6 +118,7 @@ LIB: VIEW-LIB
 LIB: LISTER-LIB
 : P-LISTER 0 ARG DROP LISTER ! UNDEF ;   1 M: lister
 : P-TYPED T-THIS O>V ;   0 M: typed
+: P-U8-LENGTH T-THIS DUP 18 + @ 1 <> IF DROP S" Expected a Uint8Array" JS-TYPEERROR THEN LENGTH %INT ;   0 M: u8Length
 TEXT{ TYPEDS
 (function ($) { "use strict";
 const { fn, from, toInt, toLen, typed, must, obj } = $, T = $.TypedArray, A = Array.prototype;
@@ -138,6 +139,34 @@ $.methods(T.prototype, {
   toReversed() { const o = $call(typed, this); return new globalThis[o[Symbol.toStringTag]](o).reverse(); },
   toSorted(f) { if (f !== undefined) fn(f); const o = $call(typed, this); return new globalThis[o[Symbol.toStringTag]](o).sort(f); },
   with(i, x) { const o = $call(typed, this), n = o.length; i = toInt(i); if (i < 0) i += n; x = +x; if (i < 0 || i >= n) throw new RangeError("Invalid typed array index"); const r = new globalThis[o[Symbol.toStringTag]](o); r[i] = x; return r; }
+});
+const U8 = globalThis.Uint8Array, digits = "0123456789abcdef";
+const hexLength = s => {
+  if (typeof s !== "string") throw new TypeError("Expected a hex string");
+  if (s.length & 1) throw new SyntaxError("Hex strings must have an even length");
+  return s.length / 2;
+};
+const hexDigit = c => c >= 48 && c <= 57 ? c - 48 : (c | 32) >= 97 && (c | 32) <= 102 ? (c | 32) - 87 : -1;
+const readHex = (a, s, n) => {
+  for (let i = 0; i < n; i++) {
+    const hi = hexDigit(s.charCodeAt(i * 2)), lo = hexDigit(s.charCodeAt(i * 2 + 1));
+    if (hi < 0 || lo < 0) throw new SyntaxError("Invalid hex digit");
+    a[i] = hi * 16 + lo;
+  }
+};
+$.methods(U8, {
+  fromHex(s) { const n = hexLength(s), a = new U8(n); readHex(a, s, n); return a; }
+});
+$.methods(U8.prototype, {
+  toHex() {
+    const n = $call($.u8Length, this); let text = "";
+    for (let i = 0; i < n; i++) { const b = this[i]; text += digits[b >> 4] + digits[b & 15]; }
+    return text;
+  },
+  setFromHex(s) {
+    const capacity = $call($.u8Length, this), written = Math.min(hexLength(s), capacity);
+    readHex(this, s, written); return { read: written * 2, written };
+  }
 });
 $.methods(T, {
   from(x, f = undefined, t = undefined) { if (f !== undefined) fn(f); if (!$.maker(this)) throw new TypeError("this is not a constructor"); const l = Array.from(x), r = new this(l.length); $call(typed, r); for (let i = 0; i < l.length; i++) r[i] = f ? $call(f, t, l[i], i) : l[i]; return r; },

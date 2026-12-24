@@ -8,6 +8,16 @@ const sent = (name, form, s, more = {}) => p(name, form + js(`const L = console.
 let fd = 0; f.addEventListener("formdata", e => { if (!fd++) L("formdata", e instanceof FormDataEvent, [...e.formData.keys()].join()); });   // Chrome fires it twice when there is no submitter
 ${s}`), { ms: 2500, files: { 'echo.js': ECHO }, ...more });
 module.exports = [
+p('overflow-size', `<div id="outer" style="width:100px;height:30px;overflow:hidden;border:2px solid"><div style="position:relative;left:80px;width:100px;height:90px"></div></div>` + js(`
+const el = document.getElementById('outer');
+console.log(el.clientWidth, el.clientHeight, el.scrollWidth, el.scrollHeight);
+el.firstElementChild.style.height = "130px";
+console.log(el.scrollHeight);
+el.style.maxHeight = "0px";
+console.log(el.clientHeight, el.scrollHeight);
+el.style.display = "none";
+console.log(el.scrollWidth, el.scrollHeight);
+`)),
 p('encoding', js(`
 const log = console.log, enc = new TextEncoder(), sample = "A\u20ac\ud83d\ude00B";
 for (let n=0; n<=9; n++) {
