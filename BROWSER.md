@@ -25,6 +25,21 @@ At the prompt; on the phone type `INCLUDE /web.fth` first, once, and join a netw
     360 LAYOUT .BOXES                        2
     BROWSE-TEXT  BROWSE-FB  BROWSE-GPU       3 4 5
 
+On the phone, `S" PAGE-SIZE" WEB-RUN` calls a browser word with its arguments already
+on the stack. `WEB-XT` returns the execution token instead. Both check that the browser
+is loaded and the word exists in it. Call kernel words such as `KILL-INSIDE` directly.
+
+For a live menu check, join Wi-Fi, close other apps and use an idle phone prompt.
+The test fetches the public homepage on the phone, runs scripts in an isolated page,
+and sends two taps at the menu button in a 360-pixel viewport. It checks the height
+after rendering each state. The second tap should restore the initial page height.
+The coordinates depend on the site's current design.
+
+    node tools/phone.js lock WEB
+    node tools/send.js -n WEB test/phone-menu.fth=/web/mtest.fth
+    node tools/phone.js run WEB -t 90 'INCLUDE /web.fth' 'INCLUDE /web/mtest.fth'
+    node tools/phone.js unlock WEB
+
 Parsing and layout are plain Forth and run on the PC too, with saved pages. What we have: Wi-Fi, DNS, one TCP
 connection, plain HTTP, an 8 x 16 font, screen, touch, keyboard, textured triangles on the GPU.
 
@@ -368,7 +383,7 @@ The REPL also accepts a site directly.
 
     INCLUDE /web.fth
     S" https://berrry.io/" LOGIN-SITE .
-    S" https://berrry.io/login" S" OPEN-TYPED" IN-WEB 4 + @ EXECUTE .
+    S" https://berrry.io/login" S" OPEN-TYPED" WEB-RUN .
 
 A successful selection prints `-1`. Selecting a site clears the previous jar. `FORGET-LOGIN` clears it and disables submission.
 This is experimental. Use test accounts. Only a boxed page of the selected origin can submit a URL-encoded POST to that same origin,

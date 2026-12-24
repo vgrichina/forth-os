@@ -11,6 +11,9 @@ WEB-HOME 8 + @ CONSTANT WEB-MARK     \ the start of its name
 : ?WEB     ( -- ) WEB? 0= IF S" The browser's house is gone: INCLUDE /web.fth" ERROR THEN ;
 : IN-WEB   ( a u -- entry | 0 )
   LATEST @ >R  WEB-HOME LATEST !  -1 SEEN !  FIND  R> LATEST !  -1 SEEN !  DUP 4000000 - 800000 U< AND ;
+: WEB-XT ( a u -- xt )
+  ?WEB IN-WEB DUP 0= IF DROP S" unknown browser word" ERROR THEN 4 + @ ;
+: WEB-RUN ( a u -- ... ) WEB-XT EXECUTE ;
 : BY-HAND? ( -- f ) SRC @ TIB = SRC @ TYPED-IN - 400 U< OR ;      \ a typed line, here or over USB
 : WEB-OR   ( older xt -- ) \ entry or 0, and the browser's
   OVER 0= BY-HAND? WEB? AND OR IF NIP STATE @ IF COMPILE ?WEB , ELSE ?WEB EXECUTE THEN EXIT THEN
@@ -18,7 +21,7 @@ WEB-HOME 8 + @ CONSTANT WEB-MARK     \ the start of its name
 : WEB:     ( "name" -- ) \ nothing if it is not there, as without a GPU
   >IN @ PARSE-NAME 2DUP FIND ROT ROT IN-WEB DUP 0= IF 2DROP DROP EXIT THEN
   4 + @ ROT >IN !  : SWAP [COMPILE] LITERAL [COMPILE] LITERAL  COMPILE WEB-OR  [COMPILE] ; IMMEDIATE ;
-S" ?FONTS" IN-WEB 4 + @ EXECUTE
+S" ?FONTS" WEB-RUN
 WEB: LOGIN-SITE WEB: FORGET-LOGIN
 WEB: GET        WEB: PARSE        WEB: SHEETS     WEB: PICTURES
 WEB: SELECT     WEB: EACH         WEB: FIRST      WEB: .HREF        WEB: .TEXT
