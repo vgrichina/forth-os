@@ -79,6 +79,8 @@ Join Wi-Fi with `wifi.fth`, then open `radio.fth` from the file commander. Hold 
 Tap a preset for Radio Paradise, FIP or France Musique. Tap the active key again to stop.
 The left knob controls volume. The last three steps add 2, 4 or 6 dB of digital gain during radio playback only.
 The last two also raise speaker amplifier gain by about 1.5 or 3 dB.
+All three upper steps use the codec's 150 Hz high-pass filter. Turning the volume back down
+or ending playback restores the previous filter settings. The radio has no dynamic limiter.
 The right knob moves the needle and tunes to the nearest preset on release.
 The red button stops playback or exits when idle.
 
