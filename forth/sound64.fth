@@ -221,11 +221,11 @@ VARIABLE STREAM   VARIABLE PCM-LIVE   VARIABLE PCM-RATE   VARIABLE PCM-CH
     PCM-CH @ 1 = IF 3 ELSE 201 THEN A, 0 A, ]APR 0= IF 0 EXIT THEN
   STREAM-RUN ;
 \ Qualcomm ADM speaker mono MBDRC v2 (apr_audio-v2.h). A single band,
-\ compressor bypassed, limiter at half scale (Q12), unity makeup (Q8).
+\ compressor bypassed, quarter-scale limiter (Q12) then 2x makeup (Q8).
 \ Only the MP3 path uses this topology. Refuse playback on setup error.
 : MP3-LIMIT ( -- ok? )
   8 COPP @ 10328 APR[ 0 A, 0 A, 0 A, 5C A, 1070B A, 1070C A, 50 A,
-  1 AH, 800 AH, 100 AH, 7EB8 AH, 106 AH, 106 AH,  \ recovery .99, 8 ms lookahead and hold
+  1 AH, 400 AH, 200 AH, 7EB8 AH, 106 AH, 106 AH,  \ recovery .99, 8 ms lookahead and hold
   0 AH, 0 AH, 1 AH, 0 AH, 4000 AH, 1000 AH,       \ unlinked, DRC off, no delay
   800 AH, 0 AH, 4000000 A, 400000 A, 4000 AH, 0 AH, 0 A,  \ expander
   1000 AH, 0 AH, 4000000 A, 400000 A, 4000 AH,           \ upward compressor

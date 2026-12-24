@@ -82,8 +82,8 @@ The middle key plays or stops the selected station.
 The left knob controls volume. The last three steps add 2, 4 or 6 dB of digital gain during radio playback only.
 With the DSP limiter these steps also select speaker amplifier levels 2, 4 and 5 of 8.
 All three upper steps use the codec's 150 Hz high-pass filter. Turning the volume back down
-or ending playback restores the previous filter settings. The DSP limits decoded MP3 peaks
-to half scale (about -6 dBFS) before the codec. Playback requires the limiter to start successfully.
+or ending playback restores the previous filter settings. The DSP lifts quieter MP3 passages by up to 6 dB.
+It limits peaks at quarter scale before doubling the signal, keeping the output ceiling at half scale (about -6 dBFS). Playback requires the limiter to start successfully.
 This does not monitor speaker temperature.
 The red button stops playback or exits when idle.
 

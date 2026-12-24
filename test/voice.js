@@ -101,10 +101,10 @@ if (require.main === module) (async () => {
     check(cells(0x10326)[0].readUInt32LE(28) === 0x1070d &&
       cfg.readUInt16LE(2) === 128 && cfg.readUInt32LE(32) === 92 &&
       cfg.readUInt32LE(36) === 0x1070b && cfg.readUInt32LE(40) === 0x1070c &&
-      cfg.readUInt32LE(44) === 80 && cfg.readUInt16LE(48) === 1 && cfg.readUInt16LE(50) === 2048 &&
+      cfg.readUInt32LE(44) === 80 && cfg.readUInt16LE(48) === 1 && cfg.readUInt16LE(50) === 1024 && cfg.readUInt16LE(52) === 512 &&
       enable.readUInt32LE(40) === 0x10c07 && enable.readUInt32LE(48) === 1 &&
       packets.findIndex(p => p.op === 0x10db3) > packets.findLastIndex(p => p.op === 0x10328),
-      'mono MBDRC, half-scale ceiling and enable before decoder');
+      'mono MBDRC, quarter-scale threshold, double makeup and enable before decoder');
     check(cells(0x10d92)[0].readUInt32LE(28) === HEAP && cells(0x10dab)[0].readUInt32LE(20) === HEAP,
       'mapped and submitted the audio ring');
     for (const id of [0x1070c, 0x10c07]) {

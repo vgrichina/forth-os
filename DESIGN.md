@@ -483,7 +483,8 @@ The columns show STRENGTH at the fundamental, second and third harmonics.
 4.7% of the fundamental, so builds without the limiter stop at 2C. These ratios include the mic and room.
 
 For MP3, the mono speaker COPP (1070D) runs the Qualcomm MBDRC v2 limiter. One
-band, no sub-band compression, unity makeup, threshold 800 hex in Q12 (half scale).
+band, no sub-band compression, threshold 400 hex in Q12 (quarter scale), then
+200 hex in Q8 (double gain). This keeps the output ceiling at half scale.
 The two ADM commands configure and enable it before the stream opens. Either failure
 closes the mapping and COPP. PCM and microphone streams keep topology 10312.
 The packet format follows the Nexus 5X kernel's `include/sound/apr_audio-v2.h`.
@@ -495,6 +496,12 @@ in 90 ms windows starting 95 ms into each step.
     input fraction       1/8   1/4   1/2   3/4   1/4
     quarter ceiling      233   457   455   461   415
     half ceiling         250   492   991   989   476
+
+A second comparison in the same setup measured the effect of the makeup gain.
+
+    input fraction       1/8   1/4   1/2   3/4   1/4
+    half, unity          214   434   868   871   421
+    quarter, double      429   860   859   859   784
 
 This checks the limiter response at reduced output. It does not establish a
 thermal limit. `node test/voice.js` checks the packets, buffer mapping and refusal paths.
