@@ -482,6 +482,23 @@ The columns show STRENGTH at the fundamental, second and third harmonics.
 2C adds 2.8 to 2.9 dB over 3C. At 24 the third harmonic of 750 Hz reached
 4.7% of the fundamental, so the radio stops at 2C. These ratios include the mic and room.
 
+For MP3, the mono speaker COPP (1070D) runs the Qualcomm MBDRC v2 limiter. One
+band, no sub-band compression, unity makeup, threshold 800 hex in Q12 (half scale).
+The two ADM commands configure and enable it before the stream opens. Either failure
+closes the mapping and COPP. PCM and microphone streams keep topology 10312.
+The packet format follows the Nexus 5X kernel's `include/sound/apr_audio-v2.h`.
+
+The phone test fed five successive 200 ms steps of a 1 kHz sine through the
+limiting COPP with the speaker at -23 dB, gain 3C. Microphone 1 measured STRENGTH
+in 90 ms windows starting 95 ms into each step.
+
+    input fraction       1/8   1/4   1/2   3/4   1/4
+    quarter ceiling      233   457   455   461   415
+    half ceiling         250   492   991   989   476
+
+This checks the limiter response at reduced output. It does not establish a
+thermal limit. `node test/voice.js` checks the packets, buffer mapping and refusal paths.
+
 `voice.fth` gives programs the microphone at 16 kHz: 207 weights, 69 dB down from 8 kHz on, DC removed, the gain found by
 itself. `' WORD VOICE-ON`, then VOICE-DO calls WORD ( a n -- ) with 1024 samples at a time; SPEAK is the way back.
 `phone/voice.fth` keeps notes with it as /notes/NOTEnn.WAV, 2:11 at most. The microphone is on only while it records.

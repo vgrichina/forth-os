@@ -30,6 +30,8 @@ function adsp(p) {
   const tick = () => {
     for (const now = p.get(BOX); sent < now && now - sent < 256; sent++) {
       const m = p.read(BOX + 0x1000 + (sent & 255) * 256, 256), token = m.readUInt32LE(12), op = m.readUInt32LE(16), c = i => m.readUInt32LE(20 + 4 * i), o = op.toString(16);
+      if (d.inspect) d.inspect(m, op);
+      if (op === 0x10328 && d.reject === c(5)) { answer(0x110e8, token, op, 1); continue; }
       if (o !== '10dac' && o !== '10dab') d.log.push(o);
       if (o === '10dac') { if (!maps[c(2)] || c(0) < maps[c(2)][0] || c(0) + c(3) > maps[c(2)][0] + maps[c(2)][1]) d.log.push('BAD read'); d.reads.push([c(0), c(3), c(4)]); }
       else if (o === '10dab') { const b = p.read(c(0) + HEAP - 0x50000000, c(3)); d.plays.push([c(0), c(2)]); if (!playing) playing = ms();
@@ -87,6 +89,34 @@ if (require.main === module) (async () => {
     const f = n => fs.readFileSync(`forth/${n}.fth`, 'latin1');
     await load('', f('adsp').replace('15000000 CONSTANT HEAP', HEAP.toString(16) + ' CONSTANT HEAP') + '\n' + FAKE); await say('HEAP2 DROP 0 HEAP 200000 + PHYS ! 0 HEAP 200004 + PHYS ! HEAP 240000 + PHYS 1000 ERASE');
     d = adsp(p); await load('', f('sound64') + '\n' + FAKE2); await load('', f('mic'));
+    // The radio submits compressed audio on the same mapped ring as PCM.
+    // A later RING definition (e.g. the GPU's) must not change that mapping.
+    const packets = [];
+    d.inspect = (m, op) => packets.push({op, m: Buffer.from(m)});
+    await say('HEX 1177F000 CONSTANT RING  -17 LOUD ! SOUND-ON DROP');
+    const cells = op => packets.filter(p => p.op === op).map(p => p.m);
+    check(await number('MP3-ON') === -1, 'open limited MP3 stream');
+    await say('HEX NOTE-AT 800 PCM PCM-END');
+    const [cfg, enable] = cells(0x10328);
+    check(cells(0x10326)[0].readUInt32LE(28) === 0x1070d &&
+      cfg.readUInt16LE(2) === 128 && cfg.readUInt32LE(32) === 92 &&
+      cfg.readUInt32LE(36) === 0x1070b && cfg.readUInt32LE(40) === 0x1070c &&
+      cfg.readUInt32LE(44) === 80 && cfg.readUInt16LE(48) === 1 && cfg.readUInt16LE(50) === 2048 &&
+      enable.readUInt32LE(40) === 0x10c07 && enable.readUInt32LE(48) === 1 &&
+      packets.findIndex(p => p.op === 0x10db3) > packets.findLastIndex(p => p.op === 0x10328),
+      'mono MBDRC, half-scale ceiling and enable before decoder');
+    check(cells(0x10d92)[0].readUInt32LE(28) === HEAP && cells(0x10dab)[0].readUInt32LE(20) === HEAP,
+      'mapped and submitted the audio ring');
+    for (const id of [0x1070c, 0x10c07]) {
+      d.reject = id;
+      check(/refused 66344 1 0  ok/.test(await say('DECIMAL MP3-ON .')) && await number('RING-ID @ PCM-LIVE @ OR COPP @ 1+ OR') === 0 &&
+        cells(0x10db3).length === 1, 'refused limiter leaves no stream or mapping ' + id.toString(16));
+    }
+    d.reject = 0;
+    check(await number('48000 1 PCM-ON') === -1 && cells(0x10326).at(-1).readUInt32LE(28) === 0x10312,
+      'ordinary PCM still uses passthrough');
+    await say('DECIMAL SOUND-OFF -16 LOUD !');
+    d.inspect = null; d.played = [];
     await load('/sys/voice.fth', f('voice')); await load('/voice.fth', fs.readFileSync('phone/voice.fth', 'latin1'));
     fingers = parseInt((await say('HEX FINGERS ORIGIN + U. DECIMAL')).split('\n')[1], 16);
     await say(': YES -1 ; : CHIP S" LOOK-TAP" FIND @ LATEST @ >R LATEST ! S" LOOK" FIND R> LATEST ! 4 + @ [\'] YES OVER ! 0 SWAP 4 + ! ; CHIP');

@@ -150,7 +150,7 @@ VARIABLE SPEAKER-LIVE              \ only what we switched on gets switched off
   0 SPEAKER-LIVE ! ;
 
 \ --- orders to the ADSP: 14 of head, then what each wants ---
-50 BUFFER ORDER   VARIABLE ORDER>
+80 BUFFER ORDER   VARIABLE ORDER>
 VARIABLE WANTED   VARIABLE ANSWERED   VARIABLE RESULT   VARIABLE REPLY
 VARIABLE TOKEN                     \ number of the order, which the answer repeats
 VARIABLE QUEUED   VARIABLE PLAYED   \ pieces of sound given, and taken
@@ -187,10 +187,12 @@ VARIABLE RING-ID   VARIABLE BAD-PIECES   VARIABLE SILENT
     1 A, 0 AH, 10 AH, 0 AH, 1 AH, A, 0 A, BB80 A, ]APR 0= IF R> DROP 0 EXIT THEN
   100E5 AFE[ R> AH, 0 AH, ]APR ;
 : AFE-OFF ( port -- ) 100E6 AFE[ AH, 0 AH, ]APR DROP ;
-\ Between a port and a stream the ADSP wants a COPP; ours does nothing to the sound
-: COPP-ON ( 1:out|2:in port -- it | -1 )
-  DUP >R 8 SWAP 10326 APR[ 0 AH, AH, R> AH, FFFF AH, 10312 A, 1 AH, 10 AH, BB80 A, 3 A, 0 A, ]APR
+\ Between a port and a stream the ADSP wants a COPP. PCM and mic use the passthrough topology.
+: COPP-OPEN ( 1:out|2:in port topology -- it | -1 )
+  >R
+  DUP >R 8 SWAP 10326 APR[ 0 AH, AH, R> AH, FFFF AH, R> A, 1 AH, 10 AH, BB80 A, 3 A, 0 A, ]APR
   IF REPLY @ ELSE -1 THEN ;
+: COPP-ON ( direction port -- it | -1 ) 10312 COPP-OPEN ;
 : COPP-OFF ( it -- ) DUP 0< IF DROP ELSE 8 SWAP 10327 APR[ ]APR DROP THEN ;
 : MAP     ( a u -- it | 0 ) \ lets it use our memory; physical, uncached
   7 0 10D92 APR[ 3 AH, 1 AH, 0 A, SWAP A, 0 A, A, ]APR IF REPLY @ ELSE 0 THEN ;
@@ -218,15 +220,28 @@ VARIABLE STREAM   VARIABLE PCM-LIVE   VARIABLE PCM-RATE   VARIABLE PCM-CH
   10D98 ASM[ 14 A, PCM-CH @ AH, 10 AH, PCM-RATE @ A, 1 AH, 0 AH,
     PCM-CH @ 1 = IF 3 ELSE 201 THEN A, 0 A, ]APR 0= IF 0 EXIT THEN
   STREAM-RUN ;
-: MP3-STREAM ( -- ok? ) 10BE9 STREAM-FORMAT IF STREAM-RUN ELSE 0 THEN ;
-: AUDIO-ON ( xt -- ok? )
-  SOUND-LIVE @ 0= IF DROP ." SOUND-ON first " 0 EXIT THEN
+\ Qualcomm ADM speaker mono MBDRC v2 (apr_audio-v2.h). A single band,
+\ compressor bypassed, limiter at half scale (Q12), unity makeup (Q8).
+\ Only the MP3 path uses this topology. Refuse playback on setup error.
+: MP3-LIMIT ( -- ok? )
+  8 COPP @ 10328 APR[ 0 A, 0 A, 0 A, 5C A, 1070B A, 1070C A, 50 A,
+  1 AH, 800 AH, 100 AH, 7EB8 AH, 106 AH, 106 AH,  \ recovery .99, 8 ms lookahead and hold
+  0 AH, 0 AH, 1 AH, 0 AH, 4000 AH, 1000 AH,       \ unlinked, DRC off, no delay
+  800 AH, 0 AH, 4000000 A, 400000 A, 4000 AH, 0 AH, 0 A,  \ expander
+  1000 AH, 0 AH, 4000000 A, 400000 A, 4000 AH,           \ upward compressor
+  2400 AH, 0 AH, 0 AH, 4000000 A, 400000 A, 4000 AH, 0 AH, \ downward compressor
+  0 A, ]APR 0= IF 0 EXIT THEN                       \ unmuted, padding
+  8 COPP @ 10328 APR[ 0 A, 0 A, 0 A, 10 A, 1070B A, 10C07 A, 4 A, 1 A, ]APR ;
+: MP3-STREAM ( -- ok? )
+  MP3-LIMIT 0= IF 0 EXIT THEN 10BE9 STREAM-FORMAT IF STREAM-RUN ELSE 0 THEN ;
+: AUDIO-PATH ( xt topology -- ok? )
+  SOUND-LIVE @ 0= IF 2DROP ." SOUND-ON first " 0 EXIT THEN
   PCM-END  0 QUEUED ! 0 PLAYED ! 0 BAD-PIECES !
-  1 AFE-PORT COPP-ON COPP !  RING 4000 MAP RING-ID !
+  1 AFE-PORT ROT COPP-OPEN COPP !  RING 4000 MAP RING-ID !
   COPP @ 0< 0= RING-ID @ 0= 0= AND IF EXECUTE IF -1 DUP PCM-LIVE ! EXIT THEN ELSE DROP THEN PCM-END 0 ;
+: AUDIO-ON ( xt -- ok? ) 10312 AUDIO-PATH ;
 : PCM-ON ( rate channels -- ok? ) PCM-CH ! PCM-RATE ! ['] STREAM-ON AUDIO-ON ;
-\ Layer III frames go through the same ring. The ADSP derives rate and channels.
-: MP3-ON ( -- ok? ) ['] MP3-STREAM AUDIO-ON ;
+: MP3-ON ( -- ok? ) ['] MP3-STREAM 1070D AUDIO-PATH ;
 : PCM-LEFT ( -- n ) BEGIN AUDIO-GET 0= UNTIL  QUEUED @ PLAYED @ - ;  \ pieces not yet taken
 : PCM-ROOM? ( -- f ) PCM-LEFT PIECES-MAX < ;
 : PCM-PIECE ( a u -- ) \ at most PIECE#
