@@ -4,7 +4,9 @@
 const fs = require('fs'); process.chdir(__dirname + '/..');
 const { phone, say, sleep, until, failed } = require('./canvas.js'), D = 'build/canvas-test';
 const page = s => '<!DOCTYPE html><title>Box</title><body style="margin:0;background:#fffbe8"><p id=a>words</p><div style="height:3000px"></div><script>' + s + '</script>';
+const picture = require('./pictures').png(16, 16, 24, 150, 91).toString('base64');
 const PAGES = {
+  picbox: '<!doctype html><body style="margin:0"><img style="display:block;width:360px;height:540px" src="data:image/png;base64,' + picture + '"><script>document.title="picture"</script>',
   field: '<body style="margin:0"><form method=post action=/session><input name=sample type=password id=field style="width:240px;height:80px"></form>',
   box1: page('document.body.style.background = "#ff0000"; addEventListener("click", () => document.body.style.background = "#0000ff");'
     + ' addEventListener("keydown", e => { if (e.key === "x") document.body.style.background = "#00ff00" }); addEventListener("scroll", () => document.title = "at " + scrollY)'),
@@ -36,6 +38,10 @@ const PAGES = {
     for (let y = 1300; y >= 500; y -= 100) { down(500, y); await sleep(30); } await sleep(100); down(); await still(); await sleep(300);
     const y = parseInt(await word('VIEW-Y @ U.'), 16), said = await line('S" console.log(document.title, scrollY)" VIEW-BOX @ SCRIPT> .'), at = said.match(/at (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)/) || [];
     const went = y > 0 && Math.abs(at[2] - y / 3) < 1; say(went, 'box: scrolling goes in', y, at[0]); if (!went) console.log(said, await line('BOX-TOLD-Y @ . BOX-WANT# @ . ZOOM @ . VIEW-Y @ .')); c = await color(); say(c === '0,255,0', 'box: and the box paints it there', c);
+    await to('http://qnet.test/web/picbox.htm');
+    say(await boxed(), 'picture: isolated renderer active');
+    const painted = await until(async () => { await sleep(180); return px(await still(), 500, 500) === '24,150,91'; }, 12000);
+    say(painted, 'picture: host-decoded image paints inside the page', await word('#PICTURES @ . ALL-BYTES . SENT-REVISION @ .'));
     await to('http://qnet.test/web/field.htm'); say(await boxed(), 'box: plain HTML form gets controls without a page script'); await still();
     await tap(160, 80); await until(async () => { await sleep(100); return await word('TYPING @ U.') === '2'; }, 3500); await still();
     say(await word('TYPING @ U. TYPED-N @ U.') === '2 0', 'box: keyboard opens without copying the field');

@@ -77,9 +77,22 @@ VARIABLE 'NO-MEMORY                        \ throws
     DUP PT @ ?DUP IF FFFFFFF OVER AND SWAP 10000000 AND IF + ELSE DROP 1+ THEN
     ELSE 2DUP RUN-AT? IF NIP R> DROP -1 EXIT THEN 1+ THEN
   REPEAT R> DROP 2DROP 0 ;
-VARIABLE PAGE-LOW                       \ no page below it is free. Pages of small things go low, long runs from NEAR on: they find room
+\ Keep large source strings and buffers at the high end so that small, long-lived
+\ objects do not split the holes left behind when a script finishes loading.
+10 CONSTANT HIGH-RUN
+: LOOK-HIGH ( k -- p -1 | 0 )
+  HEAP# @ 0 >R
+  BEGIN DUP WHILE
+    1- DUP PT @ ?DUP IF
+      DUP 20000000 AND IF FFFFFFF AND - ELSE DROP THEN R> DROP 0 >R
+    ELSE
+      R> 1+ DUP >R 2PICK = IF R> DROP NIP -1 EXIT THEN
+    THEN
+  REPEAT R> DROP NIP ;
+VARIABLE PAGE-LOW                       \ no page below it is free
 : FIND-RUN ( k -- p -1 | 0 )
   DUP 1 = IF PAGE-LOW @ HEAP# @ LOOK DUP IF OVER 1+ PAGE-LOW ! THEN EXIT THEN
+  DUP HIGH-RUN U< 0= IF LOOK-HIGH EXIT THEN
   DUP NEAR @ HEAP# @ LOOK IF NIP -1 ELSE 0 HEAP# @ LOOK THEN ;
 : COUNT-IT ( n -- ) SINCE +!  SINCE @ MARKING @ SWEEPING @ OR IF 4000 ELSE ENOUGH @ THEN U> IF 2 WANT-GC ! 1 JCTX ! THEN ;   \ a step each 16 KB
 
@@ -116,7 +129,7 @@ VARIABLE LG-AT   -1 LG-AT !         \ the next page where a large thing may be d
   BEGIN DUP 4 * FREES + @ 0= WHILE DUP SWEEP-ONE 0= IF DUP NEW-PAGE THEN REPEAT DROP ;
 : LARGE   ( n -- a )
   DUP 10000000 U> IF NO-MEMORY THEN  DUP COUNT-IT  FFF + C RSHIFT DUP NEED-RUN   ( k p )
-  2DUP + NEAR !  OVER 10000000 OR OVER PT !
+  OVER HIGH-RUN U< IF 2DUP + NEAR ! THEN  OVER 10000000 OR OVER PT !
   SWAP 1- FOR 20000000 R@ OR OVER R@ + PT ! NEXT  >PAGE ;
 : SPACE-OF ( a -- n ) PAGE-OF PT @ DUP 10000000 AND IF C LSHIFT ELSE FF AND 1- SIZE-OF THEN ;
 VARIABLE ALIVE                     \ bytes found alive

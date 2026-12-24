@@ -10,12 +10,14 @@ HEX  NATIVE-ON
 80 CONSTANT MOST-PICTURES          \ also: so many are asked for on a page
 BENCH-END 3F + -40 AND CONSTANT POOL   1FF0000 POOL - CONSTANT POOL#       \ 7.6 MB
 CREATE PICTURE-LIST MOST-PICTURES 40 * ALLOT   VARIABLE #PICTURES
+POOL CONSTANT IMAGE-BASE
+VARIABLE IMAGE-REVISION  0 IMAGE-REVISION !
 : ENTRY    ( i -- e ) 40 * PICTURE-LIST + ;
 : >STATE 4 + ; : >NODE 8 + ; : >ASKED C + ;          \ the entry begins with the sum of its address. State 0: to get, 1: has been tried, 2: no room for one that is only near
 : >W0 10 + ; : >H0 14 + ;                            \ its own size, 0: not known. ASKED: LAYOUT of this page wants to know it
-: >PIXELS 18 + ; : >W 1C + ; : >H 20 + ;             \ 0: none; their size
+: >IMAGE-TREE 3C + ;  : >PIXELS 18 + ; : >W 1C + ; : >H 20 + ;             \ 0: none; their size
 : >BOX-W 24 + ; : >MADE-FOR 28 + ; : >SEEN 2C + ;
-: >BOX-H 30 + ; : >RANK 34 + ; : >DRAWN 38 + ;                                 \ the place now, and its width when it was made: wider means again; the last look that saw it
+: >BOX-H 30 + ; : >RANK 34 + ; : >DRAWN 38 + ;       \ BOX-H bit 16 marks a contain use
 VARIABLE THIS-LOOK   VARIABLE THIS-PAGE   VARIABLE TRIED   VARIABLE FAILED        \ the last in a row
 VARIABLE SIZES?
 : NO-PICTURES ( -- ) 0 #PICTURES !  1 THIS-LOOK !  0 THIS-PAGE !  0 SIZES? ! ;   NO-PICTURES
@@ -87,6 +89,12 @@ VARIABLE LEAST#
   DUP SRC-SUM DUP 0= IF NIP EXIT THEN
   #PICTURES @ MOST-PICTURES < IF #PICTURES @ ENTRY 1 #PICTURES +! ELSE ['] LAST-SEEN LEAST THEN
   DUP 0= IF 2DROP EXIT THEN  DUP 40 ERASE  SWAP OVER !  SWAP OVER >NODE ! ;
+: IMAGE-W >W ;
+: IMAGE-SLOT ( i -- e ) ENTRY ;
+: IMAGE-KEY ( node -- key | 0 )
+  DUP #NODES @ U< 0= IF DROP 0 EXIT THEN
+  DUP TAG-OF T img = 0= IF DROP 0 EXIT THEN
+  DUP S" srcset" ATTR-OF IF ROT DROP ELSE S" src" ATTR-OF 0= IF 0 EXIT THEN THEN NAME-HASH ;
 : ITS-SIZE ( node -- w h ) \ for LAYOUT
   DUP INLINE? IF PLACE-OF SVG-HERE EXIT THEN
   ENTERED DUP 0= IF 0 EXIT THEN  PAGE-NOW OVER >ASKED !  DUP >W0 @ SWAP >H0 @ ;
@@ -127,13 +135,30 @@ VARIABLE MINE                      \ the one it is about
   >R PAINT-END @ URL-ROOM + R@ MOVE  PAINT-END @ URL-ROOM + R>  ['] WHAT-IS-AT CATCH
   PAINT-END @ NEW-ADDRESS URL-ROOM MOVE  R> NEW-ADDRESS# ! R> NOTE# ! R> NOTE !  0 PLAIN !  0 TEXT-TO !
   DUP STOPPED = IF THROW THEN  IF 2DROP 0 0 THEN ;
-: GOOD-SIZE ( -- w h ) \ it covers its place; if that is not known, as wide as the page at most
-  MINE @ >BOX-W @ ?DUP IF 4000 MIN MINE @ >BOX-H @ 4000 MIN PNG-W @ PNG-H @ U*/ MAX ELSE VW @ PNG-W @ MIN ZOOM @ * THEN  WIDEST-PNG MIN  PNG-W @ MIN  1 MAX
+\ Capture the selected image's placements before its worker starts. For a
+\ contain image, the largest fitted use can only be found after reading its aspect ratio.
+100 CONSTANT USES-MAX
+CREATE PICTURE-USES USES-MAX 4 * ALLOT
+VARIABLE PICTURE-USE#  VARIABLE LOADER-W  VARIABLE LOADER-H
+: FIT-WIDTH ( w h fit own-w own-h -- w' ) \ retain source aspect for shared bitmaps
+  ROT >R U*/ R> 2 < IF MAX ELSE MIN THEN ;
+VARIABLE LOADER-OWN-W  VARIABLE LOADER-OWN-H
+: LOADER-WIDTH ( own-w own-h -- w )
+  LOADER-OWN-H ! LOADER-OWN-W !
+  PICTURE-USE# @ DUP 1 USES-MAX 1+ WITHIN 0= IF
+    DROP LOADER-H @ LOADER-OWN-W @ LOADER-OWN-H @ U*/ LOADER-W @ MAX EXIT THEN
+  0 SWAP FOR
+    R@ 1- 4 * PICTURE-USES + @ DUP 7FFF AND SWAP DUP F RSHIFT 7FFF AND SWAP 1E RSHIFT
+    LOADER-OWN-W @ LOADER-OWN-H @ FIT-WIDTH MAX
+  NEXT ;
+: GOOD-SIZE ( -- w h )
+  PNG-W @ PNG-H @ LOADER-WIDTH WIDEST-PNG MIN PNG-W @ MIN 1 MAX
   BEGIN DUP PNG-H @ PNG-W @ U*/ 1 MAX  2DUP * 4 * POOL# 2 / > WHILE DROP 2 / 1 MAX REPEAT ;
 : AS-LARGE ( -- ) \ a drawing can be made as large as its place
-  MINE @ >DRAWN @ 0= IF EXIT THEN  MINE @ >BOX-W @ 4000 MIN  MINE @ >BOX-H @ 4000 MIN                      ( w h )
-  MINE @ >NODE @ INLINE? 0= IF PNG-W @ PNG-H @ U*/ MAX ?DUP 0= IF PNG-W @ ZOOM @ * THEN  4000 MIN 1 MAX DUP PNG-H @ PNG-W @ U*/ 4000 MIN THEN
-  1 MAX SWAP 1 MAX SWAP SVG-BOX ;
+  MINE @ >DRAWN @ 0= IF EXIT THEN
+  MINE @ >NODE @ INLINE? IF LOADER-W @ 4000 MIN LOADER-H @ ELSE
+    PNG-W @ PNG-H @ LOADER-WIDTH 4000 MIN 1 MAX DUP PNG-H @ PNG-W @ U*/ THEN
+  4000 MIN 1 MAX SWAP 1 MAX SWAP SVG-BOX ;
 : ITS-OPEN ( a u -- w h )
   MINE @ >NODE @ DUP INLINE? IF NIP NIP DUP STYLE-AT .INK STY @ + @ S-INK !  PLACE-OF ['] SVG-DRAW 'DRAW ! SVG-HERE ELSE DROP PICTURE-OPEN THEN
   'DRAW @ ['] SVG-DRAW = MINE @ >DRAWN ! ;
@@ -141,9 +166,10 @@ VARIABLE MINE                      \ the one it is about
   2DUP + 3 + -4 AND  DUP PAINT-END @ WEB-END WITHIN 0= IF DROP PAINT-END @ URL-ROOM 2* + THEN
   SPARE !  WEB-END SPARE-END !                      \ free is what is behind the page and it; it may also lie somewhere else
   ITS-OPEN 2DUP * 0= IF 2DROP EXIT THEN  MINE @ >W0 @ 0= MINE @ >ASKED @ PAGE-NOW = AND IF -1 SIZES? ! THEN  MINE @ >H0 !  MINE @ >W0 !
+  MINE @ >NODE @ INLINE? IF LOADER-W @ ELSE PNG-W @ PNG-H @ LOADER-WIDTH THEN MINE @ >MADE-FOR !
   AS-LARGE GOOD-SIZE BEGIN PNG-FOR  2DUP * 4 * ROOM-OF ?DUP 0= WHILE                              \ if need be, not so fine
     2 / SWAP 2 / SWAP  2DUP * 4000 < IF 2DROP 2 MINE @ >STATE ! EXIT THEN REPEAT
-  DUP PICTURE-DRAW IF MINE @ >PIXELS !  MINE @ >H ! MINE @ >W ! ELSE DROP 2DROP THEN ;
+  DUP PICTURE-DRAW IF PAGE-NOW MINE @ >IMAGE-TREE !  MINE @ >PIXELS !  MINE @ >H ! MINE @ >W ! ELSE DROP 2DROP THEN ;
 
 \ data:image/...[,payload] and data:image/...;base64,payload. Decode into the
 \ same bounded space behind the paint list as a fetched image. The source text
@@ -195,7 +221,7 @@ VARIABLE DATA-PIC-DIGITS VARIABLE DATA-PIC-PAD
   MINE @ >NODE @ SRC-OF IF 2DUP DATA-URL? IF 2SWAP 2DROP DATA-PICTURE EXIT THEN 2DROP 2DROP THEN
   ITS-URL DUP 0= IF 2DROP EXIT THEN  GET-BYTES DUP IF 0 FAILED ! PIXELS-FROM ELSE 2DROP 1 FAILED +! THEN ;
 : GET-MINE ( -- ) \ the network, the address that is taken apart, PNG and POOL are its alone until it ends
-  ['] A-PICTURE CATCH  PAINT-END @ IF WEB-END PAINT-END ! THEN
+  ['] A-PICTURE CATCH  1 IMAGE-REVISION +!  PAINT-END @ IF WEB-END PAINT-END ! THEN
   ?DUP IF DUP STOPPED = IF 0 MINE @ >STATE !  MINE @ >NODE @ INLINE? 1+ NEGATE TRIED +! THEN THROW THEN ;               \ then it may be asked for again
 
 \ --- which one? ---
@@ -206,22 +232,42 @@ VARIABLE 'EACH
 : EACH-PICTURE ( y h xt -- ) \ xt ( record -- ) of those to be painted there, and of what stays on the glass
   'EACH ! PAINT-LIST 0 EACH-OF
   #STUCK @ FOR R@ OVER# !  R@ STUCK-AT SWAP R@ STUCK-BY - SWAP PAINT-LIST R@ STUCK-BY EACH-OF NEXT  0 OVER# ! ;
-: WANTED?  ( e -- f )
-  DUP >STATE @ DUP 0= IF 2DROP -1 EXIT THEN  DUP 2 = IF DROP >RANK @ 2 = EXIT THEN  1 = OVER >PIXELS @ AND 0= IF DROP 0 EXIT THEN
-  DUP >W @ OVER >W0 @ <  OVER >DRAWN @ OR  SWAP DUP >BOX-W @ SWAP >MADE-FOR @ > AND ;
+: WANTED?  ( e w -- f )
+  OVER >STATE @ DUP 0= IF DROP 2DROP -1 EXIT THEN
+  DUP 2 = IF 2DROP >RANK @ 2 = EXIT THEN
+  1 = ROT DUP >PIXELS @ ROT AND 0= IF 2DROP 0 EXIT THEN
+  DUP >DRAWN @ 0= IF DUP >W0 @ ROT MIN SWAP THEN
+  >MADE-FOR @ > ;
 : CAN-GET? ( e -- f ) \ a failed network must not suppress pictures already in the page
   FAILED @ 3 < IF DROP -1 EXIT THEN >NODE @ DUP INLINE? IF DROP -1 EXIT THEN
   SRC-OF IF DATA-URL? >R 2DROP R> ELSE 0 THEN ;
 : BETTER   ( e n -- ) DUP BEST# @ > IF BEST# ! BEST ! ELSE 2DROP THEN ;
 : RANK     ( y h -- 1 | 2 ) OVER + IN-Y @ >  SWAP IN-Y @ IN-H @ + < AND 1 AND 1+ ;
 : MAX!     ( n a -- ) DUP @ ROT MAX SWAP ! ;
+: PICTURE-BOX ( record -- w h fit )
+  DUP 14 + @ 4 AND IF
+    DUP 2C + @ ?DUP 0= IF VW @ ZOOM @ * THEN SWAP 30 + @ 0
+  ELSE DUP C + @ OVER 10 + @ ROT 14 + @ 3 AND THEN
+  >R 4000 MIN 0 MAX SWAP 4000 MIN 0 MAX SWAP R> ;
+: RECORD-WIDTH ( record e -- w )
+  OVER 18 + @ INLINE? IF DROP PICTURE-BOX 2DROP EXIT THEN
+  DUP >W0 @ DUP 0= IF 2DROP PICTURE-BOX 2DROP EXIT THEN
+  >R >H0 @ >R PICTURE-BOX R> R> SWAP
+  OVER 0= OVER 0= OR IF 2DROP 2DROP EXIT THEN FIT-WIDTH ;
 : LOOK-AT  ( record -- ) \ it may be at several places
   DUP 18 + @ ENTERED ?DUP 0= IF DROP EXIT THEN >R
   R@ >SEEN @ THIS-LOOK @ = 0= IF THIS-LOOK @ R@ >SEEN !  0 R@ >RANK !  0 R@ >BOX-W !  0 R@ >BOX-H ! THEN
-  DUP 14 + @ 4 AND IF DUP 2C + @ ?DUP 0= IF VW @ ZOOM @ * THEN OVER 30 + @ ELSE DUP C + @ OVER 10 + @ THEN      \ behind a box: as the record after it says
-  R@ >BOX-H MAX!  R@ >BOX-W MAX!  DUP 8 + @ SWAP 10 + @ RANK R@ >RANK MAX!
-  R@ WANTED? R@ CAN-GET? AND  R@ >BOX-W @ R@ >BOX-H @ MAX ZOOM @ > AND                    \ one of 1 x 1 only counts visitors
+  DUP PICTURE-BOX 2 < 0= IF 10000 R@ >BOX-H @ OR R@ >BOX-H ! THEN
+  R@ >BOX-H @ DUP FFFF AND ROT MAX SWAP 10000 AND OR R@ >BOX-H ! R@ >BOX-W MAX!
+  DUP 8 + @ OVER 10 + @ RANK R@ >RANK MAX!
+  R@ RECORD-WIDTH R@ SWAP WANTED? R@ CAN-GET? AND  R@ >BOX-W @ R@ >BOX-H @ FFFF AND MAX ZOOM @ > AND
   IF R@ R@ >RANK @ BETTER THEN R> DROP ;
+: REMEMBER-USE ( record -- )
+  DUP 18 + @ PICTURE-OF MINE @ = IF
+    PICTURE-USE# @ DUP USES-MAX < IF
+      4 * PICTURE-USES + >R PICTURE-BOX 1E LSHIFT SWAP F LSHIFT OR OR R> !
+    ELSE 2DROP THEN 1 PICTURE-USE# +!
+  ELSE DROP THEN ;
 : LOOK-AT-UNKNOWN ( -- ) \ those without a size may have no place yet
   #PICTURES @ FOR R@ 1- ENTRY DUP >STATE @ 0= OVER >ASKED @ PAGE-NOW = AND OVER CAN-GET? AND IF
     DUP >NODE @ NODE-Y IN-Y @ IN-H @ - IN-Y @ IN-H @ 2* + WITHIN IF THIS-LOOK @ OVER >SEEN !  1 OVER >RANK !  1 BETTER ELSE DROP THEN ELSE DROP THEN NEXT ;
@@ -237,7 +283,11 @@ VARIABLE TOP-Y   VARIABLE END-Y         \ from where to where it is to be drawn 
   IN-Y @ IN-H @ - IN-H @ 3 * ['] LOOK-AT EACH-PICTURE  LOOK-AT-UNKNOWN
   #PICTURES @ FOR R@ 1- ENTRY DUP >STATE @ 2 = OVER >SEEN @ THIS-LOOK @ = 0= AND IF 0 SWAP >STATE ! ELSE DROP THEN NEXT
   BEST# @ 0= IF 0 EXIT THEN
-  BEST @ MINE !  MINE @ >NODE @ INLINE? 1+ TRIED +!  1 MINE @ >STATE !  MINE @ >BOX-W @ ?DUP 0= IF VW @ ZOOM @ * THEN MINE @ >MADE-FOR !  -1 ;
+  BEST @ MINE !  MINE @ >NODE @ INLINE? 1+ TRIED +!  1 MINE @ >STATE !
+  MINE @ >BOX-W @ ?DUP 0= IF VW @ ZOOM @ * THEN LOADER-W !  MINE @ >BOX-H @ FFFF AND LOADER-H !
+  0 PICTURE-USE# !
+  MINE @ >BOX-H @ 10000 AND MINE @ >NODE @ INLINE? 0= AND IF IN-Y @ IN-H @ - IN-H @ 3 * ['] REMEMBER-USE EACH-PICTURE THEN
+  MINE @ >W0 @ ?DUP IF MINE @ >H0 @ LOADER-WIDTH ELSE LOADER-W @ THEN MINE @ >MADE-FOR !  -1 ;
 : PICTURE-DONE ( -- ) \ it is drawn, where we look or near it
   7FFFFFFF TOP-Y !  0 END-Y !  IN-Y @ IN-H @ - IN-H @ 3 * ['] ITS-PLACE EACH-PICTURE
   END-Y @ TOP-Y @ - DUP 0 > MINE @ >PIXELS @ 0= 0= AND IF TOP-Y @ SWAP 'REDRAW @ EXECUTE ELSE DROP THEN ;

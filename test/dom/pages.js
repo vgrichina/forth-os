@@ -8,6 +8,21 @@ const sent = (name, form, s, more = {}) => p(name, form + js(`const L = console.
 let fd = 0; f.addEventListener("formdata", e => { if (!fd++) L("formdata", e instanceof FormDataEvent, [...e.formData.keys()].join()); });   // Chrome fires it twice when there is no submitter
 ${s}`), { ms: 2500, files: { 'echo.js': ECHO }, ...more });
 module.exports = [
+p('document-write-frozen-scripts', js(`
+const sources = Object.freeze([
+  "first.js", "second.js", "noop.js", "noop.js", "noop.js", "noop.js",
+  "noop.js", "noop.js", "noop.js", "noop.js", "noop.js", "noop.js",
+]);
+console.log(sources.length, Object.keys(sources).length, Object.isFrozen(sources));
+document.write(sources.map(src => '<script src="' + src + '"><' + '/script>').join(''));
+`) + js('console.log("following", globalThis.written)'), {
+  files: {
+    'first.js': 'globalThis.written = 1; console.log("first");',
+    'second.js': 'console.log("second", globalThis.written);',
+    'noop.js': '',
+  },
+  want: ['12 12 true', 'first', 'second 1', 'following 1'],
+}),
 p('overflow-size', `<div id="outer" style="width:100px;height:30px;overflow:hidden;border:2px solid"><div style="position:relative;left:80px;width:100px;height:90px"></div></div>` + js(`
 const el = document.getElementById('outer');
 console.log(el.clientWidth, el.clientHeight, el.scrollWidth, el.scrollHeight);

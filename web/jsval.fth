@@ -152,7 +152,7 @@ VARIABLE KF
   DUP @ 0= IF 1 R@ 8 + +!  1 R@ C + +! THEN  R> DROP  TUCK !  4 + ! ;
 : KGROW   ( t -- t' )
   DUP C + @ 2* 2 +  8 BEGIN 2DUP U> WHILE 2* REPEAT NIP KTABLE-NEW          ( t new )
-  OVER 4 + @ FOR OVER R@ 8 * + 8 + DUP @ 2 > OVER @ 0< OR IF DUP 4 + @ SWAP @ 2PICK KSET ELSE DROP THEN NEXT NIP ;
+  OVER 4 + @ FOR OVER R@ 8 * + 8 + DUP @ DUP 0<> SWAP 2 <> AND IF DUP 4 + @ SWAP @ 2PICK KSET ELSE DROP THEN NEXT NIP ;
 : KPUT    ( place key t -- t' ) DUP 8 + @ 4 * OVER 4 + @ 3 * U< 0= IF KGROW THEN DUP >R KSET R> ;
 : KDEL    ( key t -- ) TUCK KFIND  DUP @ DUP 2 > OVER 1 AND 0= AND IF GREY ELSE DROP THEN  2 SWAP !  -1 SWAP C + +! ;
 : BUILD-TABLE ( sh -- )
@@ -234,7 +234,7 @@ ROOT $TOPRIMITIVE   ROOT $ITERATOR   ROOT $HASINSTANCE   ROOT $TAG   ROOT $ASYNC
 VARIABLE TI-O   VARIABLE TI-L   VARIABLE TI-TO
 : TIGHTEN ( o -- ) \ places of deleted properties are used again. For one with its own table
   DUP TI-O !  SHAPE DUP PLACES @ DUP 4 * 10 + %RAW ALLOC TI-L !            ( sh n )     \ which entry has the place
-  OVER KTABLE @ DUP 4 + @ FOR DUP R@ 8 * + 8 + DUP @ DUP 2 > SWAP 0< OR
+  OVER KTABLE @ DUP 4 + @ FOR DUP R@ 8 * + 8 + DUP @ DUP 0<> SWAP 2 <> AND
     IF DUP 4 + @ FFFFFF AND 4 * TI-L @ + 10 + ! ELSE DROP THEN NEXT DROP
   TI-O @ NAMELESS DUP TI-TO !  BEGIN 2DUP U> WHILE                          ( sh n from )
     DUP 4 * TI-L @ + 10 + @ ?DUP IF

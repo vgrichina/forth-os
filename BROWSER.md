@@ -273,8 +273,16 @@ the window, then those one window above and below. Which kind it is its first by
 in the size shown, row by row: smaller by the average, larger between four pixels. If the page gave no size it is laid out once more, and what was at the top stays there.
 The pixels lie behind the page, 7.6 MB; what was unseen for longest goes first, and if that is not enough a picture is made less fine.
 
-All of it comes from strangers: lengths, check sums, sizes and palette are checked, and a broken picture stays the gray box. Gray stay also AVIF,
-`data:` addresses, and http in a page of https; a server that did not prove its name gives nothing.
+For `object-fit: contain`, the cache sizes the bitmap to the image within the box, excluding empty margins.
+For `cover`, it keeps enough pixels for the crop. Shared pictures use the largest scale needed nearby.
+Zooming in can request a higher resolution. The download size still depends on the sources the site offers.
+
+Isolated pages get copies of decoded `img` pixels for the current document, matched by `srcset` or `src`.
+This path does not yet cover CSS backgrounds, inline SVG elements or new URLs introduced only by scripts.
+Run `node test/picture-fit.js` for cache sizing and `node test/boxview.js` for isolated painting.
+
+The decoder checks lengths, checksums, sizes and palettes. Broken images, AVIF and insecure HTTP images on HTTPS pages stay gray.
+Supported inline `data:` images include PNG, JPEG and SVG.
 Not fetched are boxes of 1 x 1, which only count visitors. At most 128 pictures are asked for on a page, and after three failures in a row no more.
 For `srcset`, the browser chooses the smallest adequate width or pixel density, or the
 largest available candidate. It treats `src` as the default 1x choice for density lists.

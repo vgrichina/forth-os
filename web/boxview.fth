@@ -3,7 +3,7 @@
 \ the box paints it, in strips or tiles through TILE>, and fingers, keys and scrolling go in through INPUT>. No port call
 \ takes more of the viewer's turn than FRAME-MS: what a box has not painted in time is white, and is painted again once
 \ it answers. The address bar, Back and Close are ours, and work while a box hangs; when it dies we paint the page again.
-\ Not yet: pictures in a box, a page that keeps a finger, another zoom.
+\ Not yet: a page that keeps a finger, another zoom.
 \ After domout.fth, pageinside.fth and view.fth (tiles.fth, if it is there).
 HEX  NATIVE-OFF
 VARIABLE VIEW-BOX   0 VIEW-BOX !      \ the box that paints the page on the glass; 0: we do
@@ -52,9 +52,40 @@ VARIABLE B-A   VARIABLE B-LINE   VARIABLE B-W   VARIABLE B-X   VARIABLE B-Y   VA
   -1 BOX-PAINTING !  ['] (BOX-PAINT) CATCH  0 BOX-PAINTING !  THROW ;
 : ALL-ANEW  ( -- ) 0 PAGE-H 'REDRAW @ EXECUTE  -1 MORE ! ;
 
+\ Only host-decoded img records of this tree cross the boundary. Host addresses
+\ never come from the page. Pool compaction changes the relative pixel offsets.
+CREATE SENT-IMAGES 1000 ALLOT   VARIABLE SENT-REVISION
+VARIABLE SEND-RECORD   VARIABLE SEND-BOX   VARIABLE SENT-SIZE
+: SEND-IMAGE ( e rec -- )
+  SEND-RECORD !
+  DUP >IMAGE-TREE @ PAGE-NOW = OVER >PIXELS @ 0= 0= AND IF DUP >NODE @ IMAGE-KEY ELSE 0 THEN
+  DUP 0= IF 2DROP SEND-RECORD @ 20 ERASE EXIT THEN
+  SEND-RECORD @ @ = OVER >PIXELS @ IMAGE-BASE - P-BITMAPS + SEND-RECORD @ 4 + @ = AND
+  OVER IMAGE-W @ SEND-RECORD @ 8 + @ = AND OVER >H @ SEND-RECORD @ C + @ = AND IF DROP EXIT THEN
+  DUP >PIXELS @ IMAGE-BASE - DUP POOL# U< 0= IF 2DROP EXIT THEN
+  OVER IMAGE-W @ 1 4001 WITHIN 0= IF 2DROP EXIT THEN
+  OVER >H @ 1 4001 WITHIN 0= IF 2DROP EXIT THEN
+  OVER IMAGE-W @ 2 LSHIFT ROT DUP >H @ ROT * SWAP >R
+  2DUP + POOL# U> IF R> DROP 2DROP EXIT THEN
+  OVER P-BITMAPS + R@ >PIXELS @ SWAP ROT SEND-BOX @ >BOX 0= IF R> 2DROP SEND-RECORD @ 20 ERASE EXIT THEN
+  P-BITMAPS + SEND-RECORD @ 4 + !  R@ >NODE @ IMAGE-KEY SEND-RECORD @ !
+  R@ IMAGE-W @ SEND-RECORD @ 8 + !  R@ >H @ SEND-RECORD @ C + !
+  R@ >W0 @ SEND-RECORD @ 10 + !  R@ >H0 @ SEND-RECORD @ 14 + !
+  R> >ASKED @ PAGE-NOW = IF -1 SENT-SIZE ! THEN ;
+: SEND-IMAGES ( box -- ok? )
+  SEND-BOX !  0 SENT-SIZE !
+  #PICTURES @ FOR R@ 1- DUP IMAGE-SLOT SWAP 20 * SENT-IMAGES + SEND-IMAGE NEXT
+  SENT-SIZE @ SENT-IMAGES 18 + !
+  SENT-IMAGES P-IMAGES 1000 SEND-BOX @ >BOX ;
+: ?BOX-IMAGES ( -- )
+  LOADER# @ IMAGE-REVISION @ SENT-REVISION @ = OR IF EXIT THEN
+  QUICK VIEW-BOX @ PORT-OPEN? 0= IF DROP EXIT THEN
+  ['] SEND-IMAGES PORT-DONE IF IMAGE-REVISION @ SENT-REVISION ! ALL-ANEW THEN ;
+
 \ --- on and off ---
 : BOX-SIZE-IN ( -- ) VIEW-BOX @ PAGE-SIZE  DUP IF PAGE-END ! WIDEST ! KEEP-IN ELSE 2DROP THEN ;
 : BOX-ON    ( box zoom -- ) \ the zoom it was made at: at another we paint
+  SENT-IMAGES 1000 ERASE -1 SENT-REVISION !
   ON-ZOOM !  VIEW-BOX !  DOC# @ ON-DOC !  PAGE-W OUR-W !  PAGE-H OUR-H !  -1 BOX-TOLD-Y !  0 BOX-EDITS !  0 BOX-LATE !  0 BOX-HAS !
   0 BOX-WANT# !  0 GOT-AT !  TICKS BOX-TURN-AT !  ['] BOX-PAINT 'PAINT-TO !  0 #STUCK !  BOX-SIZE-IN  ALL-ANEW ;
 VARIABLE BOX-FOCUS-DUE
@@ -112,6 +143,10 @@ VARIABLE SITE-DOC  -1 SITE-DOC !
 ' SITE-MENU 'SITE-MENU !  ' SITE-TAP 'SITE-TAP !
 : ?BOX-PAGE ( -- ) \ another page: its box, if it is to have one
   DOC# @ BOX-DOC SAME! IF EXIT THEN  BOX-OFF  BOX-WANTED? 0= IF EXIT THEN
+  \ A cached host bitmap from another document must never enter this box.
+  \ Ask for it afresh if this page also uses it.
+  #PICTURES @ FOR R@ 1- IMAGE-SLOT DUP >IMAGE-TREE @ PAGE-NOW = IF DROP ELSE
+    0 OVER >PIXELS !  0 SWAP >STATE ! THEN NEXT
   DOC# @ BOX-FOR !  MAKER# @ TASK? 0= IF ['] BOX-MAKER S" box maker" RUN-TASK MAKER# ! THEN ;
 
 \ --- its turn: what we tell it, and what it wants ---
@@ -131,7 +166,7 @@ VARIABLE SITE-DOC  -1 SITE-DOC !
 VARIABLE GETTER
 : BOX-NET-GET ( url u -- a u code end u )
   GET-HOME @ JS-AT @ 0= JS-ROOM @ NET-ROOM U< OR IF OUT-GET EXIT THEN
-  REQ-TEXT-AT PAGE-TEXT# 2000 - 400000 MIN OUT-GET-IN ;           \ reserved host network scratch, as much as the box can receive
+  REQ-TEXT-AT ANSWER-LIMIT OUT-GET-IN ;           \ reserved host network scratch, as much as the box can receive
 ' BOX-NET-GET 'BOX-GET !
 : BOX-GETS  ( -- ) GETTER @ GET> DROP ;
 : GOT       ( -- ) BOX-WANT# @ GOT-AT ! ;
@@ -166,7 +201,7 @@ VARIABLE WAS-TURN     'DOM-TURN @ WAS-TURN !     VARIABLE WAS-END    'DOM-END @ 
 : B-KEYED   ( c -- f ) BOXED? 0= IF WAS-KEYED @ EXECUTE EXIT THEN  DUP 0 6 BOX-INPUT IF
     DUP 1B = BOX-FOCUS? 0= OR IF BOX-KEYS-OFF THEN 2 VIEW-BOX @ PAGE-WANTS = 0= ELSE
     DUP 1B = IF BOX-KEYS-OFF THEN DROP 0 THEN ;
-: B-TURN    ( -- ) WAS-TURN @ EXECUTE  ?BOX-PAGE  ?NEW-BOX  BOXED? IF BOX-TURN THEN ;
+: B-TURN    ( -- ) WAS-TURN @ EXECUTE  ?BOX-PAGE  ?NEW-BOX  BOXED? IF BOX-TURN ?BOX-IMAGES THEN ;
 : B-END     ( -- ) BOX-OFF  -1 BOX-DOC !  WAS-END @ EXECUTE ;
 \ --- tabs of view.fth: a page that goes aside keeps its box, which paints it again when it comes back ---
 : BOX-ASIDE ( -- box | 0 ) VIEW-BOX @ DUP IF BOX-KEYS-OFF 0 VIEW-BOX !  ['] PAINT-TO 'PAINT-TO ! THEN ;

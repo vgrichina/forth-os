@@ -13,8 +13,12 @@ VARIABLE LIMIT                     \ ms for each from outside
   S" Symbol.iterator" NEW-SYMBOL $ITERATOR !  S" Symbol.toPrimitive" NEW-SYMBOL $TOPRIMITIVE !
   S" Symbol.hasInstance" NEW-SYMBOL $HASINSTANCE !  S" Symbol.toStringTag" NEW-SYMBOL $TAG !
   S" Symbol.asyncIterator" NEW-SYMBOL $ASYNCITERATOR !  S" Symbol.match" NEW-SYMBOL $MATCH ! ;
+VARIABLE INSIDE?   0 INSIDE? !     \ 1: this runs in forth/inside.fth, where the CPU's own registers are not ours
 : AREAS   ( n -- ) \ of all the memory: for code and what belongs to it
-  DUP 2 RSHIFT ARCH @ 1 = IF OVER 3 RSHIFT + THEN  DUP SPACE-FOR DUP CODE0 ! DUP CODE> ! + CODE-END !  \ x86 stitches into separate pages
+  DUP 2 RSHIFT ARCH @ 1 = IF OVER 3 RSHIFT + THEN
+  \ Only the dictionary below C00000 can execute inside a box. Leave the rest for heap pages.
+  INSIDE? @ IF C00000 FREE-AT @ - MIN THEN
+  DUP SPACE-FOR DUP CODE0 ! DUP CODE> ! + CODE-END !  \ x86 stitches into separate pages
   5 RSHIFT  DUP SPACE-FOR DUP IC0 ! DUP IC> ! OVER + IC-END !  DUP 2* DUP SPACE-FOR DUP INFO0 ! DUP INFO> ! + INFO-END !
   DUP 4 * DUP SPACE-FOR DUP ARENA ! DUP ARENA> ! + ARENA-END !
   1 RSHIFT DUP SPACE-FOR DUP CONST0 ! DUP CONST> ! OVER + CONST-END !  DUP SPACE-FOR DUP LIST0 ! DUP LIST> ! + LIST-END !
@@ -33,7 +37,6 @@ VARIABLE LIMIT                     \ ms for each from outside
 : PRELUDES ( -- ) \ jspre.fth
   NEW-OBJECT THEM !  HELP-LIB HELPER TEXT-LIB HELPER  MORE-LIB HELPER
   PRELUDE OURS  LIBS @ RUN-LIBS  SET-LAZIES ;
-VARIABLE INSIDE?   0 INSIDE? !     \ 1: this runs in forth/inside.fth, where the CPU's own registers are not ours
 : JS-OPEN ( a n -- )
   0 #HC !  INSIDE? @ 0= IF FP-ON THEN  JCTX CTX!  DUP >R OPEN-HEAP R> AREAS OPEN-PAGES  SET-TENS SET-SLOW  0 STOP-IT !  0 MS-LEFT !  0 RUNS !  0 STRESS !  RP@ RP-ROOM @ - JCTX C + !
   ['] RAISE 'JS-ERROR !  ['] FULL 'NO-MEMORY !  1 JCTX !  1 JCTX 8 + !  TICKS T-LAST !  0 PARSE-MARK ! SP@ SP-FROM ! RP@ RP-FROM ! SET-CORE SET-LIB PRELUDES ;

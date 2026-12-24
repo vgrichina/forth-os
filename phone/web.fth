@@ -27,6 +27,9 @@ WEB: GET        WEB: PARSE        WEB: SHEETS     WEB: PICTURES
 WEB: SELECT     WEB: EACH         WEB: FIRST      WEB: .HREF        WEB: .TEXT
 WEB: LAYOUT     WEB: .BOXES       WEB: .LINES     WEB: PAGE-W       WEB: PAGE-H    WEB: ZOOM
 WEB: PAINT-LIST WEB: LINK-AT-XY   WEB: NODE-Y
-WEB: BROWSE-TEXT  WEB: BROWSE-FB  WEB: BROWSE-GPU
+WEB: BROWSE-TEXT
+\ Keep HTTPS available for asynchronous scripts after the initial GET returns.
+: BROWSE-FB  S" BROWSE-FB" WEB-XT S" BY-ITSELF" WEB-RUN ;
+: BROWSE-GPU S" QUICKEST" WEB-RUN S" BY-ITSELF" WEB-RUN ;
 ." The browser's words are here: GET PARSE SHEETS SELECT EACH LAYOUT .BOXES and others, see web.fth" CR
 BASE !

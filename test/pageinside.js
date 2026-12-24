@@ -7,7 +7,7 @@ const { font } = require('./layout.js'), sleep = ms => new Promise(r => setTimeo
 const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t)) - 1, hex = n => '0' + (n >>> 0).toString(16).toUpperCase();
 const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
 const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
-const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);  // what a box has
+const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64 boximage'.split(' ').map(file);  // what a box has
 const DOM = 'domjs dom'.split(' ').map(file);
 const OWNNET = add(fs.readFileSync('web/ownnet.fth')), NETSTUB = add("HEX VARIABLE HOME-OK  0 HOME-OK !  : HOME-HERE HOME-OK ;  VARIABLE 'HOP-OK?  VARIABLE 'DIAL-OK?  VARIABLE 'LINK-OK?  VARIABLE TCP-IP  VARIABLE ROOM-AT  VARIABLE ROOM#  VARIABLE WHY#  VARIABLE HTTP-CODE  : REGION ROOM# ! ROOM-AT ! ;  VARIABLE 'STUB-GET  : GET 'STUB-GET @ EXECUTE ;  : PAGE-URL S\" https://example.org/end\" ;");
 const JSIN = add(fs.readFileSync('web/jsinside.fth')), PAGEIN = add(fs.readFileSync('web/pageinside.fth'));
@@ -92,7 +92,7 @@ say(`${hex(A['home-get'])} FILE# P3 @ SCRIPT> . P3 @ GET> .  ${hex(A['other-get'
 say(`VARIABLE P6  VARIABLE OLD6  PAGE-BOX P6 !  S" https://example.org/a/" P6 @ PAGE-ADDRESS! .  ${hex(NETPAGE)} FILE# 1 168 P6 @ SHOW-INSIDE . P6 @ WAKE-PAGE . 0 0 0 P6 @ INPUT> .`, /^-1 -1 -1\s+awake\s+-1$/, 'GET: a box for the next test');
 say(`P6 @ BOX-GEN BOX'S @ DUP OLD6 ! 1+ GET-GEN !  S" fresh" P6 @ ANSWERS> .  P6 @ KILL-INSIDE  PAGE-BOX P6 !  P6 @ BOX-GEN BOX'S @ OLD6 @ = .  P6 @ KILL-INSIDE`, '0 0', 'GET: an answer goes only into the box that asked, not into a newer one with its handle: each has its number');
 // the second review: two tasks at the ports, a slow page, a dead handle, seeds
-say('VARIABLE P2  PAGE-BOX P1 !  PAGE-BOX P2 !  S" : TILE-IN 1F4 MS -1 420003C ! ;" P1 @ GIVE  S" HEX : F 4000 FOR ABABABAB R@ 1- 4 * 4201000 + ! NEXT ; F" P2 @ GIVE', '');
+say('VARIABLE P2  PAGE-BOX P1 !  PAGE-BOX P2 !  S" : TILE-IN 1F4 MS -1 6B0003C ! ;" P1 @ GIVE  S" HEX : F 4000 FOR ABABABAB R@ 1- 4 * 6B01000 + ! NEXT ; F" P2 @ GIVE', '');
 say('CREATE SMALL 10 ALLOT  CREATE GUARD 4000 ALLOT  GUARD 4000 ERASE  SMALL 10 ERASE  VARIABLE GO-ON  0 GO-ON !  VARIABLE RACED  5 RACED !', '');
 say(': CLEAN? ( -- f ) -1 1000 FOR R@ 1- 4 * GUARD + @ 0= AND NEXT ;  : RACER BEGIN PAUSE GO-ON @ UNTIL  0 0 0 0 SMALL 10 P2 @ TILE> RACED ! ;  : PAUSES 64 FOR PAUSE NEXT ;', '');
 say("' RACER S\" racer\" RUN-TASK 0= .  -1 GO-ON !  0 0 40 40 3000000 100 P1 @ TILE> .  PAUSES  RACED @ . CLEAN? .  P1 @ KILL-INSIDE  P2 @ KILL-INSIDE", '0 -1 0 -1', 'one port at a time: a second task\'s refused tile waits, and writes nothing of the first one\'s');
@@ -108,8 +108,8 @@ say("S\" https://example.org/\" 0 OUT-GET TYPE SPACE . TYPE SPACE  'HOP-OK? @ . 
 say(': LARGE-HTTP 2DROP C8 HTTP-CODE ! 0 WHY# ! ROOM-AT @ 10000 ;  : REGION-RESTORED? ROOM-AT @ 1234 = ROOM# @ 5678 = AND ;  1234 5678 REGION  \' LARGE-HTTP \'STUB-GET !', '');
 say('S" https://example.org/script.js" 0 3500000 100000 OUT-GET-IN 2DROP C8 = SWAP 10000 = ROT 3500000 = AND AND . REGION-RESTORED? .  S" http://127.0.0.1/" 0 3500000 100000 OUT-GET-IN . . . . .', '-1 -1 0 0 0 0 0', 'larger public script buffer uses reserved memory, preserves the old region and the network guard');
 say(': FAILED-HTTP 2DROP -9 THROW ;  : LARGE-FAIL S" https://example.org/script.js" 0 3500000 100000 OUT-GET-IN 2DROP 2DROP DROP ;  \' FAILED-HTTP \'STUB-GET !  \' LARGE-FAIL CATCH -9 = . REGION-RESTORED? .', '-1 -1', 'the old region is restored on a failed larger request');
-say('PAGE-BOX P1 !  S" : INPUT-IN 1B 4200018 ! -1 420003C ! ;" P1 @ GIVE  0 0 0 P1 @ INPUT> . 2 P1 @ PAGE-WANTS .  78 0 6 P1 @ INPUT> . 2 P1 @ PAGE-WANTS .  P1 @ KILL-INSIDE', '-1 0 -1 78', 'a box cannot make up a key: only the one we gave it comes back');
-say('PAGE-BOX P1 !  S" : PAGE-IN -5 4200010 ! 7FFFFFFF 4200014 ! REPLIED ;  : TILE-IN -1 4200000 ! 0 420003C ! ;" P1 @ GIVE', '');
+say('PAGE-BOX P1 !  S" : INPUT-IN 1B 6B00018 ! -1 6B0003C ! ;" P1 @ GIVE  0 0 0 P1 @ INPUT> . 2 P1 @ PAGE-WANTS .  78 0 6 P1 @ INPUT> . 2 P1 @ PAGE-WANTS .  P1 @ KILL-INSIDE', '-1 0 -1 78', 'a box cannot make up a key: only the one we gave it comes back');
+say('PAGE-BOX P1 !  S" : PAGE-IN -5 6B00010 ! 7FFFFFFF 6B00014 ! REPLIED ;  : TILE-IN -1 6B00000 ! 0 6B0003C ! ;" P1 @ GIVE', '');
 say(`${hex(PAGES[0])} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ PAGE-SIZE . .  0 0 10 10 THEIRS 40 P1 @ TILE> .`, '-1 100000 0 0', 'a box that lies: its size is cut to what may be, a tile it does not paint is not taken');
 say('0 0 0 10 THEIRS 40 P1 @ TILE> . 0 0 4001 1 THEIRS 40 P1 @ TILE> . 0 0 400 400 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 0 0 1', 'sizes of tiles that are not asked for: 0 wide, too wide, more than a tile has');
 say('S" : TILE-IN BEGIN AGAIN ;" P1 @ GIVE  3E8 P1 @ LIMIT-INSIDE  0 0 10 10 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 3', 'a box that does not answer dies, and the prompt is ours');
