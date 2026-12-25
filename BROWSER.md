@@ -351,7 +351,7 @@ Isolated pages have a 10 MiB pool for 2D canvases. Run `node test/wine-height.js
 nested flex sizing. To test the berrry.wine desktop, run `node test/wine-home.js --capture`
 once with network access. This saves the public HTML and versioned desktop scripts in
 `build/wine-home.json`. Run `node test/wine-home.js` to replay them offline on ARM.
-The test checks desktop icons, a portrait canvas and the Start menu. Launching Windows
+The test checks desktop icons, a portrait canvas, a 32 MiB typed array and the Start menu. Launching Windows
 programs requires WebAssembly, which the browser does not yet implement.
 
 `web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.

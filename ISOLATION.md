@@ -249,7 +249,7 @@ at first, but the reason to move them is the same: their HTML, CSS and pictures 
     ' PAINTS 4 box PORT                     then  a n 4 ASK  inside calls PAINTS ( a n box -- r ) here
     box S" page" START-INSIDE               the task. ' GONE 0 box PORT: GONE ( state code box -- r ) hears of its end
 
-Pool: physical 22000000 to 2A000000 on the phone, 128 MB. On the board of the emulator its last 128 MB, but only what is behind the browser's house at
+The phone shares 160 MiB at physical 20000000 to 2A000000 among all boxes. The emulated phone keeps the pool at 22000000 to 2A000000 because its framebuffer begins at offset 20000000. The virtual board uses the last 128 MiB of its RAM, limited to memory above the browser at
 4000000: with -m 512 all of it, with the 128 MB it has without -m the mould and 3 copies. At most 8 with the mould; a page of the pool is taken only when a box writes to it, so a copy costs 8 KB and its tables at first.
 
 Tested on the board of the emulator (Cortex-A53) and with the phone's system there, on an emulated A53 and on a Mac's CPU:
@@ -285,9 +285,9 @@ code that changes itself, endless requests; each ends in its box, and a sum over
 
 Inside is as fast as outside; its code takes 40 KB more, the room of its own pages for code.
 
-Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 1400000. The isolated 2D canvas pool occupies 5F00000 to 6900000. These regions draw from the same physical pool on demand.
+Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 1400000. The isolated 2D canvas pool occupies 5F00000 to 6900000. An isolated browser page has a 208 MiB address space. The upper 80 MiB (8000000 to D000000) holds the JavaScript object heap and its page table, separate from compiler scratch space and network buffers. These regions draw from the same physical pool on demand.
 
-A second core remains to be done. Physical 22000000 to 2A000000 is free on the phone: the bootloader's map
+A second core remains to be done. The original phone pool at physical 22000000 to 2A000000 was tested separately. The bootloader's map
 has one piece of memory, 0 to 80000000, without reservations; all 128 MB held two patterns. Not tested there: all 262144 system instructions, random
 programs, Ctrl-C half way, camera, modem and sound at the same time, how smooth scrolling is beside an inside.
 On a Mac's CPU QEMU itself answers a read of the cycle counter, which the A53 refuses; the time is no secret anyway.

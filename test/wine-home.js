@@ -47,6 +47,10 @@ module.exports = ({ add, say, hex }) => {
     console.log('desktop', icons, canvas.width, canvas.height);
     if (!icons || !canvas.getContext('2d') || canvas.width >= canvas.height) return false;
     if (start.getBoundingClientRect().bottom > innerHeight || innerHeight !== 592) return false;
+    // Keep the populated desktop alive during a large contiguous allocation.
+    const bytes = new Uint8Array(32 * 1024 * 1024);
+    bytes[bytes.length - 1] = 123;
+    if (bytes[bytes.length - 1] !== 123) return false;
     start.click();
     const link = menu.querySelector('a[href="apps/"]');
     if (!menu.classList.contains('open') || !link || link.getBoundingClientRect().height <= 0) return false;

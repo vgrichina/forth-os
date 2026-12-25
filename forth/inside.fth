@@ -97,7 +97,8 @@ VARIABLE POOL0   0 POOL0 !   VARIABLE POOL1       \ from and to; the first page 
 : BOX?     ( box -- f ) 0 8 FOR OVER R@ 4 * BOXES + @ = OR NEXT  SWAP 0= 0= AND ;
 
 \ --- the pool's pages: how many boxes have each, 0 free. A copy shares all pages, each writes only into its own ---
-CREATE USERS 8000 ALLOT            \ a byte for each page of 128 MB
+A000000 CONSTANT POOL-MAX
+CREATE USERS POOL-MAX C RSHIFT ALLOT   \ a byte for each 4 KiB page
 VARIABLE WANT   VARIABLE RUN#   VARIABLE HINT   VARIABLE STARVED
 : #POOL    ( -- n ) POOL1 @ POOL0 @ - C RSHIFT ;
 : POOL?    ( a -- f ) POOL0 @ 1000 + POOL1 @ WITHIN ;
@@ -178,7 +179,7 @@ VARIABLE NEW                       \ the new one
 : TABLES   ( end -- n ) ORIGIN + 1- 15 RSHIFT  FIRST-VA 15 RSHIFT -  1+ ;     \ one for 2 MB
 : TABLE!   ( table entry -- ) SWAP ORIGIN + 3 OR SWAP ! ;
 : NEW-BOX  ( end -- box | 0 ) \ with nothing in its table
-  FFF + -1000 AND  DUP C10000 8000000 WITHIN 0=  A-NUMBER 0= OR IF DROP 0 EXIT THEN
+  FFF + -1000 AND  DUP C10000 D001000 WITHIN 0=  A-NUMBER 0= OR IF DROP 0 EXIT THEN
   DUP TABLES C LSHIFT 2000 +                                                            ( end size )
   DUP C RSHIFT TAKE DUP NEW ! 0= IF 2DROP 0 EXIT THEN
   NEW @ OVER ZEROS  DUP NEW @ I-SIZE !  SWAP NEW @ I-END !                              ( size )
@@ -365,10 +366,11 @@ VARIABLE NEW-ONE
     3 = IF ." died: " DUP .DEATH THEN  ." , pages " DUP 434 + @ U. ." , turned " I-TURNS @ U. CR THEN NEXT ;
 
 \ --- where the pool is ---
-: POOL     ( a n -- ) 8000000 MIN OVER + POOL1 ! POOL0 !  USERS 8000 ERASE  1 HINT ! ;
-: PHONE'S  ( blocks -- ) \ physical 22000000 to 2A000000, where no driver is, see DESIGN.md. Nobody may run it but EL0
-  >R  ORIGIN -200000 AND 22000000 +  705 OVER 40 R> EXECUTE
-  40 FOR 600000 OVER 15 RSHIFT R@ 1- + 1FF AND 8 * 1FF004 + ! NEXT  0 NEW-PAGES  PHYS 8000000 POOL ;
+: POOL     ( a n -- ) POOL-MAX MIN OVER + POOL1 ! POOL0 !  USERS POOL-MAX C RSHIFT ERASE  1 HINT ! ;
+: PHONE-POOL ( -- n ) ORIGIN 40000000 U< IF POOL-MAX ELSE 8000000 THEN ;
+: PHONE'S  ( blocks -- ) \ Pool ends at 2A000000, just before GPU textures. The emulated phone uses 20000000 for its screen.
+  >R 2A000000 PHONE-POOL - ORIGIN -200000 AND +  705 OVER PHONE-POOL 15 RSHIFT R> EXECUTE
+  PHONE-POOL 15 RSHIFT FOR 600000 OVER 15 RSHIFT R@ 1- + 1FF AND 8 * 1FF004 + ! NEXT  0 NEW-PAGES  PHYS PHONE-POOL POOL ;
 \ The board of the emulator: its last 128 MB, but only what is behind the browser's house, see ROOMS. If it has 256 or more,
 \ its device tree is at 48000000, with a node memory@40000000 that has a cell 40000000 and, 8 bytes on, the size: high byte first
 : RAM#     ( -- n )

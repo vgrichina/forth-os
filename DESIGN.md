@@ -219,7 +219,7 @@ The phone's memory, where it differs from the PC's, as offsets from the base:
     4000000  the browser, 8 MB, up to 47FFFFF; the disk's 64 MB are at physical 30000000
     4800000  scripts of a page, 32 MB, up to 67FFFFF; from 4F7F000 on the memory behind it is physical 2E000000
     1BF7F000 physical 1C000000, 32 MB: the 2D canvases of a page and the emoji (phone/web/scripts.fth)
-    21F7F000 physical 22000000 to 2A000000: programs with a wall around them, see ISOLATION.md and inside.fth
+    1FF7F000 physical 20000000 to 2A000000: programs with a wall around them, see ISOLATION.md and inside.fth
              The stock kernel's device tree reserves nothing at a fixed place there: its last such place ends at 1FF40000
 
 If the dictionary is full, the word that does not fit is an error and gone again (room.fth, on all systems). A new place
