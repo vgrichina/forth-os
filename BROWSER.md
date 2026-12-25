@@ -364,16 +364,40 @@ The test checks desktop icons, a portrait canvas, a 32 MiB typed array and the S
 
 ### WebAssembly on ARM64
 
-The browser reads Wasm binaries in the page. Functions are decoded on first use.
-For straight-line i32 arithmetic and locals, `web/dom.fth` emits an anonymous
-Forth CODE word with the stack effect `( locals -- i32 )`. The page retains a
-handle and reuses the word via EXECUTE. For i32 functions with control flow,
-memory, globals and calls, the loader can also lower the body into pairs of
-cells for a native-compiled Forth loop. Calls between these entries stay
-in Forth. A mixed-type switch loop can run its integer cases in Forth and
-resume at the selected label in JavaScript for other cases. Imports and
-other functions resume through the page runtime in
-`web/domjs.fth`. The loop checks the script watchdog every 1024 instructions.
+On ARM64, `web/wasm.fth` can compile a binary module directly into a Forth
+CODE word. A trusted caller at the phone prompt can load the compiler with
+`INCLUDE /web/wasm.fth`. These words work without the browser or JS engine.
+
+```forth
+WASM-WORD      ( module-address byte-count function-index -- xt )
+WASM-RUN       ( argv argc memory byte-count xt -- i32 )
+WASM-HOST-RUN  ( argv argc memory byte-count xt host-xt -- i32 )
+```
+
+Function indices start at zero and include imports. Keep the returned xt
+and discard the module bytes after compilation. Supply arguments as cells
+and allocate linear memory in whole 64 KiB pages within the module's limits.
+Use zero for both memory arguments if the module has no memory. An import
+calls the supplied Forth word with `( argv argc import-index -- i32 )`.
+Return zero for a void import. Each interpreter has one scratch frame, so
+the callback must finish before starting another native invocation.
+Unsupported input throws `-456`. A bounds trap throws `-457` and preserves
+stores that completed before the trap.
+
+The compiler handles i32 locals, arithmetic, comparisons, select, if/else
+and checked 8, 16 and 32-bit loads and stores. It inlines bounded direct
+calls and saves live operands across imports. Limits include 256 functions,
+512 bytes per body, 64 local slots and 15 operand registers. Loops,
+recursion, globals and data initializers need a different execution path.
+
+The browser uses JS for the WebAssembly API and tries the native compiler
+before decoding a function in JS. For modules with function imports and no
+linear memory, compiled code can invoke a JS import and resume in ARM64.
+For other modules the browser can compile individual bodies or lower i32
+control flow, memory, globals and calls to a Forth register machine. Its
+loop checks the script watchdog every 1024 instructions. Mixed-type switch
+loops can run integer cases in Forth and resume in JS for other cases.
+Unsupported functions still use the interpreter in `web/domjs.fth`.
 
 This is an experimental subset. Validation
 is incomplete. Shared memory supports a single execution thread. The page

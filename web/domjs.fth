@@ -840,11 +840,12 @@ class Instance {
         const t=m.types[m.funcs[id]], start=2+r[1]*258+(program[r[0]-2]>>>8&255);
         const input=[];
         for(let j=0;j<t.args.length;j++)input.push(r[start+j]);
-        const result=call(id,input);
+        const result=call(id,input,true);
         if(t.result.length)r[start]=result;
       }
     }
-    function call(i,args) {
+    function imported(i,...args) { return call(i,args)|0; }
+    function call(i,args,fromThread=false) {
       const sig=m.types[m.funcs[i]];
       if(!sig)trap("Invalid function");
       if(i<m.nf) {
@@ -853,20 +854,28 @@ class Instance {
       }
       let word=words[i];
       if(!word) {
-        word=decode(m,i); words[i]=word;
-        if($.wasmCompile && sig.result.length===1 && sig.result[0]===127 && word.onlyI32 &&
-          Array.from(sig.args).every(t=>t===127))
-          word.native=$.wasmCompile($.latin(m.b.subarray(word.begin,word.end)),sig.args.length,word.locals.length);
+        const k=(i-m.nf)*2;
+        word=words[i]={};
+        if($.wasmCompile && ints(sig) && m.bodies[k+1]-m.bodies[k]<=512) {
+          if((!m.nf || !memory) && m.funcs.length<=256)
+            word.native=$.wasmCompile(m.b,i,-1);
+          if(word.native===undefined)
+            word.native=$.wasmCompile(m.b.subarray(m.bodies[k],m.bodies[k+1]),sig.args.length,sig.result.length);
+        }
+      }
+      if(word.native!==undefined && !fromThread) {
+        const result=$.wasmFast(word.native,args,u8,imported);
+        if(result===null)trap("WebAssembly memory access out of bounds");
+        if(result!==undefined)return sig.result.length?result:undefined;
       }
       // Calls from the Forth loop need their own entry even when direct JS
       // calls can use a CODE word. Otherwise each leaf would exit the loop.
       if(word.entry===undefined) {
+        const native=word.native;
+        word=words[i]=decode(m,i);
+        word.native=native;
         word.entry=lower(word,sig);
         if(word.entry)program[i]=word.entry;
-      }
-      if(word.native!==undefined) {
-        const result=$.wasmFast(word.native,args);
-        if(result!==undefined)return result;
       }
       if(depth>192)trap("WebAssembly call stack exhausted");
       depth++;

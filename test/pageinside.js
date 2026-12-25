@@ -8,7 +8,7 @@ const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t))
 const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
 const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
 const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64 boximage canvas64 path2d canvas2d'.split(' ').map(file);  // what a box has
-const DOM = 'domjs dom'.split(' ').map(file);
+const DOM = 'wasm domjs dom'.split(' ').map(file);
 const OWNNET = add(fs.readFileSync('web/ownnet.fth')), NETSTUB = add("HEX VARIABLE HOME-OK  0 HOME-OK !  : HOME-HERE HOME-OK ;  VARIABLE 'HOP-OK?  VARIABLE 'DIAL-OK?  VARIABLE 'LINK-OK?  VARIABLE TCP-IP  VARIABLE ROOM-AT  VARIABLE ROOM#  VARIABLE WHY#  VARIABLE HTTP-CODE  : REGION ROOM# ! ROOM-AT ! ;  VARIABLE 'STUB-GET  : GET 'STUB-GET @ EXECUTE ;  : PAGE-URL S\" https://example.org/end\" ;");
 const JSIN = add(fs.readFileSync('web/jsinside.fth')), PAGEIN = add(fs.readFileSync('web/pageinside.fth'));
 const FONT = add(font(c => c === 32 || c === 160 ? 300 : 300 + c * 7 % 4 * 100)), MONO = add(font(() => 600));
@@ -17,6 +17,23 @@ const names = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!
 const PAGES = names.map(f => add(fs.readFileSync('test/layout/' + f)));
 const lines = [], say = (...args) => lines.push(args);
 say(': T ( i -- a u ) 8 * AT.. + DUP @ AT.. + SWAP 4 + @ ;  : FILE# T ;  : RESOLVE ;  : FETCH ;', '');
+const sec=(id,...data)=>[id,data.length,...data];
+const first=[1,1,127,32,0,65,1,106,34,1,32,1,106,11]; // (x+1)*2
+const second=[0,32,0,4,127,32,1,32,2,16,0,54,2,1,32,1,40,2,1,5,65,7,11,11];
+const linkedBytes=[0,97,115,109,1,0,0,0,
+  ...sec(1,2,96,1,127,1,127,96,3,127,127,127,1,127),
+  ...sec(3,2,0,1), ...sec(5,1,0,1),
+  ...sec(7,2,3,114,117,110,0,1,3,109,101,109,2,0),
+  ...sec(10,2,first.length,...first,second.length,...second)];
+// Exercise the module reader and generated code before loading the page engine.
+say(`${hex(DOM[0])} FILE# EVALUATE`, '');
+say(`${hex(add(Buffer.from(linkedBytes)))} FILE# 1 WASM-WORD CONSTANT WTEST CREATE WARGS 1 , FFFB , 14 , CREATE WMEM 10000 ALLOT`, '');
+say(": WRUN WARGS 3 WMEM 10000 WTEST WASM-RUN . ; WRUN 0 WARGS ! WRUN 1 WARGS ! FFFC WARGS 4 + ! ' WRUN CATCH . WMEM FFFC + @ .", '2A 7 -457 2A', 'standalone Forth Wasm caller, branch and bounds trap');
+const hostBody=[0,65,2,32,0,16,0,16,0,106,11]; // 2 + twice(twice(x))
+const hostBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),
+  ...sec(2,1,1,104,1,102,0,0),...sec(3,1,0),...sec(7,1,3,114,117,110,0,1),...sec(10,1,hostBody.length,...hostBody)];
+say(`${hex(add(Buffer.from(hostBytes)))} FILE# 1 WASM-WORD CONSTANT WHOST`, '');
+say(": TEST-HOST DUP IF -458 THROW THEN DROP 1 = 0= IF -459 THROW THEN @ DUP + ; A WARGS ! WARGS 1 0 0 WHOST ' TEST-HOST WASM-HOST-RUN .", '2A', 'two explicit host calls resume native code with live operands');
 say(`VARIABLE X ${hex(STUB)} T EVALUATE HEX ${hex(URL)} T EVALUATE HEX ${hex(JSIN)} T EVALUATE`, '');
 say(`${hex(NETSTUB)} T EVALUATE ${hex(OWNNET)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
 say(`: TEXT1> ( box -- ) X ! ${ENGINE.slice(0, 12).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
@@ -121,6 +138,27 @@ const MENUOPEN = add('!document.getElementById("mobile-menu").classList.contains
 say(': MENU-TURNS 8 FOR 0 0 0 P1 @ INPUT> DROP NEXT ;', '');
 say(`PAGE-BOX P1 !  ${hex(MENU)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . ${hex(TAPMENU)} FILE# P1 @ SCRIPT> . 20 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . `, /^-1\s+-1\s+false\s+-1\s+0\s+-1\s+true\s+-1$/, 'native utility styles let a mobile menu initialize and open');
 say(`${hex(TAPMENU)} FILE# P1 @ SCRIPT> . MENU-TURNS 190 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`, /^0\s+-1\s+false\s+-1$/, 'the mobile menu closes on a second tap');
+const linked=add(`(() => {
+  const {run,mem}=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${linkedBytes}]))).exports;
+  if(run(1,65531,20)!==42 || run(0,-1,1)!==7)return false;
+  for(const address of [65532,-1]) {
+    let trapped=false;
+    try{run(1,address,1)}catch(e){trapped=e instanceof WebAssembly.RuntimeError}
+    if(!trapped)return false;
+  }
+  return new DataView(mem.buffer).getInt32(65532,true)===42 && run(1,2,-4)===-6;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(linked)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 0$/, 'one ARM64 word handles nested call, if/else, unaligned memory and bounds traps');
+const hostWord=add(`(() => {
+  const mod=new WebAssembly.Module(new Uint8Array([${hostBytes}]));
+  let hits=0;
+  const run=new WebAssembly.Instance(mod,{h:{f(x){hits++;if(x===3)throw 123;return x*2;}}}).exports.run;
+  try{run(3);return false;}catch(e){if(e!==123 || hits!==1)return false;}
+  return run(10)===42 && hits===3;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(hostWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 0$/, 'native Wasm calls JS imports, propagates throws once and resumes');
 const leafWord = add(`(() => {
   const w = WebAssembly;
   const leaf = new Uint8Array([0,97,115,109,1,0,0,0,

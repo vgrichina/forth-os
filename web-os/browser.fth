@@ -68,6 +68,7 @@ INCLUDE /web/jsintl.fth
 INCLUDE /web/jsiter.fth
 INCLUDE /web/js.fth
 INCLUDE /web/jsmods.fth
+INCLUDE /web/wasm.fth
 INCLUDE /web/domjs.fth
 INCLUDE /web/dom.fth
 INCLUDE /web/domout.fth

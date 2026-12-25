@@ -84,7 +84,7 @@ async function vm(cpu) {
   const sources = [['pre', PRE], ...arm ? [['gpusoft', soft[0]], ...web('glsl64', 'glslpre', 'glsl', 'glsla4', 'glslgpu', 'webgl', 'glslcpu'), ['gpusoft2', soft[1]], ['alone', 'GLSL-ALONE']] : [],
     ...web('gzip', 'url'), ['net', src('test/dom/net.fth')], ...web(...'http html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view'.split(' ')),
     ...engine(arm ? 'js64' : 'jsjs', 'jsheap', 'jsnum', ...arm ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'jsbig', 'jsintl', 'jsiter', 'js', ...arm ? ['jsarm'] : [], 'jsmods'),
-    ...web('domjs', 'dom', 'domout', 'domnet', ...arm ? ['paint64', 'canvas64'] : ['canvasjs', 'canvaspl'], 'path2d', 'canvas2d', 'domcanvas', ...arm ? ['domgl'] : [], 'domapi')];
+    ...web('wasm', 'domjs', 'dom', 'domout', 'domnet', ...arm ? ['paint64', 'canvas64'] : ['canvasjs', 'canvaspl'], 'path2d', 'canvas2d', 'domcanvas', ...arm ? ['domgl'] : [], 'domapi')];
   // Resolve viewer words before any JavaScript-engine names can hide them.
   const at = sources.findIndex(([n]) => n === 'view');
   sources.splice(at + 1, 0, ['fps-ink', CHECK.slice(0, CHECK.indexOf('VARIABLE FPS-STAGE'))]);

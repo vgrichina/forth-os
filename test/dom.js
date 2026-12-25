@@ -29,7 +29,7 @@ const hasCanvas = fs.existsSync('web/domcanvas.fth') && fs.existsSync('web/canva
 function sources(c) { // [name, text]
   const web = (...l) => l.map(f => [f, src(`web/${f}.fth`)]), engine = (...l) => l.map(f => [f, 'NATIVE-ON\n' + src(`web/${f}.fth`)]);
   return [['pre', PRE + (c.asm === 'js86' ? CLOCK : '')], ...web('gzip', 'url'), ['net', src('test/dom/net.fth')], ...web(...'http html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view'.split(' ')),
-    ...engine(c.asm, 'jsheap', 'jsnum', ...c.ops ? ['jsops'] : [], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'jsbig', 'jsintl', 'jsiter', 'js', ...c.asm === 'js64' ? ['jsarm'] : [], 'jsmods'), ...web('domjs', 'dom', 'domout', 'domnet'), ...hasCanvas ? web(...c.paint, 'path2d', 'canvas2d', 'domcanvas') : [], ...web('domapi')];
+    ...engine(c.asm, 'jsheap', 'jsnum', ...c.ops ? ['jsops'] : [], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'jsbig', 'jsintl', 'jsiter', 'js', ...c.asm === 'js64' ? ['jsarm'] : [], 'jsmods'), ...web('wasm', 'domjs', 'dom', 'domout', 'domnet'), ...hasCanvas ? web(...c.paint, 'path2d', 'canvas2d', 'domcanvas') : [], ...web('domapi')];
 }
 const KEYS = { Enter: 13, Backspace: 8, Escape: 27 };
 const loop = (pages, files, slow) => `HEX 4800000 JS-AT !  2600000 JS-ROOM !  3 SCRIPTS !${hasCanvas ? '  7800000 CANVAS-AT !  800000 CANVAS-ROOM !' : ''}

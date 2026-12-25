@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Verify the fixture with Node, or run `node test/wasm-browser.js arm`
+// Verify the fixture with Node, or run `node test/wasm-browser.js arm js`
 // against a Forth browser with a scalar WebAssembly implementation.
 const fs = require('fs'), os = require('os'), path = require('path');
 const { spawnSync } = require('child_process');
@@ -80,7 +80,8 @@ const expected = [
   'synchronous constructors execute the same module'
 ];
 
-if (process.argv.includes('arm')) {
+const targets = process.argv.slice(2).filter(t => ['arm', 'js', 'x86'].includes(t));
+if (targets.length) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forth-wasm-browser-'));
   const pages = path.join(dir, 'pages.json');
   try {
@@ -89,8 +90,10 @@ if (process.argv.includes('arm')) {
   .catch(error => console.log('FAIL ' + error.message));
 </script>`;
     fs.writeFileSync(pages, JSON.stringify([{ name: 'wasm-scalar',
-      html, want: expected.map(label => 'ok ' + label), ms: 2000 }]));
-    const result = spawnSync(process.execPath, ['test/dom.js', 'arm', 'wasm-scalar'], {
+      html, want: expected.map(label => 'ok ' + label), ms: 2000,
+      // The emulated x86 runs the complete probe through the portable VM.
+      waitLoad: targets.includes('x86') }]));
+    const result = spawnSync(process.execPath, ['test/dom.js', ...targets, 'wasm-scalar'], {
       cwd: path.resolve(__dirname, '..'), env: { ...process.env, PAGES: pages }, stdio: 'inherit'
     });
     if (result.error) throw result.error;

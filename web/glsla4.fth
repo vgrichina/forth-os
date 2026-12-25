@@ -230,9 +230,9 @@ VARIABLE CODE>   VARIABLE CYCLE   VARIABLE NOPS   VARIABLE SS   VARIABLE SY
   DUP WRITTEN. @ ROT 0 SWAP DELAY +  SWAP F4 = IF 3 + THEN  CYCLE @ - NOPS @ MAX NOPS ! ;
 : WRITES   ( s -- ) DUP ON-CHIP? 0= IF DROP EXIT THEN  WHICH MARKS. @ DUP 3 AND SS @ OR SS !  4 AND SY @ OR SY ! ;
 : UNMARK   ( mask -- ) 30 FOR DUP R@ 1- MARKS. DUP @ ROT AND SWAP ! NEXT DROP ;
-: SYNC     ( high -- high )          \ with the marks that it needs
+: A4-SYNC     ( high -- high )          \ with the marks that it needs
   SS @ IF 1000 OR -4 UNMARK 0 SS ! THEN  SY @ IF 10000000 OR -5 UNMARK 0 SY ! THEN ;
-: WAIT,    ( high -- ) -1 SS ! -1 SY ! SYNC 0 SWAP WORD, ;
+: WAIT,    ( high -- ) -1 SS ! -1 SY ! A4-SYNC 0 SWAP WORD, ;
 : NOPS,    ( -- )                    \ texture instructions have no (ss), a nop before has it
   CAT @ 5 = SS @ AND IF 1 NOPS @ MAX NOPS ! THEN
   NOPS @ 0 > IF  NOPS @ 1- 8 LSHIFT  CAT @ 5 = SS @ AND IF 1000 OR -4 UNMARK 0 SS ! THEN  0 SWAP WORD,  NOPS @ 1- CYCLE +! THEN ;
@@ -253,7 +253,7 @@ VARIABLE MARK'
   0 NOPS !  CODE> @ 0= DUP SS ! SY !  DUP @ 1D RSHIFT CAT !  CAT @ 0= IF P0 0 READS THEN
   DUP 8 + @ OVER FROM# FOR DUP R@ 1- + 0 READS NEXT DROP  DUP C + @ 0 READS  DUP 10 + @ OVER SUM? READS
   DUP 4 + @ OVER 18 + @ FOR DUP R@ 1- + WRITES NEXT DROP
-  NOPS,  DUP LOW-BITS OVER HIGH-BITS SYNC WORD,
+  NOPS,  DUP LOW-BITS OVER HIGH-BITS A4-SYNC WORD,
   CAT @ 3 > IF  DUP 8 + @ OVER FROM# 2 MARK  DUP C + @ 1 2 MARK  DUP 4 + @ OVER 18 + @ CAT @ 4 = IF 1 ELSE 4 THEN MARK
   ELSE DUP 4 + @ DUP ON-CHIP? IF CYCLE @ SWAP WHICH WRITTEN. ! ELSE DROP THEN THEN
   1C + @ 2000 AND IF 8000000 WAIT, THEN ;
