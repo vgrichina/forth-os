@@ -430,12 +430,41 @@ requested blocks in five batches. Both engines
 use dummy host callbacks, so an app can exit early.
 
 For the Notepad edit test, set `WINE_EXE` to the Windows Notepad PE32
-fixture and add `WINE_NOTEPAD=1`. The test host keeps window rectangles
-and memory-backed graphics surfaces for a 360 by 720 desktop. It compares
-guest registers through 601 requested blocks, checks that two windows
-were created, sends characters and Backspace to the focused edit control,
-and reads the final text from guest memory. This test is headless.
-Touch input and displayed pixels require a separate live test.
+fixture and add `WINE_NOTEPAD=1`. The host in `tools/notepad.js` keeps
+window rectangles and memory-backed graphics surfaces for a 360 by 720
+desktop. The test compares guest registers through 601 requested blocks,
+checks that two windows were created and presents the window on a canvas.
+It sends a tap through the page input port, checks for a keyboard request,
+types `Fortx`, Backspace and `h`, then checks the guest text and canvas.
+
+#### Offline Notepad on the phone
+
+To include your local copies of the Wine module and the matching Notepad
+executable in a development RAM image, build with both paths set.
+
+```sh
+WINE_WASM=/path/to/runtime.wasm NOTEPAD_EXE=/path/to/notepad.exe sh phone/build.sh
+```
+
+Boot `build/nc.img` and use the phone prompt.
+
+```forth
+INCLUDE /web.fth
+INCLUDE /web/notepad.fth
+NOTEPAD
+```
+
+The launcher opens an isolated page and supplies two files from the RAM
+disk. Startup can take several minutes. Tap the white paper to open the
+phone keyboard. Each printable key, Enter or Backspace sends a Windows
+character message to the focused edit control. The host draws the title
+and text over a snapshot of Wine's window surface. The guest owns the text.
+The current view shows the last ten wrapped lines and reads up to 4,095
+bytes. Menus, file operations, selection and mouse positioning are
+unimplemented. Closing the viewer discards the document.
+
+This is a local development launcher. The online berrry.wine desktop uses
+its own host. Normal phone builds omit the launcher and the two binaries.
 
 `web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.
 `web/dom.fth` has what it calls: small words for the tree (which is that of `change.fth`), the layout, the clock, the keyboard. A node is a

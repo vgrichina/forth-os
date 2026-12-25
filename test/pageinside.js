@@ -229,38 +229,7 @@ const mixedWord=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . S" 0 WM-PC !" P1 @ GIVE ${hex(mixedWord)} FILE# P1 @ SCRIPT> . S" WM-PC @ 0= 0= ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 -1$/, 'mixed switch keeps integer cases in Forth and resumes the i64 case');
-// Headless Notepad host. Wine keeps the surface pixels in linear memory.
-// Keep views of them and answer window queries without a desktop compositor.
-function displayHost(host) {
-  const surfaces=new Map(), windows=new Map();
-  host.create_window=(id,style,x,y,w,h)=>{
-    windows.set(id,{x,y,w,h});
-    return id;
-  };
-  host.move_window=(id,x,y,w,h,flags)=>{
-    const r=windows.get(id);
-    if(!r)return;
-    if(!(flags&1)){r.w=w;r.h=h;}
-    if(!(flags&2)){r.x=x;r.y=y;}
-  };
-  host.get_window_rect=(id,p)=>{
-    const r=windows.get(id);
-    if(r)new Int32Array(host.memory.buffer,p,4).set([r.x,r.y,r.x+r.w,r.y+r.h]);
-  };
-  host.get_window_client_size=id=>{
-    const r=windows.get(id);
-    return r?r.w|(r.h<<16):0;
-  };
-  host.get_screen_size=()=>360|(720<<16);
-  host.gdi_surface_create=(id,w,h,bpp,base,stride)=>{
-    if (!id || w<=0 || h<=0 || stride<=0 || !base || base+stride*h>host.memory.buffer.byteLength) return 0;
-    surfaces.set(id,new Uint8Array(host.memory.buffer,base,stride*h));
-    return 1;
-  };
-  host.gdi_surface_delete=id=>{surfaces.delete(id);return 1;};
-  host.gdi_surface_attach=(id,hwnd)=>surfaces.has(id)?1:0;
-  return {windows,surfaces};
-}
+const {displayHost,mountNotepad}=require('../tools/notepad.js');
 function typeAndRead(e,memory) {
   const edit=e.get_focus_hwnd(), buf=e.guest_alloc(32);
   if(!edit || !buf)throw new Error("No edit focus or scratch space");
@@ -271,7 +240,8 @@ function typeAndRead(e,memory) {
 if (process.env.WINE_WASM) {
   const notepad=!!process.env.WINE_NOTEPAD;
   const binary=add(fs.readFileSync(process.env.WINE_WASM));
-  const html=add('<!doctype html><script>fetch("module.wasm").then(r=>r.arrayBuffer()).then(b=>globalThis.binary=b)</script>');
+  const shell=notepad?fs.readFileSync('tools/notepad.htm','utf8'):'<!doctype html>';
+  const html=add(shell+'<script>fetch("module.wasm").then(r=>r.arrayBuffer()).then(b=>globalThis.binary=b)</script>');
   const compile=add('globalThis.mod=new WebAssembly.Module(binary); WebAssembly.Module.exports(mod).length');
   const prepare=add(`(() => {
     const w=WebAssembly, host={memory:new w.Memory({initial:8192,maximum:8192,shared:true})};
@@ -327,8 +297,14 @@ if (process.env.WINE_WASM) {
       const created=add('view.windows.size>=2 && view.surfaces.size>0 && wine.exports.get_eip()!==0');
       say(`${hex(created)} FILE# P1 @ SCRIPT> .`,/^true\s+-1$/,'Notepad creates two windows with a live graphics surface');
       if(typeAndRead(native,host.memory)!=='Forth')throw new Error('Notepad reference edit failed');
-      const edit=add(`(${typeAndRead})(wine.exports,env.host.memory)`);
-      say(`${hex(edit)} FILE# P1 @ SCRIPT> .`,/^Forth\s+-1$/,'Notepad accepts text and backspace in the focused edit control');
+      const mount=add(`globalThis.editor=(${mountNotepad})(wine.exports,env.host.memory,view);editor.ready`);
+      say(`${hex(mount)} FILE# P1 @ SCRIPT> . MENU-TURNS`,/^true\s+-1$/,'Notepad paints the attached guest window');
+      say('64 64 5 P1 @ INPUT> . MENU-TURNS 1 P1 @ PAGE-WANTS .','-1 -1','tap on the edit control requests the browser keyboard');
+      for(const c of 'Fortx\bh')say(`${hex(c.charCodeAt(0))} 0 6 P1 @ INPUT> . MENU-TURNS`,'-1');
+      const edit=add('editor.read()');
+      say(`${hex(edit)} FILE# P1 @ SCRIPT> .`,/^Forth\s+-1$/,'Notepad accepts browser keys and backspace in the focused edit control');
+      const pixels=add('editor.context.getImageData(8,45,60,22).data.some((v,i)=>i%4===0 && v<100)');
+      say(`${hex(pixels)} FILE# P1 @ SCRIPT> .`,/^true\s+-1$/,'Notepad paints text inside the edit area');
     }
   }
   say('P1 @ KILL-INSIDE','');

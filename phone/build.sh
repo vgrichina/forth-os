@@ -50,6 +50,12 @@ put bt phone/bt/*.fth forth/bt.fth
 put games phone/games/*.fth disk/games/snake.fth disk/games/rogue.fth disk/games/cogward.fth disk/games/coggfx.fth disk/games/embers.fth
 put doom phone/doom/*.fth $(ls doom/*.fth | grep -v -e /doom.fth -e x86 -e pc.fth) forth/gpudoom.fth build/doom1.wad   # not the PC's part
 put quake phone/quake/*.fth quake/*.fth build/quake/pak0.pak
+if [ -n "${NOTEPAD_EXE:-}" ]; then
+  # Optional local test fixtures. Keep them out of normal phone images.
+  cp "${WINE_WASM:?set WINE_WASM to the Wine module}" build/nc/wine.bin
+  cp "$NOTEPAD_EXE" build/nc/notepad.exe
+  put web build/nc/wine.bin build/nc/notepad.exe tools/notepad.htm tools/notepad.js tools/notepad.fth
+fi
 node tools/ramfat.js build/nc/rd build/nc/forth.bin $files
 o=build/${out##*/}; mv build/nc/rd $o.rd; mv build/nc/rd.kernel $o.bin
 node tools/bootimg.js $o.bin $o.img $o.rd
