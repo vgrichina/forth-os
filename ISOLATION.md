@@ -227,7 +227,8 @@ Words of the box answer in 40 bytes at 4200000, which we copy out before we look
 TILE-IN, which paints a rectangle whose size we chose to 4201000, at most 1 MB; we copy it row by row to where we want it. All 15 pages of test/layout:
 same size and not one pixel different from PAINT-TO outside. SCRIPT> runs a script in the page; what it prints is LOG, the way of SAYS
 (control characters out, its name before each line, PAGE-SAYS bytes at most). Each copy gets a seed of its own for Math.random (RANDOM), from
-the hardware if crypto.fth has it. A copy may take 15 s for one thing, then it dies. A box that lies about its size, paints nothing, or hangs
+the hardware if crypto.fth has it. A copy normally has 15 s per message. The browser's explicit Run app choice raises
+that limit to 100 s for the selected HTTPS document. A box that lies about its size, paints nothing, or hangs
 is in the test.
 The DOM is cut in two: web/dom.fth (page and engine) goes into the box with `url` `text` `get` `change` `jsmore` `domjs`; web/domout.fth (glass,
 fingers, keys, fields, address, network) stays outside. WAKE-PAGE begins the scripts; INPUT> gives a finger, tap, key, scrolling, resize or time, and
@@ -285,7 +286,7 @@ code that changes itself, endless requests; each ends in its box, and a sum over
 
 Inside is as fast as outside; its code takes 40 KB more, the room of its own pages for code.
 
-Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 2000000. The isolated 2D canvas pool occupies 5F00000 to 6900000. An isolated browser page has a 720 MiB address space. The 80 MiB region from 8000000 to D000000 holds the JavaScript object heap and its page table, separate from compiler scratch space and network buffers. D000000 to 2D000000 is reserved for one fixed WebAssembly linear memory of up to 512 MiB. These regions draw from the same physical pool on demand. Committing the whole virtual memory would exceed that pool.
+Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 2000000. The isolated 2D canvas pool occupies 2D000000 to 2F000000. An isolated browser page has a 752 MiB address space. The 80 MiB region from 8000000 to D000000 holds the JavaScript object heap and its page table, separate from compiler scratch space and network buffers. D000000 to 2D000000 is reserved for one fixed WebAssembly linear memory of up to 512 MiB. These regions draw from the same physical pool on demand. Committing the whole virtual memory would exceed that pool.
 
 A second core remains to be done. The original phone pool at physical 22000000 to 2A000000 was tested separately. The bootloader's map
 has one piece of memory, 0 to 80000000, without reservations; all 128 MB held two patterns. Not tested there: all 262144 system instructions, random

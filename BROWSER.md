@@ -347,7 +347,14 @@ for the engine (`JS-AT JS-ROOM`, set by whoever loads the files) none runs eithe
     .CONSOLE                           what the scripts have said, and their errors
     S" document.title" JS-ASK          runs that in the page at hand, and says what comes out
 
-Isolated pages have a 10 MiB pool for 2D canvases. OffscreenCanvas uses
+The experimental Minesweeper and Notepad links on Start open berrry.wine.
+On an HTTPS page, choose **Menu > Site login > Run app** when no login site is selected.
+This runs scripts in an isolated copy of the current document with a 90-second
+script budget and a 100-second CPU limit per message. It leaves the login setting
+alone. Navigating away ends the selection. Ordinary pages keep the default limits.
+Large programs can still take several minutes to load and many seconds to repaint.
+
+Isolated pages have a 32 MiB pool for 2D canvases, backed by physical pages on demand. OffscreenCanvas uses
 the same pool for detached 2D drawing surfaces. Transfer to workers is
 unavailable. Run `node test/wine-height.js` to check
 nested flex sizing. To test the berrry.wine desktop, run `node test/wine-home.js --capture`

@@ -179,7 +179,7 @@ VARIABLE NEW                       \ the new one
 : TABLES   ( end -- n ) ORIGIN + 1- 15 RSHIFT  FIRST-VA 15 RSHIFT -  1+ ;     \ one for 2 MB
 : TABLE!   ( table entry -- ) SWAP ORIGIN + 3 OR SWAP ! ;
 : NEW-BOX  ( end -- box | 0 ) \ with nothing in its table
-  DUP C10000 2D000001 WITHIN 0= IF DROP 0 EXIT THEN  FFF + -1000 AND
+  DUP C10000 2F000001 WITHIN 0= IF DROP 0 EXIT THEN  FFF + -1000 AND
   DUP ORIGIN + 1- 1E RSHIFT ORIGIN 1E RSHIFT = 0=  A-NUMBER 0= OR IF DROP 0 EXIT THEN
   DUP TABLES C LSHIFT 2000 +                                                            ( end size )
   DUP C RSHIFT TAKE DUP NEW ! 0= IF 2DROP 0 EXIT THEN

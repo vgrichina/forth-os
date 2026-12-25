@@ -79,6 +79,17 @@ const WASM = add(`(() => {
   return [b instanceof ArrayBuffer, n, a.length, zero, d.getUint8(n - 1), d.getUint32(4094, true), bounded, single, limited].join(" ");
 })()`);
 const WB = add('<!doctype html><script>0</script>');
+const fullCanvas = add(`(() => {
+  const src = new OffscreenCanvas(400,658), c = src.getContext('2d');
+  c.fillStyle='#00ff00'; c.fillRect(0,0,400,658);
+  const dst = document.createElement('canvas');
+  dst.width=1080; dst.height=1776;
+  const d=dst.getContext('2d');
+  d.drawImage(src,0,0,1080,1776);
+  return d.getImageData(1078,1774,1,1).data.join(',');
+})()`);
+say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(fullCanvas)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^-1 -1 0,255,0,255\s+-1$/, 'full phone presentation canvas and guest surface fit together');
 say(`: SPARSE PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(WASM)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE ; SPARSE SPARSE`,
   /^-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1\s+-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1$/,
   'a sparse 512 MiB ArrayBuffer reads zero across distinct boxes and supports views across pages');

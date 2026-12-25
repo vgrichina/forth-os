@@ -24,11 +24,18 @@ const PAGES = {
     await to('http://qnet.test/web/box1.htm'); say(await word('VIEW-BOX @ U. AWAKE @ U.') === '0 0' && await color() === '255,251,232', 'box: with 1 SCRIPTS ! a page of the network has no box and runs nothing');
     await line('MENU 3A0 0 MENU-DOES'); await still();
     say(await word('DRAWER @ . SITE-READY? .') === '4 0', 'box: site login drawer refuses HTTP');
-    await line('0 4 SITE-TAP');
+    await line('180 4 SITE-TAP');
+    say(await word('BOX-WANTED? .') === '0', 'Run app refuses HTTP');
     // Replace only this fixture's recorded address, without a TLS connection.
     await line(": TEST-ADDRESS DUP 6 PAGE'S ! 7 PAGE'S SWAP MOVE ;");
     await line('S" https://qnet.test/web/box1.htm" TEST-ADDRESS MENU 3A0 0 MENU-DOES'); await still();
     say(await word('SITE-DOC @ DOC# @ = . SITE-READY? .') === '-1 -1', 'box: site login confirmation names the current HTTPS page');
+    say(await word('180 4 SITE-TAP LOGIN-LEN @ . SCRIPTS @ . BOX-WANTED? .') === '0 1 -1', 'Run app selects one HTTPS document without enabling login');
+    say(await boxed(), 'Run app creates an isolated page');
+    say((await line('S" HEX SPENT @ ." VIEW-BOX @ GIVE')).includes('15F90'), 'app script budget is 90 seconds');
+    await to('http://qnet.test/web/box1.htm');
+    say(await word('BOX-WANTED? .') === '0', 'Run app ends on navigation');
+    await line('S" https://qnet.test/web/box1.htm" TEST-ADDRESS MENU 3A0 0 MENU-DOES'); await still();
     say(await word('0 4 SITE-TAP LOGIN-LEN @ U. SCRIPTS @ . BOX-WANTED? .') === '9 1 -1', 'box: Allow enables a box only for the selected site');
     await line('S" http://qnet.test/web/box1.htm" TEST-ADDRESS');
     say(await word('BOX-WANTED? . 0 4 SITE-TAP LOGIN-LEN @ .') === '0 0', 'box: no HTTP opt-in and Clear erases selection');
