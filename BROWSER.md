@@ -363,7 +363,9 @@ Forth CODE word with the stack effect `( locals -- i32 )`. The page retains a
 handle and reuses the word via EXECUTE. For i32 functions with control flow,
 memory, globals and calls, the loader can also lower the body into pairs of
 cells for a native-compiled Forth loop. Calls between these entries stay
-in Forth. Imports and other functions resume through the page runtime in
+in Forth. A mixed-type switch loop can run its integer cases in Forth and
+resume at the selected label in JavaScript for other cases. Imports and
+other functions resume through the page runtime in
 `web/domjs.fth`. The loop checks the script watchdog every 1024 instructions.
 
 This is an experimental subset. Validation
@@ -377,7 +379,9 @@ set `WINE_WASM` to its path and run `ONE=responsive node test/pageinside.js`.
 Add `WINE_EXE` pointing to a PE32 file to check the loader's entry point
 against the executable header. The test compares the instruction pointer,
 stack pointer and three general-purpose registers with Node's WebAssembly
-engine after requesting one guest block and then 127 more. Both engines
+engine after requesting one guest block and then 127 more. For longer
+runs such as Minesweeper, set `WINE_LONG=1` to compare through 3,000
+requested blocks in five batches. Both engines
 use dummy host callbacks, so an app can exit early. Interactive windows
 require a separate live test.
 

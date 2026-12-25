@@ -162,10 +162,10 @@ class Module {
   static exports(m) { return mods.get(m).exports.map(x=>({name:x.name,kind:kinds[x.kind]})); }
 }
 function decode(m,index) {
-  let onlyI32=true; const k=(index-m.nf)*2, r=new Reader(m.b,m.bodies[k],m.bodies[k+1]), locals=[], ops=[], blocks=[];
+  let onlyI32=true; const k=(index-m.nf)*2, r=new Reader(m.b,m.bodies[k],m.bodies[k+1]), locals=[], localTypes=[], ops=[], blocks=[];
   for(let j=r.u();j;j--) {
     const count=r.u(), type=r.byte(); if(type!==127)onlyI32=false; check(count<=65536-locals.length);
-    for(let t=0;t<count;t++)locals.push(type===126?0n:0);
+    for(let t=0;t<count;t++){localTypes.push(type);locals.push(type===126?0n:0);}
   }
   const begin=r.p;
   while(r.p<r.end) {
@@ -194,7 +194,7 @@ function decode(m,index) {
     inst.a=a; inst.b=b;
   }
   check(!blocks.length && ops.length && ops[ops.length-1].op===11);
-  return {ops,locals,onlyI32,begin,end:r.end};
+  return {ops,locals,localTypes,onlyI32,begin,end:r.end};
 }
 
 const numeric = (() => {
@@ -700,7 +700,16 @@ class Instance {
         else if(op>=2 && op<=4){
           if(a!==-64 && a!==-1)return 0;
           if(op===4){n--;imm=entry+2+2*(ins.alt===undefined?ins.end-1:ins.alt);}
-          else code=1;
+          else {
+            code=1;
+            // A table of nested labels needs no per-label runtime work.
+            // Keep the labels for branch resolution and jump over the run.
+            if(op===2 && (!j || ops[j-1].op!==2) && ops[j+1]?.op===2){
+              let end=j+2;
+              while(end<ops.length && ops[end].op===2)end++;
+              code=12;imm=entry+2+2*end;
+            }
+          }
           blocks.push({base:n,results:a===-1?1:0,exit:op===3?j+1:ins.end,loop:op===3});
         } else if(op===5 || op===11){
           if(n!==f.base+f.results)return 0;
@@ -744,6 +753,9 @@ class Instance {
         else if(op===0xfe1e || op===0xfe41 || op===0xfe48){
           code=op===0xfe1e?203:op===0xfe41?204:205;
           dest=op===0xfe48?n-3:n-2;n=dest+1;
+        } else if(op===0xfc0a || op===0xfc0b){
+          if(a!==0 || (op===0xfc0a && ins.b!==0))return 0;
+          code=op===0xfc0a?206:207;n-=3;dest=n;
         } else if(op===65)n++;
         else if(op===69 || op>=103&&op<=105 || op===192 || op===193)dest=y;
         else if(op>=70&&op<=79 || op>=106&&op<=120){dest=x;n--;}
@@ -754,6 +766,68 @@ class Instance {
       }
       program[entry]=sig.args.length;program[entry+1]=word.locals.length;
       next=tables;return entry;
+    }
+    // A mixed-type interpreter often has an integer dispatch loop wrapped
+    // around a few floating point or SIMD cases. Compile the integer cases
+    // as one Forth word. Return the selected label to JS for any other case.
+    function dispatch(word,sig,first,limit) {
+      const ops=word.ops, count=limit-first, args=sig.args.length;
+      if(!memory || !$.wasmThread || count<3 || count>256 || first===0)return null;
+      let loop=first-1;
+      while(loop>0 && ops[loop].op===1)loop--;
+      if(ops[loop].op!==3 || ops[loop].a!==-64 || ops[limit].op===11)return null;
+      let table=limit;
+      while(table<limit+12 && ops[table] && ops[table].op!==14)table++;
+      if(!ops[table] || ops[table].op!==14 || ops[table].a.some(n=>n>=count))return null;
+      const slots=new Map(), body=[{op:3,a:-64}], labels=[];
+      for(let j=0;j<count;j++){const label={op:2,a:-64};labels.push(label);body.push(label);}
+      // Slot zero receives the return value. Only copy the i32 locals
+      // actually referenced by this loop, preserving all other types.
+      function emit(from,to,selector){
+        let height=0;
+        for(let j=from;j<to;j++){
+          const ins=ops[j], op=ins.op, a=ins.a;
+          if(op===1)continue;
+          if(op>=32 && op<=34){
+            if(selector && op!==32)return false;
+            if((a<args?sig.args[a]:word.localTypes[a-args])!==127)return false;
+            if(!slots.has(a))slots.set(a,slots.size+1);
+            if(op!==32 && height<1)return false;
+            height+=op===32?1:op===33?-1:0;
+            body.push({op,a:slots.get(a)});continue;
+          }
+          if(op===65 || op===35 && m.globalTypes[a]===127)height++;
+          else if(op===36 && m.globalTypes[a]===127 && !selector || op===26)height--;
+          else if(op===40 || op>=44&&op<=47 || op===69 || op>=103&&op<=105 || op===192 || op===193){
+            if(!height)return false;
+          } else if(!selector && (op===54 || op===58 || op===59))height-=2;
+          else if(op>=70&&op<=79 || op>=106&&op<=120){if(height<2)return false;height--;}
+          else if(op===27){if(height<3)return false;height-=2;}
+          else return false;
+          if(height<0)return false;
+          body.push(ins);
+        }
+        return height===(selector?1:0);
+      }
+      if(!emit(limit,table,true))return null;
+      body.push(ops[table]);
+      let compiled=0;
+      for(let n=0;n<count;n++){
+        const label=labels[count-1-n], start=ops[limit-1-n].end;
+        const end=(n===count-1?ops[loop]:ops[limit-2-n]).end-1;
+        body.push({op:11});label.end=body.length;
+        const mark=body.length, last=ops[end-1];
+        if(last && last.op===12 && last.a===count-n-1 && emit(start,end-1,false)){
+          body.push(last);compiled++;
+        } else {
+          body.length=mark;body.push({op:65,a:n},{op:15});
+        }
+      }
+      if(!compiled || slots.size>200)return null;
+      body.push({op:11});body[0].end=body.length;
+      body.push({op:0},{op:11});
+      const entry=lower({onlyI32:true,ops:body,locals:new Array(slots.size+1)},{args:[],result:[127]});
+      return entry?{entry,slots:Array.from(slots.keys())}:null;
     }
     function threaded(entry,args) {
       const r=registers[depth] || (registers[depth]=new Int32Array(258*193+2));
@@ -808,7 +882,32 @@ class Instance {
           const ins=ops[pc++], op=ins.op, a=ins.a, b=ins.b;
           if(op===0)trap("unreachable");
           else if(op===1)continue;
-          else if(op>=2 && op<=4){
+          else if(op===2 && a===-64){
+            // A switch can open hundreds of empty-signature blocks at once.
+            // They all share one stack base. Keep their labels in the body.
+            if(ins.until===undefined){
+              let end=pc;
+              while(end<ops.length && ops[end].op===2 && ops[end].a===-64)end++;
+              ins.until=end;
+            }
+            const first=pc-1;
+            if(ins.until-first>=3 && ins.dispatch===undefined)
+              ins.dispatch=dispatch(word,sig,first,ins.until);
+            if(ins.dispatch){
+              const {entry,slots}=ins.dispatch;
+              const r=registers[depth] || (registers[depth]=new Int32Array(258*193+2));
+              r[0]=entry+2;r[1]=0;
+              for(let j=0;j<slots.length;j++)r[3+j]=l[slots[j]];
+              if($.wasmThread(program,r,ig,u8)!==-1)trap("Invalid dispatch return");
+              for(let j=0;j<slots.length;j++)l[slots[j]]=r[3+j];
+              const limit=ins.until-1-r[2];
+              if(limit>first)frames.push({base:s.length,first,limit});
+              pc=ops[limit].end;
+            } else {
+              frames.push({base:s.length,first,limit:ins.until});
+              pc=ins.until;
+            }
+          } else if(op>=2 && op<=4){
             const take=op===4?s.pop():1, type=a>=0?m.types[a]:null;
             const frame={base:s.length-(type?type.args.length:0),start:pc,end:ins.end,loop:op===3,
               results:type?type.result.length:a===-64?0:1,params:type?type.args.length:0};
@@ -816,8 +915,21 @@ class Instance {
             if(!take)pc=ins.alt===undefined?ins.end-1:ins.alt;
           } else if(op===5 || op>=11 && op<=15) {
             if(op===13 && !s.pop())continue;
-            const n=op===15?frames.length-1:op===14?a[Math.min(s.pop()>>>0,a.length-1)]:op===12||op===13?a:0;
-            const j=frames.length-1-n, f=frames[j]; if(!f)trap("Branch outside function");
+            let n=op===14?a[Math.min(s.pop()>>>0,a.length-1)]:op===12||op===13?a:0;
+            let j=op===15?0:frames.length-1;
+            while(j>=0 && n){
+              const group=frames[j], count=group.limit===undefined?1:group.limit-group.first;
+              if(n<count)break;
+              n-=count;j--;
+            }
+            const f=frames[j]; if(!f)trap("Branch outside function");
+            if(f.limit!==undefined){
+              if(s.length<f.base)trap("Missing operand");
+              f.limit-=n+1;
+              pc=ops[f.limit].end;
+              frames.length=f.limit===f.first?j:j+1;
+              s.length=f.base;continue;
+            }
             const loop=f.loop && op>=12, keep=loop?f.params:f.results;
             if(s.length<f.base+keep || f.base<0)trap("Missing result");
             for(let t=0;t<keep;t++)s[f.base+t]=s[s.length-keep+t];

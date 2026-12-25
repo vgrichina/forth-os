@@ -109,6 +109,15 @@ const atomWord=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(atomWord)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1$/, 'branch table and single-agent atomic updates');
+// Two integer cases update a local and loop. The default returns through
+// an i64 local in the interpreter. Check that Forth ran the integer cases.
+const mixedWord=add(`(() => {
+  const b=new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 3, 2, 1, 0, 5, 3, 1, 0, 1, 7, 12, 1, 8, 100, 105, 115, 112, 97, 116, 99, 104, 0, 0, 10, 65, 1, 63, 2, 1, 127, 1, 126, 66, 7, 33, 2, 3, 64, 2, 64, 2, 64, 2, 64, 32, 0, 14, 2, 0, 1, 2, 11, 32, 1, 65, 5, 106, 33, 1, 65, 1, 33, 0, 12, 2, 11, 32, 1, 65, 3, 108, 33, 1, 65, 2, 33, 0, 12, 1, 11, 32, 1, 32, 2, 167, 106, 15, 11, 0, 11]);
+  const f=new WebAssembly.Instance(new WebAssembly.Module(b)).exports.dispatch;
+  return f(0)===22 && f(1)===7 && f(-1)===7;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . S" 0 WM-PC !" P1 @ GIVE ${hex(mixedWord)} FILE# P1 @ SCRIPT> . S" WM-PC @ 0= 0= ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 -1$/, 'mixed switch keeps integer cases in Forth and resumes the i64 case');
 if (process.env.WINE_WASM) {
   const binary=add(fs.readFileSync(process.env.WINE_WASM));
   const html=add('<!doctype html><script>fetch("module.wasm").then(r=>r.arrayBuffer()).then(b=>globalThis.binary=b)</script>');
@@ -147,11 +156,14 @@ if (process.env.WINE_WASM) {
       e.run(n);
       return [e.get_eip(),e.get_esp(),e.get_eax(),e.get_ecx(),e.get_edx()].join(',');
     }
-    for(const n of [1,127]){
+    const batches=process.env.WINE_LONG?[1,127,512,1024,1336]:[1,127];
+    let requested=0;
+    for(const n of batches){
+      requested+=n;
       const expected=step(native,n);
       const block=add(`(${step})(wine.exports,${n})`);
       say(`${hex(block)} FILE# P1 @ SCRIPT> .`,new RegExp('^'+expected+'\\s+-1$'),
-        'Wine runtime registers match native Wasm after requesting '+(n===1?'one guest block':'128 guest blocks'));
+        'Wine runtime registers match native Wasm after requesting '+(requested===1?'one guest block':requested+' guest blocks'));
     }
   }
   say('P1 @ KILL-INSIDE','');
