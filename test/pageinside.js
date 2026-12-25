@@ -258,14 +258,33 @@ const atomWord=add(`(() => {
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(atomWord)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1$/, 'branch table and single-agent atomic updates');
 // Two integer cases update a local and loop. The default returns through
-// an i64 local in the interpreter. Check that Forth ran the integer cases.
+// an i64 local. Both routes must stay in Forth.
 const mixedWord=add(`(() => {
   const b=new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 3, 2, 1, 0, 5, 3, 1, 0, 1, 7, 12, 1, 8, 100, 105, 115, 112, 97, 116, 99, 104, 0, 0, 10, 65, 1, 63, 2, 1, 127, 1, 126, 66, 7, 33, 2, 3, 64, 2, 64, 2, 64, 2, 64, 32, 0, 14, 2, 0, 1, 2, 11, 32, 1, 65, 5, 106, 33, 1, 65, 1, 33, 0, 12, 2, 11, 32, 1, 65, 3, 108, 33, 1, 65, 2, 33, 0, 12, 1, 11, 32, 1, 32, 2, 167, 106, 15, 11, 0, 11]);
   const f=new WebAssembly.Instance(new WebAssembly.Module(b)).exports.dispatch;
   return f(0)===22 && f(1)===7 && f(-1)===7;
 })()`);
-say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . S" 0 WM-PC !" P1 @ GIVE ${hex(mixedWord)} FILE# P1 @ SCRIPT> . S" WM-PC @ 0= 0= ." P1 @ GIVE P1 @ KILL-INSIDE`,
-  /^-1 -1\s+true\s+-1 -1$/, 'mixed switch keeps integer cases in Forth and resumes the i64 case');
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . S" 0 WX-PC !" P1 @ GIVE ${hex(mixedWord)} FILE# P1 @ SCRIPT> . S" WX-PC @ 0= 0= ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 -1$/, 'mixed switch and i64 case execute in Forth');
+// Exercise reuse, mixed float widths, unaligned memory, a trap, SIMD and control flow.
+const wideWord=add(`(() => {
+  const b=new Uint8Array([0,97,115,109,1,0,0,0,1,27,5,96,1,126,1,126,96,2,125,124,1,124,96,1,127,1,126,96,1,127,1,127,96,1,127,1,124,3,6,5,0,1,2,3,4,5,3,1,0,1,7,47,6,6,109,101,109,111,114,121,2,0,4,119,105,100,101,0,0,4,99,97,108,99,0,1,3,109,101,109,0,2,5,108,97,110,101,115,0,3,6,110,101,115,116,101,100,0,4,10,102,5,10,0,32,0,66,3,126,66,127,124,11,14,0,32,0,67,0,0,0,63,148,187,32,1,160,11,14,0,32,0,66,121,55,0,0,32,0,41,0,0,11,32,0,32,0,253,1,3,0,253,12,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,253,142,1,253,24,3,11,26,0,32,0,4,124,68,0,0,0,0,0,0,12,64,5,68,0,0,0,0,0,0,0,192,11,11]);
+  const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;
+  const ok=e.wide(4294967297n)===12884901890n && e.wide(-1n)===-4n &&
+    e.calc(5,0.25)===2.75 && e.mem(1)===-7n && e.lanes(1)===0 &&
+    e.nested(1)===3.5 && e.nested(0)===-2;
+  try { e.mem(65534); } catch(err) { return ok; }
+  return false;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(wideWord)} FILE# P1 @ SCRIPT> . S" WX-WORDS @ . WX-CALLS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 3 5$/, 'compiled mixed words');
+const atomicWide=add(`(() => {
+  const b=new Uint8Array([0,97,115,109,1,0,0,0,1,9,2,96,0,1,126,96,0,1,127,3,3,2,0,1,5,4,1,3,1,1,7,19,2,6,98,111,114,114,111,119,0,0,6,110,97,114,114,111,119,0,1,10,52,2,29,0,65,0,66,128,128,128,128,16,254,24,3,0,65,0,66,1,254,38,3,0,26,65,0,254,17,3,0,11,20,0,65,0,65,255,3,65,7,254,74,0,0,26,65,0,254,18,0,0,11]);
+  const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;
+  return e.borrow()===4294967295n && e.narrow()===7;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(atomicWide)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1$/, 'atomic borrow and narrow compare');
 const {displayHost,mountNotepad}=require('../tools/notepad.js');
 function typeAndRead(e,memory) {
   const edit=e.get_focus_hwnd(), buf=e.guest_alloc(32);

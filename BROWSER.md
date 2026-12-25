@@ -417,9 +417,21 @@ tries to compile the helper directly from the module bytes. It caches a
 native handle in the instance's function table. These calls pass raw i32
 arguments, linear memory and globals between Forth and ARM64 without a
 JS call. Imports and unsupported helpers return to the browser for dispatch.
-The register machine checks the script watchdog every 1024 instructions. Mixed-type switch
-loops can run integer cases in Forth and resume in JS for other cases.
-Unsupported functions still use the interpreter in `web/domjs.fth`.
+The register machine checks the script watchdog every 1024 instructions.
+
+For mixed types, JS decodes each body once and packs its instructions
+into fixed-size records. The Forth words in `web/dom.fth` execute them
+using 16-byte slots for integers, floats and SIMD values. On ARM64,
+`WX-COLON` emits Forth literals and calls to known words for eligible
+straight-line bodies of up to 32 instructions including the final end.
+The ordinary Forth compiler generates ARM64 code at the closing semicolon.
+The page caches up to 256 such words. Longer bodies, branches and other
+operations use the same Forth primitives through `WX-STEP`, which checks
+the watchdog every 1024 instructions.
+
+There is no JS opcode interpreter. JS still routes calls out of mixed
+bodies (including calls to other Wasm functions), manages memory growth
+and data segments, and provides the browser API and host imports.
 
 This is an experimental subset. Validation
 is incomplete. Shared memory supports a single execution thread. The page
