@@ -134,15 +134,25 @@ if (process.env.WINE_WASM) {
     say(`: FETCH-EXE 2DROP ${hex(exe)} FILE# C8 S" https://example.org/app.exe" ; ' FETCH-EXE 'BOX-GET !`, '');
     say(`${hex(fetchApp)} FILE# P1 @ SCRIPT> . P1 @ GET> . MENU-TURNS`,/^0\s+-1 -1$/,'Wine runtime fetch executable');
     say(`${hex(load)} FILE# P1 @ SCRIPT> .`,new RegExp('^'+entry+'\\s+-1$'),'Wine runtime load PE');
-    const firstBlock=add(`(() => {
-      const e=wine.exports;
-      e.init_dx_com_thunks();
-      const start=e.get_eip()>>>0;
-      e.run(1);
-      const after=e.get_eip()>>>0;
-      return start===${entry} && after!==0 && after!==start;
-    })()`);
-    say(`${hex(firstBlock)} FILE# P1 @ SCRIPT> .`,/^true\s+-1$/,'Wine runtime executes the first guest block');
+    // Same dummy callbacks and batches in both engines. A guest may exit
+    // during the second batch when a host service returns zero.
+    const reference=new WebAssembly.Module(texts[binary]);
+    const host={memory:new WebAssembly.Memory({initial:8192,maximum:8192,shared:true})};
+    for(const imp of WebAssembly.Module.imports(reference))if(imp.kind==='function')host[imp.name]=()=>0;
+    const native=new WebAssembly.Instance(reference,{host}).exports;
+    new Uint8Array(host.memory.buffer).set(bytes,native.get_staging());
+    native.load_pe(bytes.length);
+    function step(e,n){
+      if(n===1)e.init_dx_com_thunks();
+      e.run(n);
+      return [e.get_eip(),e.get_esp(),e.get_eax(),e.get_ecx(),e.get_edx()].join(',');
+    }
+    for(const n of [1,127]){
+      const expected=step(native,n);
+      const block=add(`(${step})(wine.exports,${n})`);
+      say(`${hex(block)} FILE# P1 @ SCRIPT> .`,new RegExp('^'+expected+'\\s+-1$'),
+        'Wine runtime registers match native Wasm after requesting '+(n===1?'one guest block':'128 guest blocks'));
+    }
   }
   say('P1 @ KILL-INSIDE','');
 }

@@ -375,8 +375,11 @@ Run `node test/wasm-browser.js arm` to exercise the browser API. To link an
 existing compatibility binary with test imports and call a real Wine export,
 set `WINE_WASM` to its path and run `ONE=responsive node test/pageinside.js`.
 Add `WINE_EXE` pointing to a PE32 file to check the loader's entry point
-against the executable header and execute one guest block. These tests use
-dummy host callbacks. Interactive windows require a separate live test.
+against the executable header. The test compares the instruction pointer,
+stack pointer and three general-purpose registers with Node's WebAssembly
+engine after requesting one guest block and then 127 more. Both engines
+use dummy host callbacks, so an app can exit early. Interactive windows
+require a separate live test.
 
 `web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.
 `web/dom.fth` has what it calls: small words for the tree (which is that of `change.fth`), the layout, the clock, the keyboard. A node is a
