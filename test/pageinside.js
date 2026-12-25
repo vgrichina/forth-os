@@ -34,6 +34,21 @@ const hostBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),
   ...sec(2,1,1,104,1,102,0,0),...sec(3,1,0),...sec(7,1,3,114,117,110,0,1),...sec(10,1,hostBody.length,...hostBody)];
 say(`${hex(add(Buffer.from(hostBytes)))} FILE# 1 WASM-WORD CONSTANT WHOST`, '');
 say(": TEST-HOST DUP IF -458 THROW THEN DROP 1 = 0= IF -459 THROW THEN @ DUP + ; A WARGS ! WARGS 1 0 0 WHOST ' TEST-HOST WASM-HOST-RUN .", '2A', 'two explicit host calls resume native code with live operands');
+// Return -1 for negative n, otherwise leave 7 under a block/loop summing n..1.
+// The second function loops forever to check the standalone instruction budget.
+const loopBytes=[0,97,115,109,1,0,0,0,...sec(1,2,96,1,127,1,127,96,0,0),
+  ...sec(3,2,0,1),...sec(7,2,3,114,117,110,0,0,4,115,112,105,110,0,1),
+  ...sec(10,2,47,1,1,127,32,0,65,0,72,4,64,65,127,15,11,65,7,2,64,3,64,32,0,69,13,1,
+    32,0,32,1,106,33,1,32,0,65,1,107,33,0,12,0,11,11,32,1,106,11,7,0,3,64,12,0,11,11)];
+// A mutable global starts at 3, each iteration adds a constant global of 2.
+const globalBytes=[0,97,115,109,1,0,0,0,1,10,2,96,1,127,1,127,96,0,1,127,3,3,2,0,1,6,11,2,127,1,65,3,11,127,0,65,2,11,7,13,2,3,114,117,110,0,0,3,103,101,116,0,1,10,30,2,23,0,3,64,35,0,35,1,106,36,0,32,0,65,1,107,34,0,13,0,11,35,0,11,4,0,35,0,11];
+const loopFile=hex(add(Buffer.from(loopBytes))), globalFile=hex(add(Buffer.from(globalBytes)));
+say(`${loopFile} FILE# 0 WASM-WORD CONSTANT WLOOP ${loopFile} FILE# 1 WASM-WORD CONSTANT WSPIN`, '');
+say(": WSUM WARGS ! WARGS 1 0 0 WLOOP WASM-RUN . ; : WFOREVER 0 0 0 0 WSPIN WASM-RUN DROP ; 1000 WSUM -1 WSUM ' WFOREVER CATCH . 0 WSUM",
+  '800807 -1 -458 7', 'native loop preserves a live register, returns early and stops runaway code');
+say(`${globalFile} FILE# WASM-INSTANCE CONSTANT WINST WINST 0 WASM-FUNCTION CONSTANT WADD WINST 1 WASM-FUNCTION CONSTANT WREAD ${globalFile} FILE# 1 WASM-WORD CONSTANT WOTHER`, '');
+say('1001 WARGS ! WARGS 1 0 0 WADD WASM-RUN . 0 0 0 0 WREAD WASM-RUN . 0 0 0 0 WOTHER WASM-RUN .',
+  '2005 2005 3', 'two compiled words share i32 globals within one instance only');
 say(`VARIABLE X ${hex(STUB)} T EVALUATE HEX ${hex(URL)} T EVALUATE HEX ${hex(JSIN)} T EVALUATE`, '');
 say(`${hex(NETSTUB)} T EVALUATE ${hex(OWNNET)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
 say(`: TEXT1> ( box -- ) X ! ${ENGINE.slice(0, 12).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
@@ -159,6 +174,34 @@ const hostWord=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(hostWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 1 0$/, 'native Wasm calls JS imports, propagates throws once and resumes');
+const nativeLoops=add(`(() => {
+  const w=WebAssembly, loop=new w.Instance(new w.Module(new Uint8Array([${loopBytes}]))).exports.run;
+  const mod=new w.Module(new Uint8Array([${globalBytes}]));
+  const a=new w.Instance(mod).exports,b=new w.Instance(mod).exports;
+  return loop(4096)===8390663 && loop(-5)===-1 && loop(0)===7 &&
+    a.run(1)===5 && a.run(4096)===8197 && a.get()===8197 && b.get()===3;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(nativeLoops)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 4 0$/, 'native browser loops, branch exits and instance globals');
+// Force the large-module lookup path. A call crosses the 256-function
+// boundary and its helper reads and writes global 4096.
+const indexedWord=add(`(() => {
+  const b=[0,97,115,109,1,0,0,0,1,5,1,96,0,1,127];
+  function section(id,a){let n=a.length;b.push(id);while(n>=128){b.push((n&127)|128);n>>>=7;}b.push(n);for(let i=0;i<a.length;i++)b.push(a[i]);}
+  section(3,[129,2,...new Array(257).fill(0)]);
+  const globals=[129,32];
+  for(let i=0;i<=4096;i++)globals.push(127,1,65,1,11);
+  section(6,globals);
+  section(7,[1,3,114,117,110,0,0]);
+  const bodies=[129,2,5,0,16,128,2,11];
+  for(let i=1;i<256;i++)bodies.push(4,0,65,0,11);
+  bodies.push(14,0,35,128,32,65,2,106,36,128,32,35,128,32,11);
+  section(10,bodies);
+  const w=WebAssembly, run=new w.Instance(new w.Module(new Uint8Array(b))).exports.run;
+  return run()===3 && run()===5;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(indexedWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 0$/, 'native indexed call and large global offset');
 const leafWord = add(`(() => {
   const w = WebAssembly;
   const leaf = new Uint8Array([0,97,115,109,1,0,0,0,
@@ -186,13 +229,54 @@ const mixedWord=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . S" 0 WM-PC !" P1 @ GIVE ${hex(mixedWord)} FILE# P1 @ SCRIPT> . S" WM-PC @ 0= 0= ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 -1$/, 'mixed switch keeps integer cases in Forth and resumes the i64 case');
+// Headless Notepad host. Wine keeps the surface pixels in linear memory.
+// Keep views of them and answer window queries without a desktop compositor.
+function displayHost(host) {
+  const surfaces=new Map(), windows=new Map();
+  host.create_window=(id,style,x,y,w,h)=>{
+    windows.set(id,{x,y,w,h});
+    return id;
+  };
+  host.move_window=(id,x,y,w,h,flags)=>{
+    const r=windows.get(id);
+    if(!r)return;
+    if(!(flags&1)){r.w=w;r.h=h;}
+    if(!(flags&2)){r.x=x;r.y=y;}
+  };
+  host.get_window_rect=(id,p)=>{
+    const r=windows.get(id);
+    if(r)new Int32Array(host.memory.buffer,p,4).set([r.x,r.y,r.x+r.w,r.y+r.h]);
+  };
+  host.get_window_client_size=id=>{
+    const r=windows.get(id);
+    return r?r.w|(r.h<<16):0;
+  };
+  host.get_screen_size=()=>360|(720<<16);
+  host.gdi_surface_create=(id,w,h,bpp,base,stride)=>{
+    if (!id || w<=0 || h<=0 || stride<=0 || !base || base+stride*h>host.memory.buffer.byteLength) return 0;
+    surfaces.set(id,new Uint8Array(host.memory.buffer,base,stride*h));
+    return 1;
+  };
+  host.gdi_surface_delete=id=>{surfaces.delete(id);return 1;};
+  host.gdi_surface_attach=(id,hwnd)=>surfaces.has(id)?1:0;
+  return {windows,surfaces};
+}
+function typeAndRead(e,memory) {
+  const edit=e.get_focus_hwnd(), buf=e.guest_alloc(32);
+  if(!edit || !buf)throw new Error("No edit focus or scratch space");
+  for(const c of "Fortx\bh")e.send_message(edit,258,c.charCodeAt(0),0);
+  const n=e.get_edit_text(edit,buf,32);
+  return String.fromCharCode(...new Uint8Array(memory.buffer,e.guest_to_wasm(buf),n));
+}
 if (process.env.WINE_WASM) {
+  const notepad=!!process.env.WINE_NOTEPAD;
   const binary=add(fs.readFileSync(process.env.WINE_WASM));
   const html=add('<!doctype html><script>fetch("module.wasm").then(r=>r.arrayBuffer()).then(b=>globalThis.binary=b)</script>');
   const compile=add('globalThis.mod=new WebAssembly.Module(binary); WebAssembly.Module.exports(mod).length');
   const prepare=add(`(() => {
     const w=WebAssembly, host={memory:new w.Memory({initial:8192,maximum:8192,shared:true})};
     for(const imp of w.Module.imports(mod))if(imp.kind==='function')host[imp.name]=()=>0;
+    ${notepad?`globalThis.view=(${displayHost})(host);`:''}
     globalThis.env={host}; return host.memory.buffer.byteLength;
   })()`);
   const link=add('globalThis.wine=new WebAssembly.Instance(mod,env); Object.keys(wine.exports).length');
@@ -201,6 +285,7 @@ if (process.env.WINE_WASM) {
   say(`PAGE-BOX P1 ! S" https://example.org/" P1 @ PAGE-ADDRESS! . ${hex(html)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . MENU-TURNS P1 @ GET> . MENU-TURNS`, '-1 -1 -1 -1','fetch the Wine runtime');
   for(const [step,id,re] of [['compile',compile,/^2\d{3}\s+-1$/],['memory',prepare,/^536870912\s+-1$/],['link',link,/^2\d{3}\s+-1$/],['run',run,/^-?\d+\s+-1$/]])
     say(`${hex(id)} FILE# P1 @ SCRIPT> .`,re,'Wine runtime '+step);
+  say('S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE', '1 0', 'Wine runtime observer and helper execute as one ARM64 word');
   if(process.env.WINE_EXE) {
     const bytes=fs.readFileSync(process.env.WINE_EXE), exe=add(bytes);
     const optional=bytes.readUInt32LE(60)+24;
@@ -216,22 +301,34 @@ if (process.env.WINE_WASM) {
     const reference=new WebAssembly.Module(texts[binary]);
     const host={memory:new WebAssembly.Memory({initial:8192,maximum:8192,shared:true})};
     for(const imp of WebAssembly.Module.imports(reference))if(imp.kind==='function')host[imp.name]=()=>0;
+    if(notepad)displayHost(host);
     const native=new WebAssembly.Instance(reference,{host}).exports;
     new Uint8Array(host.memory.buffer).set(bytes,native.get_staging());
     native.load_pe(bytes.length);
-    function step(e,n){
-      if(n===1)e.init_dx_com_thunks();
+    function step(e,n,first){
+      if(first)e.init_dx_com_thunks();
       e.run(n);
       return [e.get_eip(),e.get_esp(),e.get_eax(),e.get_ecx(),e.get_edx()].join(',');
     }
-    const batches=process.env.WINE_LONG?[1,127,512,1024,1336]:[1,127];
+    // MoveWindow at block 377 repaints the editor. Give it a separate
+    // turn so the phone can finish painting within the script budget.
+    const batches=notepad?[1,24,11,32,60,64,64,32,32,32,24,1,32,32,32,32,32,32,32]:
+      process.env.WINE_LONG?[1,127,512,1024,1336]:[1,127];
     let requested=0;
     for(const n of batches){
+      const first=requested===0;
       requested+=n;
-      const expected=step(native,n);
-      const block=add(`(${step})(wine.exports,${n})`);
+      const expected=step(native,n,first);
+      const block=add(`(${step})(wine.exports,${n},${first})`);
       say(`${hex(block)} FILE# P1 @ SCRIPT> .`,new RegExp('^'+expected+'\\s+-1$'),
         'Wine runtime registers match native Wasm after requesting '+(requested===1?'one guest block':requested+' guest blocks'));
+    }
+    if(notepad) {
+      const created=add('view.windows.size>=2 && view.surfaces.size>0 && wine.exports.get_eip()!==0');
+      say(`${hex(created)} FILE# P1 @ SCRIPT> .`,/^true\s+-1$/,'Notepad creates two windows with a live graphics surface');
+      if(typeAndRead(native,host.memory)!=='Forth')throw new Error('Notepad reference edit failed');
+      const edit=add(`(${typeAndRead})(wine.exports,env.host.memory)`);
+      say(`${hex(edit)} FILE# P1 @ SCRIPT> .`,/^Forth\s+-1$/,'Notepad accepts text and backspace in the focused edit control');
     }
   }
   say('P1 @ KILL-INSIDE','');

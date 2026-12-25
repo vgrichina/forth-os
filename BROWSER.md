@@ -370,12 +370,16 @@ CODE word. A trusted caller at the phone prompt can load the compiler with
 
 ```forth
 WASM-WORD      ( module-address byte-count function-index -- xt )
+WASM-INSTANCE  ( module-address byte-count -- instance )
+WASM-FUNCTION  ( instance function-index -- xt )
 WASM-RUN       ( argv argc memory byte-count xt -- i32 )
 WASM-HOST-RUN  ( argv argc memory byte-count xt host-xt -- i32 )
 ```
 
-Function indices start at zero and include imports. Keep the returned xt
-and discard the module bytes after compilation. Supply arguments as cells
+Function indices start at zero and include imports. `WASM-WORD` creates a
+fresh instance. To share globals between several words, call `WASM-INSTANCE`
+once and `WASM-FUNCTION` for each function. Keep the module bytes unchanged
+until the last function is compiled. Supply arguments as cells
 and allocate linear memory in whole 64 KiB pages within the module's limits.
 Use zero for both memory arguments if the module has no memory. An import
 calls the supplied Forth word with `( argv argc import-index -- i32 )`.
@@ -384,16 +388,26 @@ the callback must finish before starting another native invocation.
 Unsupported input throws `-456`. A bounds trap throws `-457` and preserves
 stores that completed before the trap.
 
-The compiler handles i32 locals, arithmetic, comparisons, select, if/else
-and checked 8, 16 and 32-bit loads and stores. It inlines bounded direct
-calls and saves live operands across imports. Limits include 256 functions,
-512 bytes per body, 64 local slots and 15 operand registers. Loops,
-recursion, globals and data initializers need a different execution path.
+The compiler handles i32 locals and globals, arithmetic, comparisons,
+select, if/else, blocks, loops, branches, return and checked 8, 16 and
+32-bit loads and stores. It inlines direct calls and saves live operands
+across imports and watchdog checks. Every 1,024 loop entries it returns
+to Forth. The browser checks the script watchdog there. Standalone calls
+throw `-458` at 1,048,576 loop entries to bound runaway code.
+
+The standalone reader accepts up to 256 types, 256 functions and 256
+i32 globals with constant initializers. The browser passes the compiler
+tables of function offsets and types for larger modules. That lets the
+compiler follow direct calls without decoding unrelated functions.
+Limits include 512 bytes per body, 64 live local slots, 15 operand
+registers and 32 nested control frames. Branches with unsupported dead
+tails, recursive calls and indirect calls still need another execution path.
 
 The browser uses JS for the WebAssembly API and tries the native compiler
 before decoding a function in JS. For modules with function imports and no
 linear memory, compiled code can invoke a JS import and resume in ARM64.
-For other modules the browser can compile individual bodies or lower i32
+The compiler and the Forth register machine share i32 global storage.
+For other functions the browser can lower i32
 control flow, memory, globals and calls to a Forth register machine. Its
 loop checks the script watchdog every 1024 instructions. Mixed-type switch
 loops can run integer cases in Forth and resume in JS for other cases.
@@ -413,8 +427,15 @@ stack pointer and three general-purpose registers with Node's WebAssembly
 engine after requesting one guest block and then 127 more. For longer
 runs such as Minesweeper, set `WINE_LONG=1` to compare through 3,000
 requested blocks in five batches. Both engines
-use dummy host callbacks, so an app can exit early. Interactive windows
-require a separate live test.
+use dummy host callbacks, so an app can exit early.
+
+For the Notepad edit test, set `WINE_EXE` to the Windows Notepad PE32
+fixture and add `WINE_NOTEPAD=1`. The test host keeps window rectangles
+and memory-backed graphics surfaces for a 360 by 720 desktop. It compares
+guest registers through 601 requested blocks, checks that two windows
+were created, sends characters and Backspace to the focused edit control,
+and reads the final text from guest memory. This test is headless.
+Touch input and displayed pixels require a separate live test.
 
 `web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.
 `web/dom.fth` has what it calls: small words for the tree (which is that of `change.fth`), the layout, the clock, the keyboard. A node is a

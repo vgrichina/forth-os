@@ -107,7 +107,7 @@ function parse(source) {
   const b=new Uint8Array(v.length); b.set(v);
   const r=new Reader(b);
   for(const c of [0,97,115,109,1,0,0,0])check(c===r.byte());
-  const m={b,types:[],imports:[],exports:[],custom:[],globals:[],globalTypes:[],funcs:[],data:[],elem:[],bodies:[],nf:0};
+  const m={b,types:[],imports:[],exports:[],custom:[],globals:[],globalTypes:[],globalFlags:[],funcs:[],data:[],elem:[],bodies:[],nf:0};
   let order=0;
   while(r.p<b.length) {
     const id=r.byte(), size=r.u(); r.end=r.p+size; check(r.end<=b.length);
@@ -129,13 +129,13 @@ function parse(source) {
           if(kind===0){desc=r.u(); m.funcs.push(desc); m.nf++;}
           else if(kind===1){check(r.byte()===112);desc=r.limits();}
           else if(kind===2)desc=r.limits();
-          else if(kind===3){desc=r.take(2);m.globalTypes.push(desc[0]);}
+          else if(kind===3){desc=r.take(2);m.globalTypes.push(desc[0]);m.globalFlags.push(desc[0]|(desc[1]?128:0));}
           else check(false);
           m.imports.push({module,name,kind,desc});
         } else if(id===3)m.funcs.push(r.u());
         else if(id===4){check(r.byte()===112);m.table=r.limits();}
         else if(id===5)m.memory=r.limits();
-        else if(id===6){m.globalTypes.push(r.byte());r.byte();m.globals.push(r.init());}
+        else if(id===6){const t=r.byte();m.globalTypes.push(t);m.globalFlags.push(t|(r.byte()?128:0));m.globals.push(r.init());}
         else if(id===7)m.exports.push({name:r.str(),kind:r.byte(),index:r.u()});
         else if(id===9){
           check(r.u()===0); const at=r.init(), count=r.u(), list=[];
@@ -678,16 +678,22 @@ class Instance {
     // Function indices map to entry offsets, never to machine addresses.
     const ints = t => t && t.result.length<=1 && (!t.result.length || t.result[0]===127) &&
       Array.from(t.args).every(x=>x===127);
-    let program, next=m.funcs.length, registers=[], ig;
+    const flags=new Uint8Array(m.globalFlags), ig=new Int32Array(g.length);
+    // A signature byte packs the i32 parameter count and one result bit.
+    // 255 rejects mixed signatures before the compiler reads the body.
+    if($.wasmCompile && !m.signatures) {
+      m.signatures=new Uint8Array(m.types.map(t=>ints(t) && t.args.length<=64 ?
+        t.args.length|(t.result.length<<7) : 255));
+      m.funcs=new Uint32Array(m.funcs);
+      m.bodies=new Uint32Array(m.bodies);
+    }
+    for(let j=0;j<g.length;j++)if(m.globalTypes[j]===127)ig[j]=g[j];
+    let program, next=m.funcs.length, registers=[];
     function lower(word,sig) {
       const ops=word.ops, base=sig.args.length+word.locals.length, entry=next;
       if(!$.wasmThread || !memory || !word.onlyI32 || !ints(sig) || base>240 ||
         entry+2+ops.length*2>262144)return 0;
-      if(!program) {
-        program=new Uint32Array(262144);
-        ig=new Int32Array(g.length);
-        for(let j=0;j<g.length;j++)if(m.globalTypes[j]===127)ig[j]=g[j];
-      }
+      if(!program)program=new Uint32Array(262144);
       let n=base, pc=entry+2, tables=pc+2*ops.length;
       const blocks=[{base,results:sig.result.length,exit:ops.length-1}];
       for(let j=0;j<ops.length;j++,pc+=2){
@@ -858,13 +864,13 @@ class Instance {
         word=words[i]={};
         if($.wasmCompile && ints(sig) && m.bodies[k+1]-m.bodies[k]<=512) {
           if((!m.nf || !memory) && m.funcs.length<=256)
-            word.native=$.wasmCompile(m.b,i,-1);
+            word.native=$.wasmCompile(m.b,i,-1,flags);
           if(word.native===undefined)
-            word.native=$.wasmCompile(m.b.subarray(m.bodies[k],m.bodies[k+1]),sig.args.length,sig.result.length);
+            word.native=$.wasmCompile(m.b,i,-2,flags,m.funcs,m.bodies,m.signatures);
         }
       }
       if(word.native!==undefined && !fromThread) {
-        const result=$.wasmFast(word.native,args,u8,imported);
+        const result=$.wasmFast(word.native,args,u8,imported,ig);
         if(result===null)trap("WebAssembly memory access out of bounds");
         if(result!==undefined)return sig.result.length?result:undefined;
       }
