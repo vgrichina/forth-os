@@ -688,7 +688,7 @@ class Instance {
         ig=new Int32Array(g.length);
         for(let j=0;j<g.length;j++)if(m.globalTypes[j]===127)ig[j]=g[j];
       }
-      let n=base, pc=entry+2;
+      let n=base, pc=entry+2, tables=pc+2*ops.length;
       const blocks=[{base,results:sig.result.length,exit:ops.length-1}];
       for(let j=0;j<ops.length;j++,pc+=2){
         const ins=ops[j], op=ins.op, a=ins.a;
@@ -696,7 +696,8 @@ class Instance {
         const f=blocks[blocks.length-1];
         if(!f || n<base || n>255)return 0;
         if(op===1){program[pc]=1;continue;}
-        if(op>=2 && op<=4){
+        if(op===0)n=f.base+f.results;
+        else if(op>=2 && op<=4){
           if(a!==-64 && a!==-1)return 0;
           if(op===4){n--;imm=entry+2+2*(ins.alt===undefined?ins.end-1:ins.alt);}
           else code=1;
@@ -717,6 +718,15 @@ class Instance {
             imm=entry+2+2*target.exit;
           }
           if(op!==13)n=f.base+f.results;
+        } else if(op===14){
+          if(a.length>256 || tables+a.length>program.length || n<=f.base)return 0;
+          code=202;imm=tables;x=a.length-1;
+          for(const level of a){
+            const target=blocks[blocks.length-1-level];
+            if(!target || target===blocks[0] || (!target.loop && target.results && n!==target.base+2))return 0;
+            program[tables++]=entry+2+2*target.exit;
+          }
+          n=f.base+f.results;
         } else if(op===16){
           const t=m.types[m.funcs[a]]; if(!ints(t))return 0;
           n-=t.args.length;dest=n;x=t.args.length;n+=t.result.length;
@@ -731,7 +741,10 @@ class Instance {
           n+=op===35?1:-1;
         } else if(op===40 || op>=44&&op<=47 || op===0xfe10){dest=y;x=y;code=op===0xfe10?200:op;}
         else if(op===54 || op===58 || op===59 || op===0xfe17){n-=2;code=op===0xfe17?201:op;}
-        else if(op===65)n++;
+        else if(op===0xfe1e || op===0xfe41 || op===0xfe48){
+          code=op===0xfe1e?203:op===0xfe41?204:205;
+          dest=op===0xfe48?n-3:n-2;n=dest+1;
+        } else if(op===65)n++;
         else if(op===69 || op>=103&&op<=105 || op===192 || op===193)dest=y;
         else if(op>=70&&op<=79 || op>=106&&op<=120){dest=x;n--;}
         else return 0;
@@ -740,7 +753,7 @@ class Instance {
         program[pc+1]=imm|0;
       }
       program[entry]=sig.args.length;program[entry+1]=word.locals.length;
-      next=pc;return entry;
+      next=tables;return entry;
     }
     function threaded(entry,args) {
       const r=registers[depth] || (registers[depth]=new Int32Array(258*193+2));

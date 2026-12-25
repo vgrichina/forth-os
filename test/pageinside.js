@@ -101,6 +101,14 @@ const leafWord = add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(leafWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 1$/, 'two calls reuse one native Forth word in an isolated page');
+// The table selects add, compare-exchange, or (by default) exchange.
+const atomWord=add(`(() => {
+  const b=new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 3, 2, 1, 0, 5, 4, 1, 3, 1, 1, 7, 14, 2, 3, 109, 101, 109, 2, 0, 4, 116, 101, 115, 116, 0, 0, 10, 48, 1, 46, 0, 2, 64, 2, 64, 2, 64, 32, 0, 14, 2, 0, 1, 2, 11, 65, 0, 65, 9, 254, 30, 2, 0, 15, 11, 65, 0, 65, 9, 65, 2, 254, 72, 2, 0, 15, 11, 65, 0, 65, 17, 254, 65, 2, 0, 11]);
+  const {test,mem}=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;
+  return test(0)===0 && test(1)===9 && test(1)===2 && test(-1)===2 && new Int32Array(mem.buffer)[0]===17;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(atomWord)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1$/, 'branch table and single-agent atomic updates');
 if (process.env.WINE_WASM) {
   const binary=add(fs.readFileSync(process.env.WINE_WASM));
   const html=add('<!doctype html><script>fetch("module.wasm").then(r=>r.arrayBuffer()).then(b=>globalThis.binary=b)</script>');
