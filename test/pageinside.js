@@ -43,6 +43,18 @@ const loopBytes=[0,97,115,109,1,0,0,0,...sec(1,2,96,1,127,1,127,96,0,0),
 // A mutable global starts at 3, each iteration adds a constant global of 2.
 const globalBytes=[0,97,115,109,1,0,0,0,1,10,2,96,1,127,1,127,96,0,1,127,3,3,2,0,1,6,11,2,127,1,65,3,11,127,0,65,2,11,7,13,2,3,114,117,110,0,0,3,103,101,116,0,1,10,30,2,23,0,3,64,35,0,35,1,106,36,0,32,0,65,1,107,34,0,13,0,11,35,0,11,4,0,35,0,11];
 const loopFile=hex(add(Buffer.from(loopBytes))), globalFile=hex(add(Buffer.from(globalBytes)));
+// Carry -1 across a switch with repeated labels, then count down via a
+// backwards table branch long enough to cross the native watchdog.
+// Sign-extend 255 to -1 and 32768 to -32768 in the two functions.
+const choose=[0,2,127,2,127,65,255,1,192,32,0,14,3,0,1,0,2,11,65,1,106,11,65,2,106,11];
+const countdown=[0,2,64,3,64,32,0,65,1,107,34,0,69,14,1,0,1,11,11,65,128,128,2,193,11];
+const tableBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),...sec(3,2,0,0),
+  ...sec(7,1,3,114,117,110,0,0),...sec(10,2,choose.length,...choose,countdown.length,...countdown)];
+new WebAssembly.Module(new Uint8Array(tableBytes));
+const tableFile=hex(add(Buffer.from(tableBytes)));
+say(`${tableFile} FILE# 0 WASM-WORD CONSTANT WCASE ${tableFile} FILE# 1 WASM-WORD CONSTANT WCOUNT`, '');
+say(': WCHOOSE WARGS ! WARGS 1 0 0 WCASE WASM-RUN . ; 0 WCHOOSE 1 WCHOOSE 2 WCHOOSE 3 WCHOOSE -1 WCHOOSE 1001 WARGS ! WARGS 1 0 0 WCOUNT WASM-RUN .',
+  '2 1 2 -1 -1 -8000', 'native br_table with repeated, default, return and loop targets');
 say(`${loopFile} FILE# 0 WASM-WORD CONSTANT WLOOP ${loopFile} FILE# 1 WASM-WORD CONSTANT WSPIN`, '');
 say(": WSUM WARGS ! WARGS 1 0 0 WLOOP WASM-RUN . ; : WFOREVER 0 0 0 0 WSPIN WASM-RUN DROP ; 1000 WSUM -1 WSUM ' WFOREVER CATCH . 0 WSUM",
   '800807 -1 -458 7', 'native loop preserves a live register, returns early and stops runaway code');
@@ -174,6 +186,12 @@ const hostWord=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(hostWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 1 0$/, 'native Wasm calls JS imports, propagates throws once and resumes');
+const nativeSwitch=add(`(() => {
+  const choose=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${tableBytes}]))).exports.run;
+  return choose(0)===2 && choose(1)===1 && choose(-1)===-1;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(nativeSwitch)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 0$/, 'native browser switch dispatch');
 const nativeLoops=add(`(() => {
   const w=WebAssembly, loop=new w.Instance(new w.Module(new Uint8Array([${loopBytes}]))).exports.run;
   const mod=new w.Module(new Uint8Array([${globalBytes}]));

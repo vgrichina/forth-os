@@ -389,8 +389,11 @@ Unsupported input throws `-456`. A bounds trap throws `-457` and preserves
 stores that completed before the trap.
 
 The compiler handles i32 locals and globals, arithmetic, comparisons,
-select, if/else, blocks, loops, branches, return and checked 8, 16 and
-32-bit loads and stores. It inlines direct calls and saves live operands
+sign extension, select, if/else, blocks, loops, branches, return and checked 8, 16 and
+32-bit loads and stores. It compiles `br_table` to a bounds check and a
+jump table with up to 256 cases plus a default. If a branch carries a
+result, every target must take it in the same register as the source.
+The compiler inlines direct calls and saves live operands
 across imports and watchdog checks. Every 1,024 loop entries it returns
 to Forth. The browser checks the script watchdog there. Standalone calls
 throw `-458` at 1,048,576 loop entries to bound runaway code.

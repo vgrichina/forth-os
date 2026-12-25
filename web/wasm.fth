@@ -213,6 +213,8 @@ CREATE WF-CONDITIONS 0 C, 1 C, B C, 3 C, C C, 8 C, D C, 9 C, A C, 2 C, ALIGN
   DUP 45 = IF DROP WF-TOP 5 LSHIFT 7100001F OR WF-EMIT 0 WF-BOOL EXIT THEN
   DUP 67 = IF DROP 5AC01000 WF-UNARY EXIT THEN
   DUP 68 = IF DROP 5AC00000 WF-UNARY 5AC01000 WF-UNARY EXIT THEN
+  DUP 0C0 = IF DROP 13001C00 WF-UNARY EXIT THEN
+  DUP 0C1 = IF DROP 13003C00 WF-UNARY EXIT THEN
   1 = WF-ASSERT ;                                  \ nop
 \ Patch short forward jumps within the draft.
 : WF-PATCH ( site -- )
@@ -246,11 +248,9 @@ VARIABLE WF-NEST  VARIABLE WF-ROOT
   -1 WF-NEST +! ;
 : WF-BACK ( dest -- )
   WF-WRITE @ - 2 RSHIFT 3FFFFFF AND 14000000 OR WF-EMIT ;
-: WF-BRANCH ( op -- )
-  DUP F = IF WF-ROOT @ ELSE
-    WF-NEST @ WF-ROOT @ - WF-LIMIT WF-NEST @ 1- SWAP -
-  THEN WF-LABEL SWAP D =
-  IF WF-POP WF-WRITE @ >R 34000000 OR WF-EMIT ELSE 0 >R THEN
+: WF-TARGET ( -- label )
+  WF-NEST @ WF-ROOT @ - WF-LIMIT WF-NEST @ 1- SWAP - WF-LABEL ;
+: WF-JUMP ( label -- )
   DUP 8 + @ ?DUP IF NIP WF-BACK ELSE
     DUP 4 + @ IF
       WF-TOP OVER @ 1+ 2DUP = IF 2DROP ELSE
@@ -258,13 +258,31 @@ VARIABLE WF-NEST  VARIABLE WF-ROOT
       THEN
     THEN
     C + WF-WRITE @ OVER @ WF-EMIT SWAP !
-  THEN
-  R> ?DUP IF WF-PATCH ELSE
+  THEN ;
+: WF-DEAD ( -- )
     \ Only accept a dead tail if the next byte closes this arm.
     WF-PC @ WF-SIZE @ U< WF-ASSERT WF-SOURCE @ WF-PC @ + C@
     DUP B = SWAP 5 = OR WF-ASSERT
     WF-CURRENT DUP @ SWAP 4 + @ + DUP WF-STACK-MAX 1+ U< WF-ASSERT WF-DEPTH !
-  THEN ;
+  ;
+\ Each table slot is exactly one B instruction. An unsigned comparison
+\ sends every out-of-range selector directly to the final (default) slot.
+: WF-TABLE ( -- )
+  WF-POP 101 WF-LIMIT
+  2DUP A LSHIFT SWAP 5 LSHIFT OR 7100001F OR WF-EMIT
+  DUP 4 + 5 LSHIFT 54000002 OR WF-EMIT
+  10000070 WF-EMIT SWAP 10 LSHIFT 8B204A10 OR WF-EMIT D61F0200 WF-EMIT
+  -1 SWAP 1+ FOR
+    WF-TARGET DUP 8 + @ IF 0 ELSE DUP 4 + @ THEN
+    ROT DUP -1 = IF DROP ELSE OVER = WF-ASSERT THEN
+    DUP IF OVER @ 1+ WF-TOP = WF-ASSERT THEN
+    SWAP WF-JUMP
+  NEXT DROP WF-DEAD ;
+: WF-BRANCH ( op -- )
+  DUP E = IF DROP WF-TABLE EXIT THEN
+  DUP F = IF WF-ROOT @ WF-LABEL ELSE WF-TARGET THEN SWAP D =
+  IF WF-POP WF-WRITE @ >R 34000000 OR WF-EMIT WF-JUMP R> WF-PATCH
+  ELSE WF-JUMP WF-DEAD THEN ;
 \ Every 1024 loop entries spill live registers, return to Forth to
 \ service the watchdog, and continue at a fresh CODE entry.
 : WF-LOOP ( -- )
@@ -298,7 +316,7 @@ VARIABLE WF-NEST  VARIABLE WF-ROOT
       WF-PC @ WF-SIZE @ = WF-ASSERT
       R> WF-ROOT ! R> WF-FLOOR ! R> WF-SLOTS ! R> WF-FIRST !
       R> WF-PC ! R> WF-SIZE ! R> WF-SOURCE ! THEN
-    ELSE DUP C E WITHIN OVER F = OR IF WF-BRANCH ELSE WF-OP THEN THEN THEN
+    ELSE DUP C 10 WITHIN IF WF-BRANCH ELSE WF-OP THEN THEN THEN
   AGAIN ;
 : WF-BUILD ( body n params results -- )
   ARCH @ 2 = WF-ASSERT
