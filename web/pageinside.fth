@@ -10,7 +10,7 @@
 \     box GO> ( -- url u how )  x y box LINK> ( -- url u )  box GET> ( -- ok? )   where it goes, a link, a request: see GO> and GET>
 \     a u box SCRIPT> ( -- ok? )                 runs a script in it; what it prints comes out as the box's, see SAYS
 \     x y w h to line box TILE> ( -- ok? )       that rectangle of the page, painted inside, to us; at most TILE# bytes
-\ A box has its dictionary and the engine's code below C00000, the heap of the engine from 740000; so the places of the
+\ A box has its dictionary and the engine's code below the data area, the heap of the engine from 740000; so the places of the
 \ pages and the letters move up, the vector registers are allowed already, and nobody needs the screen of text.
 \ What a box says is copied first, then checked, then used; a box that lies paints wrong pixels, nothing more.
 HEX
@@ -27,7 +27,7 @@ HEX
 VARIABLE THE-PAGE-MOULD   0 THE-PAGE-MOULD !
 \ What a box is told first. CONSTANT takes the value of a word MOVED-name if there is one. CODE V-ON makes an empty word
 : MOULD-FIRST ( box -- ) >R
-  S" HEX  5100000 CONSTANT MOVED-WEB-AT  60F0000 CONSTANT MOVED-WEB-END  6900000 CONSTANT MOVED-WIDTHS-AT  6A7F000 CONSTANT MOVED-LETTERS-END  6C00000 CONSTANT FONT" R@ GIVE
+  S" HEX  5100000 CONSTANT MOVED-WEB-AT  5EF0000 CONSTANT MOVED-WEB-END  6900000 CONSTANT MOVED-WIDTHS-AT  6A7F000 CONSTANT MOVED-LETTERS-END  6C00000 CONSTANT FONT" R@ GIVE
   S" CREATE NAME' 46 ALLOT  : >NAME' ( a u -- a' u' ) 3F MIN DUP 6 + >R  45564F4D NAME' !  44 NAME' 4 + C!  2D NAME' 5 + C!  NAME' 6 + SWAP MOVE  NAME' R> ;" R@ GIVE
   S" : CONSTANT ( n name -- ) >IN @ >R  PARSE-NAME >NAME' FIND ?DUP IF NIP 4 + @ EXECUTE THEN  R> >IN !  CONSTANT ;" R@ GIVE
   S" : CODE ( name hex ; -- ) >IN @ >R  PARSE-NAME 4 = SWAP @ 4E4F2D56 = AND IF BEGIN >IN @ PARSE-NAME DROP C@ 3B = 0= WHILE DROP REPEAT R> >IN ! ['] : EXECUTE >IN ! EXIT THEN R> >IN ! CODE ;" R@ GIVE
@@ -46,7 +46,8 @@ VARIABLE THE-PAGE-MOULD   0 THE-PAGE-MOULD !
   S" VARIABLE POS  VARIABLE ATTR  : AT 50 * + POS ! ;  : PUT DROP ;  : BLANKS 2DROP ;" R> GIVE ;
 : PAGE-FROM-DISK ( box -- ) DUP FOR-BOX !  NO-DISK
   S" /wifi/url.fth" FILE>  S" /web/html.fth" FILE>  S" /web/text.fth" FILE>  S" /web/letters.fth" FILE>  S" /web/css.fth" FILE>  S" /web/rules.fth" FILE>  S" /web/classes.fth" FILE>
-  S" /web/layout.fth" FILE>  S" /web/grid.fth" FILE>  S" /web/places.fth" FILE>  S" /web/get.fth" FILE>  S" /web/change.fth" FILE>  S" /web/paint.fth" FILE>  S" /web/paint64.fth" FILE>  S" /web/boximage.fth" FILE> ;
+  S" /web/layout.fth" FILE>  S" /web/grid.fth" FILE>  S" /web/places.fth" FILE>  S" /web/get.fth" FILE>  S" /web/change.fth" FILE>  S" /web/paint.fth" FILE>  S" /web/paint64.fth" FILE>  S" /web/boximage.fth" FILE>
+  S" /web/canvas64.fth" FILE> S" /web/path2d.fth" FILE> S" /web/canvas2d.fth" FILE> ;
 VARIABLE 'PAGE-TEXT   ' PAGE-FROM-DISK 'PAGE-TEXT !     \ ( box -- ) gives it the files of a page
 : DOM-FROM-DISK ( box -- ) FOR-BOX !  S" /web/domjs.fth" FILE>  S" /web/dom.fth" FILE> ;
 VARIABLE 'DOM-TEXT   ' DOM-FROM-DISK 'DOM-TEXT !        \ ( box -- ) after the engine: the half of the DOM that knows only the page
@@ -66,8 +67,8 @@ VARIABLE 'DOM-TEXT   ' DOM-FROM-DISK 'DOM-TEXT !        \ ( box -- ) after the e
   S" : X-STORAGE-WRITE 1 T-ARG DUP 20000 U> IF 2DROP FALSE EXIT THEN DUP >R 6D00000 SWAP MOVE 0 F-ARG 1 AND R> 5 ASK BOOL>V ;  2 M: storageWrite" R@ GIVE
   S" VARIABLE FRAME-AT  VARIABLE LOOKED-AT-Y  VARIABLE SCROLLED-TO  : SAME! ( n a -- f ) DUP @ >R OVER SWAP ! R> = ;" R@ GIVE
   S" : TURN ( -- ) #WAITS @ IF SAY-ONE THEN  STEP? @ IF 0 STEP? ! 1 TELL THEN  WAKE-AT @ -1 = 0= IF MS-HERE WAKE-AT @ < 0= IF -1 WAKE-AT ! 2 TELL THEN THEN  4 GLASS@ SCROLLED-TO SAME! 0= IF 9 TELL THEN  FRAME? @ FRAME-AT @ 10 SINCE? AND IF TICKS FRAME-AT ! BEGIN 3 PAGE[ 1 ]PAGE 0= UNTIL THEN  LOOKS? @ IF EDITS# @ LOOKED-AT-Y SAME! 0= LOOK-DUE @ OR IF 0 LOOK-DUE ! 8 TELL THEN THEN ;" R@ GIVE
-  S" : TURNS ( -- ) AWAKE @ IF TURN BEGIN #WAITS @ WHILE TURN REPEAT THEN  EDITS# @ 3 WANT  WAKE-AT @ 4 WANT  GO-HOW @ 5 WANT  REQ @ 6 WANT  FRAME? @ 7 WANT  WANTS 6B00010 20 MOVE  REPLIED ;" R@ GIVE
-  S" : GLASS-SIZE! ( -- ) 1 TOLD 0 GLASS@ = 2 TOLD 1 GLASS@ = AND 0= IF -1 LOOK-DUE ! THEN 1 TOLD GLASS ! 2 TOLD GLASS 4 + ! ;" R@ GIVE
+  S" : TURNS ( -- ) AWAKE @ IF TURN BEGIN #WAITS @ WHILE TURN REPEAT 'DRAWN @ EXECUTE THEN  EDITS# @ 3 WANT  WAKE-AT @ 4 WANT  GO-HOW @ 5 WANT  REQ @ 6 WANT  FRAME? @ 7 WANT  WANTS 6B00010 20 MOVE  REPLIED ;" R@ GIVE
+  S" : GLASS-SIZE! ( -- ) 1 TOLD 0 GLASS@ = 2 TOLD 1 GLASS@ = AND 0= IF -1 LOOK-DUE ! THEN 1 TOLD 1 MAX 2 TOLD 1 MAX 2DUP WINDOW-SHAPE 4 + @ = SWAP WINDOW-SHAPE @ = AND 0= IF 3 D-DIRTY ! THEN WINDOW-SHAPE 4 + ! WINDOW-SHAPE !  1 TOLD GLASS ! 2 TOLD GLASS 4 + ! ;" R@ GIVE
   S" : INPUT-IN ( -- ) -1 0 WANT  0 2 WANT  0 TOLD DUP 7 = IF DROP 2 TOLD GLASS 10 + ! ELSE DUP 8 = IF DROP GLASS-SIZE! ELSE ?DUP IF 1 TOLD 2 TOLD ROT +WAIT THEN THEN THEN  TURNS ;" R@ GIVE
   \ the network, GO and LINK: what goes out lies at 6F00000 (P-SCRIPT), its lengths at 10.. of ASKED; an answer comes the same way
   S" CREATE MY-PAGE 1C ALLOT URL-ROOM ALLOT  MY-PAGE 1C ERASE  -1 MY-PAGE 8 + !  : ADDRESS-IN ( -- ) 0 TOLD URL-ROOM MIN DUP MY-PAGE 18 + !  6F00000 MY-PAGE 1C + ROT MOVE  MY-PAGE THE-PAGE !  REPLIED ;" R@ GIVE
@@ -79,15 +80,21 @@ VARIABLE 'DOM-TEXT   ' DOM-FROM-DISK 'DOM-TEXT !        \ ( box -- ) after the e
   S" : FORM-OUT FORM-LENGTH @ DUP 6B00018 ! FORM-DATA 6F02000 ROT MOVE FORM-DATA 2000 ERASE 0 FORM-LENGTH ! ;" R@ GIVE
   S" : GO-OUT ( -- ) GO-HOW @ 4 = IF FORM-OUT THEN GO-HOW @ DUP 6B00010 !  0< 0= IF GO-URL GO-URL# @ URL-ROOM MIN 4 OUT  -1 GO-HOW ! THEN  REPLIED ;" R@ GIVE
   S" : LINK-IN ( -- ) 0 6B00014 !  0 TOLD 1 TOLD LINK-AT-XY ?DUP IF HREF$ 4 ATTR-OF IF TO-HREF URL-ROOM MIN 4 OUT THEN THEN  REPLIED ;" R> GIVE ;
+: CANVAS-FROM-DISK ( box -- ) FOR-BOX ! S" /web/domcanvas.fth" FILE> ;
+VARIABLE 'CANVAS-TEXT   ' CANVAS-FROM-DISK 'CANVAS-TEXT !
 : PAGE-IT ( box -- )
   DUP MOULD-FIRST  >R  S" FONT" FIND ?DUP IF 4 + @ EXECUTE P-FONT 1000 R@ >BOX DROP THEN
-  R@ 'PAGE-TEXT @ EXECUTE  R@ WORDS-IN  R@ 'ENGINE-TEXT @ EXECUTE  R@ 'DOM-TEXT @ EXECUTE  R@ GLASS-IN  S" HEX 740000 JS-AT !  4700000 JS-ROOM !  : BOX-SAID-LINE ( a u -- ) TYPE CR ;  ' BOX-SAID-LINE 'LOGGED !" R@ GIVE
+  R@ 'PAGE-TEXT @ EXECUTE  R@ WORDS-IN  R@ 'ENGINE-TEXT @ EXECUTE  R@ 'DOM-TEXT @ EXECUTE  R@ GLASS-IN
+  S" : CANVAS-NEW DROP TOUCHED ;" R@ GIVE  R@ 'CANVAS-TEXT @ EXECUTE
+  S" HEX 5F00000 CANVAS-AT ! A00000 CANVAS-ROOM ! 740000 JS-AT !  4700000 JS-ROOM !  : BOX-SAID-LINE ( a u -- ) TYPE CR ;  ' BOX-SAID-LINE 'LOGGED !" R@ GIVE
   S" : WAKE-IN ( -- ) OUTSIDE  RESET-ALL  0 LOG# !  0 AWAKE !  D-ON IF  JS-AT @ JS-ROOM @ NET-ROOM - JS-OPEN  ['] BREATH 'JS-PAUSE !  -1 AWAKE !  SET-PAGE IF 0 TELL ELSE 0 AWAKE ! THEN THEN  AWAKE @ 6B00010 !  REPLIED ;" R@ GIVE  S" : SEED-IN ( -- ) 0 TOLD ?DUP IF SEED ! THEN REPLIED ;  : SCRIPT-IN ( -- ) 6F00000 0 TOLD ['] JS. CATCH 0= IF REPLIED THEN ;" R@ GIVE
-  ['] READY 4 R@ PORT  0 OPENED !  S" HEX 1 INSIDE? !  2710 JS-LIMIT  740000 1A00000 JS-OPEN  JCTX @ ERRS @ 0= AND HERE 740000 U< AND 0 4 ASK DROP" R@ GIVE
+  ['] READY 4 R@ PORT  0 OPENED !  S" HEX MEMORY DROP JS-CODE-LIMIT ! 1 INSIDE? !  2710 JS-LIMIT  740000 1A00000 JS-OPEN  JCTX @ ERRS @ 0= AND HERE 740000 U< AND 0 4 ASK DROP" R@ GIVE
   0 4 R> PORT  OPENED @ 0= IF S" a page's files do not load inside" ERROR THEN ;
+: BOX-FACTORY S" BROWSER-INSIDE" FIND DUP IF 4 + @ THEN ;  BOX-FACTORY CONSTANT BROWSER-BOX-XT
 : PAGE-MOULD ( -- box | 0 )
   THE-PAGE-MOULD @ BOX? IF THE-PAGE-MOULD @ EXIT THEN
-  P-LAST MOULD DUP IF LARGER-INSIDE ELSE NIP THEN  DUP THE-PAGE-MOULD !  DUP 0= IF EXIT THEN
+  P-LAST BROWSER-BOX-XT ?DUP IF EXECUTE ELSE MOULD DUP IF LARGER-INSIDE ELSE NIP THEN THEN
+  DUP THE-PAGE-MOULD !  DUP 0= IF EXIT THEN
   DUP ['] PAGE-IT CATCH ?DUP IF THE-PAGE-MOULD @ KILL-INSIDE  0 THE-PAGE-MOULD !  THROW THEN ;
 \ --- what we ask, and what comes back: copied, then checked ---
 \ One port call at a time, and none waits long. A port takes the lock: by PAGE-TIME at most, by ms of PAGE-HURRY if its caller said

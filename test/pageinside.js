@@ -7,7 +7,7 @@ const { font } = require('./layout.js'), sleep = ms => new Promise(r => setTimeo
 const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t)) - 1, hex = n => '0' + (n >>> 0).toString(16).toUpperCase();
 const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
 const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
-const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64 boximage'.split(' ').map(file);  // what a box has
+const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64 boximage canvas64 path2d canvas2d'.split(' ').map(file);  // what a box has
 const DOM = 'domjs dom'.split(' ').map(file);
 const OWNNET = add(fs.readFileSync('web/ownnet.fth')), NETSTUB = add("HEX VARIABLE HOME-OK  0 HOME-OK !  : HOME-HERE HOME-OK ;  VARIABLE 'HOP-OK?  VARIABLE 'DIAL-OK?  VARIABLE 'LINK-OK?  VARIABLE TCP-IP  VARIABLE ROOM-AT  VARIABLE ROOM#  VARIABLE WHY#  VARIABLE HTTP-CODE  : REGION ROOM# ! ROOM-AT ! ;  VARIABLE 'STUB-GET  : GET 'STUB-GET @ EXECUTE ;  : PAGE-URL S\" https://example.org/end\" ;");
 const JSIN = add(fs.readFileSync('web/jsinside.fth')), PAGEIN = add(fs.readFileSync('web/pageinside.fth'));
@@ -15,7 +15,7 @@ const FONT = add(font(c => c === 32 || c === 160 ? 300 : 300 + c * 7 % 4 * 100))
 const STUB = add('HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;  : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\nVARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : PARENT -1 THROW ;  : LOOKUP -1 THROW ;  : FOUND -1 THROW ;  : INCLUDED -1 THROW ;  CREATE VGA FA0 ALLOT  : CRTC 2DROP ;\nVARIABLE POS  VARIABLE ATTR  : AT 50 * + POS ! ;  : PUT DROP ;  : BLANKS 2DROP ;\nCREATE FONT 1000 ALLOT  FONT 1000 ERASE\n');
 const names = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')).sort();
 const PAGES = names.map(f => add(fs.readFileSync('test/layout/' + f)));
-const lines = [], say = (l, want, what) => lines.push([l, want, what]);
+const lines = [], say = (...args) => lines.push(args);
 say(': T ( i -- a u ) 8 * AT.. + DUP @ AT.. + SWAP 4 + @ ;  : FILE# T ;  : RESOLVE ;  : FETCH ;', '');
 say(`VARIABLE X ${hex(STUB)} T EVALUATE HEX ${hex(URL)} T EVALUATE HEX ${hex(JSIN)} T EVALUATE`, '');
 say(`${hex(NETSTUB)} T EVALUATE ${hex(OWNNET)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
@@ -24,6 +24,7 @@ say(`: TEXT2> ( box -- ) TEXT1> ${ENGINE.slice(12, 24).map(i => `${hex(i)} T X @
 say(`: TEXT> ( box -- ) TEXT2> ${ENGINE.slice(24).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' TEXT> 'ENGINE-TEXT !`, '');
 say(`: WEB1> ( box -- ) DUP X ! NO-DISK ${hex(URL)} T X @ GIVE ${hex(HTML)} T X @ GIVE ${INWEB.slice(0, 6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
 say(`: WEB> ( box -- ) WEB1> ${INWEB.slice(6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' WEB> 'PAGE-TEXT !`, '');
+say(`: CANVAS> ( box -- ) X ! ${hex(file('domcanvas'))} T X @ GIVE ; ' CANVAS> 'CANVAS-TEXT !`, '');
 say(`: DOM> ( box -- ) X ! ${DOM.map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' DOM> 'DOM-TEXT !`, '');
 say(': TIMED ( xt -- ) TICKS >R EXECUTE TICKS R> - HZ F4240 / / DECIMAL . HEX ." us" ;', '');
 say(": MADE PAGE-MOULD BOX? . ; ' MADE TIMED", /^-1 \d+ us$/, 'the page mould: html .. paint64 and the engine, loaded and opened inside');
@@ -50,6 +51,9 @@ const DQ = add('document.getElementById("a").textContent + " " + document.queryS
 say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
 say(`14 14 5 P1 @ INPUT> . 3 P1 @ PAGE-WANTS 0= .  78 0 6 P1 @ INPUT> . 0 P1 @ PAGE-WANTS . 1 P1 @ PAGE-WANTS . 2 P1 @ PAGE-WANTS . 3 P1 @ PAGE-WANTS .`, /^-1 0\s+key x\s+-1 -1 0 78 [1-9]\d*$/, 'INPUT: a tap and a key go into the page; the key it did not stop comes back');
 say(`4 P1 @ PAGE-WANTS . 5 P1 @ PAGE-WANTS . 6 P1 @ PAGE-WANTS . 7 P1 @ PAGE-WANTS .  0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .  P1 @ KILL-INSIDE`, /^-1 -1 0 0\s+-1\s+tapped 1 360\s*-1$/, 'INPUT: a tap and a key go into the page; the key it did not stop, and what else it wants, come back');
+const canvas = add('<!doctype html><body style="margin:0"><canvas width=64 height=64></canvas><script>const ctx=document.querySelector("canvas").getContext("2d");ctx.fillStyle="#ff0000";ctx.fillRect(0,0,64,64);</script>');
+say(`PAGE-BOX P1 ! ${hex(canvas)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 10 10 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U. P1 @ KILL-INSIDE`,
+  '-1 -1 -1 -1 FF0000FF', 'isolated canvas paints a red pixel through the page renderer');
 // A compiler in front of a parser script must not block the menu on small screens.
 const MENU = add(process.env.MENU_HTML ? fs.readFileSync(process.env.MENU_HTML, 'utf8').replace(/<script[^>]+src="https:\/\/app\.rybbit\.io[^>]*><\/script>/g, '') :
   `<!doctype html><script src="https://cdn.tailwindcss.com?plugins=typography"></script>
@@ -62,6 +66,7 @@ const MENUOPEN = add('!document.getElementById("mobile-menu").classList.contains
 say(': MENU-TURNS 8 FOR 0 0 0 P1 @ INPUT> DROP NEXT ;', '');
 say(`PAGE-BOX P1 !  ${hex(MENU)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . ${hex(TAPMENU)} FILE# P1 @ SCRIPT> . 20 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . `, /^-1\s+-1\s+false\s+-1\s+0\s+-1\s+true\s+-1$/, 'native utility styles let a mobile menu initialize and open');
 say(`${hex(TAPMENU)} FILE# P1 @ SCRIPT> . MENU-TURNS 190 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`, /^0\s+-1\s+false\s+-1$/, 'the mobile menu closes on a second tap');
+if (process.env.WINE_FIXTURE) require("./wine-home.js")({ add, say, hex });
 const RESP = add('<!doctype html><p>responsive</p><script>const q=matchMedia("(width >= 400px)"); q.onchange=e=>console.log("media",e.matches,e.isTrusted); console.log("start",q.matches);</script>');
 say(`PAGE-BOX P1 !  ${hex(RESP)} FILE# 1 168 P1 @ SHOW-INSIDE .  P1 @ WAKE-PAGE .  0 0 0 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  168 200 8 P1 @ INPUT> .  P1 @ KILL-INSIDE`, /^-1 -1\s+start false\s+-1 media true true\s+-1 -1 media false true\s+-1$/, 'isolated viewport changes only notify on a matching transition');
 

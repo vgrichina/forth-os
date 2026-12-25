@@ -347,6 +347,13 @@ for the engine (`JS-AT JS-ROOM`, set by whoever loads the files) none runs eithe
     .CONSOLE                           what the scripts have said, and their errors
     S" document.title" JS-ASK          runs that in the page at hand, and says what comes out
 
+Isolated pages have a 10 MiB pool for 2D canvases. Run `node test/wine-height.js` to check
+nested flex sizing. To test the berrry.wine desktop, run `node test/wine-home.js --capture`
+once with network access. This saves the public HTML and versioned desktop scripts in
+`build/wine-home.json`. Run `node test/wine-home.js` to replay them offline on ARM.
+The test checks desktop icons, a portrait canvas and the Start menu. Launching Windows
+programs requires WebAssembly, which the browser does not yet implement.
+
 `web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.
 `web/dom.fth` has what it calls: small words for the tree (which is that of `change.fth`), the layout, the clock, the keyboard. A node is a
 host object with a handle; each word looks at what it is given, and a script never sees an address.

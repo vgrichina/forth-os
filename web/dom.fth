@@ -292,7 +292,16 @@ VARIABLE 'DRAWN     ' NO-DRAWER 'DRAWN !                       \ ( -- ) after th
   TICKS CLOCK-LAST !  0 0 CLOCK-MS V!  1 EDITS# +! ;
 
 \ --- once in each round of the viewer's loop, alone ---
+: ANSWER-ROOM ( -- ) \ collect unreachable script and response strings before a large copy
+  RUNS @ IF EXIT THEN  REQ-TEXT# @ 10000 U< IF EXIT THEN
+  REQ-TEXT# @ C + FFF + C RSHIFT FIND-RUN IF DROP EXIT THEN
+  1 WANT-GC !  COLLECT  SWEEP-ALL ;
+: ANSWER-ARGS ( -- )
+  7 PAGE[ REQ-CODE @ ARG,  NET-AT REQ-HEADS# @ TEXT>V >JS  REQ-END REQ-END# @ TEXT>V >JS  REQ-TEXT @ REQ-TEXT# @ A>S S>V >JS
+  REQ-W @ ARG, REQ-H @ ARG, ;
 : ANSWERED ( -- )
-  0 REQ !  7 PAGE[ REQ-CODE @ ARG,  NET-AT REQ-HEADS# @ TEXT>V >JS  REQ-END REQ-END# @ TEXT>V >JS  REQ-TEXT @ REQ-TEXT# @ A>S S>V >JS
-  REQ-W @ ARG, REQ-H @ ARG,  7 ]PAGE DROP ;
+  0 REQ !  ANSWER-ROOM  JSP@ >R  ['] ANSWER-ARGS CATCH ?DUP IF
+    R@ JSP!  DUP JS-THROWS <> IF R> DROP THROW THEN DROP
+    UNDEF THROWN V!  7 PAGE[ 0 ARG,  3 FOR $EMPTY @ S>V >JS NEXT  0 ARG, 0 ARG,
+  THEN R> DROP  7 ]PAGE DROP ;
 DECIMAL

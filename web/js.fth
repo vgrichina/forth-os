@@ -13,11 +13,12 @@ VARIABLE LIMIT                     \ ms for each from outside
   S" Symbol.iterator" NEW-SYMBOL $ITERATOR !  S" Symbol.toPrimitive" NEW-SYMBOL $TOPRIMITIVE !
   S" Symbol.hasInstance" NEW-SYMBOL $HASINSTANCE !  S" Symbol.toStringTag" NEW-SYMBOL $TAG !
   S" Symbol.asyncIterator" NEW-SYMBOL $ASYNCITERATOR !  S" Symbol.match" NEW-SYMBOL $MATCH ! ;
+VARIABLE JS-CODE-LIMIT  C00000 JS-CODE-LIMIT !
 VARIABLE INSIDE?   0 INSIDE? !     \ 1: this runs in forth/inside.fth, where the CPU's own registers are not ours
 : AREAS   ( n -- ) \ of all the memory: for code and what belongs to it
   DUP 2 RSHIFT ARCH @ 1 = IF OVER 3 RSHIFT + THEN
-  \ Only the dictionary below C00000 can execute inside a box. Leave the rest for heap pages.
-  INSIDE? @ IF C00000 FREE-AT @ - MIN THEN
+  \ Only the dictionary below the box data area can execute inside a box. Leave the rest for heap pages.
+  INSIDE? @ IF JS-CODE-LIMIT @ FREE-AT @ - MIN THEN
   DUP SPACE-FOR DUP CODE0 ! DUP CODE> ! + CODE-END !  \ x86 stitches into separate pages
   5 RSHIFT  DUP SPACE-FOR DUP IC0 ! DUP IC> ! OVER + IC-END !  DUP 2* DUP SPACE-FOR DUP INFO0 ! DUP INFO> ! + INFO-END !
   DUP 4 * DUP SPACE-FOR DUP ARENA ! DUP ARENA> ! + ARENA-END !

@@ -14,10 +14,12 @@ CREATE NOT-OURS  5000000 , 7200000 ,  7400000 , 9000000 ,  9000000 , F400000 ,  
   OVER + #NOT-OURS FOR  R@ 1- 8 * NOT-OURS + >R  OVER R@ 4 + @ U<  OVER R@ @ U> AND  R> DROP
     IF 2DROP S" a room of the browser is not ours" ERROR THEN  NEXT 2DROP ;
 : SHOWN!   ( entry a -- ) \ unless the address shows something else
-  2DUP @ DUP 0= >R = R> OR 0= IF 2DROP S" the MMU shows something else there" ERROR THEN  ! ;
+  2DUP @ DUP 0= >R 800 OR = R> OR 0= IF 2DROP S" the MMU shows something else there" ERROR THEN  ! ;
+\ Like BLOCKS, mark these mappings non-global. An isolated page uses the same
+\ virtual addresses for its own data under a different address-space ID.
 : SHOW-AT  ( from at n -- ) \ as BLOCKS, for another address than their own. Both count from the start of the memory
   >R OVER R@ 15 LSHIFT OURS? R>
-  FOR 2DUP 15 RSHIFT 1FF AND 8 * 1FF000 +  SWAP ORIGIN -200000 AND + 705 OR SWAP SHOWN!  200000 + SWAP 200000 + SWAP NEXT 2DROP ;
+  FOR 2DUP 15 RSHIFT 1FF AND 8 * 1FF000 +  SWAP ORIGIN -200000 AND + F05 OR SWAP SHOWN!  200000 + SWAP 200000 + SWAP NEXT 2DROP ;
 S" WEBGL-ROOM" MAYBE CONSTANT 'WEBGL-ROOM   S" WEBGL-AT" MAYBE CONSTANT 'WEBGL-AT      \ domgl.fth, if the phone has a GPU
 1C000000 CONSTANT CANVASES-AT   2000000 CONSTANT CANVASES#     \ physical, from the start of the memory
 6A00000 ORIGIN -200000 AND +  ORIGIN - CONSTANT WINDOW-END     \ where what 2E000000 to 2FA00000 shows ends

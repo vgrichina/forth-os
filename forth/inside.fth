@@ -78,6 +78,7 @@ VECTORS 600 + CONSTANT GO-AT
 : I-STATE  ( box -- a ) 404 + ;    \ as RUN-INSIDE gives it; 4: killed
 : I-END    ( box -- a ) 408 + ;    \ its memory ends here
 : I-PAGES  ( box -- a ) 40C + ;    \ where the entry for page 0 would be
+: I-DICT   ( box -- a ) 410 + ;    \ exclusive dictionary end, fixed when the fresh box is created
 : I-SIZE   ( box -- a ) 414 + ;    \ its own pages with the tables; the others come one by one from the pool
 : I-IN     ( box -- a ) 418 + ;    \ RUN-INSIDE is at work with it
 : I-EAR    ( box -- a ) 41C + ;    \ where the next message goes, and in 420 how much may
@@ -123,7 +124,7 @@ CODE SKIP0 B94002E0 8B000281 340000D6 F9400022 B5000082 91002021 510006D6 17FFFF
 : HAS?     ( offset box -- f ) \ may it have data there? Between are the pages that end the stacks
   I-END @ OVER 400000 ROT WITHIN  OVER E1000 F1000 WITHIN OR  OVER F2000 100000 WITHIN OR
   OVER 108000 10A000 WITHIN OR  SWAP 110000 400000 WITHIN OR ;
-: CODE?    ( offset -- f ) 400000 C00000 WITHIN ;     \ may it run what is there?
+: CODE?    ( offset box -- f ) I-DICT @ 400000 SWAP WITHIN ;     \ may it run what is there?
 : FRESH    ( offset box -- ok? ) \ a page of zeros
   >R -1000 AND  1 TAKE ?DUP 0= IF R> 2DROP 0 EXIT THEN
   DUP 1000 ZEROS  ORIGIN + WRITES OR  NOT-RUN ROT R@ ENTRY ENTRY!  1 R> 434 + +!  -1 ;
@@ -140,11 +141,11 @@ CODE SKIP0 B94002E0 8B000281 340000D6 F9400022 B5000082 91002021 510006D6 17FFFF
 : I-FAULT  ( box -- ok? ) \ a jump, a read or a write that the table does not allow
   >R  R@ 13C + @  R@ 130 + @ 1A RSHIFT -5 AND 20 = 0=  OR IF R> DROP 0 EXIT THEN       \ 20 a jump, 24 a load or store
   R@ 138 + @ PHYS  R@ 130 + @ 1A RSHIFT 20 = IF                                        ( offset )
-    DUP CODE? IF DUP R@ ENTRY DUP @ SWAP 4 + @ IT-ONLY = 0= AND IF R> TO-RUN -1 EXIT THEN THEN
+    DUP R@ CODE? IF DUP R@ ENTRY DUP @ SWAP 4 + @ IT-ONLY = 0= AND IF R> TO-RUN -1 EXIT THEN THEN
   ELSE
     DUP R@ HAS? IF DUP R@ ENTRY @ 0= IF R> FRESH EXIT THEN THEN
     R@ 130 + @ 40 AND IF DUP R@ ENTRY @ FFF AND RUNS = IF                                \ read only: shared, or code
-      DUP CODE? IF DUP R@ ENTRY 4 + @ IT-ONLY =  OVER R@ 100 + @ PHYS XOR C RSHIFT 0= AND IF R> 2DROP 0 EXIT THEN THEN
+      DUP R@ CODE? IF DUP R@ ENTRY 4 + @ IT-ONLY =  OVER R@ 100 + @ PHYS XOR C RSHIFT 0= AND IF R> 2DROP 0 EXIT THEN THEN
       R> OWN EXIT THEN THEN                                                             \ not into the page it runs in
   THEN R> 2DROP 0 ;
 
@@ -160,13 +161,15 @@ VARIABLE CA   VARIABLE CB   VARIABLE CN   VARIABLE CBOX
 : STEP     ( k -- ) DUP CA +!  DUP CB +!  NEGATE CN +! ;
 : OUT-OF   ( -- ) BEGIN CN @ WHILE  CA @ CBOX @ WHERE CB @ CHUNK DUP >R COPIES R> STEP REPEAT ;
 : IN-TO    ( -- ok? ) BEGIN CN @ WHILE  CA @ CBOX @ OWN 0= IF 0 EXIT THEN  CB @ CA @ CBOX @ WHERE CHUNK DUP >R COPIES R> STEP REPEAT -1 ;
-: DATA?    ( a n -- f ) OVER C00000 U< IF + 400000 SWAP U< 0= ELSE 2DROP -1 THEN ;    \ not its dictionary
+: DATA?    ( a n box -- f )
+  DUP BOX? 0= IF DROP 2DROP 0 EXIT THEN
+  I-DICT @ >R OVER R> U< IF + 400000 SWAP U< 0= ELSE 2DROP -1 THEN ;    \ not its dictionary
 : BOX-AT   ( a n box -- a' | 0 )
-  >R  OVER FFF AND OVER + 1000 > >R 2DUP DATA? R> 0= AND 0= IF R> DROP 2DROP 0 EXIT THEN
+  >R  2DUP R@ DATA? 0= IF R> DROP 2DROP 0 EXIT THEN  OVER FFF AND OVER + 1000 > IF R> DROP 2DROP 0 EXIT THEN
   OVER SWAP R@ ALL-HAS? IF DUP R@ OWN IF R> WHERE EXIT THEN THEN R> 2DROP 0 ;
 : BOX>     ( a to n box -- f ) CBOX ! CN ! CB ! CA !  CA @ CN @ CBOX @ ALL-HAS? DUP IF OUT-OF THEN ;
 : >BOX     ( from a n box -- f )
-  CBOX ! CN ! CA ! CB !  CA @ CN @ DATA? IF CA @ CN @ CBOX @ ALL-HAS? IF IN-TO EXIT THEN THEN 0 ;
+  CBOX ! CN ! CA ! CB !  CA @ CN @ CBOX @ DATA? IF CA @ CN @ CBOX @ ALL-HAS? IF IN-TO EXIT THEN THEN 0 ;
 
 \ --- a new box: its registers and tables ---
 VARIABLE NEW                       \ the new one
@@ -179,7 +182,7 @@ VARIABLE NEW                       \ the new one
   DUP TABLES C LSHIFT 2000 +                                                            ( end size )
   DUP C RSHIFT TAKE DUP NEW ! 0= IF 2DROP 0 EXIT THEN
   NEW @ OVER ZEROS  DUP NEW @ I-SIZE !  SWAP NEW @ I-END !                              ( size )
-  NEW @ 2000 + FIRST-VA 9 RSHIFT - NEW @ I-PAGES !
+  C00000 NEW @ I-DICT !  NEW @ 2000 + FIRST-VA 9 RSHIFT - NEW @ I-PAGES !
   C RSHIFT 2 - FOR  R@ 1+ C LSHIFT NEW @ +  FIRST-VA 15 RSHIFT R@ 1- + 1FF AND 8 * NEW @ + 1000 + TABLE! NEXT
   NEW @ 1000 +  ORIGIN 1E RSHIFT 8 * NEW @ + 800 + TABLE!
   A-NUMBER DUP NEW @ I# !  NEW @ OVER 4 * BOXES + !  DUP 10 LSHIFT NEW @ 114 + !  NEW @ 800 + ORIGIN + NEW @ 110 + !
@@ -255,7 +258,7 @@ CODE ASK 28C102E1 2A1603E8 D4000001 2A0003F6 ;
 : DEVICE      IDLE 0 ;
 : BYE         SAY-IT 0 0 0 ASK DROP ;
 : HEAR        ( a max -- n ) SAY-IT 1 ASK ;
-: MEMORY      ( -- a n ) C00000 110000 @ OVER - ;
+: MEMORY      ( -- a n ) 110004 @ 110000 @ OVER - ;
 300020 @ 300024 @ EVALUATE  ' IDLE 'PAUSE ! \ console.fth without its last word
 300028 @ 30002C @ EVALUATE                  \ room.fth
 : LESS-ROOM   S" ROOMS" FIND ?DUP IF 4 + @ EXECUTE C00000 SWAP C + ! THEN ;  LESS-ROOM
@@ -298,7 +301,7 @@ CREATE PIECES 50 ALLOT
 : REGISTERS ( box -- )
   >R  ORIGIN R@ A0 + !  CLEAN-CORE 4 + @ R@ A8 + !  ORIGIN F0000 + R@ B8 + !  ORIGIN 100000 + R@ C0 + !
   ORIGIN F30 - DUP R@ C8 + !  R@ 100 + !  ORIGIN F00 - R@ F0 + !  ORIGIN 118000 + R@ F8 + !  240 R> 108 + ! ;
-: END!     ( box -- ) 110000 4 NEW @ BOX-AT  SWAP I-END @ SWAP ! ;    \ where its memory ends, for MEMORY
+: END!     ( box -- ) DUP >R 110000 8 ROT BOX-AT DUP 0= IF DROP R> DROP S" no room for box limits" ERROR THEN R@ I-END @ OVER !  R> I-DICT @ SWAP 4 + ! ;    \ where its memory ends, for MEMORY
 : .DEATH   ( box -- )
   DUP I-EAR @ ?DUP IF NIP DUP 1 = IF ." its time is over " THEN DUP 2 = IF ." the memory gave an error " THEN
     DUP 3 = IF ." it made us work too long " THEN DUP 4 = IF ." it printed too much " THEN DUP 5 = IF ." we were stopped " THEN 6 = IF ." no memory was left for it " THEN EXIT THEN
@@ -331,8 +334,11 @@ VARIABLE OLD                       \ the old one
   OLD @ ENTRIES 2DUP BEGIN SKIP0 DUP WHILE OVER SHARED 1- SWAP 8 + SWAP REPEAT 2DROP  -1000 NEW @ ENTRY SWAP 3 LSHIFT COPIES
   OLD @ I# @ NEW-PAGES
   OLD @ NEW @ 110 COPIES  OLD @ 120 + NEW @ 120 + 10 COPIES  OLD @ 200 + NEW @ 200 + 200 COPIES        \ its registers
-  OLD @ I-STATE @ NEW @ I-STATE !  OLD @ I-EAR NEW @ I-EAR 8 MOVE  NEW @ DUP END! ;
+  OLD @ I-DICT @ NEW @ I-DICT !  OLD @ I-STATE @ NEW @ I-STATE !  OLD @ I-EAR NEW @ I-EAR 8 MOVE  NEW @ DUP END! ;
 : LARGER-INSIDE ( n box -- box' | 0 ) ['] LARGER WHOLE ;
+: BROWSER-INSIDE ( n -- box | 0 ) \ extra dictionary pages only on a fresh copy of the system mould
+  DUP 1400000 U< IF DROP 0 EXIT THEN MOULD ?DUP 0= IF DROP 0 EXIT THEN
+  LARGER-INSIDE DUP IF 1400000 OVER I-DICT ! DUP END! THEN ;
 : COPY-INSIDE ( box -- box' | 0 ) 0 SWAP LARGER-INSIDE ;
 
 \ --- a task for each, see tasks.fth ---
@@ -376,4 +382,4 @@ VARIABLE NEW-ONE
   BEGIN PARSE-NAME 2DUP 1 = SWAP C@ 3B = AND 0= WHILE FIND ?DUP 0= IF ERROR THEN SWAP OVER ! REPEAT 2DROP LATEST !
   S" SEEN" FIND ?DUP IF 4 + @ EXECUTE -1 SWAP ! THEN ;        \ the table of the phone's faster FIND has them all
 SHOWN I-STATE BOX? BOX-AT BOX> >BOX RUN-INSIDE LIMIT-INSIDE BUDGET-INSIDE PORT TELL-INSIDE KILL-INSIDE INSIDE# MOULD LARGER-INSIDE
-  COPY-INSIDE AWAIT-INSIDE AWAIT-UNTIL START-INSIDE .INSIDE ;
+  BROWSER-INSIDE COPY-INSIDE AWAIT-INSIDE AWAIT-UNTIL START-INSIDE .INSIDE ;

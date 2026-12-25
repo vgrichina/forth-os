@@ -29,10 +29,12 @@ runs while its request is answered.
 | VM, core.fth | -1000 to 1000, one copy for all insides | read, run |
 | boot text | behind it, only in the mould | read |
 | stacks, system variables, tables of the stitcher | E1000 to 200000, as ours | read, write |
-| dictionary | 400000 to C00000 | read, and either write or run |
-| data, for heap, tree, bitmaps | C00000 to the limit | read, write |
+| dictionary | 400000 to C00000 (1400000 for browser pages) | read, and either write or run |
+| data, for heap, tree, bitmaps | dictionary end to the limit | read, write |
 | the page for the way in and out, 10B000 | needed by the CPU at the change | nothing |
 | all else: our words and data, devices | not in the table | a fault |
+
+`BROWSER-INSIDE` reserves a 16 MiB dictionary for a fresh browser box. Other boxes keep 8 MiB. Copies inherit the boundary from their parent. The host uses this boundary for both execution permissions and data transfers.
 
 A page comes when it is first touched, filled with zeros. **A page of the dictionary can be written or can run, never
 both**: a jump into a written page is a fault, and we clean the caches and turn the page; a write to a page that runs turns it back.
@@ -268,7 +270,7 @@ the prompt answering. Each time only the inside dies, and a note says of what.
 On the phone two insides that never wait let nobody else wait longer than 5.1 ms (1.0 ms without them), with the browser open.
 There were tried: 11 forbidden places and jumps, 19 privileged instructions, registers of floating point, limits, control characters, buffer words.
 
-The JavaScript engine runs inside unchanged (step I4, web/jsinside.fth): its stacks and code lie below C00000, where pages may run, the
+The standalone JavaScript engine runs inside unchanged (step I4, web/jsinside.fth): its stacks and code lie below C00000, where pages may run, the
 rest above. `n ENGINE-INSIDE` loads it into a box with a heap up to n, from the disk or from what `'ENGINE-TEXT` gives; `SCRIPT-BOX` copies that box for a page,
 `a u box RUN-SCRIPT` runs a script there. test/jsinside.js: the 350 scripts of js262-own.js, each in a copy of its own, say what node says; an engine with
 holes (no bounds on arrays) and host functions peek, poke, jump, exec, code tries 97 attacks: far reads, our tables, gate, devices, 29 pieces of machine code,
@@ -283,7 +285,9 @@ code that changes itself, endless requests; each ends in its box, and a sum over
 
 Inside is as fast as outside; its code takes 40 KB more, the room of its own pages for code.
 
-Not done: a page inside (I5, above); a second core. Physical 22000000 to 2A000000 is free on the phone: the bootloader's map
+Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 1400000. The isolated 2D canvas pool occupies 5F00000 to 6900000. These regions draw from the same physical pool on demand.
+
+A second core remains to be done. Physical 22000000 to 2A000000 is free on the phone: the bootloader's map
 has one piece of memory, 0 to 80000000, without reservations; all 128 MB held two patterns. Not tested there: all 262144 system instructions, random
 programs, Ctrl-C half way, camera, modem and sound at the same time, how smooth scrolling is beside an inside.
 On a Mac's CPU QEMU itself answers a read of the cycle counter, which the A53 refuses; the time is no secret anyway.

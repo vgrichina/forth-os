@@ -174,4 +174,24 @@ VARIABLE FRAME-AT   VARIABLE SCROLLED-TO   VARIABLE LOOKED-AT-Y
 : STEPS-BACK ( -- f ) AWAKE @ BUSY @ IN-TURN @ OR 0= AND IF D PAGE[ 1 ]PAGE ELSE 0 THEN ;   ' STEPS-BACK 'BACK !
 : JS-ASK   ( a u -- ) \ at the prompt
   AWAKE @ 0= IF 2DROP ." no scripts here" CR EXIT THEN  JS-RUN 0= IF ." threw " THEN JS> JS-SAY CR ;
+
+\ Direct viewer damage tracking. An isolated page reports canvas edits via its normal page port.
+: NO-FRAME ( node -- f ) DROP 0 ;
+VARIABLE 'CANVAS-FRAME?   ' NO-FRAME 'CANVAS-FRAME? !
+: FPS-CANVAS-BOX ( node -- f ) LAID-AT DUP 0 > IF DUP 1+ 0 D-BOUNDS? ELSE DROP 0 THEN ;
+: FPS-VISIBLE? ( -- f ) \ the canvas's laid out box intersects the view
+  U-RIGHT @ VIEW-X @ >  U-LEFT @ VIEW-X @ GLASS-W FPS-EXTENT + < AND
+  U-DOWN @ VIEW-Y @ > AND  U-TOP @ VIEW-Y @ SEEN-H FPS-EXTENT + < AND ;
+: FPS-CANVAS ( mask -- ) FPS-ENABLED @ IF FPS-VISIBLE? IF FPS-MARK EXIT THEN THEN DROP ;
+: CANVAS-REDRAW ( y h -- ) \ CPU scaling can take longer than the interval between finger positions
+  'REDRAW @ ['] RING-ANEW = 0= IF 'REDRAW @ EXECUTE EXIT THEN
+  OVER + R-END @ MIN SWAP R-TOP @ MAX SWAP OVER -
+  BEGIN DUP 0 > WHILE DUP 80 MIN >R OVER R@ RING-ANEW
+    R@ - SWAP R> + SWAP  CANVAS-FINGER-TURN REPEAT 2DROP ;
+: CANVAS-NEW ( node -- ) \ its lines of the glass are painted again; if the page is laid out anew, all is
+  -1 MORE ! DUP 'CANVAS-FRAME? @ EXECUTE IF DROP EXIT THEN D-CHANGED? FPS-ENABLED @ 0= AND IF DROP EXIT THEN  FPS-CANVAS-BOX IF
+    1 FPS-CANVAS  D-CHANGED? 0= IF
+      'RECT-REDRAW @ RECT-REDRAW-WHEN @ 'REDRAW @ = AND IF
+        U-LEFT @ U-RIGHT @ OVER - U-TOP @ U-DOWN @ OVER - 'RECT-REDRAW @ EXECUTE
+      ELSE U-TOP @ U-DOWN @ OVER - CANVAS-REDRAW THEN THEN THEN ;
 DECIMAL
