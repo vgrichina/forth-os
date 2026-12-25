@@ -411,8 +411,13 @@ before decoding a function in JS. For modules with function imports and no
 linear memory, compiled code can invoke a JS import and resume in ARM64.
 The compiler and the Forth register machine share i32 global storage.
 For other functions the browser can lower i32
-control flow, memory, globals and calls to a Forth register machine. Its
-loop checks the script watchdog every 1024 instructions. Mixed-type switch
+control flow, memory, globals and calls to a Forth register machine.
+On the first internal call to an unresolved helper, the register machine
+tries to compile the helper directly from the module bytes. It caches a
+native handle in the instance's function table. These calls pass raw i32
+arguments, linear memory and globals between Forth and ARM64 without a
+JS call. Imports and unsupported helpers return to the browser for dispatch.
+The register machine checks the script watchdog every 1024 instructions. Mixed-type switch
 loops can run integer cases in Forth and resume in JS for other cases.
 Unsupported functions still use the interpreter in `web/domjs.fth`.
 

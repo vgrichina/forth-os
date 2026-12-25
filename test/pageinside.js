@@ -230,6 +230,25 @@ const leafWord = add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(leafWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 1$/, 'two calls reuse one native Forth word in an isolated page');
+// Division keeps the caller in the threaded VM. The unexported helper
+// updates a global, then reads memory. The first call must compile it in
+// Forth, and a later bounds trap must leave the global increment intact.
+const helper=[0,35,0,65,1,106,36,0,32,0,40,2,0,35,0,106,11];
+const caller=[0,32,0,65,2,110,16,0,11];
+const bridgeBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),
+  ...sec(3,2,0,0),...sec(5,1,0,1),...sec(6,1,127,1,65,0,11),
+  ...sec(7,2,3,114,117,110,0,1,3,109,101,109,2,0),
+  ...sec(10,2,helper.length,...helper,caller.length,...caller)];
+new WebAssembly.Module(new Uint8Array(bridgeBytes));
+const bridgeWord=add(`(() => {
+  const {run,mem}=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${bridgeBytes}]))).exports;
+  new Int32Array(mem.buffer)[1]=40;
+  if(run(8)!==41 || run(8)!==42)return false;
+  try { run(131072); return false; } catch(e) {}
+  return run(8)===44;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(bridgeWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ 0= 0= . WF-LOCALS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 -1 4$/, 'threaded caller compiles and reuses a native helper with shared globals and memory');
 // The table selects add, compare-exchange, or (by default) exchange.
 const atomWord=add(`(() => {
   const b=new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 3, 2, 1, 0, 5, 4, 1, 3, 1, 1, 7, 14, 2, 3, 109, 101, 109, 2, 0, 4, 116, 101, 115, 116, 0, 0, 10, 48, 1, 46, 0, 2, 64, 2, 64, 2, 64, 32, 0, 14, 2, 0, 1, 2, 11, 65, 0, 65, 9, 254, 30, 2, 0, 15, 11, 65, 0, 65, 9, 65, 2, 254, 72, 2, 0, 15, 11, 65, 0, 65, 17, 254, 65, 2, 0, 11]);

@@ -693,7 +693,10 @@ class Instance {
       const ops=word.ops, base=sig.args.length+word.locals.length, entry=next;
       if(!$.wasmThread || !memory || !word.onlyI32 || !ints(sig) || base>240 ||
         entry+2+ops.length*2>262144)return 0;
-      if(!program)program=new Uint32Array(262144);
+      if(!program){
+        program=new Uint32Array(262144);
+        program.fill(0xffffffff,0,m.nf); // imports always return to the host
+      }
       let n=base, pc=entry+2, tables=pc+2*ops.length;
       const blocks=[{base,results:sig.result.length,exit:ops.length-1}];
       for(let j=0;j<ops.length;j++,pc+=2){
@@ -744,6 +747,7 @@ class Instance {
           n=f.base+f.results;
         } else if(op===16){
           const t=m.types[m.funcs[a]]; if(!ints(t))return 0;
+          if(words[a]?.native!==undefined)program[a]=0x80000000|words[a].native;
           n-=t.args.length;dest=n;x=t.args.length;n+=t.result.length;
         } else if(op===26){n--;code=1;}
         else if(op===27){dest=n-3;n-=2;}
@@ -841,7 +845,7 @@ class Instance {
       for(let j=0;j<args.length;j++)r[2+j]=args[j];
       r.fill(0,2+args.length,2+args.length+program[entry+1]);
       for(;;){
-        const id=$.wasmThread(program,r,ig,u8);
+        const id=$.wasmThread(program,r,ig,u8,m.funcs,m.bodies,m.signatures,m.b,flags);
         if(id<0)return r[2];
         const t=m.types[m.funcs[id]], start=2+r[1]*258+(program[r[0]-2]>>>8&255);
         const input=[];
@@ -862,11 +866,14 @@ class Instance {
       if(!word) {
         const k=(i-m.nf)*2;
         word=words[i]={};
-        if($.wasmCompile && ints(sig) && m.bodies[k+1]-m.bodies[k]<=512) {
+        const cached=program && program[i];
+        if(cached>=0x80000000 && cached!==0xffffffff)word.native=cached&0x7fffffff;
+        else if(!fromThread && $.wasmCompile && ints(sig) && m.bodies[k+1]-m.bodies[k]<=512) {
           if((!m.nf || !memory) && m.funcs.length<=256)
             word.native=$.wasmCompile(m.b,i,-1,flags);
           if(word.native===undefined)
             word.native=$.wasmCompile(m.b,i,-2,flags,m.funcs,m.bodies,m.signatures);
+          if(program && word.native!==undefined)program[i]=0x80000000|word.native;
         }
       }
       if(word.native!==undefined && !fromThread) {
@@ -874,14 +881,13 @@ class Instance {
         if(result===null)trap("WebAssembly memory access out of bounds");
         if(result!==undefined)return sig.result.length?result:undefined;
       }
-      // Calls from the Forth loop need their own entry even when direct JS
-      // calls can use a CODE word. Otherwise each leaf would exit the loop.
+      // The Forth loop returns here for imports and unsupported bodies.
       if(word.entry===undefined) {
         const native=word.native;
         word=words[i]=decode(m,i);
         word.native=native;
         word.entry=lower(word,sig);
-        if(word.entry)program[i]=word.entry;
+        if(program)program[i]=word.entry || 0xffffffff;
       }
       if(depth>192)trap("WebAssembly call stack exhausted");
       depth++;
