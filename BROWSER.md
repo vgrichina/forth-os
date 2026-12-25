@@ -474,6 +474,59 @@ unimplemented. Closing the viewer discards the document.
 This is a local development launcher. The online berrry.wine desktop uses
 its own host. Normal phone builds omit the launcher and the two binaries.
 
+#### Wine OpenGL probe on the Nexus 5X
+
+Use the same optional RAM image. To check startup with a different local
+PE32 file, set `WINE_PHONE_EXE` instead of `NOTEPAD_EXE` when building.
+From a fresh prompt, load the page and run the graphics probe.
+
+```forth
+INCLUDE /web.fth
+INCLUDE /web/notepad.fth
+INCLUDE /web/winegl.fth
+NP-START
+WQ-SETUP
+0 WQ-DRAW WQ-READ
+1 WQ-DRAW WQ-READ
+WQ-TIME
+WQ-RATE
+NP-CLOSE
+```
+
+The two reads should print `FF0000 FF` and `FF FF0000` in hex. Wine's
+OpenGL encoder consumes a client vertex array and emits either six packed
+vertices or four polygon vertices. The probe copies the record from the
+isolated page, checks its layout and builds an Adreno mesh. It supports
+one identity-transformed quad and a 2 by 1 RGBA texture. The probe bypasses
+the online desktop and its GPU stream consumer.
+
+Both timing words print elapsed ticks and ticks per second. Multiply the
+frame count by ticks per second and divide by elapsed ticks to get FPS.
+`WQ-TIME` generates six fresh draws with alternating texture coordinates.
+`WQ-RATE` measures 120 presentations of the last record, excluding Wine.
+
+For a separate executable startup check, run `WQ-START` in place of
+`NP-START`, then `WQ-STEP` for each additional 128 guest blocks. The
+numbers are EIP, ESP, EAX, ECX, EDX and the Wine yield reason. Stop on a
+yield or script error.
+
+For the Quake II demo startup test, build with `WINE_WASM`,
+`WINE_PHONE_EXE` pointing to the demo PE32 file, and `WINE_PAK` pointing
+to its `baseq2/pak0.pak`. Use `WQ-PACK` instead of `WQ-START`. This mounts
+the original archive header, directory and default.cfg at their file
+offsets, with room for buffered reads. A read outside the staged ranges
+fails with ERROR_READ_FAULT. The archive is about 48 MiB, too large to
+include whole in the boot payload. This test exercises startup only.
+The host still lacks the remaining game data and renderer DLL loading.
+
+For the ARM emulator, set `WINE_GL=1` alongside `WINE_WASM` and `WINE_EXE`
+when running `ONE=responsive node test/pageinside.js`. This checks Wine's
+software pixels and the packed vertex data. GPU readback requires the phone.
+For the executable startup test set `WINE_PAK` with `WINE_WASM` and
+`WINE_EXE`. The emulator reads the staged ranges while the reference
+engine reads the full archive. `node test/winefiles.js` exercises handles
+and partial reads without any external fixtures.
+
 `web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.
 `web/dom.fth` has what it calls: small words for the tree (which is that of `change.fth`), the layout, the clock, the keyboard. A node is a
 host object with a handle; each word looks at what it is given, and a script never sees an address.

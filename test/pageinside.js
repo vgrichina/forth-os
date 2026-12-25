@@ -276,6 +276,8 @@ function typeAndRead(e,memory) {
 }
 if (process.env.WINE_WASM) {
   const notepad=!!process.env.WINE_NOTEPAD;
+  const archive=process.env.WINE_PAK && fs.readFileSync(process.env.WINE_PAK);
+  const files=require('../tools/winefiles');
   const binary=add(fs.readFileSync(process.env.WINE_WASM));
   const shell=notepad?fs.readFileSync('tools/notepad.htm','utf8'):'<!doctype html>';
   const html=add(shell+'<script>fetch("module.wasm").then(r=>r.arrayBuffer()).then(b=>globalThis.binary=b)</script>');
@@ -284,12 +286,19 @@ if (process.env.WINE_WASM) {
     const w=WebAssembly, host={memory:new w.Memory({initial:8192,maximum:8192,shared:true})};
     for(const imp of w.Module.imports(mod))if(imp.kind==='function')host[imp.name]=()=>0;
     ${notepad?`globalThis.view=(${displayHost})(host);`:''}
+    ${archive?`(${files.mountStartup})((${files})(host,()=>wine.exports),pack);`:''}
     globalThis.env={host}; return host.memory.buffer.byteLength;
   })()`);
   const link=add('globalThis.wine=new WebAssembly.Instance(mod,env); Object.keys(wine.exports).length');
   const run=add('wine.exports.miss_observe_remaining()');
   say(`: FETCH-WASM 2DROP ${hex(binary)} FILE# C8 S" https://example.org/module.wasm" ; ' FETCH-WASM 'BOX-GET !`, '');
   say(`PAGE-BOX P1 ! S" https://example.org/" P1 @ PAGE-ADDRESS! . ${hex(html)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . MENU-TURNS P1 @ GET> . MENU-TURNS`, '-1 -1 -1 -1','fetch the Wine runtime');
+  if(archive){
+    const index=add(require('../tools/winepak')(archive));
+    const fetchPack=add("fetch('pack.bin').then(r=>r.arrayBuffer()).then(b=>globalThis.pack=b);0");
+    say(`: FETCH-PACK 2DROP ${hex(index)} FILE# C8 S" https://example.org/pack.bin" ; ' FETCH-PACK 'BOX-GET !`, '');
+    say(`${hex(fetchPack)} FILE# P1 @ SCRIPT> . P1 @ GET> . MENU-TURNS`,/^0\s+-1 -1$/,'Wine fetch pack index');
+  }
   for(const [step,id,re] of [['compile',compile,/^2\d{3}\s+-1$/],['memory',prepare,/^536870912\s+-1$/],['link',link,/^2\d{3}\s+-1$/],['run',run,/^-?\d+\s+-1$/]])
     say(`${hex(id)} FILE# P1 @ SCRIPT> .`,re,'Wine runtime '+step);
   say('S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE', '1 0', 'Wine runtime observer and helper execute as one ARM64 word');
@@ -309,6 +318,7 @@ if (process.env.WINE_WASM) {
     const host={memory:new WebAssembly.Memory({initial:8192,maximum:8192,shared:true})};
     for(const imp of WebAssembly.Module.imports(reference))if(imp.kind==='function')host[imp.name]=()=>0;
     if(notepad)displayHost(host);
+    if(archive)files(host,()=>native)('baseq2/pak0.pak',archive.length,0,archive);
     const native=new WebAssembly.Instance(reference,{host}).exports;
     new Uint8Array(host.memory.buffer).set(bytes,native.get_staging());
     native.load_pe(bytes.length);
@@ -320,7 +330,7 @@ if (process.env.WINE_WASM) {
     // MoveWindow at block 377 repaints the editor. Give it a separate
     // turn so the phone can finish painting within the script budget.
     const batches=notepad?[1,24,11,32,60,64,64,32,32,32,24,1,32,32,32,32,32,32,32]:
-      process.env.WINE_LONG?[1,127,512,1024,1336]:[1,127];
+      archive?[1,127,...Array(63).fill(128)]:process.env.WINE_LONG?[1,127,512,1024,1336]:[1,127];
     let requested=0;
     for(const n of batches){
       const first=requested===0;
@@ -342,6 +352,27 @@ if (process.env.WINE_WASM) {
       say(`${hex(edit)} FILE# P1 @ SCRIPT> .`,/^Forth\s+-1$/,'Notepad accepts browser keys and backspace in the focused edit control');
       const pixels=add('editor.context.getImageData(8,45,60,22).data.some((v,i)=>i%4===0 && v<100)');
       say(`${hex(pixels)} FILE# P1 @ SCRIPT> .`,/^true\s+-1$/,'Notepad paints text inside the edit area');
+    }
+    if(process.env.WINE_GL){
+      const probe=require('../tools/winegl');
+      const checkGL=(source,want,label)=>{
+        const id=add(source);
+        say(`${hex(id)} FILE# P1 @ SCRIPT> .`,new RegExp('^'+want+'\\s+-1$'),'Wine GL '+label);
+      };
+      checkGL(`globalThis.wg=(${probe})(wine.exports,env.host.memory);wg.setup(false)`,'1','texture upload');
+      checkGL('wg.draw(false);wg.sample()','16711680,255','software textured quad');
+      checkGL('wg.draw(true);wg.sample()','255,16711680','flipped software textured quad');
+      checkGL('wg.setup(true);true','true','enable command stream');
+      for(const flip of [false,true]){
+        checkGL(`(() => {
+          const base=wg.encodeArrays(${flip}), b=env.host.memory.buffer;
+          const h=new Uint32Array(b,base,8);
+          const step=h[1]===65536 && h[0]===488?19:h[1]===65545 && h[0]===496?29:0;
+          if(!step || h[0]!==wine.exports.gl_wat_stream_used() || h[6]!==32)return false;
+          const v=new Float32Array(b,base+32,h[5]/4);
+          return v[0]===-1 && v[step]===1 && v[7]===${+flip} && v[step+7]===${+!flip};
+        })()`,'true','client array positions and texture coordinates, flip='+flip);
+      }
     }
   }
   say('P1 @ KILL-INSIDE','');
