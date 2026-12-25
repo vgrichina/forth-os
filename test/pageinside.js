@@ -69,6 +69,16 @@ say(`4 P1 @ PAGE-WANTS . 5 P1 @ PAGE-WANTS . 6 P1 @ PAGE-WANTS . 7 P1 @ PAGE-WAN
 const canvas = add('<!doctype html><body style="margin:0"><canvas width=64 height=64></canvas><script>const ctx=document.querySelector("canvas").getContext("2d");ctx.fillStyle="#ff0000";ctx.fillRect(0,0,64,64);</script>');
 say(`PAGE-BOX P1 ! ${hex(canvas)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 10 10 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U. P1 @ KILL-INSIDE`,
   '-1 -1 -1 -1 FF0000FF', 'isolated canvas paints a red pixel through the page renderer');
+const offscreen = add(`<!doctype html><body style="margin:0"><canvas width=64 height=64></canvas><script>
+  const surface=new OffscreenCanvas(8,8), c=surface.getContext('2d');
+  surface.width=32; surface.height=32;
+  if(c.canvas===surface && c===surface.getContext('2d')){
+    c.fillStyle='#ff0000';c.fillRect(0,0,32,32);
+    document.querySelector("canvas").getContext("2d").drawImage(surface,0,0);
+  }
+</script>`);
+say(`PAGE-BOX P1 ! ${hex(offscreen)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 10 10 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U. P1 @ KILL-INSIDE`,
+  '-1 -1 -1 -1 FF0000FF', 'resized OffscreenCanvas draws through the isolated page renderer');
 // A compiler in front of a parser script must not block the menu on small screens.
 const MENU = add(process.env.MENU_HTML ? fs.readFileSync(process.env.MENU_HTML, 'utf8').replace(/<script[^>]+src="https:\/\/app\.rybbit\.io[^>]*><\/script>/g, '') :
   `<!doctype html><script src="https://cdn.tailwindcss.com?plugins=typography"></script>
@@ -116,6 +126,15 @@ if (process.env.WINE_WASM) {
     say(`: FETCH-EXE 2DROP ${hex(exe)} FILE# C8 S" https://example.org/app.exe" ; ' FETCH-EXE 'BOX-GET !`, '');
     say(`${hex(fetchApp)} FILE# P1 @ SCRIPT> . P1 @ GET> . MENU-TURNS`,/^0\s+-1 -1$/,'Wine runtime fetch executable');
     say(`${hex(load)} FILE# P1 @ SCRIPT> .`,new RegExp('^'+entry+'\\s+-1$'),'Wine runtime load PE');
+    const firstBlock=add(`(() => {
+      const e=wine.exports;
+      e.init_dx_com_thunks();
+      const start=e.get_eip()>>>0;
+      e.run(1);
+      const after=e.get_eip()>>>0;
+      return start===${entry} && after!==0 && after!==start;
+    })()`);
+    say(`${hex(firstBlock)} FILE# P1 @ SCRIPT> .`,/^true\s+-1$/,'Wine runtime executes the first guest block');
   }
   say('P1 @ KILL-INSIDE','');
 }

@@ -347,7 +347,9 @@ for the engine (`JS-AT JS-ROOM`, set by whoever loads the files) none runs eithe
     .CONSOLE                           what the scripts have said, and their errors
     S" document.title" JS-ASK          runs that in the page at hand, and says what comes out
 
-Isolated pages have a 10 MiB pool for 2D canvases. Run `node test/wine-height.js` to check
+Isolated pages have a 10 MiB pool for 2D canvases. OffscreenCanvas uses
+the same pool for detached 2D drawing surfaces. Transfer to workers is
+unavailable. Run `node test/wine-height.js` to check
 nested flex sizing. To test the berrry.wine desktop, run `node test/wine-home.js --capture`
 once with network access. This saves the public HTML and versioned desktop scripts in
 `build/wine-home.json`. Run `node test/wine-home.js` to replay them offline on ARM.
@@ -373,8 +375,8 @@ Run `node test/wasm-browser.js arm` to exercise the browser API. To link an
 existing compatibility binary with test imports and call a real Wine export,
 set `WINE_WASM` to its path and run `ONE=responsive node test/pageinside.js`.
 Add `WINE_EXE` pointing to a PE32 file to check the loader's entry point
-against the executable header. These tests use dummy host callbacks and stop
-before starting the application.
+against the executable header and execute one guest block. These tests use
+dummy host callbacks. Interactive windows require a separate live test.
 
 `web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.
 `web/dom.fth` has what it calls: small words for the tree (which is that of `change.fth`), the layout, the clock, the keyboard. A node is a

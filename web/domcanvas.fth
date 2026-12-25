@@ -221,7 +221,22 @@ const svgArc = (p, x1, y1, rx, ry, f, big, sweep, x2, y2) => { if (!rx || !ry) r
   p.ellipse(C * u - S * v + (x1 + x2) / 2, S * u + C * v + (y1 + y2) / 2, rx, ry, f, Math.atan2((b - v) / ry, (a - u) / rx), Math.atan2((-b - v) / ry, (-a - u) / rx), !sweep); };
 class ImageData { constructor(a, b, c) { let data, width, height; if (typeof a === "object") { data = a; width = b; height = c === undefined ? a.length / 4 / b : c; if (width * height * 4 !== a.length) bad("The input data length is not equal to (4 * width * height).", "IndexSizeError"); } else { width = a = Math.trunc(a); height = b = Math.trunc(b); if (!(a > 0 && b > 0)) bad("The source width or height is zero.", "IndexSizeError"); if (a > 8191 || b > 8191) throw new RangeError("Out of memory at ImageData creation"); data = new Uint8ClampedArray(width * height * 4); }
   for (const [k, value] of O.entries({ data, width, height, colorSpace: "srgb" })) O.defineProperty(this, k, { value, enumerable: true }); } }
-const sizes = p => p instanceof G.HTMLCanvasElement ? [p.width, p.height] : p instanceof G.HTMLImageElement ? [p.naturalWidth, p.naturalHeight] : p instanceof ImageBitmap ? sizes(p.of) : null, whole = p => p instanceof ImageBitmap ? p.of : p;
+// A detached canvas uses the same Forth pixels as an on-screen canvas.
+const backing = Symbol("backing"), owner = Symbol("owner");
+class OffscreenCanvas {
+  constructor(w,h) {
+    if (arguments.length < 2) throw new TypeError("Expected width and height");
+    const canvas = G.document.createElement("canvas");
+    this[backing] = canvas; canvas[owner] = this;
+    this.width = w; this.height = h;
+  }
+  get width() { return this[backing].width; }
+  get height() { return this[backing].height; }
+  set width(v) { this[backing].width = v >>> 0; }
+  set height(v) { this[backing].height = v >>> 0; }
+  getContext(kind, options) { return kind === "2d" ? this[backing].getContext(kind, options) : null; }
+}
+const sizes = p => p instanceof G.HTMLCanvasElement || p instanceof OffscreenCanvas ? [p.width, p.height] : p instanceof G.HTMLImageElement ? [p.naturalWidth, p.naturalHeight] : p instanceof ImageBitmap ? sizes(p.of) : null, whole = p => p instanceof ImageBitmap ? p.of : p instanceof OffscreenCanvas ? p[backing] : p;
 class ImageBitmap { constructor(of) { this.of = of; [this.width, this.height] = sizes(of) || [0, 0]; } close() { this.width = this.height = 0; } }
 const matrix = m => { const a = m && typeof m === "object" ? m : {}; return [a.a ?? a.m11 ?? 1, a.b ?? a.m12 ?? 0, a.c ?? a.m21 ?? 0, a.d ?? a.m22 ?? 1, a.e ?? a.m41 ?? 0, a.f ?? a.m42 ?? 0]; };
 class DOMMatrix { constructor(m = [1, 0, 0, 1, 0, 0]) { if (m.length === 16) m = [m[0], m[1], m[4], m[5], m[12], m[13]]; [this.a, this.b, this.c, this.d, this.e, this.f] = m; } get is2D() { return true; } get isIdentity() { return "" + this.list() === "1,0,0,1,0,0"; } list() { return [this.a, this.b, this.c, this.d, this.e, this.f]; }
@@ -250,9 +265,9 @@ methods(patterns, { setTransform(m) { pTransform.apply(this, matrix(m)); } });
 const CTX = "\x012d", num = (n, k, d) => { const s = n.getAttribute(k), v = parseInt(s, 10); return v >= 0 ? v : d; };
 const fit = n => { const c = n[CTX]; if (c) { $.resize(c, num(n, "width", 300), num(n, "height", 150)); fonts.delete(c); } };
 const C = G.HTMLCanvasElement.prototype; for (const [k, d] of [["width", 300], ["height", 150]]) O.defineProperty(C, k, { get() { return num(this, k, d); }, set(v) { v = Math.trunc(v) || 0; this.setAttribute(k, v < 0 ? d : v); }, enumerable: true, configurable: true });
-for (const [k, value] of O.entries({ Path2D, ImageData, ImageBitmap, DOMMatrix, DOMMatrixReadOnly: DOMMatrix, createImageBitmap: p => sizes(p) ? Promise.resolve(new ImageBitmap(whole(p))) : Promise.reject(new TypeError("only pictures and canvases")) })) O.defineProperty(G, k, { value, writable: true, configurable: true });
+for (const [k, value] of O.entries({ OffscreenCanvas, Path2D, ImageData, ImageBitmap, DOMMatrix, DOMMatrixReadOnly: DOMMatrix, createImageBitmap: p => sizes(p) ? Promise.resolve(new ImageBitmap(whole(p))) : Promise.reject(new TypeError("only pictures and canvases")) })) O.defineProperty(G, k, { value, writable: true, configurable: true });
 return (what, n) => { // 0: getContext("2d"), 1: width or height was written
-  if (what) return fit(n); if (n[CTX]) return n[CTX]; const c = $.context(n); if (!c) return null; O.defineProperty(n, CTX, { value: c }); O.defineProperty(c, "canvas", { value: n, enumerable: true }); fit(n); return c; };
+  if (what) return fit(n); if (n[CTX]) return n[CTX]; const c = $.context(n); if (!c) return null; O.defineProperty(n, CTX, { value: c }); O.defineProperty(c, "canvas", { value: n[owner] || n, enumerable: true }); fit(n); return c; };
 })
 }TEXT
 : PROTO>JS  ( class -- ) @ CLASS-PROTO >JS ;
