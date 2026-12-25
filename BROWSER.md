@@ -364,6 +364,56 @@ The test checks desktop icons, a portrait canvas, a 32 MiB typed array and the S
 
 ### WebAssembly on ARM64
 
+#### Standalone phone REPL
+
+`INCLUDE /wasm.fth` loads the phone commands. Each `WASM-LOAD` starts a
+fresh isolated Forth interpreter with a private dictionary and up to
+512 MiB of sparse linear memory. It closes the previous instance.
+The phone file reader accepts modules up to 4 MiB. Physical memory is
+allocated as pages are touched. Run trusted modules only. Validation
+and import handling are incomplete.
+
+With the optional Wine and Notepad files described below, use
+
+```forth
+INCLUDE /wasm.fth
+S" /web/wine.bin" WASM-LOAD
+S" /web/app.exe" WINE-LOAD
+WINE-EDIT
+S" WASM: get_focus_hwnd get_focus_hwnd WASM-RESULT ." WASM>
+S" Forth!" WINE-TYPE
+S" 8 WE-KEY" WASM>
+WINE-TEXT
+WASM-CLOSE
+```
+
+This exercises Notepad's EDIT control through Wine. Backspace removes
+the exclamation mark. The interface is text only. The small Forth host
+provides window geometry, acknowledges surface operations and returns
+zero for other unimplemented imports. For headless CPU tracing, use
+`WINE-RUN` in place of `WINE-EDIT` for one block and then e.g.
+`S" 7F WINE-STEP" WASM>` for 127 more. Both print EIP, ESP, EAX, ECX and EDX.
+
+`WASM>` evaluates a line in the isolated REPL. For another module, send
+`WASM-ARG` once for each i32 argument in order, then e.g.
+`S" run" WASM-CALL` and `WASM-RESULT` for an i32 result. For repeated calls, `WASM: run`
+binds the export index in a normal Forth word named `run`. This avoids
+a name lookup at each call. The module's operand stack persists between commands. Use `WR-RESET` to discard it.
+The host callback in `'WASM-HOST` receives the import index, address of
+16-byte slots, argument count and result count. It writes results over
+the arguments and must finish before another export call.
+
+`web/waread.fth` reads signatures, exports, tables, globals and segments.
+`web/wadecode.fth` decodes a function on first use. `web/warun.fth`
+caches its records and eligible compiled words and routes direct calls,
+indirect calls, growth and data operations in Forth. The standalone
+runtime and browser share `web/waops.fth`. The standalone runtime
+needs no browser or JavaScript engine. It supports one memory and one
+function table, with a limit of 256 nested calls. Its instruction budget
+throws `-458` on long calls. The browser still uses its own JS loader.
+
+#### Direct i32 compiler
+
 On ARM64, `web/wasm.fth` can compile a binary module directly into a Forth
 CODE word. A trusted caller at the phone prompt can load the compiler with
 `INCLUDE /web/wasm.fth`. These words work without the browser or JS engine.
@@ -420,7 +470,7 @@ JS call. Imports and unsupported helpers return to the browser for dispatch.
 The register machine checks the script watchdog every 1024 instructions.
 
 For mixed types, JS decodes each body once and packs its instructions
-into fixed-size records. The Forth words in `web/dom.fth` execute them
+into fixed-size records. The Forth words in `web/waops.fth` execute them
 using 16-byte slots for integers, floats and SIMD values. On ARM64,
 `WX-COLON` emits Forth literals and calls to known words for eligible
 straight-line bodies of up to 32 instructions including the final end.

@@ -8,7 +8,7 @@ const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t))
 const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
 const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
 const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64 boximage canvas64 path2d canvas2d'.split(' ').map(file);  // what a box has
-const DOM = 'wasm domjs dom'.split(' ').map(file);
+const DOM = 'wasm waops domjs dom'.split(' ').map(file);
 const OWNNET = add(fs.readFileSync('web/ownnet.fth')), NETSTUB = add("HEX VARIABLE HOME-OK  0 HOME-OK !  : HOME-HERE HOME-OK ;  VARIABLE 'HOP-OK?  VARIABLE 'DIAL-OK?  VARIABLE 'LINK-OK?  VARIABLE TCP-IP  VARIABLE ROOM-AT  VARIABLE ROOM#  VARIABLE WHY#  VARIABLE HTTP-CODE  : REGION ROOM# ! ROOM-AT ! ;  VARIABLE 'STUB-GET  : GET 'STUB-GET @ EXECUTE ;  : PAGE-URL S\" https://example.org/end\" ;");
 const JSIN = add(fs.readFileSync('web/jsinside.fth')), PAGEIN = add(fs.readFileSync('web/pageinside.fth'));
 const FONT = add(font(c => c === 32 || c === 160 ? 300 : 300 + c * 7 % 4 * 100)), MONO = add(font(() => 600));
@@ -61,6 +61,53 @@ say(": WSUM WARGS ! WARGS 1 0 0 WLOOP WASM-RUN . ; : WFOREVER 0 0 0 0 WSPIN WASM
 say(`${globalFile} FILE# WASM-INSTANCE CONSTANT WINST WINST 0 WASM-FUNCTION CONSTANT WADD WINST 1 WASM-FUNCTION CONSTANT WREAD ${globalFile} FILE# 1 WASM-WORD CONSTANT WOTHER`, '');
 say('1001 WARGS ! WARGS 1 0 0 WADD WASM-RUN . 0 0 0 0 WREAD WASM-RUN . 0 0 0 0 WOTHER WASM-RUN .',
   '2005 2005 3', 'two compiled words share i32 globals within one instance only');
+// A clean Forth process with its own sparse memory and no page engine.
+const runtime=[DOM[0],DOM[1],file('waread'),file('wadecode'),file('warun')];
+say('VARIABLE WBX : W> WBX @ DUP >R TELL-INSIDE 0= IF -459 THROW THEN R> AWAIT-INSIDE 1 = 0= IF -459 THROW THEN ;','');
+say('2D000000 BROWSER-INSIDE WBX ! S" HEX" W>', '');
+for(const part of runtime)say(`${hex(part)} FILE# W>`,'');
+const inner=(text,want='',name)=>say(`${hex(add(text))} FILE# W>`,want,name);
+function upload(bytes,dest){
+  const id=hex(add(bytes));
+  say(`${id} FILE# ${dest} SWAP WBX @ >BOX .`,'-1');
+  return hex(bytes.length);
+}
+const linkLen=upload(Buffer.from(linkedBytes),'3000000');
+inner(`3000000 ${linkLen} D000000 20000000 WASM-OPEN : CALL-RUN S" run" WASM-CALL WASM-RESULT . ;`);
+inner('1 WASM-ARG FFFB WASM-ARG 14 WASM-ARG CALL-RUN WR-COMPILED @ .', '2A 1', 'Forth export calls a compiled function without JS');
+inner("1 WASM-ARG FFFC WASM-ARG 14 WASM-ARG ' CALL-RUN CATCH . 0 WASM-ARG 0 WASM-ARG 0 WASM-ARG CALL-RUN", '-457 7', 'Forth Wasm recovers from a nested bounds trap');
+const hostLen=upload(Buffer.from(hostBytes),'3100000');
+inner(`3100000 ${hostLen} 0 0 WASM-OPEN : TWICE 2DROP NIP DUP @ 2* SWAP ! ; ' TWICE 'WASM-HOST ! A WASM-ARG CALL-RUN`,'2A','Forth imports receive raw slots');
+// Grow by one page, copy a passive byte (65), double it through table[0],
+// then add memory.size. The second call traps on the dropped data segment.
+const growLen=upload(Buffer.from([0,97,115,109,1,0,0,0,1,10,2,96,1,127,1,127,96,0,1,127,3,3,2,0,1,4,4,1,112,0,1,5,3,1,0,1,7,7,1,3,114,117,110,0,1,9,7,1,0,65,0,11,1,0,12,1,1,10,47,2,7,0,32,0,65,2,108,11,37,0,65,1,64,0,26,65,128,128,4,65,0,65,1,252,8,0,0,252,9,0,65,128,128,4,45,0,0,65,0,17,0,0,63,0,106,11,11,4,1,1,1,65]),'3200000');
+inner(`3200000 ${growLen} D000000 20000000 WASM-OPEN WASM: run run WASM-RESULT . ' run CATCH .`,'84 -457','named Forth word grows memory and calls through the Wasm table');
+say('WBX @ KILL-INSIDE','');
+if(process.env.WINE_WASM && process.env.WINE_EXE){
+  say('2D000000 BROWSER-INSIDE WBX ! S" HEX" W>', '');
+  for(const part of [...runtime,file('wine')])say(`${hex(part)} FILE# W>`,'');
+  const mod=fs.readFileSync(process.env.WINE_WASM), app=fs.readFileSync(process.env.WINE_EXE);
+  const len=upload(mod,'3000000'), exeLen=upload(app,'4000000');
+  const memory=new WebAssembly.Memory({initial:8192,maximum:8192,shared:true});
+  const ref=new WebAssembly.Module(mod), host={memory};
+  for(const imp of WebAssembly.Module.imports(ref))if(imp.kind==='function')host[imp.name]=()=>0;
+  const e=new WebAssembly.Instance(ref,{host}).exports;
+  new Uint8Array(memory.buffer).set(app,e.get_staging());
+  const hx=n=>n.toString(16).toUpperCase();
+  inner(`3000000 ${len} D000000 20000000 WASM-OPEN 4000000 ${exeLen} WINE-PE`,hx(e.load_pe(app.length)),'standalone Wine PE entry point');
+  if(process.env.WINE_NOTEPAD){
+    say(`${hex(file('winedit'))} FILE# W>`,'');
+    inner('WE-START WE-FOCUS @ 0= .','0','standalone Wine creates the Notepad edit control');
+    inner('S" Forth!" WE-TYPE 8 WE-KEY WE-READ TYPE','Forth','Notepad accepts text and backspace through Forth');
+  } else {
+    e.init_dx_com_thunks();
+    for(const n of [1,127]){
+      e.run(n);
+      inner(hx(n)+' WINE-STEP',[e.get_eip(),e.get_esp(),e.get_eax(),e.get_ecx(),e.get_edx()].map(hx).join(' '),'standalone Wine registers after '+n+' more blocks');
+    }
+  }
+  say('WBX @ KILL-INSIDE','');
+}
 say(`VARIABLE X ${hex(STUB)} T EVALUATE HEX ${hex(URL)} T EVALUATE HEX ${hex(JSIN)} T EVALUATE`, '');
 say(`${hex(NETSTUB)} T EVALUATE ${hex(OWNNET)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
 say(`: TEXT1> ( box -- ) X ! ${ENGINE.slice(0, 12).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');

@@ -49,7 +49,7 @@ VARIABLE THE-PAGE-MOULD   0 THE-PAGE-MOULD !
   S" /web/layout.fth" FILE>  S" /web/grid.fth" FILE>  S" /web/places.fth" FILE>  S" /web/get.fth" FILE>  S" /web/change.fth" FILE>  S" /web/paint.fth" FILE>  S" /web/paint64.fth" FILE>  S" /web/boximage.fth" FILE>
   S" /web/canvas64.fth" FILE> S" /web/path2d.fth" FILE> S" /web/canvas2d.fth" FILE> ;
 VARIABLE 'PAGE-TEXT   ' PAGE-FROM-DISK 'PAGE-TEXT !     \ ( box -- ) gives it the files of a page
-: DOM-FROM-DISK ( box -- ) FOR-BOX !  S" /web/wasm.fth" FILE> S" /web/domjs.fth" FILE>  S" /web/dom.fth" FILE> ;
+: DOM-FROM-DISK ( box -- ) FOR-BOX !  S" /web/wasm.fth" FILE> S" /web/waops.fth" FILE> S" /web/domjs.fth" FILE>  S" /web/dom.fth" FILE> ;
 VARIABLE 'DOM-TEXT   ' DOM-FROM-DISK 'DOM-TEXT !        \ ( box -- ) after the engine: the half of the DOM that knows only the page
 \ What domout.fth does for the DOM outside, a box does with what we tell it, and says what it wants: GLASS is the glass as we
 \ tell it (width and height in CSS pixels, USUAL, view x and y in pixels of the glass); WANTS what it says, see INPUT>
