@@ -176,6 +176,25 @@ CREATE MOSTS  100000 , 1 , FF , -1 , -1 , 4 , 3 , 1 ,
 : INPUT>   ( x y what box -- ok? ) \ what: 1 a finger comes, 2 moves, 3 goes, 5 a tap, 6 a key x, 7 scrolled to y, 8 resized to x y
   \ (CSS pixels, but y of 7 in pixels of the glass); 0 nothing came, only time went by. Then the page has its turn, see PAGE-WANTS
   PORT-OPEN? IF ['] (INPUT>) PORT-DONE ELSE 2DROP 2DROP 0 THEN ;
+\ Only the visible page has a keyboard. Keep its keys while a previous
+\ message is busy. Once submitted, a key must not be retried if its reply
+\ misses the frame deadline. Preserve the original user gesture time.
+CREATE PAGE-KEYS 200 ALLOT
+VARIABLE KEY-HEAD  VARIABLE KEY-TAIL
+: CLEAR-PAGE-KEYS 0 KEY-HEAD ! 0 KEY-TAIL ! ;
+CLEAR-PAGE-KEYS
+: PAGE-KEY? KEY-HEAD @ KEY-TAIL @ = 0= ;
+: KEY-SLOT ( i -- p ) 3F AND 8 * PAGE-KEYS + ;
+: QUEUE-PAGE-KEY ( c -- )
+  KEY-TAIL @ KEY-HEAD @ - 40 U< IF
+    KEY-TAIL @ KEY-SLOT DUP >R ! TICKS R> 4 + ! 1 KEY-TAIL +!
+  ELSE DROP THEN ;
+: (PAGE-KEY>) ( box -- replied? )
+  KEY-HEAD @ KEY-SLOT DUP 4 + @ >R @ 1 KEY-HEAD +!
+  SWAP >R 0 6 R@ (INPUT>) R> BOX-TAPPED BOX'S R> SWAP ! ;
+: PAGE-KEY> ( box -- replied? )
+  PAGE-KEY? 0= IF DROP 0 EXIT THEN
+  PORT-OPEN? IF ['] (PAGE-KEY>) PORT-DONE ELSE DROP 0 THEN ;
 \ --- the network, GO and LINK. The page's address is what WE noted, never what the box says. What a box says is copied, then
 \ made whole against that address: only http and https, the own network only for a page that comes from there. Needs url.fth
 : (PAGE-ADDRESS!) ( url u box -- ok? )

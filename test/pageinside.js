@@ -186,6 +186,9 @@ say(`: SPARSE PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-
   'a sparse 512 MiB ArrayBuffer reads zero across distinct boxes and supports views across pages');
 say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
 say(`14 14 5 P1 @ INPUT> . 3 P1 @ PAGE-WANTS 0= .  78 0 6 P1 @ INPUT> . 0 P1 @ PAGE-WANTS . 1 P1 @ PAGE-WANTS . 2 P1 @ PAGE-WANTS . 3 P1 @ PAGE-WANTS .`, /^-1 0\s+key x\s+-1 -1 0 78 [1-9]\d*$/, 'INPUT: a tap and a key go into the page; the key it did not stop comes back');
+say('61 QUEUE-PAGE-KEY 62 QUEUE-PAGE-KEY -1 PORT-HELD ! 1 PAGE-HURRY ! P1 @ PAGE-KEY> . 0 PORT-HELD ! P1 @ PAGE-KEY> . P1 @ PAGE-KEY> . PAGE-KEY? .',
+  /^0\s+key a\s+-1\s+key b\s+-1 0$/, 'queued keys survive contention and arrive once in order');
+say('63 QUEUE-PAGE-KEY CLEAR-PAGE-KEYS P1 @ PAGE-KEY> .', '0', 'cancelled keys stay out of the page');
 say(`4 P1 @ PAGE-WANTS . 5 P1 @ PAGE-WANTS . 6 P1 @ PAGE-WANTS . 7 P1 @ PAGE-WANTS .  0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .  P1 @ KILL-INSIDE`, /^-1 -1 0 0\s+-1\s+tapped 1 360\s*-1$/, 'INPUT: a tap and a key go into the page; the key it did not stop, and what else it wants, come back');
 const canvas = add('<!doctype html><body style="margin:0"><canvas width=64 height=64></canvas><script>const ctx=document.querySelector("canvas").getContext("2d");ctx.fillStyle="#ff0000";ctx.fillRect(0,0,64,64);</script>');
 say(`PAGE-BOX P1 ! ${hex(canvas)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 10 10 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U. P1 @ KILL-INSIDE`,

@@ -362,6 +362,15 @@ once with network access. This saves the public HTML and versioned desktop scrip
 `build/wine-home.json`. Run `node test/wine-home.js` to replay them offline on ARM.
 The test checks desktop icons, a portrait canvas, a 32 MiB typed array and the Start menu.
 
+For the full Notepad launch, run `node test/wine-home.js --capture --notepad`
+once, then `node test/wine-home.js --notepad` to replay it. This stores
+the public page, scripts, Wasm, fonts, help files and executable in
+`build/wine-notepad.json`. The site's own launcher handles the
+`?app=notepad` link. The test taps the page and sends browser keys,
+then reads the Windows edit buffer to check typing and Backspace.
+The phone keeps up to 64 pending keys while a focused page is busy.
+Closing the keyboard or leaving the page clears that queue.
+
 ### WebAssembly on ARM64
 
 #### Standalone phone REPL
