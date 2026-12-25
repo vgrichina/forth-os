@@ -147,7 +147,10 @@ VARIABLE MS0   VARIABLE MS>   VARIABLE MS-END     \ things marked whose contents
 VARIABLE LOST                      \ there was no room for some: they have 200
 VARIABLE ROOTS   0 ROOTS !         \ variables with an address in the heap, or 0
 : ROOT    ( "name" -- ) CREATE HERE 0 , ROOTS @ , ROOTS ! ;
+: IN-PAGES? ( a -- f ) HEAP0 @ - HEAP# @ C LSHIFT U< ;
+\ Check the address before touching a header, even when the value has a pointer tag.
 : MARK    ( a -- )
+  DUP F AND IF DROP EXIT THEN DUP IN-PAGES? 0= IF DROP EXIT THEN
   DUP @ DUP 100 AND IF 2DROP EXIT THEN  2DUP 100 OR SWAP !  OVER SPACE-OF ALIVE +!
   FF AND 3 < IF DROP EXIT THEN
   MS> @ MS-TOP U< IF MS> @ ! 4 MS> +! ELSE DUP @ 200 OR SWAP ! 1 LOST ! THEN ;
@@ -169,11 +172,11 @@ VARIABLE 'SCAN-HOST                \ ( a -- )
 VARIABLE GC-BUDGET                    \ how many things DRAIN-SOME may still look at
 : DRAIN-FORTH ( -- ) BEGIN MS> @ MS0 @ U> GC-BUDGET @ AND WHILE -1 GC-BUDGET +!  -4 MS> +!  MS> @ @ SCAN REPEAT ;
 S" DRAIN-FAST" FIND CONSTANT DRAIN-FAST?   \ js64.fth has it in machine code, for all kinds but the rare ones; its xt is read late
-CREATE GCB 24 ALLOT   0 GCB 18 + !  \ for it: HEAP0 PT0 MS0 MS> MS-END ALIVE LOST SIZES GC-BUDGET
+CREATE GCB 28 ALLOT   0 GCB 18 + !  \ for it: HEAP0 PT0 MS0 MS> MS-END ALIVE LOST SIZES GC-BUDGET heap bytes
 VARIABLE NO-FAST  0 NO-FAST !   \ for tests: the one in Forth
 : DRAIN-SOME ( n -- ) GC-BUDGET !  DRAIN-FAST? 0= NO-FAST @ OR IF DRAIN-FORTH EXIT THEN
   BEGIN HEAP0 @ GCB !  PT0 @ GCB 4 + !  MS0 @ GCB 8 + !  MS> @ GCB C + !  MS-TOP GCB 10 + !  ALIVE @ GCB 14 + !  SIZES GCB 1C + !
-    GC-BUDGET @ GCB 20 + !  GCB DRAIN-FAST? 4 + @ EXECUTE  GCB 20 + @ GC-BUDGET !
+    GC-BUDGET @ GCB 20 + !  HEAP# @ C LSHIFT GCB 24 + !  GCB DRAIN-FAST? 4 + @ EXECUTE  GCB 20 + @ GC-BUDGET !
     GCB C + @ MS> !  GCB 14 + @ ALIVE !  GCB 18 + @ IF 1 LOST !  0 GCB 18 + ! THEN
   ?DUP WHILE SCAN  GC-BUDGET @ IF -1 GC-BUDGET +! THEN REPEAT ;
 : DRAIN   ( -- ) -1 DRAIN-SOME ;
@@ -233,7 +236,6 @@ VARIABLE RS-AT   -1 RS-AT !         \ the next page of a search in steps for wha
 \ the barrier. Outside a collection in steps it costs a test
 : GREY    ( a|0 -- ) GREYING @ IF ?MARK ELSE DROP THEN ;              \ what a weak table gives back
 : HP!     ( a|0 addr -- ) GREYING @ IF DUP @ ?MARK THEN ! ;           \ a field of the heap with an address or 0
-: IN-PAGES? ( a -- f ) HEAP0 @ - HEAP# @ C LSHIFT U< ;
 \ V! from here on: all files after this one store values with the barrier. Only into the pages: what a value in a block
 \ is, is right. The JS stack and the constants were roots when it began; a place above JSP may hold an old address
 : V!      ( v a -- ) GREYING @ IF DUP IN-PAGES? IF DUP 4 + @ POINTER? IF DUP @ ?MARK THEN THEN THEN V! ;

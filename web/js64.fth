@@ -317,7 +317,7 @@ VARIABLE OLD-LO   VARIABLE OLD-SPAN
 
 \ ( block -- a|0 ) the marking of jsheap.fth: takes things from the mark stack and marks what they have, until it is empty or
 \   the budget is spent (0) or one is of a kind for Forth's SCAN (host, shape, table, other). block: 0 HEAP0, 4 PT0, 8 MS0, C
-\   MS>, 10 MS-END, 14 ALIVE, 18 LOST, 1C SIZES, 20 how many it may take; MS> ALIVE and what is left of the budget come back
+\   MS>, 10 MS-END, 14 ALIVE, 18 LOST, 1C SIZES, 20 budget, 24 heap bytes; MS> ALIVE and what is left of the budget come back
 \   there, 1 in LOST if there was no room on the mark stack. X1 the block, W2 HEAP0, X3 the page table, W4 MS0, W5 MS>, W6
 \   MS-END, W7 ALIVE, W8 the budget, X9 SIZES, X13 the thing, W12 how many values: stp x4,x5,[x24,#-64]!; stp x6,x7,[x24,#16];
 \   stp x8,x12,[x24,#32]; stp x13,x30,[x24,#48]; add x1,x20,w22,uxtw; ldp w2,w3,[x1]; add x3,x20,w3,uxtw; ldp w4,w5,[x1,#8];
@@ -330,8 +330,9 @@ VARIABLE OLD-LO   VARIABLE OLD-SPAN
 \   w0,[x13,#12]; M; b 10b; 16: ldr w0,[x13,#4]; M; b 10b; 20: cbz w12,10b; ldr w16,[x13,#4]; add w16,w16,#5; cmp w16,#4; b.hs
 \   21f; ldr w0,[x13]; M; 21: add x13,x13,#8; sub w12,w12,#1; b 20b; 30: mov w17,#0; 31: mov w22,w17; str w5,[x1,#12]; str
 \   w7,[x1,#20]; str w8,[x1,#32]; ldp x6,x7,[x24,#16]; ldp x8,x12,[x24,#32]; ldp x13,x30,[x24,#48]; ldp x4,x5,[x24],#64; b
-\   99f; 90: cbz w0,92f; add x10,x20,w0,uxtw; ldr w11,[x10]; tbnz w11,#8,92f; orr w11,w11,#0x100; str w11,[x10]; sub
-\   w16,w0,w2; lsr w16,w16,#12; ldr w16,[x3,w16,uxtw #2]; tbz w16,#28,91f; lsl w16,w16,#12; b 93f; 91: and w16,w16,#0xff; sub
+\   99f; 90: sub w16,w0,w2; ldr w11,[x1,#36]; cmp w16,w11; b.hs 92f; tst w0,#15; b.ne 92f;
+\   add x10,x20,w0,uxtw; ldr w11,[x10]; tbnz w11,#8,92f; orr w11,w11,#0x100; str w11,[x10];
+\   lsr w16,w16,#12; ldr w16,[x3,w16,uxtw #2]; tbz w16,#28,91f; lsl w16,w16,#12; b 93f; 91: and w16,w16,#0xff; sub
 \   w16,w16,#1; ldr w16,[x9,w16,uxtw #2]; 93: add w7,w7,w16; and w11,w11,#0xff; cmp w11,#3; b.lo 92f; cmp w5,w6; b.hs 94f; str
 \   w0,[x20,w5,uxtw]; add w5,w5,#4; 92: ret; 94: ldr w11,[x10]; orr w11,w11,#0x200; str w11,[x10]; mov w16,#1; str
 \   w16,[x1,#24]; ret; 99: nop
@@ -341,7 +342,7 @@ CODE DRAIN-FAST A9BC1704 A9011F06 A9023308 A9037B0D 8B364281 29400C22 8B234283 2
   54000180 7100257F 540001A0 71000D7F 54000220 7100157F 54000280 7100117F 54FFFBC0 7100297F 54FFFB80 1400001D B94005AC
   910021AD 1400000F B94005A0 94000021 B94001AC 53107D8C 910021AD 14000009 B94009A0 9400001B B9400DA0 94000019 17FFFFCD
   B94005A0 94000016 17FFFFCA 34FFF92C B94005B0 11001610 7100121F 54000062 B94001A0 9400000E 910021AD 5100058C 17FFFFF7
-  52800011 2A1103F6 B9000C25 B9001427 B9002028 A9411F06 A9423308 A9437B0D A8C41704 1400001F 340002E0 8B20428A B940014B
-  3740028B 3218016B B900014B 4B020010 530C7E10 B8705870 36E00070 53144E10 14000004 12001E10 51000610 B8705930 0B1000E7
+  52800011 2A1103F6 B9000C25 B9001427 B9002028 A9411F06 A9423308 A9437B0D A8C41704 14000023 4B020010 B940242B 6B0B021F 54000302 72000C1F 540002C1
+  8B20428A B940014B 3740026B 3218016B B900014B 530C7E10 B8705870 36E00070 53144E10 14000004 12001E10 51000610 B8705930 0B1000E7
   12001D6B 71000D7F 540000A3 6B0600BF 54000082 B8254A80 110010A5 D65F03C0 B940014B 3217016B B900014B 52800030 B9001830
   D65F03C0 D503201F ;

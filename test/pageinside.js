@@ -44,6 +44,11 @@ PAGES.forEach((p, i) => say(`${hex(p)} ONE`, /^shown -1 \d+ tiles -1 \d+ same he
 const R = add('console.log(Math.random() + 1); 1 + 1');
 say(`PAGE-BOX PB ! ${hex(PAGES[0])} FILE# 1 168 PB @ SHOW-INSIDE . THEIRS FD200 ERASE 0 0 168 2D0 THEIRS 5A0 PB @ TILE> . THEIRS OURS FD200 MOVE THEIRS FD200 ERASE TILES . DIFF . PB @ KILL-INSIDE`, '-1 -1 -1 0', 'packed full-width copy and subtiles with row stride agree');
 const small = add('21 + 21');
+for (const slow of [0, 1]) {
+  say(`PAGE-BOX PB ! S" HEX ${slow} NO-FAST ! 4 NEW-VALUES VARIABLE L L ! 72 %STR L @ 8 + V! HEAP0 @ 1+ %OBJ L @ 10 + V! HEAP# @ >PAGE %MINE L @ 18 + V!" PB @ GIVE`, '');
+  say('S" 10 %RAW ALLOC DUP %MINE L @ 20 + V! L @ MARK DRAIN @ 100 AND 0<> ." PB @ GIVE PB @ KILL-INSIDE', '-1',
+    `${slow ? 'Forth' : 'ARM64'} collector skips invalid addresses and marks the next child`);
+}
 say(`PAGE-BOX PB ! S" VARIABLE SAVED-END CODE-END @ SAVED-END ! CODE> @ 14 + CODE-END !" PB @ GIVE ${hex(small)} FILE# PB @ SCRIPT> . S" SAVED-END @ CODE-END !" PB @ GIVE ${hex(small)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`, /too much code[\s\S]*42\s+-1$/, 'exhausted code space reports a JS error and the next compilation recovers');
 say(`VARIABLE P1  VARIABLE P2  PAGE-BOX P1 !  PAGE-BOX P2 !  ${hex(R)} FILE# P1 @ SCRIPT> . ${hex(R)} FILE# P2 @ SCRIPT> .  P1 @ KILL-INSIDE  P2 @ KILL-INSIDE`, /^1\.\d+\s+2\s*-1\s+1\.\d+\s+2\s*-1$/, 'a script in each of two pages: what it prints comes out, Math.random differs', s => { const r = s.match(/1\.\d+/g); return r && r[0] !== r[1]; });
 const DPAGE = add('<!doctype html><title>Boxed</title><p id=a>one</p><script>console.log("script", document.title); document.getElementById("a").textContent = "two"; addEventListener("keydown", e => console.log("key", e.key)); document.getElementById("a").addEventListener("click", e => e.target.textContent = "tapped"); setTimeout(() => console.log("later"), 0)</script>');
