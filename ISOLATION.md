@@ -29,12 +29,12 @@ runs while its request is answered.
 | VM, core.fth | -1000 to 1000, one copy for all insides | read, run |
 | boot text | behind it, only in the mould | read |
 | stacks, system variables, tables of the stitcher | E1000 to 200000, as ours | read, write |
-| dictionary | 400000 to C00000 (1400000 for browser pages) | read, and either write or run |
+| dictionary | 400000 to C00000 (2000000 for browser pages) | read, and either write or run |
 | data, for heap, tree, bitmaps | dictionary end to the limit | read, write |
 | the page for the way in and out, 10B000 | needed by the CPU at the change | nothing |
 | all else: our words and data, devices | not in the table | a fault |
 
-`BROWSER-INSIDE` reserves a 16 MiB dictionary for a fresh browser box. Other boxes keep 8 MiB. Copies inherit the boundary from their parent. The host uses this boundary for both execution permissions and data transfers.
+`BROWSER-INSIDE` reserves a 28 MiB dictionary for a fresh browser box. Other boxes keep 8 MiB. Copies inherit the boundary from their parent. The host uses this boundary for both execution permissions and data transfers.
 
 A page comes when it is first touched, filled with zeros. **A page of the dictionary can be written or can run, never
 both**: a jump into a written page is a fault, and we clean the caches and turn the page; a write to a page that runs turns it back.
@@ -285,7 +285,7 @@ code that changes itself, endless requests; each ends in its box, and a sum over
 
 Inside is as fast as outside; its code takes 40 KB more, the room of its own pages for code.
 
-Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 1400000. The isolated 2D canvas pool occupies 5F00000 to 6900000. An isolated browser page has a 208 MiB address space. The upper 80 MiB (8000000 to D000000) holds the JavaScript object heap and its page table, separate from compiler scratch space and network buffers. These regions draw from the same physical pool on demand.
+Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 2000000. The isolated 2D canvas pool occupies 5F00000 to 6900000. An isolated browser page has a 720 MiB address space. The 80 MiB region from 8000000 to D000000 holds the JavaScript object heap and its page table, separate from compiler scratch space and network buffers. D000000 to 2D000000 is reserved for one fixed WebAssembly linear memory of up to 512 MiB. These regions draw from the same physical pool on demand. Committing the whole virtual memory would exceed that pool.
 
 A second core remains to be done. The original phone pool at physical 22000000 to 2A000000 was tested separately. The bootloader's map
 has one piece of memory, 0 to 80000000, without reservations; all 128 MB held two patterns. Not tested there: all 262144 system instructions, random

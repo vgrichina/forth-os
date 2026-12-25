@@ -34,6 +34,26 @@ async function probe(bytes, report) {
   if (!w) throw new Error('WebAssembly runtime unavailable');
   report(w.validate(wasm) && !w.validate(broken), 'validates complete binaries and rejects truncation');
 
+  const lock = new Int32Array(1), small = new Uint8Array([255]);
+  report(Atomics.compareExchange(lock,0,0,7)===0 && Atomics.compareExchange(lock,0,0,8)===7 &&
+    Atomics.add(lock,0,2)===7 && Atomics.load(lock,0)===9 && Atomics.store(lock,0,0)===0 &&
+    Atomics.notify(lock,0)===0 && Atomics.compareExchange(small,0,-1,4)===255 && small[0]===4,
+    'single-agent atomic operations and integer conversion');
+
+  const leaf = new Uint8Array([0,97,115,109,1,0,0,0,
+    1,6,1,96,1,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,
+    10,9,1,7,0,32,0,65,1,106,11]);
+  const add = new w.Instance(new w.Module(leaf)).exports.add;
+  report(add(41) === 42 && add(2147483647) === -2147483648,
+    'reuses an i32 word with wrapping arithmetic');
+  // Sum n..1 with a loop calling another word. Store and reload at byte 3.
+  const sum = new w.Instance(new w.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 10, 2, 96, 1, 127, 0, 96, 1, 127, 1, 127, 3, 3, 2, 0, 1, 5, 3, 1, 0, 1, 6, 6, 1, 127, 1, 65, 0, 11, 7, 7, 1, 3, 114, 117, 110, 0, 1, 10, 46, 2, 9, 0, 35, 0, 32, 0, 106, 36, 0, 11, 34, 0, 65, 0, 36, 0, 3, 64, 32, 0, 16, 0, 32, 0, 65, 1, 107, 34, 0, 13, 0, 11, 65, 3, 35, 0, 54, 2, 0, 65, 3, 40, 2, 0, 11]))).exports.run;
+  report(sum(100) === 5050 && sum(11) === 66, 'nested calls, loops, mutable globals and unaligned memory');
+  // Fill an unaligned range, copy overlapping bytes both ways, then read the copy.
+  const bulk = new w.Instance(new w.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 5, 3, 1, 0, 1, 7, 16, 2, 6, 109, 101, 109, 111, 114, 121, 2, 0, 3, 114, 117, 110, 0, 0, 10, 48, 1, 46, 0, 65, 1, 65, 35, 65, 13, 252, 11, 0, 65, 2, 65, 0, 65, 14, 252, 10, 0, 0, 65, 18, 65, 2, 65, 14, 252, 10, 0, 0, 65, 0, 65, 2, 65, 14, 252, 10, 0, 0, 65, 28, 40, 2, 0, 11])));
+  const b = new Uint8Array(bulk.exports.memory.buffer);
+  report(bulk.exports.run() === 0x23232323 && b[0] === 0 && b[1] === 35 && b[13] === 35 &&
+    b[18] === 0 && b[19] === 35 && b[32] === 0, 'bulk fill and overlapping copies');
   const module = await w.compile(wasm);
   const custom = w.Module.customSections(module, 'wine-region-layout');
   report(module instanceof w.Module && custom.length === 1 &&
@@ -51,6 +71,10 @@ async function probe(bytes, report) {
 
 const expected = [
   'validates complete binaries and rejects truncation',
+  'single-agent atomic operations and integer conversion',
+  'reuses an i32 word with wrapping arithmetic',
+  'nested calls, loops, mutable globals and unaligned memory',
+  'bulk fill and overlapping copies',
   'compile returns a module with readable custom sections',
   'executes a scalar export with a host call and imported memory',
   'synchronous constructors execute the same module'

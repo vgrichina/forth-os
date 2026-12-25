@@ -48,6 +48,21 @@ say(`PAGE-BOX PB ! S" VARIABLE SAVED-END CODE-END @ SAVED-END ! CODE> @ 14 + COD
 say(`VARIABLE P1  VARIABLE P2  PAGE-BOX P1 !  PAGE-BOX P2 !  ${hex(R)} FILE# P1 @ SCRIPT> . ${hex(R)} FILE# P2 @ SCRIPT> .  P1 @ KILL-INSIDE  P2 @ KILL-INSIDE`, /^1\.\d+\s+2\s*-1\s+1\.\d+\s+2\s*-1$/, 'a script in each of two pages: what it prints comes out, Math.random differs', s => { const r = s.match(/1\.\d+/g); return r && r[0] !== r[1]; });
 const DPAGE = add('<!doctype html><title>Boxed</title><p id=a>one</p><script>console.log("script", document.title); document.getElementById("a").textContent = "two"; addEventListener("keydown", e => console.log("key", e.key)); document.getElementById("a").addEventListener("click", e => e.target.textContent = "tapped"); setTimeout(() => console.log("later"), 0)</script>');
 const DQ = add('document.getElementById("a").textContent + " " + document.querySelectorAll("p").length + " " + innerWidth');
+const WASM = add(`(() => {
+  let limited = false;
+  try { __wasmBuffer(8193); } catch (e) { limited = e instanceof RangeError; }
+  const b = __wasmBuffer(8192), n = b.byteLength, a = new Uint8Array(b), d = new DataView(b);
+  const zero = a[0] === 0 && a[n - 1] === 0;
+  a[n - 1] = 71; d.setUint32(4094, 0x12345678, true);
+  let bounded = false, single = false;
+  try { new Uint32Array(b, 0, 0x40000000); } catch (e) { bounded = e instanceof RangeError; }
+  try { __wasmBuffer(1); } catch (e) { single = e instanceof RangeError; }
+  return [b instanceof ArrayBuffer, n, a.length, zero, d.getUint8(n - 1), d.getUint32(4094, true), bounded, single, limited].join(" ");
+})()`);
+const WB = add('<!doctype html><script>0</script>');
+say(`: SPARSE PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(WASM)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE ; SPARSE SPARSE`,
+  /^-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1\s+-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1$/,
+  'a sparse 512 MiB ArrayBuffer reads zero across distinct boxes and supports views across pages');
 say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
 say(`14 14 5 P1 @ INPUT> . 3 P1 @ PAGE-WANTS 0= .  78 0 6 P1 @ INPUT> . 0 P1 @ PAGE-WANTS . 1 P1 @ PAGE-WANTS . 2 P1 @ PAGE-WANTS . 3 P1 @ PAGE-WANTS .`, /^-1 0\s+key x\s+-1 -1 0 78 [1-9]\d*$/, 'INPUT: a tap and a key go into the page; the key it did not stop comes back');
 say(`4 P1 @ PAGE-WANTS . 5 P1 @ PAGE-WANTS . 6 P1 @ PAGE-WANTS . 7 P1 @ PAGE-WANTS .  0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .  P1 @ KILL-INSIDE`, /^-1 -1 0 0\s+-1\s+tapped 1 360\s*-1$/, 'INPUT: a tap and a key go into the page; the key it did not stop, and what else it wants, come back');
@@ -66,6 +81,44 @@ const MENUOPEN = add('!document.getElementById("mobile-menu").classList.contains
 say(': MENU-TURNS 8 FOR 0 0 0 P1 @ INPUT> DROP NEXT ;', '');
 say(`PAGE-BOX P1 !  ${hex(MENU)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . ${hex(TAPMENU)} FILE# P1 @ SCRIPT> . 20 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . `, /^-1\s+-1\s+false\s+-1\s+0\s+-1\s+true\s+-1$/, 'native utility styles let a mobile menu initialize and open');
 say(`${hex(TAPMENU)} FILE# P1 @ SCRIPT> . MENU-TURNS 190 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`, /^0\s+-1\s+false\s+-1$/, 'the mobile menu closes on a second tap');
+const leafWord = add(`(() => {
+  const w = WebAssembly;
+  const leaf = new Uint8Array([0,97,115,109,1,0,0,0,
+    1,6,1,96,1,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,
+    10,9,1,7,0,32,0,65,1,106,11]);
+  const add = new w.Instance(new w.Module(leaf)).exports.add;
+  return add(41) === 42 && add(-42) === -41;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(leafWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1$/, 'two calls reuse one native Forth word in an isolated page');
+if (process.env.WINE_WASM) {
+  const binary=add(fs.readFileSync(process.env.WINE_WASM));
+  const html=add('<!doctype html><script>fetch("module.wasm").then(r=>r.arrayBuffer()).then(b=>globalThis.binary=b)</script>');
+  const compile=add('globalThis.mod=new WebAssembly.Module(binary); WebAssembly.Module.exports(mod).length');
+  const prepare=add(`(() => {
+    const w=WebAssembly, host={memory:new w.Memory({initial:8192,maximum:8192,shared:true})};
+    for(const imp of w.Module.imports(mod))if(imp.kind==='function')host[imp.name]=()=>0;
+    globalThis.env={host}; return host.memory.buffer.byteLength;
+  })()`);
+  const link=add('globalThis.wine=new WebAssembly.Instance(mod,env); Object.keys(wine.exports).length');
+  const run=add('wine.exports.miss_observe_remaining()');
+  say(`: FETCH-WASM 2DROP ${hex(binary)} FILE# C8 S" https://example.org/module.wasm" ; ' FETCH-WASM 'BOX-GET !`, '');
+  say(`PAGE-BOX P1 ! S" https://example.org/" P1 @ PAGE-ADDRESS! . ${hex(html)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . MENU-TURNS P1 @ GET> . MENU-TURNS`, '-1 -1 -1 -1','fetch the Wine runtime');
+  for(const [step,id,re] of [['compile',compile,/^2\d{3}\s+-1$/],['memory',prepare,/^536870912\s+-1$/],['link',link,/^2\d{3}\s+-1$/],['run',run,/^-?\d+\s+-1$/]])
+    say(`${hex(id)} FILE# P1 @ SCRIPT> .`,re,'Wine runtime '+step);
+  if(process.env.WINE_EXE) {
+    const bytes=fs.readFileSync(process.env.WINE_EXE), exe=add(bytes);
+    const optional=bytes.readUInt32LE(60)+24;
+    if(bytes.readUInt16LE(optional)!==0x10b)throw new Error("Expected a PE32 executable");
+    const entry=bytes.readUInt32LE(optional+28)+bytes.readUInt32LE(optional+16);
+    const fetchApp=add("fetch('app.exe').then(r=>r.arrayBuffer()).then(b=>globalThis.exe=new Uint8Array(b));0");
+    const load=add("new Uint8Array(env.host.memory.buffer).set(exe,wine.exports.get_staging());wine.exports.load_pe(exe.length)");
+    say(`: FETCH-EXE 2DROP ${hex(exe)} FILE# C8 S" https://example.org/app.exe" ; ' FETCH-EXE 'BOX-GET !`, '');
+    say(`${hex(fetchApp)} FILE# P1 @ SCRIPT> . P1 @ GET> . MENU-TURNS`,/^0\s+-1 -1$/,'Wine runtime fetch executable');
+    say(`${hex(load)} FILE# P1 @ SCRIPT> .`,new RegExp('^'+entry+'\\s+-1$'),'Wine runtime load PE');
+  }
+  say('P1 @ KILL-INSIDE','');
+}
 if (process.env.WINE_FIXTURE) require("./wine-home.js")({ add, say, hex });
 const RESP = add('<!doctype html><p>responsive</p><script>const q=matchMedia("(width >= 400px)"); q.onchange=e=>console.log("media",e.matches,e.isTrusted); console.log("start",q.matches);</script>');
 say(`PAGE-BOX P1 !  ${hex(RESP)} FILE# 1 168 P1 @ SHOW-INSIDE .  P1 @ WAKE-PAGE .  0 0 0 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  168 200 8 P1 @ INPUT> .  P1 @ KILL-INSIDE`, /^-1 -1\s+start false\s+-1 media true true\s+-1 -1 media false true\s+-1$/, 'isolated viewport changes only notify on a matching transition');

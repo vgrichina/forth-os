@@ -15,8 +15,9 @@ VARIABLE LIMIT                     \ ms for each from outside
   S" Symbol.asyncIterator" NEW-SYMBOL $ASYNCITERATOR !  S" Symbol.match" NEW-SYMBOL $MATCH ! ;
 VARIABLE JS-CODE-LIMIT  C00000 JS-CODE-LIMIT !
 VARIABLE INSIDE?   0 INSIDE? !     \ 1: this runs in forth/inside.fth, where the CPU's own registers are not ours
+VARIABLE JS-PAGES-AT   0 JS-PAGES-AT !
 : AREAS   ( n -- ) \ of all the memory: for code and what belongs to it
-  DUP 2 RSHIFT ARCH @ 1 = IF OVER 3 RSHIFT + THEN
+  DUP 2 RSHIFT ARCH @ 1 = JS-PAGES-AT @ OR IF OVER 3 RSHIFT + THEN
   \ Only the dictionary below the box data area can execute inside a box. Leave the rest for heap pages.
   INSIDE? @ IF JS-CODE-LIMIT @ FREE-AT @ - MIN THEN
   DUP SPACE-FOR DUP CODE0 ! DUP CODE> ! + CODE-END !  \ x86 stitches into separate pages
@@ -39,7 +40,6 @@ VARIABLE INSIDE?   0 INSIDE? !     \ 1: this runs in forth/inside.fth, where the
   NEW-OBJECT THEM !  HELP-LIB HELPER TEXT-LIB HELPER  MORE-LIB HELPER
   PRELUDE OURS  LIBS @ RUN-LIBS  SET-LAZIES ;
 \ Isolated pages may keep their object heap above the fixed DOM and network buffers.
-VARIABLE JS-PAGES-AT   0 JS-PAGES-AT !
 VARIABLE JS-PAGES-END
 : JS-OPEN ( a n -- )
   0 #HC !  INSIDE? @ 0= IF FP-ON THEN  JCTX CTX!  DUP >R OPEN-HEAP R> AREAS

@@ -351,8 +351,30 @@ Isolated pages have a 10 MiB pool for 2D canvases. Run `node test/wine-height.js
 nested flex sizing. To test the berrry.wine desktop, run `node test/wine-home.js --capture`
 once with network access. This saves the public HTML and versioned desktop scripts in
 `build/wine-home.json`. Run `node test/wine-home.js` to replay them offline on ARM.
-The test checks desktop icons, a portrait canvas, a 32 MiB typed array and the Start menu. Launching Windows
-programs requires WebAssembly, which the browser does not yet implement.
+The test checks desktop icons, a portrait canvas, a 32 MiB typed array and the Start menu.
+
+### WebAssembly on ARM64
+
+The browser reads Wasm binaries in the page. Functions are decoded on first use.
+For straight-line i32 arithmetic and locals, `web/dom.fth` emits an anonymous
+Forth CODE word with the stack effect `( locals -- i32 )`. The page retains a
+handle and reuses the word via EXECUTE. For i32 functions with control flow,
+memory, globals and calls, the loader can also lower the body into pairs of
+cells for a native-compiled Forth loop. Calls between these entries stay
+in Forth. Imports and other functions resume through the page runtime in
+`web/domjs.fth`. The loop checks the script watchdog every 1024 instructions.
+
+This is an experimental subset. Validation
+is incomplete. Shared memory supports a single execution thread. The page
+has integer Atomics operations for that thread. Blocking waits, worker
+synchronization and some SIMD operations are unavailable.
+
+Run `node test/wasm-browser.js arm` to exercise the browser API. To link an
+existing compatibility binary with test imports and call a real Wine export,
+set `WINE_WASM` to its path and run `ONE=responsive node test/pageinside.js`.
+Add `WINE_EXE` pointing to a PE32 file to check the loader's entry point
+against the executable header. These tests use dummy host callbacks and stop
+before starting the application.
 
 `web/domjs.fth` is the larger part, in JavaScript: events, timers, forms, history, URL, fetch and all that has no need of Forth.
 `web/dom.fth` has what it calls: small words for the tree (which is that of `change.fth`), the layout, the clock, the keyboard. A node is a

@@ -53,8 +53,9 @@ VARIABLE NT-S
 : PART-OF ( buffer size -- ) \ by arguments 1 and 2: where in it, how many of this size
   1 >INDEX  2 OPT? IF 2 >INDEX ELSE -1 THEN  NT-N ! NT-AT ! NT-S ! NT-B !                       \ no script runs after this
   NT-AT @ NT-S @ 1- AND IF S" start offset of the array should be a multiple of its element size" JS-RANGEERROR THEN
-  NT-N @ 0< IF NT-B @ LENGTH NT-AT @ - DUP NT-S @ 1- AND OVER 0< OR IF S" Invalid length for this buffer" JS-RANGEERROR THEN NT-S @ / NT-N ! THEN
-  NT-N @ MOST U> IF -1 ELSE NT-N @ NT-S @ * NT-AT @ + NT-B @ LENGTH U> THEN IF S" Invalid typed array length" JS-RANGEERROR THEN ;
+  NT-B @ LENGTH NT-AT @ - DUP 0< IF S" Invalid length for this buffer" JS-RANGEERROR THEN
+  NT-N @ 0< IF DUP NT-S @ 1- AND IF S" Invalid length for this buffer" JS-RANGEERROR THEN NT-S @ / NT-N ! EXIT THEN
+  NT-S @ / NT-N @ U< IF S" Invalid typed array length" JS-RANGEERROR THEN ;
 ROOT LISTER                        \ in the JavaScript below: an array of whatever it is
 : OBJECTS? ( array -- f ) ELEMS DUP 8 + SWAP 4 + @ FOR DUP V@ OBJECT? IF DROP R> DROP -1 EXIT THEN 8 + NEXT DROP 0 ;
 : AS-LIST ( o -- array ) DUP QUICK? DUP IF OVER OBJECTS? 0= AND THEN 0= IF LISTER @ O>V >JS JUNDEF O>V >JS 1 CALL JS> DROP THEN ;
@@ -187,3 +188,14 @@ $.methods(T, {
     DUP %INT R@ 28 + V!  1 OVER KIND-SIZE %INT R@ $BYTES @ 0 PUT  OVER R@ SET-PROTO  R> O>V TYPED-CLASSES @ APPEND
   1+ REPEAT 2DROP  TYPEDS OURS ;
 ' LOAD-BYTES GLOBAL LAZY: ArrayBuffer DataView Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array Float32Array Float64Array ;
+
+VARIABLE WASM-AT   VARIABLE WASM-END   VARIABLE WASM-USED
+LIB: WASM-BUFFER-LIB
+: WASM-BUFFER ( -- v ) \ one fixed linear memory, backed by the box's demand-zero data pages
+  0 >INDEX DUP 2000 U> IF S" Invalid linear memory size" JS-RANGEERROR THEN
+  10 LSHIFT  WASM-AT @ DUP 0= WASM-USED @ OR IF S" Linear memory is unavailable" JS-RANGEERROR THEN
+  2DUP + WASM-END @ U> IF S" Linear memory is unavailable" JS-RANGEERROR THEN
+  BUFFER-PROTO @ 0= IF LOAD-BYTES THEN
+  BUFFER-PROTO @ 2 2 ROOT-SHAPE 2 %BUFFER MADE >R
+  R@ 14 + !  R@ 10 + !  -1 WASM-USED !  R> O>V ;   1 M: __wasmBuffer
+: WASM-BUFFERS ( a end -- ) WASM-END ! WASM-AT !  WASM-BUFFER-LIB GLOBAL @ INSTALL ;

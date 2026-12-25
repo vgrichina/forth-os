@@ -5,6 +5,887 @@
 TEXT{ DOM-JS
 (function ($) { "use strict";
 const G = globalThis, O = Object, HTMLS = ["HTMLElement", "HTMLUnknownElement"];
+// The page has only one execution agent. Integer accesses cannot race.
+// Do not offer blocking waits or advertise worker support.
+(function () {
+  function index(a,i) {
+    if(!(a instanceof Int8Array || a instanceof Uint8Array || a instanceof Int16Array ||
+      a instanceof Uint16Array || a instanceof Int32Array || a instanceof Uint32Array))
+      throw new TypeError("Expected an integer typed array");
+    i=Math.trunc(+i)||0;
+    if(i<0 || i>=a.length)throw new RangeError("Invalid atomic index");
+    return i;
+  }
+  const integer=v=>Math.trunc(+v)||0;
+  const modify=fn=>(a,i,v)=>{i=index(a,i);v=integer(v);const old=a[i];a[i]=fn(old,v);return old;};
+  const api={
+    load(a,i){return a[index(a,i)];},
+    store(a,i,v){i=index(a,i);v=integer(v);a[i]=v;return v;},
+    exchange:modify((x,v)=>v),
+    add:modify((x,v)=>x+v), sub:modify((x,v)=>x-v),
+    and:modify((x,v)=>x&v), or:modify((x,v)=>x|v), xor:modify((x,v)=>x^v),
+    compareExchange(a,i,expected,replacement){
+      i=index(a,i);
+      const shift=32-a.BYTES_PER_ELEMENT*8, bits=integer(expected)<<shift;
+      const match=a instanceof Int8Array || a instanceof Int16Array || a instanceof Int32Array ? bits>>shift : bits>>>shift;
+      replacement=integer(replacement);
+      const old=a[i];if(old===match)a[i]=replacement;return old;
+    },
+    notify(a,i){if(!(a instanceof Int32Array))throw new TypeError("Expected Int32Array");index(a,i);return 0;},
+    isLockFree(n){return n===1 || n===2 || n===4;}
+  };
+  O.defineProperty(G,"Atomics",{value:api,writable:true,configurable:true});
+})();
+
+// WebAssembly binary loader. Keep bodies as ranges into a private byte copy.
+// Only functions actually reached need a decoded control-flow graph.
+(function () {
+class CompileError extends Error {}
+class LinkError extends Error {}
+class RuntimeError extends Error {}
+function check(ok) { if (!ok) throw new CompileError("Invalid or unsupported WebAssembly binary"); }
+function trap(why) { throw new RuntimeError(why); }
+const mods = new WeakMap();
+function uint(x) { const n = Number(x); if (!(n >= 0 && n <= 65536 && Math.floor(n) === n)) throw new RangeError("Invalid memory size"); return n; }
+class Memory {
+  constructor(d) {
+    const n = uint(d.initial), max = d.maximum === undefined ? 65536 : uint(d.maximum);
+    if (n > max || d.shared && d.maximum === undefined) throw new RangeError("Invalid memory limits");
+    this.maximum = max;
+    this.shared = !!d.shared;
+    this._buffer = d.shared ? G.__wasmBuffer(n) : new ArrayBuffer(n * 65536);
+  }
+  get buffer() { return this._buffer; }
+  grow(delta) {
+    const old = this.buffer.byteLength / 65536, n = old + uint(delta);
+    if (n === old) return old;
+    if (this.shared || n > this.maximum) throw new RangeError("Cannot grow memory");
+    const next = new Uint8Array(n * 65536);
+    next.set(new Uint8Array(this.buffer)); this._buffer = next.buffer; return old;
+  }
+}
+class Table {
+  constructor(d) { this.entries = new Array(uint(d.initial)).fill(null); this.maximum = d.maximum; }
+  get length() { return this.entries.length; }
+  get(i) { if ((i>>>0) >= this.length) throw new RangeError("Table index"); return this.entries[i]; }
+  set(i,v) { this.get(i); this.entries[i] = v; }
+}
+class Global { constructor(d,v=0) { this.value = v; } valueOf() { return this.value; } }
+class Reader {
+  constructor(b,p=0,end=b.length) { this.b=b; this.p=p; this.end=end; }
+  byte() { check(this.p < this.end); return this.b[this.p++]; }
+  skip(n) { const p=this.p; check(n>=0 && p+n<=this.end); this.p+=n; return p; }
+  take(n) { const p=this.skip(n); return this.b.subarray(p,p+n); }
+  u() {
+    let v=0;
+    for(let i=0;i<35;i+=7) { const c=this.byte(); check(i!==28 || c<16); v|=(c&127)<<i; if(c<128)return v>>>0; }
+    check(false);
+  }
+  i() {
+    let v=0;
+    for(let i=0;i<35;i+=7) { const c=this.byte(); check(i!==28 || c<8 || (c>=120 && c<128)); v|=(c&127)<<i;
+      if(c<128)return c&64 && i<25 ? v|(-1<<(i+7)) : v; }
+    check(false);
+  }
+  long() {
+    let v=0n;
+    for(let i=0;i<70;i+=7) { const c=this.byte(); v|=BigInt(c&127)<<BigInt(i);
+      if(c<128)return BigInt.asIntN(64,c&64 ? v-(1n<<BigInt(i+7)) : v); }
+    check(false);
+  }
+  float(n) { const p=this.skip(n), d=new DataView(this.b.buffer); return n===4?d.getFloat32(p,true):d.getFloat64(p,true); }
+  str() { const a=this.take(this.u()); return $.utf8($.latin(a)); }
+  limits() { const f=this.byte(), initial=this.u(), maximum=f&1?this.u():undefined; check(f<=3 && (!(f&1)||maximum>=initial)); return {initial,maximum,shared:!!(f&2)}; }
+  init() {
+    const op=this.byte();
+    const v=op===65?this.i():op===66?this.long():op===67?this.float(4):op===68?this.float(8):op===35?{index:this.u()}:undefined;
+    check(v!==undefined && this.byte()===11); return v;
+  }
+}
+function parse(source) {
+  const v=ArrayBuffer.isView(source)?new Uint8Array(source.buffer,source.byteOffset,source.byteLength):new Uint8Array(source);
+  const b=new Uint8Array(v.length); b.set(v);
+  const r=new Reader(b);
+  for(const c of [0,97,115,109,1,0,0,0])check(c===r.byte());
+  const m={b,types:[],imports:[],exports:[],custom:[],globals:[],globalTypes:[],funcs:[],data:[],elem:[],bodies:[],nf:0};
+  let order=0;
+  while(r.p<b.length) {
+    const id=r.byte(), size=r.u(); r.end=r.p+size; check(r.end<=b.length);
+    const rank=id===12?9.5:id;
+    if(id) { check(rank>order); order=rank; }
+    if(!id) { const name=r.str(); m.custom.push({name,bytes:r.take(r.end-r.p)}); }
+    else if(id===8)m.start=r.u();
+    else if(id===12)m.dataCount=r.u();
+    else {
+      const n=r.u(); check(n<=r.end-r.p);
+      for(let j=0;j<n;j++) {
+        if(id===1) {
+          check(r.byte()===96);
+          const args=r.take(r.u()), result=r.take(r.u());
+          m.types.push({args,result});
+        } else if(id===2) {
+          const module=r.str(), name=r.str(), kind=r.byte();
+          let desc;
+          if(kind===0){desc=r.u(); m.funcs.push(desc); m.nf++;}
+          else if(kind===1){check(r.byte()===112);desc=r.limits();}
+          else if(kind===2)desc=r.limits();
+          else if(kind===3){desc=r.take(2);m.globalTypes.push(desc[0]);}
+          else check(false);
+          m.imports.push({module,name,kind,desc});
+        } else if(id===3)m.funcs.push(r.u());
+        else if(id===4){check(r.byte()===112);m.table=r.limits();}
+        else if(id===5)m.memory=r.limits();
+        else if(id===6){m.globalTypes.push(r.byte());r.byte();m.globals.push(r.init());}
+        else if(id===7)m.exports.push({name:r.str(),kind:r.byte(),index:r.u()});
+        else if(id===9){
+          check(r.u()===0); const at=r.init(), count=r.u(), list=[];
+          for(let k=0;k<count;k++)list.push(r.u()); m.elem.push({at,list});
+        } else if(id===10) {
+          const size=r.u(), p=r.skip(size); check(size>=2 && b[p+size-1]===11); m.bodies.push(p,p+size);
+        } else if(id===11){
+          const flag=r.u(); check(flag<=2); if(flag===2)check(!r.u());
+          const at=flag===1?null:r.init(); m.data.push({at,bytes:r.take(r.u())});
+        } else check(false);
+      }
+    }
+    check(r.p===r.end); r.end=b.length;
+  }
+  check(m.bodies.length===(m.funcs.length-m.nf)*2);
+  for(let i=0;i<m.funcs.length;i++) check(m.funcs[i]<m.types.length);
+  return m;
+}
+const kinds=["function","table","memory","global"];
+class Module {
+  constructor(src) { mods.set(this,parse(src)); }
+  static customSections(m,name) { return mods.get(m).custom.filter(x=>x.name===name).map(x=>x.bytes.slice().buffer); }
+  static imports(m) { return mods.get(m).imports.map(x=>({module:x.module,name:x.name,kind:kinds[x.kind]})); }
+  static exports(m) { return mods.get(m).exports.map(x=>({name:x.name,kind:kinds[x.kind]})); }
+}
+function decode(m,index) {
+  let onlyI32=true; const k=(index-m.nf)*2, r=new Reader(m.b,m.bodies[k],m.bodies[k+1]), locals=[], ops=[], blocks=[];
+  for(let j=r.u();j;j--) {
+    const count=r.u(), type=r.byte(); if(type!==127)onlyI32=false; check(count<=65536-locals.length);
+    for(let t=0;t<count;t++)locals.push(type===126?0n:0);
+  }
+  const begin=r.p;
+  while(r.p<r.end) {
+    let op=r.byte(), a,b;
+    const inst={op}; ops.push(inst);
+    if(op>=2 && op<=4) { a=r.i(); blocks.push(inst); }
+    else if(op===5){ check(blocks.length && blocks[blocks.length-1].op===4); blocks[blocks.length-1].alt=ops.length; }
+    else if(op===11){ if(blocks.length) blocks.pop().end=ops.length; else check(r.p===r.end); }
+    else if(op===12 || op===13 || op===16 || op>=32 && op<=38 || op===63 || op===64)a=r.u();
+    else if(op===14){a=[]; for(let n=r.u()+1;n;n--)a.push(r.u());}
+    else if(op===17){a=r.u();b=r.u();}
+    else if(op>=40 && op<=62){r.u();a=r.u();}
+    else if(op===65)a=r.i();
+    else if(op===66)a=r.long();
+    else if(op===67 || op===68)a=r.float(op===67?4:8);
+    else if(op===252 || op===253 || op===254){
+      const sub=r.u(); inst.op=op*256+sub;
+      if(op===252){if(sub>=8)a=r.u();if(sub===8||sub===10||sub===12||sub===14)b=r.u();}
+      if(op===254){if(sub===3)r.byte();else {r.u();a=r.u();}}
+      if(op===253){
+        if(sub<=11 || sub>=84 && sub<=93){r.u();a=r.u();if(sub>=84&&sub<=91)b=r.byte();}
+        else if(sub===12 || sub===13)a=r.take(16);
+        else if(sub>=21&&sub<=34)a=r.byte();
+      }
+    } else check(op<=1 || op===15 || op===26 || op===27 || op>=69 && op<=196);
+    inst.a=a; inst.b=b;
+  }
+  check(!blocks.length && ops.length && ops[ops.length-1].op===11);
+  return {ops,locals,onlyI32,begin,end:r.end};
+}
+
+const numeric = (() => {
+  const signed = (value) => BigInt.asIntN(64, value);
+  const unsigned = (value) => BigInt.asUintN(64, value);
+  const round32 = (value) => Math.fround(value);
+  const multiply32 = (a, b) => {
+    const low = (a & 0xffff) * (b & 0xffff);
+    const cross = (a >>> 16) * (b & 0xffff) + (a & 0xffff) * (b >>> 16);
+    return (low + (cross << 16)) | 0;
+  };
+  const trap = (message) => { throw new Error(message); };
+  const compare = (kind, a, b) => {
+    switch (kind) {
+      case 0: return a === b;
+      case 1: return a !== b;
+      case 2: return a < b;
+      case 3: return a > b;
+      case 4: return a <= b;
+      case 5: return a >= b;
+    }
+  };
+  const nearest = (x) => {
+    if (!Number.isFinite(x) || x === 0) return x;
+    const lower = Math.floor(x);
+    const fraction = x - lower;
+    const result = fraction === 0.5 ? lower + (lower % 2 !== 0 ? 1 : 0) : Math.round(x);
+    return result === 0 && x < 0 ? -0 : result;
+  };
+  const floating = (kind, a, b) => {
+    switch (kind) {
+      case 0: return Math.abs(a);
+      case 1: return -a;
+      case 2: return Math.ceil(a);
+      case 3: return Math.floor(a);
+      case 4: return Math.trunc(a);
+      case 5: return nearest(a);
+      case 6: return Math.sqrt(a);
+      case 7: return a + b;
+      case 8: return a - b;
+      case 9: return a * b;
+      case 10: return a / b;
+      case 11: return Math.min(a, b);
+      case 12: return Math.max(a, b);
+      case 13: return b < 0 || Object.is(b, -0) ? -Math.abs(a) : Math.abs(a);
+    }
+  };
+  const trunc = (value, bits, isUnsigned, saturate) => {
+    const limit = 2 ** (isUnsigned ? bits : bits - 1);
+    const lower = isUnsigned ? 0 : -limit;
+    const rounded = Math.trunc(value);
+    if (Number.isNaN(value)) {
+      if (!saturate) trap('invalid conversion to integer');
+      return bits === 32 ? 0 : 0n;
+    }
+    if (rounded < lower || rounded >= limit) {
+      if (!saturate) trap('integer overflow');
+      if (bits === 32) return (rounded < lower ? lower : limit - 1) | 0;
+      return signed(rounded < lower ? BigInt(lower) : BigInt(limit) - 1n);
+    }
+    return bits === 32 ? rounded | 0 : signed(BigInt(rounded));
+  };
+  const read64 = (d, at) => signed(BigInt(d.getUint32(at, true)) | BigInt(d.getUint32(at + 4, true)) << 32n);
+  const write64 = (d, at, value) => {
+    d.setUint32(at, Number(value & 0xffffffffn), true);
+    d.setUint32(at + 4, Number(value >> 32n & 0xffffffffn), true);
+  };
+  const convert64ToF32 = (value) => {
+    const magnitude = value < 0n ? -value : value;
+    const shift = magnitude.toString(2).length - 24;
+    if (shift <= 0) return Number(value);
+    const n = BigInt(shift);
+    const upper = magnitude >> n;
+    const half = 1n << (n - 1n);
+    const remainder = magnitude - (upper << n);
+    const increment = remainder > half || (remainder === half && (upper & 1n) !== 0n);
+    const rounded = (upper + (increment ? 1n : 0n)) << n;
+    return Number(value < 0n ? -rounded : rounded);
+  };
+  return function numeric(op, s, imm) {
+  const push = (value) => { s.push(value); return true; };
+  if (op === 0x41 || op === 0x42 || op === 0x43 || op === 0x44) return push(imm);
+  if (op === 0x45 || op === 0x50) return push(s.pop() === (op === 0x45 ? 0 : 0n) ? 1 : 0);
+  if (op >= 0x46 && op <= 0x66) {
+    let b = s.pop();
+    let a = s.pop();
+    const i32 = op < 0x50;
+    let kind = op - (i32 ? 0x46 : op < 0x5b ? 0x51 : op < 0x61 ? 0x5b : 0x61);
+    if (op < 0x5b && kind >= 2) {
+      if ((kind & 1) === 1) {
+        a = i32 ? a >>> 0 : unsigned(a);
+        b = i32 ? b >>> 0 : unsigned(b);
+      }
+      kind = 2 + ((kind - 2) >> 1);
+    }
+    return push(compare(kind, a, b) ? 1 : 0);
+  }
+  if (op >= 0x67 && op <= 0x8a) {
+    const big = op >= 0x79;
+    const kind = op - (big ? 0x79 : 0x67);
+    if (kind < 3) {
+      let x = s.pop();
+      if (!big) {
+        if (kind === 0) return push(Math.clz32(x));
+        if (kind === 1) return push(x === 0 ? 32 : 31 - Math.clz32(x & -x));
+        let count = 0;
+        while (x !== 0) { x &= x - 1; count++; }
+        return push(count);
+      }
+      x = unsigned(x);
+      if (kind === 0) return push(BigInt(x === 0n ? 64 : 64 - x.toString(2).length));
+      if (kind === 1) return push(BigInt(x === 0n ? 64 : (x & -x).toString(2).length - 1));
+      let count = 0;
+      while (x !== 0n) { x &= x - 1n; count++; }
+      return push(BigInt(count));
+    }
+    const b = s.pop();
+    const a = s.pop();
+    const zero = big ? 0n : 0;
+    const shift = big ? b & 63n : b & 31;
+    const ua = big ? unsigned(a) : a >>> 0;
+    const ub = big ? unsigned(b) : b >>> 0;
+    let result;
+    if (kind >= 6 && kind <= 9) {
+      if (b === zero) trap('integer divide by zero');
+      if (kind === 6 && a === (big ? -0x8000000000000000n : -2147483648) && b === (big ? -1n : -1)) trap('integer overflow');
+    }
+    switch (kind) {
+      case 3: result = a + b; break;
+      case 4: result = a - b; break;
+      case 5: result = big ? a * b : multiply32(a, b); break;
+      case 6: result = a / b; break;
+      case 7: result = ua / ub; break;
+      case 8: result = a % b; break;
+      case 9: result = ua % ub; break;
+      case 10: result = a & b; break;
+      case 11: result = a | b; break;
+      case 12: result = a ^ b; break;
+      case 13: result = a << shift; break;
+      case 14: result = a >> shift; break;
+      case 15: result = big ? ua >> shift : a >>> shift; break;
+      case 16: result = big ? (ua << shift) | (ua >> (64n - shift)) : (a << shift) | (a >>> (32 - shift)); break;
+      case 17: result = big ? (ua >> shift) | (ua << (64n - shift)) : (a >>> shift) | (a << (32 - shift)); break;
+    }
+    return push(big ? signed(result) : result | 0);
+  }
+  if (op >= 0x8b && op <= 0xa6) {
+    const kind = op - (op <= 0x98 ? 0x8b : 0x99);
+    const b = kind >= 7 ? s.pop() : undefined;
+    const result = floating(kind, s.pop(), b);
+    return push(op <= 0x98 ? round32(result) : result);
+  }
+  if (op >= 0xa7 && op <= 0xc4) {
+    const x = s.pop();
+    const reinterpret = () => new DataView(new ArrayBuffer(8));
+    switch (op) {
+      case 0xa7: return push(Number(BigInt.asIntN(32, x)));
+      case 0xa8: case 0xaa: return push(trunc(x, 32, false, false));
+      case 0xa9: case 0xab: return push(trunc(x, 32, true, false));
+      case 0xac: return push(BigInt(x));
+      case 0xad: return push(BigInt(x >>> 0));
+      case 0xae: case 0xb0: return push(trunc(x, 64, false, false));
+      case 0xaf: case 0xb1: return push(trunc(x, 64, true, false));
+      case 0xb2: case 0xb6: return push(round32(x));
+      case 0xb3: return push(round32(x >>> 0));
+      case 0xb4: return push(convert64ToF32(x));
+      case 0xb5: return push(convert64ToF32(unsigned(x)));
+      case 0xb7: case 0xbb: return push(x);
+      case 0xb8: return push(x >>> 0);
+      case 0xb9: return push(Number(x));
+      case 0xba: return push(Number(unsigned(x)));
+      case 0xbc: { const d = reinterpret(); d.setFloat32(0, x, true); return push(d.getInt32(0, true)); }
+      case 0xbd: { const d = reinterpret(); d.setFloat64(0, x, true); return push(read64(d, 0)); }
+      case 0xbe: { const d = reinterpret(); d.setInt32(0, x, true); return push(d.getFloat32(0, true)); }
+      case 0xbf: { const d = reinterpret(); write64(d, 0, x); return push(d.getFloat64(0, true)); }
+      case 0xc0: return push(x << 24 >> 24);
+      case 0xc1: return push(x << 16 >> 16);
+      case 0xc2: return push(BigInt.asIntN(8, x));
+      case 0xc3: return push(BigInt.asIntN(16, x));
+      case 0xc4: return push(BigInt.asIntN(32, x));
+    }
+  }
+  if (op >= 0xfc00 && op <= 0xfc07) return push(trunc(s.pop(), op < 0xfc04 ? 32 : 64, (op & 1) !== 0, true));
+  if (op < 0xfd0c || op > 0xfdff || (op >= 0xfd54 && op <= 0xfd5d)) return false;
+  const sub = op - 0xfd00;
+  const view = (value) => new DataView(value.buffer, value.byteOffset, 16);
+  const get = (d, kind, lane, u) => {
+    switch (kind) {
+      case 0: return u ? d.getUint8(lane) : d.getInt8(lane);
+      case 1: return u ? d.getUint16(lane * 2, true) : d.getInt16(lane * 2, true);
+      case 2: return u ? d.getUint32(lane * 4, true) : d.getInt32(lane * 4, true);
+      case 3: { const n = read64(d, lane * 8); return u ? unsigned(n) : n; }
+      case 4: return d.getFloat32(lane * 4, true);
+      case 5: return d.getFloat64(lane * 8, true);
+    }
+  };
+  const set = (d, kind, lane, x) => {
+    switch (kind) {
+      case 0: d.setInt8(lane, x); break;
+      case 1: d.setInt16(lane * 2, x, true); break;
+      case 2: d.setInt32(lane * 4, x, true); break;
+      case 3: write64(d, lane * 8, x); break;
+      case 4: d.setFloat32(lane * 4, x, true); break;
+      case 5: d.setFloat64(lane * 8, x, true); break;
+    }
+  };
+  const count = (kind) => kind === 4 ? 4 : kind === 5 ? 2 : 16 >> kind;
+  const vector = (kind, fn) => {
+    const result = new Uint8Array(16);
+    const d = view(result);
+    for (let lane = 0; lane < count(kind); lane++) set(d, kind, lane, fn(lane));
+    return push(result);
+  };
+  const lanes = (kind, binary, u, fn) => {
+    const b = binary ? view(s.pop()) : undefined;
+    const a = view(s.pop());
+    return vector(kind, (lane) => fn(get(a, kind, lane, u), binary ? get(b, kind, lane, u) : undefined));
+  };
+  if (sub === 0x0c) return push(new Uint8Array(imm));
+  if (sub === 0x0d || sub === 0x0e) {
+    const b = s.pop();
+    const a = s.pop();
+    return vector(0, (lane) => {
+      const index = sub === 0x0d ? imm[lane] : b[lane];
+      return index < 16 ? a[index] : sub === 0x0d ? b[index - 16] : 0;
+    });
+  }
+  if (sub >= 0x0f && sub <= 0x14) {
+    const x = s.pop();
+    return vector(sub - 0x0f, () => x);
+  }
+  if (sub >= 0x15 && sub <= 0x22) {
+    const kind = sub <= 0x17 ? 0 : sub <= 0x1a ? 1 : 2 + ((sub - 0x1b) >> 1);
+    const replace = sub === 0x17 || sub === 0x1a || (sub >= 0x1b && (sub & 1) === 0);
+    if (!replace) return push(get(view(s.pop()), kind, imm, sub === 0x16 || sub === 0x19));
+    const x = s.pop();
+    const result = new Uint8Array(s.pop());
+    set(view(result), kind, imm, x);
+    return push(result);
+  }
+  if ((sub >= 0x23 && sub <= 0x4c) || (sub >= 0xd6 && sub <= 0xdb)) {
+    if (sub >= 0xd6) return lanes(3, true, false, (a, b) => compare(sub - 0xd6, a, b) ? -1n : 0n);
+    const integer = sub < 0x41;
+    const kind = integer ? Math.floor((sub - 0x23) / 10) : 4 + Math.floor((sub - 0x41) / 6);
+    const raw = integer ? (sub - 0x23) % 10 : (sub - 0x41) % 6;
+    const compareKind = integer && raw >= 2 ? 2 + ((raw - 2) >> 1) : raw;
+    const u = integer && raw >= 2 && (raw & 1) !== 0;
+    const b = view(s.pop());
+    const a = view(s.pop());
+    return vector(integer ? kind : kind === 4 ? 2 : 3, (lane) => {
+      const yes = compare(compareKind, get(a, kind, lane, u), get(b, kind, lane, u));
+      return kind === 5 ? (yes ? -1n : 0n) : (yes ? -1 : 0);
+    });
+  }
+  if (sub === 0x53) {
+    const a = s.pop();
+    for (let i = 0; i < 16; i++) if (a[i] !== 0) return push(1);
+    return push(0);
+  }
+  if (sub >= 0x4d && sub <= 0x52) {
+    const mask = sub === 0x52 ? s.pop() : undefined;
+    const b = sub !== 0x4d ? s.pop() : undefined;
+    const a = s.pop();
+    return vector(0, (i) => {
+      switch (sub) {
+        case 0x4d: return ~a[i];
+        case 0x4e: return a[i] & b[i];
+        case 0x4f: return a[i] & ~b[i];
+        case 0x50: return a[i] | b[i];
+        case 0x51: return a[i] ^ b[i];
+        case 0x52: return a[i] & mask[i] | b[i] & ~mask[i];
+      }
+    });
+  }
+  if (sub === 0x5e || sub === 0x5f || (sub >= 0xf8 && sub <= 0xff)) {
+    const a = view(s.pop());
+    switch (sub) {
+      case 0x5e: return vector(4, (i) => i < 2 ? get(a, 5, i, false) : 0);
+      case 0x5f: return vector(5, (i) => get(a, 4, i, false));
+      case 0xf8: case 0xf9: return vector(2, (i) => trunc(get(a, 4, i, false), 32, (sub & 1) !== 0, true));
+      case 0xfa: case 0xfb: return vector(4, (i) => get(a, 2, i, (sub & 1) !== 0));
+      case 0xfc: case 0xfd: return vector(2, (i) => i < 2 ? trunc(get(a, 5, i, false), 32, (sub & 1) !== 0, true) : 0);
+      case 0xfe: case 0xff: return vector(5, (i) => get(a, 2, i, (sub & 1) !== 0));
+    }
+  }
+  if ((sub >= 0x67 && sub <= 0x6a) || sub === 0x74 || sub === 0x75 || sub === 0x7a || sub === 0x94) {
+    const f32 = sub >= 0x67 && sub <= 0x6a;
+    const kind = f32 ? sub - 0x65 : sub === 0x74 ? 2 : sub === 0x75 ? 3 : sub === 0x7a ? 4 : 5;
+    return lanes(f32 ? 4 : 5, false, false, (a) => floating(kind, a));
+  }
+  if (sub >= 0xe0 && sub <= 0xf7) {
+    const f32 = sub < 0xec;
+    const offset = sub - (f32 ? 0xe0 : 0xec);
+    if (offset === 2) return false;
+    const kind = offset < 2 ? offset : offset + 3;
+    return lanes(f32 ? 4 : 5, offset >= 4, false, (a, b) => {
+      if (offset === 10) return b < a ? b : a;
+      if (offset === 11) return a < b ? b : a;
+      return floating(kind, a, b);
+    });
+  }
+  if (sub >= 0x7c && sub <= 0x7f) {
+    const kind = sub < 0x7e ? 1 : 2;
+    const u = (sub & 1) !== 0;
+    const a = view(s.pop());
+    return vector(kind, (i) => get(a, kind - 1, 2 * i, u) + get(a, kind - 1, 2 * i + 1, u));
+  }
+  const kind = (sub - 0x60) >> 5;
+  const laneOp = sub & 31;
+  const big = kind === 3;
+  const zero = big ? 0n : 0;
+  const clamp = (x, k, u) => {
+    const max = 2 ** ((8 << k) - (u ? 0 : 1)) - 1;
+    return Math.max(u ? 0 : -max - 1, Math.min(max, x));
+  };
+  if (laneOp === 3 || laneOp === 4) {
+    const a = view(s.pop());
+    let mask = 0;
+    for (let i = 0; i < count(kind); i++) {
+      const x = get(a, kind, i, false);
+      if (laneOp === 3 && x === zero) return push(0);
+      if (x < zero) mask |= 1 << i;
+    }
+    return push(laneOp === 3 ? 1 : mask);
+  }
+  if (laneOp === 5 || laneOp === 6) {
+    if (kind >= 2) return false;
+    const b = view(s.pop());
+    const a = view(s.pop());
+    const half = count(kind + 1);
+    return vector(kind, (i) => clamp(get(i < half ? a : b, kind + 1, i % half, false), kind, laneOp === 6));
+  }
+  if (laneOp >= 7 && laneOp <= 10) {
+    if (kind === 0) return false;
+    const start = (laneOp & 1) === 0 ? count(kind) : 0;
+    const u = laneOp >= 9;
+    const a = view(s.pop());
+    return vector(kind, (i) => {
+      const x = get(a, kind - 1, start + i, u);
+      return big ? BigInt(x) : x;
+    });
+  }
+  if (laneOp >= 11 && laneOp <= 13) {
+    const shift = s.pop() & ((8 << kind) - 1);
+    return lanes(kind, false, laneOp === 13, (a) => {
+      if (big) return laneOp === 11 ? a << BigInt(shift) : a >> BigInt(shift);
+      if (laneOp === 11) return a << shift;
+      return laneOp === 12 ? a >> shift : a >>> shift;
+    });
+  }
+  if (laneOp >= 28) {
+    if (kind === 0) return false;
+    const b = view(s.pop());
+    const a = view(s.pop());
+    const start = (laneOp & 1) !== 0 ? count(kind) : 0;
+    const u = laneOp >= 30;
+    return vector(kind, (i) => {
+      const x = get(a, kind - 1, start + i, u);
+      const y = get(b, kind - 1, start + i, u);
+      return big ? BigInt(x) * BigInt(y) : multiply32(x, y);
+    });
+  }
+  if (sub === 0xba) {
+    const b = view(s.pop());
+    const a = view(s.pop());
+    return vector(2, (i) => get(a, 1, 2 * i, false) * get(b, 1, 2 * i, false) +
+        get(a, 1, 2 * i + 1, false) * get(b, 1, 2 * i + 1, false));
+  }
+  if (laneOp === 0 || laneOp === 1) return lanes(kind, false, false, (a) => laneOp === 1 || a < zero ? -a : a);
+  if (sub === 0x62) {
+    return lanes(0, false, true, (a) => {
+      let n = 0;
+      while (a !== 0) { a &= a - 1; n++; }
+      return n;
+    });
+  }
+  if (sub === 0x82) return lanes(1, true, false, (a, b) => clamp((a * b + 0x4000) >> 15, 1, false));
+  if (laneOp === 14) return lanes(kind, true, false, (a, b) => a + b);
+  if (laneOp === 17) return lanes(kind, true, false, (a, b) => a - b);
+  if (laneOp === 21 && kind >= 1) return lanes(kind, true, false, (a, b) => big ? a * b : multiply32(a, b));
+  if (laneOp === 15 || laneOp === 16 || laneOp === 18 || laneOp === 19) {
+    if (kind >= 2) return false;
+    const u = laneOp === 16 || laneOp === 19;
+    return lanes(kind, true, u, (a, b) => clamp(laneOp < 17 ? a + b : a - b, kind, u));
+  }
+  if (laneOp >= 22 && laneOp <= 25 && !big) {
+    return lanes(kind, true, (laneOp & 1) !== 0, (a, b) => laneOp < 24 ? Math.min(a, b) : Math.max(a, b));
+  }
+  if (laneOp === 27 && kind <= 1) return lanes(kind, true, true, (a, b) => (a + b + 1) >>> 1);
+  return false;
+}
+
+})();
+function address(i,n,len) { if(i<0 || i+n>len)trap("Memory access out of bounds"); return i; }
+function memop(op,s,off,d) {
+  const store=op>=54, v=store?s.pop():0, i=(s.pop()>>>0)+off;
+  const width=[4,8,4,8,1,1,2,2,1,1,2,2,4,4,4,8,4,8,1,2,1,2,4][op-40];
+  address(i,width,d.byteLength);
+  if(store){
+    if(op===56)d.setFloat32(i,v,true);
+    else if(op===57)d.setFloat64(i,v,true);
+    else if(width===8){d.setInt32(i,Number(BigInt.asIntN(32,v)),true);d.setInt32(i+4,Number(v>>32n),true);}
+    else {
+      const n=op>=60?Number(BigInt.asIntN(32,v)):v;
+      if(width===1)d.setUint8(i,n);else if(width===2)d.setUint16(i,n,true);else d.setInt32(i,n,true);
+    }
+    return;
+  }
+  let x;
+  if(op===42)x=d.getFloat32(i,true);
+  else if(op===43)x=d.getFloat64(i,true);
+  else if(op===41)x=BigInt(d.getUint32(i,true))|(BigInt(d.getInt32(i+4,true))<<32n);
+  else {
+    if(width===1)x=op&1?d.getUint8(i):d.getInt8(i);
+    else if(width===2)x=op&1?d.getUint16(i,true):d.getInt16(i,true);
+    else x=op===53?d.getUint32(i,true):d.getInt32(i,true);
+    if(op>=48)x=BigInt(x);
+  }
+  s.push(x);
+}
+function atomic(op,s,off,d){
+  if(op===3)return;
+  if(op===0) {
+    s.pop();
+    const i=address((s.pop()>>>0)+off,4,d.byteLength);
+    if(i%4)trap("Unaligned atomic");
+    s.push(0); // No other agents can wait on a single-threaded memory.
+    return;
+  }
+  if(op<16)trap("Atomic wait needs workers");
+  const group=Math.floor((op-16)/7), kind=(op-16)%7;
+  const width=[4,8,1,2,1,2,4][kind], big=kind===1||kind>=4;
+  const y=group?s.pop():0, cmp=group===8?s.pop():0;
+  const i=(s.pop()>>>0)+off;
+  if(i%width)trap("Unaligned atomic");
+  const tmp=[i];
+  memop([40,41,45,47,49,51,53][kind],tmp,0,d);
+  const x=tmp.pop();
+  if(group!==1)s.push(x);
+  if(group && (group!==8 || x===cmp)){
+    let z=group===2?x+y:group===3?x-y:group===4?x&y:group===5?x|y:group===6?x^y:y;
+    if(big)z=BigInt.asIntN(64,z);
+    memop([54,55,58,59,60,61,62][kind],[i,z],0,d);
+  }
+}
+function coerce(t,v) {
+  if(t===127)return v|0;
+  if(t===126)return BigInt.asIntN(64,v);
+  return t===125?Math.fround(v):+v;
+}
+class Instance {
+  constructor(module,imports={}) {
+    const m=mods.get(module); if(!m)throw new TypeError("Expected a WebAssembly.Module");
+    const exports=O.create(null), g=[], host=[], words=[], fun=[], data=m.data.map(x=>x.bytes);
+    let memory, table, depth=0, d, u8;
+    for(const item of m.imports) {
+      const ns=imports[item.module], v=ns && ns[item.name];
+      if(v===undefined)throw new LinkError("Missing import "+item.module+"."+item.name);
+      if(item.kind===0){ if(typeof v!=="function")throw new LinkError(item.name); host.push(v); }
+      else if(item.kind===1)table=v;
+      else if(item.kind===2){
+        const l=item.desc;
+        if(!(v instanceof Memory) || v.buffer.byteLength<l.initial*65536 || v.shared!==l.shared ||
+          l.maximum!==undefined && v.maximum>l.maximum) throw new LinkError("Incompatible memory");
+        memory=v;
+      } else g.push(v instanceof Global?v.value:v);
+    }
+    if(m.memory)memory=new Memory(m.memory);
+    if(m.table)table=new Table(m.table);
+    function refresh(){ d=new DataView(memory.buffer); u8=new Uint8Array(memory.buffer); }
+    if(memory)refresh();
+    const value=v=>typeof v==="object"?g[v.index]:v;
+    for(const v of m.globals)g.push(value(v));
+    for(let i=0;i<m.data.length;i++) {
+      const seg=m.data[i];
+      if(seg.at!==null){u8.set(seg.bytes,value(seg.at)>>>0);data[i]=null;}
+    }
+    for(const seg of m.elem)for(let j=0;j<seg.list.length;j++)table.set((value(seg.at)>>>0)+j,seg.list[j]);
+    // Lower i32 control flow to pairs of cells for the Forth register machine.
+    // Each call frame has 256 slots followed by the saved PC and destination.
+    // Function indices map to entry offsets, never to machine addresses.
+    const ints = t => t && t.result.length<=1 && (!t.result.length || t.result[0]===127) &&
+      Array.from(t.args).every(x=>x===127);
+    let program, next=m.funcs.length, registers=[], ig;
+    function lower(word,sig) {
+      const ops=word.ops, base=sig.args.length+word.locals.length, entry=next;
+      if(!$.wasmThread || !memory || !word.onlyI32 || !ints(sig) || base>240 ||
+        entry+2+ops.length*2>262144)return 0;
+      if(!program) {
+        program=new Uint32Array(262144);
+        ig=new Int32Array(g.length);
+        for(let j=0;j<g.length;j++)if(m.globalTypes[j]===127)ig[j]=g[j];
+      }
+      let n=base, pc=entry+2;
+      const blocks=[{base,results:sig.result.length,exit:ops.length-1}];
+      for(let j=0;j<ops.length;j++,pc+=2){
+        const ins=ops[j], op=ins.op, a=ins.a;
+        let code=op, dest=n, x=n-2, y=n-1, imm=a;
+        const f=blocks[blocks.length-1];
+        if(!f || n<base || n>255)return 0;
+        if(op===1){program[pc]=1;continue;}
+        if(op>=2 && op<=4){
+          if(a!==-64 && a!==-1)return 0;
+          if(op===4){n--;imm=entry+2+2*(ins.alt===undefined?ins.end-1:ins.alt);}
+          else code=1;
+          blocks.push({base:n,results:a===-1?1:0,exit:op===3?j+1:ins.end,loop:op===3});
+        } else if(op===5 || op===11){
+          if(n!==f.base+f.results)return 0;
+          if(op===5){code=12;imm=entry+2+2*f.exit;n=f.base;}
+          else {blocks.pop();code=blocks.length?1:15;}
+        } else if(op===12 || op===13 || op===15){
+          if(op===13)n--;
+          const target=op===15?blocks[0]:blocks[blocks.length-1-a];
+          if(!target)return 0;
+          if(op===15 || target===blocks[0]){
+            code=op===13?14:15;
+            if(op===13)x=n-1;
+          } else {
+            if(!target.loop && target.results && n!==target.base+1)return 0;
+            imm=entry+2+2*target.exit;
+          }
+          if(op!==13)n=f.base+f.results;
+        } else if(op===16){
+          const t=m.types[m.funcs[a]]; if(!ints(t))return 0;
+          n-=t.args.length;dest=n;x=t.args.length;n+=t.result.length;
+        } else if(op===26){n--;code=1;}
+        else if(op===27){dest=n-3;n-=2;}
+        else if(op>=32 && op<=34){
+          if(a>=base)return 0;
+          if(op===32){x=a;n++;}else{dest=a;x=y;if(op===33)n--;}
+          code=32;
+        } else if(op===35 || op===36){
+          if(m.globalTypes[a]!==127)return 0;
+          n+=op===35?1:-1;
+        } else if(op===40 || op>=44&&op<=47 || op===0xfe10){dest=y;x=y;code=op===0xfe10?200:op;}
+        else if(op===54 || op===58 || op===59 || op===0xfe17){n-=2;code=op===0xfe17?201:op;}
+        else if(op===65)n++;
+        else if(op===69 || op>=103&&op<=105 || op===192 || op===193)dest=y;
+        else if(op>=70&&op<=79 || op>=106&&op<=120){dest=x;n--;}
+        else return 0;
+        if(dest<0 || n<base || n>255)return 0;
+        program[pc]=code|(dest<<8)|((x&255)<<16)|(y<<24);
+        program[pc+1]=imm|0;
+      }
+      program[entry]=sig.args.length;program[entry+1]=word.locals.length;
+      next=pc;return entry;
+    }
+    function threaded(entry,args) {
+      const r=registers[depth] || (registers[depth]=new Int32Array(258*193+2));
+      r[0]=entry+2;r[1]=0;
+      for(let j=0;j<args.length;j++)r[2+j]=args[j];
+      r.fill(0,2+args.length,2+args.length+program[entry+1]);
+      for(;;){
+        const id=$.wasmThread(program,r,ig,u8);
+        if(id<0)return r[2];
+        const t=m.types[m.funcs[id]], start=2+r[1]*258+(program[r[0]-2]>>>8&255);
+        const input=[];
+        for(let j=0;j<t.args.length;j++)input.push(r[start+j]);
+        const result=call(id,input);
+        if(t.result.length)r[start]=result;
+      }
+    }
+    function call(i,args) {
+      const sig=m.types[m.funcs[i]];
+      if(!sig)trap("Invalid function");
+      if(i<m.nf) {
+        const result=host[i](...args);
+        return sig.result.length?coerce(sig.result[0],result):undefined;
+      }
+      let word=words[i];
+      if(!word) {
+        word=decode(m,i); words[i]=word;
+        if($.wasmCompile && sig.result.length===1 && sig.result[0]===127 && word.onlyI32 &&
+          Array.from(sig.args).every(t=>t===127))
+          word.native=$.wasmCompile($.latin(m.b.subarray(word.begin,word.end)),sig.args.length,word.locals.length);
+      }
+      // Calls from the Forth loop need their own entry even when direct JS
+      // calls can use a CODE word. Otherwise each leaf would exit the loop.
+      if(word.entry===undefined) {
+        word.entry=lower(word,sig);
+        if(word.entry)program[i]=word.entry;
+      }
+      if(word.native!==undefined) {
+        const result=$.wasmFast(word.native,args);
+        if(result!==undefined)return result;
+      }
+      if(depth>192)trap("WebAssembly call stack exhausted");
+      depth++;
+      try {
+        if(word.entry){
+          const result=threaded(word.entry,args);
+          return sig.result.length?result:undefined;
+        }
+        const s=[], l=args.concat(word.locals), ops=word.ops;
+        const frames=[{base:0,end:ops.length,results:sig.result.length}];
+        let pc=0;
+        while(pc<ops.length){
+          const ins=ops[pc++], op=ins.op, a=ins.a, b=ins.b;
+          if(op===0)trap("unreachable");
+          else if(op===1)continue;
+          else if(op>=2 && op<=4){
+            const take=op===4?s.pop():1, type=a>=0?m.types[a]:null;
+            const frame={base:s.length-(type?type.args.length:0),start:pc,end:ins.end,loop:op===3,
+              results:type?type.result.length:a===-64?0:1,params:type?type.args.length:0};
+            frames.push(frame);
+            if(!take)pc=ins.alt===undefined?ins.end-1:ins.alt;
+          } else if(op===5 || op>=11 && op<=15) {
+            if(op===13 && !s.pop())continue;
+            const n=op===15?frames.length-1:op===14?a[Math.min(s.pop()>>>0,a.length-1)]:op===12||op===13?a:0;
+            const j=frames.length-1-n, f=frames[j]; if(!f)trap("Branch outside function");
+            const loop=f.loop && op>=12, keep=loop?f.params:f.results;
+            if(s.length<f.base+keep || f.base<0)trap("Missing result");
+            for(let t=0;t<keep;t++)s[f.base+t]=s[s.length-keep+t];
+            s.length=f.base+keep; frames.length=loop?j+1:j; pc=loop?f.start:f.end;
+          } else if(op===16||op===17){
+            const id=op===16?a:table.get(s.pop()>>>0);
+            if(id===null || op===17 && m.funcs[id]!==a)trap("Indirect call type mismatch");
+            const type=m.types[m.funcs[id]], count=type.args.length;
+            if(s.length<count)trap("Missing argument");
+            const result=call(id,s.splice(s.length-count,count));
+            if(type.result.length)s.push(result);
+          } else if(op===26)s.pop();
+          else if(op===27){const cond=s.pop(), y=s.pop(), x=s.pop(); s.push(cond?x:y);}
+          else if(op===32)s.push(l[a]);
+          else if(op===33)l[a]=s.pop();
+          else if(op===34)l[a]=s[s.length-1];
+          else if(op===35)s.push(ig && m.globalTypes[a]===127?ig[a]:g[a]);
+          else if(op===36){g[a]=s.pop();if(ig && m.globalTypes[a]===127)ig[a]=g[a];}
+          else if(op>=40 && op<=62)memop(op,s,a,d);
+          else if(op===63)s.push(d.byteLength/65536);
+          else if(op===64){try{s.push(memory.grow(s.pop()>>>0));refresh();}catch(e){s.push(-1);}}
+          else if(op>=65 && op<=68)s.push(a);
+          else if(op===0xfc09)data[a]=null;
+          else if(op===0xfc08 || op===0xfc0a || op===0xfc0b){
+            const n=s.pop()>>>0, src=s.pop()>>>0, dest=address(s.pop()>>>0,n,u8.length);
+            if(op===0xfc0b)$.wasmFill(u8.subarray(dest,dest+n),src&255);
+            else {
+              const from=op===0xfc08?data[a]:u8;
+              address(src,n,from?from.length:0);
+              if(n)$.wasmCopy(u8.subarray(dest,dest+n),from.subarray(src,src+n));
+            }
+          } else if(op>=0xfd07 && op<=0xfd0a){
+            const n=1<<(op-0xfd07), i=address((s.pop()>>>0)+a,n,u8.length);
+            const v=new Uint8Array(16);
+            for(let j=0;j<16;j++)v[j]=u8[i+j%n];
+            s.push(v);
+          } else if(op>=0xfd54 && op<=0xfd5b){
+            const n=1<<((op-0xfd54)%4), v=s.pop(), i=address((s.pop()>>>0)+a,n,u8.length);
+            address(b*n,n,16);
+            if(op>=0xfd58)u8.set(v.subarray(b*n,b*n+n),i);
+            else {const out=v.slice();out.set(u8.subarray(i,i+n),b*n);s.push(out);}
+          } else if(op===0xfd00 || op===0xfd0b){
+            const v=op===0xfd0b?s.pop():null, i=address((s.pop()>>>0)+a,16,u8.length);
+            if(v)u8.set(v,i);else s.push(u8.slice(i,i+16));
+          } else if(op>=0xfe00 && op<=0xfe4e)atomic(op-0xfe00,s,a,d);
+          else if(!numeric(op,s,a))trap("Unsupported Wasm instruction "+op.toString(16));
+        }
+        return sig.result.length?s.pop():undefined;
+      } finally { depth--; }
+    }
+    function exported(i) {
+      if(!fun[i])fun[i]=function(...args) {
+        const sig=m.types[m.funcs[i]];
+        const input=[]; for(let n=0;n<sig.args.length;n++)input.push(coerce(sig.args[n],args[n]));
+        if(memory && d.buffer!==memory.buffer)refresh();
+        return call(i,input);
+      };
+      return fun[i];
+    }
+    for(const item of m.exports) {
+      const i=item.index;
+      exports[item.name]=item.kind===0?exported(i):item.kind===1?table:item.kind===2?memory:new Global({},g[i]);
+    }
+    this.exports=exports;
+    if(m.start!==undefined)call(m.start,[]);
+  }
+}
+async function compile(bytes){ return new Module(bytes); }
+async function instantiate(src,imports) {
+  if(src instanceof Module)return new Instance(src,imports);
+  const module=new Module(src);return {module,instance:new Instance(module,imports)};
+}
+function validate(bytes){
+  try { const m=parse(bytes); for(let i=m.nf;i<m.funcs.length;i++)decode(m,i); return true; } catch(e){return false;}
+}
+O.defineProperty(G,"WebAssembly",{configurable:true,writable:true,value:{Module,Instance,Memory,Table,Global,CompileError,LinkError,RuntimeError,compile,instantiate,validate,
+  async compileStreaming(src){return compile(await (await src).arrayBuffer());},
+  async instantiateStreaming(src,imports){return instantiate(await (await src).arrayBuffer(),imports);}
+}});
+})();
+
 // the classes of elements, each with its names if they are others than the class says
 for (const s of ("Media Anchor=a Area Audio Video BR Base Body Button Canvas DList=dl Data DataList Details Dialog Div Embed FieldSet Font Form FrameSet HR Head Heading=h1,h2,h3,h4,h5,h6 Html IFrame Image=img Input LI Label Legend Link Map Menu Meta Meter Mod=del,ins OList=ol Object OptGroup " +
   "Option Output Paragraph=p Param Picture Pre=pre,listing,xmp Progress Quote=q,blockquote Script Select Slot Source Span Style Table TableCaption=caption TableCell=td,th TableCol=col,colgroup TableRow=tr TableSection=tbody,thead,tfoot Template TextArea Time Title Track UList=ul").split(" ")) {
@@ -989,12 +1870,18 @@ const mediaChanged = () => {
 };
 const STORAGE_MAP = "\x01m", STORAGE_KIND = "\x01storage", STORAGE_TEXT = "\x01saved";
 const parseStore = text => { try { return new Map(JSON.parse(text).filter(p => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && typeof p[1] === "string")); } catch (e) { return new Map(); } };
-const mapOf = s => { // another tab of this origin may have written while its box was away
+// Only the active page runs. Re-read on the first access of each turn
+// so Object.keys does not ask the host for the entire store for each key.
+let storageTurn = 0;
+const storageSeen = new WeakMap();
+const mapOf = s => {
+  if (depth && storageSeen.get(s) === storageTurn) return s[STORAGE_MAP];
+  if (depth) storageSeen.set(s, storageTurn);
   const kind = s[STORAGE_KIND]; if (kind !== null) { const text = $.storageRead(kind); if (text !== null && text !== s[STORAGE_TEXT]) { s[STORAGE_MAP] = parseStore(text); s[STORAGE_TEXT] = text; } }
   return s[STORAGE_MAP];
 };
-const store = (s, m) => {
-  const kind = s[STORAGE_KIND], text = JSON.stringify([...m]);
+const store = (s, m, text = JSON.stringify([...m])) => {
+  const kind = s[STORAGE_KIND];
   if (text.length > 131072 || kind !== null && !$.storageWrite(kind, text)) fail("QuotaExceededError", "The storage quota has been exceeded.");
   s[STORAGE_MAP] = m; s[STORAGE_TEXT] = text;
 };
@@ -1002,7 +1889,20 @@ class Storage {
   constructor() { throw new TypeError("Illegal constructor"); }
   get length() { return mapOf(this).size; } key(i) { return [...mapOf(this).keys()][i >>> 0] ?? null; }
   getItem(k) { return mapOf(this).get(String(k)) ?? null; }
-  setItem(k, v) { k = String(k); v = String(v); const m = mapOf(this); if (m.get(k) === v) return; const copy = new Map(m); copy.set(k, v); store(this, copy); }
+  setItem(k, v) {
+    k = String(k); v = String(v);
+    const m = mapOf(this), saved = this[STORAGE_TEXT];
+    if (m.get(k) === v) return;
+    // The host stores an ordered array of pairs. Append one encoded pair
+    // without serializing every previous key again during bulk imports.
+    if (!m.has(k) && m.size && saved && saved.endsWith("]")) {
+      const text = saved.slice(0,-1) + "," + JSON.stringify([k,v]) + "]";
+      store(this, m, text);
+      m.set(k,v);
+      return;
+    }
+    const copy = new Map(m); copy.set(k, v); store(this, copy);
+  }
   removeItem(k) { k = String(k); const m = mapOf(this); if (!m.has(k)) return; const copy = new Map(m); copy.delete(k); store(this, copy); }
   clear() { if (mapOf(this).size) store(this, new Map()); }
 }
@@ -1056,7 +1956,7 @@ class AbortController { constructor() { this.signal = new AbortSignal(); } abort
 class Headers { constructor(o) { set(this, "\x01m", new Map()); if (o) if (o[Symbol.iterator]) for (const [k, v] of o) this.append(k, v); else for (const k of O.keys(o)) this.append(k, o[k]); } append(k, v) { k = low(k); const m = this["\x01m"], old = m.get(k); m.set(k, old === undefined ? String(v).trim() : old + ", " + v); } set(k, v) { this["\x01m"].set(low(k), String(v).trim()); } get(k) { return this["\x01m"].get(low(k)) ?? null; } has(k) { return this["\x01m"].has(low(k)); } delete(k) { this["\x01m"].delete(low(k)); }
   forEach(f, me) { for (const [k, v] of this) f.call(me, v, k, this); } keys() { return [...this].map(p => p[0])[Symbol.iterator](); } values() { return [...this].map(p => p[1])[Symbol.iterator](); } entries() { return this[Symbol.iterator](); } getSetCookie() { return []; } [Symbol.iterator]() { return [...this["\x01m"]].sort((a, b) => a[0] < b[0] ? -1 : 1)[Symbol.iterator](); } }
 // bytes are kept as text with one character for each
-const bytes = s => { const a = new Uint8Array(s.length); for (let i = 0; i < a.length; i++) a[i] = s.charCodeAt(i); return a.buffer; };
+const bytes = s => { const buf=$.binary(s); if(buf!==undefined)return buf; const a = new Uint8Array(s.length); for (let i = 0; i < a.length; i++) a[i] = s.charCodeAt(i); return a.buffer; };
 const latin = G.pxlatin || $.latin, bytesOf = v => v === undefined || v === null ? "" : v instanceof Blob ? v["\x01b"] : v instanceof ArrayBuffer ? latin(new Uint8Array(v)) : ArrayBuffer.isView(v) ? latin(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) : $.toUtf8(String(v));
 class Blob { constructor(parts = [], o = {}) { set(this, "\x01b", [...parts].map(bytesOf).join("")); this.type = low(o.type || ""); this.size = this["\x01b"].length; } text() { return Promise.resolve($.utf8(this["\x01b"])); } arrayBuffer() { return Promise.resolve(bytes(this["\x01b"])); } slice(a, b, type = "") { return raw(this["\x01b"].slice(a, b), type); } }
 const raw = (s, type = "") => { const b = new Blob([], { type }); b["\x01b"] = s; b.size = s.length; return b; };
@@ -1182,7 +2082,7 @@ all({ MessageChannel, MessagePort, PerformanceObserver, ShadowRoot, Intersection
 let size = $.view(0) + "x" + $.view(1);
 const forsaken = (promise, reason) => { if (dispatch(G, new G.PromiseRejectionEvent("unhandledrejection", { cancelable: true, promise, reason }))) $.log(2, "Uncaught (in promise) " + first(reason)); };
 if (G.pxjobs) G.pxbad = forsaken;                                            // jsmore.fth
-return (what, a, b, c, d, e, f) => { depth = 1; try {
+return (what, a, b, c, d, e, f) => { storageTurn++; depth = 1; try {
   switch (what) {
     case 0: return start();                                              // the page is there
     case 1: return next();

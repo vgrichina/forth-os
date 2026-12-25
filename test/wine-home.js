@@ -45,6 +45,7 @@ module.exports = ({ add, say, hex }) => {
     const icons = document.querySelectorAll('.desktop-icon').length;
     const canvas = document.getElementById('screen');
     console.log('desktop', icons, canvas.width, canvas.height);
+    if (typeof window.StorageImports?.createStorageImports !== 'function') return false;
     if (!icons || !canvas.getContext('2d') || canvas.width >= canvas.height) return false;
     if (start.getBoundingClientRect().bottom > innerHeight || innerHeight !== 592) return false;
     // Keep the populated desktop alive during a large contiguous allocation.

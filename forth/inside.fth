@@ -179,7 +179,8 @@ VARIABLE NEW                       \ the new one
 : TABLES   ( end -- n ) ORIGIN + 1- 15 RSHIFT  FIRST-VA 15 RSHIFT -  1+ ;     \ one for 2 MB
 : TABLE!   ( table entry -- ) SWAP ORIGIN + 3 OR SWAP ! ;
 : NEW-BOX  ( end -- box | 0 ) \ with nothing in its table
-  FFF + -1000 AND  DUP C10000 D001000 WITHIN 0=  A-NUMBER 0= OR IF DROP 0 EXIT THEN
+  DUP C10000 2D000001 WITHIN 0= IF DROP 0 EXIT THEN  FFF + -1000 AND
+  DUP ORIGIN + 1- 1E RSHIFT ORIGIN 1E RSHIFT = 0=  A-NUMBER 0= OR IF DROP 0 EXIT THEN
   DUP TABLES C LSHIFT 2000 +                                                            ( end size )
   DUP C RSHIFT TAKE DUP NEW ! 0= IF 2DROP 0 EXIT THEN
   NEW @ OVER ZEROS  DUP NEW @ I-SIZE !  SWAP NEW @ I-END !                              ( size )
@@ -338,8 +339,8 @@ VARIABLE OLD                       \ the old one
   OLD @ I-DICT @ NEW @ I-DICT !  OLD @ I-STATE @ NEW @ I-STATE !  OLD @ I-EAR NEW @ I-EAR 8 MOVE  NEW @ DUP END! ;
 : LARGER-INSIDE ( n box -- box' | 0 ) ['] LARGER WHOLE ;
 : BROWSER-INSIDE ( n -- box | 0 ) \ extra dictionary pages only on a fresh copy of the system mould
-  DUP 1400000 U< IF DROP 0 EXIT THEN MOULD ?DUP 0= IF DROP 0 EXIT THEN
-  LARGER-INSIDE DUP IF 1400000 OVER I-DICT ! DUP END! THEN ;
+  DUP 2000000 U< IF DROP 0 EXIT THEN MOULD ?DUP 0= IF DROP 0 EXIT THEN
+  LARGER-INSIDE DUP IF 2000000 OVER I-DICT ! DUP END! THEN ;
 : COPY-INSIDE ( box -- box' | 0 ) 0 SWAP LARGER-INSIDE ;
 
 \ --- a task for each, see tasks.fth ---
