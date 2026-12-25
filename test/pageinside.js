@@ -44,6 +44,20 @@ PAGES.forEach((p, i) => say(`${hex(p)} ONE`, /^shown -1 \d+ tiles -1 \d+ same he
 const R = add('console.log(Math.random() + 1); 1 + 1');
 say(`PAGE-BOX PB ! ${hex(PAGES[0])} FILE# 1 168 PB @ SHOW-INSIDE . THEIRS FD200 ERASE 0 0 168 2D0 THEIRS 5A0 PB @ TILE> . THEIRS OURS FD200 MOVE THEIRS FD200 ERASE TILES . DIFF . PB @ KILL-INSIDE`, '-1 -1 -1 0', 'packed full-width copy and subtiles with row stride agree');
 const small = add('21 + 21');
+const sharedNames = add(`(() => {
+  const proto = { coin: 7 }, o = Object.create(proto);
+  const old = o.coin;
+  o.coin = 42;
+  return old === 7 && o.coin === 42 && proto.coin === 7 && coin === 13;
+})()`);
+const globalCoin = add('var coin=13;0');
+say('PAGE-BOX PB ! S" HEX : HALF-FULL BEGIN IC> @ IC0 @ - IC-END @ IC0 @ - 1 RSHIFT U< WHILE 1 OWN-IC DROP REPEAT ; HALF-FULL" PB @ GIVE', '');
+say(`${hex(globalCoin)} FILE# PB @ SCRIPT> . ${hex(sharedNames)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^0\s+-1 true\s+-1$/, 'shared caches distinguish inherited reads, own writes and globals');
+const layers = add('<!doctype html><style>#cover{pointer-events:none}#btn{pointer-events:auto}</style><canvas id=screen style="position:absolute;left:0;top:0;width:200px;height:200px"></canvas><div id=cover style="position:absolute;left:0;top:0;width:200px;height:200px"><div id=pass style="width:100px;height:50px;text-decoration:underline"></div><div id=btn style="width:100px;height:50px"></div></div>');
+const through = add(`[getComputedStyle(document.getElementById('pass')).pointerEvents,document.elementFromPoint(20,20).id,document.elementFromPoint(20,70).id].join(',')`);
+say(`PAGE-BOX PB ! ${hex(layers)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(through)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^-1 -1 none,screen,btn\s+-1$/, 'pointer-events passes through an inherited overlay and allows an interactive child');
 for (const slow of [0, 1]) {
   say(`PAGE-BOX PB ! S" HEX ${slow} NO-FAST ! 4 NEW-VALUES VARIABLE L L ! 72 %STR L @ 8 + V! HEAP0 @ 1+ %OBJ L @ 10 + V! HEAP# @ >PAGE %MINE L @ 18 + V!" PB @ GIVE`, '');
   say('S" 10 %RAW ALLOC DUP %MINE L @ 20 + V! L @ MARK DRAIN @ 100 AND 0<> ." PB @ GIVE PB @ KILL-INSIDE', '-1',

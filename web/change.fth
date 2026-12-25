@@ -537,11 +537,12 @@ VARIABLE HIGH?
   DUP 7 = IF .SIZE SW@ 3E8 * ZOOM @ 10 * / >D. S" px" >DS THEN
   DUP 8 A WITHIN IF 2DUP 9 = HIGH? ! >INNER THEN
   DUP A = IF .FACE S@ 1 AND S" 400 700 " >D-WORD THEN  DUP B = IF .FACE S@ 2 / 1 AND S" normal italic " >D-WORD THEN
+  DUP D = IF .LINED S@ 4 AND IF S" none" ELSE S" auto" THEN >DS THEN
   C = IF .ALIGN S@ S" left right center center " >D-WORD THEN DROP ;
 : D-SEEN   ( node prop u -- a u -1 | 0 )
   T-NM# ! T-NM !  D-UPDATE  DUP >AROUND  DUP HAND DUP ELEMENT? IF UNSHOWN? 0= IF DUP LAID-AT ELSE -1 THEN ELSE DROP -1 THEN
   DUP 0 > 0= IF 2DROP 0 EXIT THEN  T-NM @ T-NM# @                                  ( node laid )
-  S" display1 color2 background-color3 opacity4 visibility5 position6 font-size7 width8 height9 font-weightA font-styleB text-alignC" MAPPED IF SWAP STYLE-OF STY !  0 PAD-ON  >SEEN  0 PAD-OFF -1 EXIT THEN
+  S" display1 color2 background-color3 opacity4 visibility5 position6 font-size7 width8 height9 font-weightA font-styleB text-alignC pointer-eventsD" MAPPED IF SWAP STYLE-OF STY !  0 PAD-ON  >SEEN  0 PAD-OFF -1 EXIT THEN
   NIP T-NM @ T-NM# @ S" margin-top0 margin-right1 margin-bottom2 margin-left3 padding-top4 padding-right5 padding-bottom6 padding-left7 border-top-width8 border-right-width9 border-bottom-widthA border-left-widthB line-heightC z-indexD floatE text-transformF"
   MAPPED 0= IF DROP 0 EXIT THEN  SWAP STYLE-OF STY !  0 PAD-ON  >SEEN2  0 PAD-OFF -1 ;
 NATIVE-OFF

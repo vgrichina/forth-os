@@ -283,7 +283,7 @@ NATIVE-ON
 09 CONSTANT .ALIGN                 \ 0 left, 1 right, 2 center, 3 center with the blocks in it, as <center>
 0A CONSTANT .SPACES                \ 1 pre, 2 nowrap, 3 pre-wrap, 4 pre-line
 0B CONSTANT .MARK                  \ of a list: 0 disc, 1 circle, 2 square, 3 1., 4 a., 5 A., 6 i., 7 I., 8 none
-0C CONSTANT .LINED                 \ 1 underlined, 2 struck out
+0C CONSTANT .LINED                 \ 1 underlined, 2 struck out, 4 passes pointer events through
 0D CONSTANT .HIDDEN
 0E CONSTANT .CAPITALS              \ 1 all, 2 none, 3 the first
 0F CONSTANT .COLLAPSE
@@ -563,7 +563,8 @@ P: text-indent LENGTH-OF 12 ;
 P: list-style KEYED B none8 disc0 circle1 square2 decimal3 lower-alpha4 lower-latin4 upper-alpha5 upper-latin5 lower-roman6 upper-roman7 ;
 P: list-style-type KEYED B none8 disc0 circle1 square2 decimal3 lower-alpha4 lower-latin4 upper-alpha5 upper-latin5 lower-roman6 upper-roman7 ;
 P: white-space KEYED A normal0 pre1 nowrap2 pre-wrap3 pre-line4 break-spaces3 ;
-P: text-decoration KEYED C none0 underline1 line-through2 ;                 P: text-decoration-line KEYED C none0 underline1 line-through2 ;
+P: pointer-events KEYED 40C auto0 none4 ;
+P: text-decoration KEYED 30C none0 underline1 line-through2 ;                 P: text-decoration-line KEYED 30C none0 underline1 line-through2 ;
 P: min-height LENGTH-OF 4C ;              P: max-height LENGTH-OF 4E ;            P: min-width LENGTH-OF 46 ;
 P: border-color BORDER-COLORS 34 ;     P: border-width BORDER-WIDTHS 30 ;   P: border-style BORDER-STYLES 30 ;
 P: border-top-color ONE-COLOR 34 ;     P: border-right-color ONE-COLOR 38 ; P: border-bottom-color ONE-COLOR 3C ; P: border-left-color ONE-COLOR 40 ;

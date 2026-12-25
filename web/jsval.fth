@@ -543,12 +543,14 @@ VARIABLE DF-K   VARIABLE DF-A   VARIABLE DF-O
 20 CONSTANT IC#
 VARIABLE IC0   VARIABLE IC>   VARIABLE IC-END
 CREATE NOTHING 0 , %UNDEF ,
-VARIABLE NAME-ICS                  \ 100 cells: when half of the room is taken, places with the same key share one
+\ Share by key only within one operation. Prototype reads, shape transitions
+\ and global addresses have incompatible meanings in the same cache fields.
+VARIABLE NAME-ICS                  \ three banks of 100 cells each
 : OWN-IC  ( key -- ic )
   IC> @ DUP IC# + IC-END @ U> IF S" too much code" JS-RANGEERROR THEN  IC# IC> +!  DUP IC# ERASE  TUCK ! ;
-: NEW-IC  ( key -- ic )
-  IC> @ IC0 @ - IC-END @ IC0 @ - 1 RSHIFT U< IF OWN-IC EXIT THEN
-  DUP 3 RSHIFT FF AND 4 * NAME-ICS @ + >R  R@ @ ?DUP IF DUP @ 2PICK = OVER 18 + @ 0= AND IF NIP R> DROP EXIT THEN DROP THEN
+: NEW-IC  ( key bank -- ic )
+  IC> @ IC0 @ - IC-END @ IC0 @ - 1 RSHIFT U< IF DROP OWN-IC EXIT THEN
+  OVER 3 RSHIFT FF AND 4 * + NAME-ICS @ + >R  R@ @ ?DUP IF DUP @ 2PICK = OVER 18 + @ 0= AND IF NIP R> DROP EXIT THEN DROP THEN
   OWN-IC DUP R> ! ;
 : IC!     ( shape where address ic -- ) >R  R@ C + !  2DUP 10000 U< AND R@ 1C + !  R@ 8 + !  R@ 4 + !  0 R@ 14 + !  JCTX 8 + @ R> 10 + ! ;
 : FROM-PROTO ( a o ic -- ) >R SHAPE 80000000 ROT R> IC! ;

@@ -106,7 +106,9 @@ VARIABLE FV-NAME
 : FREE@,  ( level i -- ) OVER 0< IF NIP ~N ~ JCELL@ ELSE ENV-VAR ~N ~ JFREE@ THEN ;   \ level -1: i is the address of a cell
 : FREE!,  ( level i -- ) OVER 0< IF NIP ~ JS> ~N ~ V! ELSE ENV-VAR ~N ~ JFREE! THEN ;  \ value -> ; a cell is no part of the heap
 : KEY,    ( name -- ) KEEP-NAME ~N ;                          \ it stays as a constant
-: NEW-IC, ( name -- ) S>KEY NEW-IC ~N ;
+: NEW-IC, ( name -- ) S>KEY 0 NEW-IC ~N ;
+: GET-IC, ( name -- ) S>KEY 400 NEW-IC ~N ;
+: SET-IC, ( name -- ) S>KEY 800 NEW-IC ~N ;
 VARIABLE UNCHECKED   0 UNCHECKED !   \ super() writes this for the first time
 : HOLE,   ( name xt -- ) UNCHECKED @ IF 2DROP ELSE SWAP KEY, E, THEN ;
 : ID@,    ( node -- )
@@ -206,11 +208,11 @@ VARIABLE 'APPENDS   VARIABLE 'PROPS
   .E IF ~ JOVER ~ JNULLISH? ~ JDROP UNLESS  ~ J2DROP ~ JUNDEF AHEAD-> CHAIN @ LIST+  LANDS THEN ;
 : LAND-ALL ( list -- ) @ BEGIN DUP WHILE EACH LANDS NEXT-ONE REPEAT DROP ;
 : G-CHAIN CHAIN @ >R LIST CHAIN !  .A EXPR  CHAIN @ LAND-ALL R> CHAIN ! ;   N-CHAIN GEN
-: G-GET   DUP .A EXPR DUP ?END .B NEW-IC, ~ JGET ;   N-GET GEN
-: G-AT    DUP .A EXPR DUP ?END  DUP .B PLAIN-KEY? IF .B .A NEW-IC, ~ JGET ELSE .B EXPR ~ JAT THEN ;   N-AT GEN
+: G-GET   DUP .A EXPR DUP ?END .B GET-IC, ~ JGET ;   N-GET GEN
+: G-AT    DUP .A EXPR DUP ?END  DUP .B PLAIN-KEY? IF .B .A GET-IC, ~ JGET ELSE .B EXPR ~ JAT THEN ;   N-AT GEN
 : G-SUPERAT DUP .B EXPR DUP .C EXPR .A EXPR ~ JSUPERGET ;   N-SUPERAT GEN
 : CALLEE  ( node -- ) \ function this
-  DUP @ N-GET = IF DUP .A EXPR DUP ?END .B NEW-IC, ~ JGETM ELSE  DUP @ N-AT = IF DUP .A EXPR DUP ?END .B EXPR ~ JATM ELSE
+  DUP @ N-GET = IF DUP .A EXPR DUP ?END .B GET-IC, ~ JGETM ELSE  DUP @ N-AT = IF DUP .A EXPR DUP ?END .B EXPR ~ JATM ELSE
   DUP @ N-SUPERAT = IF DUP EXPR .B EXPR ELSE EXPR ~ JUNDEF THEN THEN THEN ;
 : ARGS,   ( list -- n -1 | 0 ) \ how many, or an array if there is ... among them
   DUP SPREADS? IF ARRAY, 0 ELSE DUP ITEMS LENGTH-OF -1 THEN ;
@@ -290,10 +292,10 @@ VARIABLE 'RETURN,                  \ ( -- ) value -> : return
 : REF,    ( node -- )
   DUP @ N-ID = IF DROP EXIT THEN  DUP @ N-GET = IF .A EXPR EXIT THEN  DUP @ N-AT = IF DUP .A EXPR .B EXPR EXIT THEN  DUP .B EXPR .A EXPR ;
 : REF@,   ( node -- ) \ and it stays
-  DUP @ N-ID = IF ID@, EXIT THEN  DUP @ N-GET = IF ~ JDUP .B NEW-IC, ~ JGET EXIT THEN
+  DUP @ N-ID = IF ID@, EXIT THEN  DUP @ N-GET = IF ~ JDUP .B GET-IC, ~ JGET EXIT THEN
   ~ J2DUP DUP @ N-AT = IF DROP ~ JAT ELSE .C EXPR ~ JSWAP ~ JSUPERGET THEN ;
 : REF!,   ( node -- ) \ .. value -> value
-  DUP @ N-ID = IF ~ JDUP ID!, EXIT THEN  DUP @ N-GET = IF .B NEW-IC, ~ JSET EXIT THEN  DROP ~ JAT! ;
+  DUP @ N-ID = IF ~ JDUP ID!, EXIT THEN  DUP @ N-GET = IF .B SET-IC, ~ JSET EXIT THEN  DROP ~ JAT! ;
 : UNREF,  ( node -- ) \ .. value -> value, nothing is changed
   @ DUP N-ID = IF DROP EXIT THEN  ~ JNIP N-GET = 0= IF ~ JNIP THEN ;
 : STEP,   ( node -- ) .B 0< IF ~ J-- ELSE ~ J++ THEN ;
@@ -328,7 +330,7 @@ VARIABLE 'TARGET!   : TARGET!, ( node -- ) 'TARGET! @ EXECUTE ;             \ va
   ~ JCHECKOBJ  V-DEPTH @ 1+ DEEP  .A DUP BEGIN DUP WHILE EACH                 ( first list prop )
     DUP .C %SPREAD AND IF
       ~ JDUP  2PICK BEGIN 2DUP @ = 0= WHILE EACH .A EXPR NEXT-ONE REPEAT DROP  2PICK LENGTH-OF 1- ~N ~ JOBJREST  V-DEPTH @ 1+ DEEP
-    ELSE DUP .A PLAIN-KEY? OVER .C %COMPUTED AND 0= AND IF ~ JDUP DUP .A .A NEW-IC, ~ JGET ELSE ~ JDUP DUP .A EXPR ~ JAT THEN
+    ELSE DUP .A PLAIN-KEY? OVER .C %COMPUTED AND 0= AND IF ~ JDUP DUP .A .A GET-IC, ~ JGET ELSE ~ JDUP DUP .A EXPR ~ JAT THEN
       V-DEPTH @ 1+ DEEP THEN
     .B TARGET!, NEXT-ONE REPEAT 2DROP  ~ JDROP DROPPED ;
 : TARGET1 ( node -- )
