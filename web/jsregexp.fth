@@ -165,11 +165,17 @@ LIB: REGEXP-HELP
   1 ARG DROP DUP LENGTH DUP 2 LSHIFT DUP 10 + %RAW ALLOC TUCK 4 + ! >R                                     ( list n )
   FOR DUP R@ 1- SWAP LISTED >JS POPINT R> R@ OVER >R SWAP 1- 2 LSHIFT + 10 + ! NEXT DROP
   R> %MINE 0 ARG DROP 10 + V!  2 ARG 0 ARG DROP 28 + V! UNDEF ;   3 M: rxCode
-: P-RXSAME 1 ARG DROP DUP 10 + V@ 0 ARG DROP 10 + V!  28 + V@ 0 ARG DROP 28 + V! UNDEF ;   2 M: rxSame     \ (pattern, one like it)
-: P-RXRUN \ (pattern, text, from, only there?)
-  0 ARG DROP 10 + @ 10 +  1 ARG DROP FLAT X-SETUP  2 ARG>N 0 MAX X-LEN @ MIN 3 ARG TRUTH X-FIND  DUP IF
+ROOT X-TEMPLATE
+: RX-SAME ( dest template -- )
+  2DUP 10 + V@ ROT 10 + V!  28 + V@ ROT 28 + V! ;
+: P-RXSAME ( -- v )
+  0 ARG DROP 1 ARG DROP DUP 20 + @ 0= IF DUP X-TEMPLATE ! THEN RX-SAME UNDEF ;   2 M: rxSame
+: RX-RESULT ( from only-there? -- v )
+  X-FIND DUP IF
     X-REGS @ X-ROOM @ 10 + = 0= IF X-REGS @ 10 - X-ROOM ! THEN
-    X-SUBJECT @ LAST-S !  14 FOR -1 R@ 1- 2 LSHIFT LAST-REGS + ! NEXT  X-REGS @ LAST-REGS X-PROG @ 4 + @ 1+ A MIN 3 LSHIFT BYTES THEN BOOL>V ;   4 M: rxRun
+    X-SUBJECT @ LAST-S !  14 FOR -1 R@ 1- 2 LSHIFT LAST-REGS + ! NEXT  X-REGS @ LAST-REGS X-PROG @ 4 + @ 1+ A MIN 3 LSHIFT BYTES THEN BOOL>V ;
+: P-RXRUN \ (pattern, text, from, only there?)
+  0 ARG DROP 10 + @ 10 +  1 ARG DROP FLAT X-SETUP  2 ARG>N 0 MAX X-LEN @ MIN 3 ARG TRUTH RX-RESULT ;   4 M: rxRun
 : PART>V  ( from to s -- v ) >R 2DUP OR 0< IF R> DROP 2DROP UNDEF ELSE R> ROT ROT SUBTEXT S>V THEN ;
 : REG?    ( r -- n ) DUP X-PROG @ @ U< IF REG @ ELSE DROP -1 THEN ;     \ -1 if there is no such one
 : GROUP>V ( n -- v ) 2* DUP REG? SWAP 1+ REG? X-SUBJECT @ PART>V ;
@@ -183,8 +189,18 @@ LIB: REGEXP-HELP
 : P-RXSIDE \ (left?) what stood beside it
   LAST-S @ 0= LAST-REGS @ 0< OR IF $EMPTY @ S>V EXIT THEN  0 ARG TRUTH IF 0 LAST-REGS @ ELSE LAST-REGS 4 + @ LAST-S @ LEN THEN LAST-S @ PART>V ;   1 M: rxSide
 VARIABLE X-STAMP
-: P-RXPURE \ (pattern): one without anything of its own, and nobody has changed the prototype since rxStamp?
-  0 ARG DROP DUP C@ %PATTERN = SWAP SHAPE REGEXP-PROTO @ PATTERN-SHAPE = AND  X-STAMP @ JCTX 8 + @ = AND BOOL>V ;   1 M: rxPure
+: RX-PURE? ( o -- f ) \ plain pattern with unchanged prototype since rxStamp
+  DUP C@ %PATTERN = SWAP SHAPE REGEXP-PROTO @ PATTERN-SHAPE = AND  X-STAMP @ JCTX 8 + @ = AND ;
+: P-RXPURE 0 ARG DROP RX-PURE? BOOL>V ;   1 M: rxPure
+\ Skip the JS conversion and exec path only when neither the subject
+\ nor lastIndex can call user code. Keep the normal capture bookkeeping.
+: P-RXTEST ( -- v )
+  0 ARG %OBJ <> IF DROP UNDEF EXIT THEN
+  DUP C@ %PATTERN <> IF DROP UNDEF EXIT THEN
+  DUP 20 + @ OVER 34 + @ %INT <> OR OVER 14 + @ %MINE <> OR IF DROP UNDEF EXIT THEN
+  DUP RX-PURE? 0= IF DROP UNDEF EXIT THEN
+  1 ARG %STR <> IF 2DROP UNDEF EXIT THEN
+  SWAP 10 + @ 10 + SWAP FLAT X-SETUP 0 0 RX-RESULT ;   2 M: rxTest
 : P-RXSTAMP JCTX 8 + @ X-STAMP ! UNDEF ;   0 M: rxStamp
 : P-CANON 0 ARG>N 0 MAX 10FFFF MIN DUP CAPITAL  1 ARG TRUTH IF SMALL ELSE DUP 80 < 2PICK 80 < 0= AND IF DROP DUP THEN THEN NIP %INT ;   2 M: canon     \ (character, u?)
 : P-LOADU LOAD-UNICODE UNDEF ;   0 M: loadUnicode
@@ -336,7 +352,13 @@ const generate = ({ tree, groups, u }) => {
 
 let known = Object.create(null), count = 0; // patterns that are programs already
 const ready = r => { if (slot(r, 0) === undefined) { const source = slot(r, 1), flags = slot(r, 2), key = (flags & (I | M | DOT | U | V)) + "/" + source, old = known[key];
-    if (old) $.rxSame(r, old); else { const p = parse(source, flags); $.rxCode(r, generate(p), p.names.length ? p.names : undefined); if (count++ > 500) { known = Object.create(null); count = 0; } known[key] = r; } } return r; };
+    if (old) $.rxSame(r, old); else {
+      // Keep the cached program independent of RegExp.prototype.compile on r.
+      const p = parse(source, flags), template = rxNew(undefined, source, flags);
+      $.rxCode(template, generate(p), p.names.length ? p.names : undefined);
+      if (count++ > 500) { known = Object.create(null); count = 0; }
+      known[key] = template; $.rxSame(r, template);
+    } } return r; };
 const isRx = r => $.isKind(21, r), need = (r, name) => { if (!isRx(r)) throw new TypeError("Receiver is not a RegExp: RegExp.prototype." + name + " called on " + $.say(r)); return r; };
 const make = (nt, source, flags) => { const b = bitsOf(flags); if (b < 0) throw new SyntaxError("Invalid flags supplied to RegExp constructor '" + flags + "'"); return ready(rxNew(nt, source, b)); };
 const find = (r, s, at, only) => rxRun(ready(r), s, at, only), end = () => $.rxPlace(1);
@@ -371,7 +393,8 @@ const each = (r, s, f) => { // all matches of one that is pure and global: f(fro
   while (at <= s.length && rxRun(r, s, at, only)) { const a = $.rxPlace(0), e = $.rxPlace(1); f(a, e); at = e === a ? after(s, e, u) : e; } };
 methods(RP, {
   exec(s) { return own(this, s); },
-  test(s) { on(this, "test"); s = String(s); return pure(this) ? exec(this, s) : step(this, s) !== null; },
+  test(s) { const hit = $.rxTest(this, s); if (hit !== undefined) return hit;
+    on(this, "test"); s = String(s); return pure(this) ? exec(this, s) : step(this, s) !== null; },
   toString() { on(this, "toString"); return "/" + String(this.source) + "/" + String(this.flags); },
   compile(p, f) { need(this, "compile"); if (isRx(p) && f !== undefined) throw new TypeError("Invalid flags"); const n = isRx(p) ? make(undefined, slot(p, 1), textOf(slot(p, 2))) : make(undefined, p === undefined ? "" : String(p), f === undefined ? "" : String(f)); $.rxSet(this, slot(n, 1), slot(n, 2)); this.lastIndex = 0; return ready(this); },
   [Symbol.match](s) { on(this, "@@match"); s = String(s);
@@ -430,5 +453,11 @@ ROOT RX-LITERAL
   S" literal" A>S ATOM THEM @ OWN IF DROP @ RX-LITERAL ! THEN ;
 ' LOAD-REGEXP GLOBAL LAZY: RegExp ;
 : JREGEXP2 ( -- ) \ source flags -> a new pattern
-  RX-LITERAL @ 0= IF LOAD-REGEXP THEN  RX-LITERAL @ O>V >JS UNDEF >JS 3 PICKV 3 PICKV 2 CALL JNIP JNIP ;
+  RX-LITERAL @ 0= IF LOAD-REGEXP THEN
+  TOP @ LEN 0= IF
+    2ND @ 0 REGEXP-PROTO @ NEW-PATTERN
+    \ A second script can hold the same source at a different address.
+    X-TEMPLATE @ ?DUP IF DUP 18 + @ 2ND @ SAME-TEXT? IF OVER SWAP RX-SAME ELSE DROP THEN THEN
+    J2DROP O>V >JS EXIT
+  THEN RX-LITERAL @ O>V >JS UNDEF >JS 3 PICKV 3 PICKV 2 CALL JNIP JNIP ;
 ' JREGEXP2 'REGEXP !

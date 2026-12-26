@@ -1,4 +1,5 @@
 const u = Uint8Array.fromHex("00AbFf");
+print(Object.getOwnPropertyNames(Uint8Array.prototype).sort().join());
 print(u.join(), u.toHex(), Uint8Array.fromHex("").length);
 const view = u.subarray(1, 2);
 print(JSON.stringify(view.setFromHex("1277zz")), u.toHex());
