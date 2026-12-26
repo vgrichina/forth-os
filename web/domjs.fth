@@ -182,7 +182,7 @@ function decode(m,index) {
     else if(op===66)a=r.long();
     else if(op===67 || op===68)a=r.float(op===67?4:8);
     else if(op===252 || op===253 || op===254){
-      const sub=r.u(); inst.op=op*256+sub;
+      const sub=r.u(); check(sub<=255); inst.op=op*256+sub;
       if(op===252){if(sub>=8)a=r.u();if(sub===8||sub===10||sub===12||sub===14)b=r.u();}
       if(op===254){if(sub===3)r.byte();else {r.u();a=r.u();}}
       if(op===253){
@@ -352,8 +352,60 @@ class Instance {
       return t===125?dv.getFloat32(i*4,true):dv.getFloat64(i*4,true);
     }
     for(let j=0;j<g.length;j++)if(m.globalTypes[j]!==127)put(wideGlobals,4*j,m.globalTypes[j],g[j]);
+    // Link bounded, self-contained call trees into the same slot program.
+    // Leave imports, recursion, indirect calls and memory changes at the
+    // outer boundary, where a suspended caller can refresh its memory view.
+    function linkedOps(root){
+      const ops=root.ops, start=ops.length;
+      root.levels=0;
+      if(!ops.some(ins=>ins.op===16))return ops;
+      const linked=new Map();
+      let room=512;
+      function link(id,depth){
+        if(depth===4||id<m.nf||id>=m.funcs.length)return null;
+        if(linked.has(id)){
+          const entry=linked.get(id);
+          return entry && depth+entry.height<=4?entry:null;
+        }
+        const k=(id-m.nf)*2, sig=m.types[m.funcs[id]];
+        if(m.bodies[k+1]-m.bodies[k]>256||room<=0||sig.result.length>1)return null;
+        linked.set(id,null);
+        const child=decode(m,id), body=child.ops;
+        room-=body.length;
+        if(room<0||sig.args.length+child.locals.length>64)return null;
+        let height=1;
+        for(const ins of body){
+          if(ins.op===17||ins.op===64||ins.op===0xfc08||ins.op===0xfc09)return null;
+          if(ins.op===16){
+            const callee=link(ins.a,depth+1);
+            if(!callee)return null;
+            height=Math.max(height,1+callee.height);
+          }
+        }
+        const at=ops.length, target={op:65536,a:at,b:sig.args.length,
+          c:child.locals.length,results:sig.result.length,height};
+        for(const ins of body){
+          if(ins.end!==undefined)ins.end+=at;
+          if(ins.alt!==undefined)ins.alt+=at;
+          ops.push(ins.op===16?linked.get(ins.a):ins);
+        }
+        linked.set(id,target);
+        return target;
+      }
+      for(let j=0;j<start&&room>0;j++){
+        if(ops[j].op!==16)continue;
+        const target=link(ops[j].a,0);
+        if(target){
+          ops[j]=target;
+          root.levels=Math.max(root.levels,target.height);
+        }
+      }
+      if(!root.levels)ops.length=start;
+      root.extra=ops.length-start+64*root.levels;
+      return ops;
+    }
     function pack(word){
-      const ops=word.ops;
+      const ops=linkedOps(word);
       let extra=0, nesting=1, frames=1;
       for(const ins of ops)if(ins.op===14)extra+=Math.ceil(ins.a.length/8);
       const code=new Uint32Array((ops.length+extra)*8);
@@ -361,13 +413,15 @@ class Instance {
       for(let i=0;i<ops.length;i++){
         const ins=ops[i],op=ins.op,a=ins.a,j=i*8;
         code[j]=op;
-        if(op>=2 && op<=4){
+        if(op===65536){
+          code[j+1]=a;code[j+2]=ins.b;code[j+3]=ins.c;code[j+4]=ins.results;
+        } else if(op>=2 && op<=4){
           const t=a>=0?m.types[a]:null;
           check(a<0||t);
           code[j+1]=t?t.args.length|(t.result.length<<16):a===-64?0:65536;
           code[j+2]=ins.end;code[j+3]=ins.alt===undefined?ins.end-1:ins.alt;
           frames=Math.max(frames,++nesting);
-        } else if(op===11)nesting--;
+        } else if(op===11)nesting=Math.max(1,nesting-1);
         else if(op===14){
           code[j+1]=tail;code[j+2]=a.length-1;
           code.set(a,tail*8);tail+=Math.ceil(a.length/8);
@@ -380,13 +434,13 @@ class Instance {
           code[j+2]=(op===35||op===36)?+(m.globalTypes[a]===127):ins.b|0;
         }
       }
-      word.code=code;word.frames=frames;word.ops=null;
+      word.code=code;word.frames=frames*(1+word.levels);word.ops=null;
       word.xt=code.length<=256?$.wasmWord(code):0;
     }
     const wideFrames=[];
     function wide(word,sig,args){
       const count=sig.args.length+word.locals.length, code=word.code;
-      const capacity=count+512;
+      const capacity=count+512+(word.extra||0);
       let state=wideFrames[depth];
       if(!state||state.v.length<4*(capacity+1)||state.f.length<word.frames*4)
         state=wideFrames[depth]={v:new Uint32Array(4*(capacity+1)),f:new Uint32Array(word.frames*4)};

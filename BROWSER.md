@@ -353,6 +353,9 @@ This runs scripts in an isolated copy of the current document with a 90-second
 script budget and a 100-second CPU limit per message. It leaves the login setting
 alone. Navigating away ends the selection. Ordinary pages keep the default limits.
 Large programs can still take several minutes to load and many seconds to repaint.
+For Run app, the viewer allows up to 64 ms for a strip of pixels. It keeps
+the last image of a matching GPU tile when a repaint is late and updates
+the oldest visible tiles first. Input retains its usual 16 ms deadline.
 
 Isolated pages have a 32 MiB pool for 2D canvases, backed by physical pages on demand. OffscreenCanvas uses
 the same pool for detached 2D drawing surfaces. Transfer to workers is
@@ -469,6 +472,9 @@ The standalone reader accepts up to 256 types, 256 functions and 256
 i32 globals with constant initializers. The browser passes the compiler
 tables of function offsets and types for larger modules. That lets the
 compiler follow direct calls without decoding unrelated functions.
+The ARM64 compiler handles signed and unsigned i32 division and remainder.
+It checks for zero divisors and signed division overflow before executing
+the hardware divide. The remainder of INT_MIN divided by -1 is zero.
 Limits include 512 bytes per body, 64 live local slots, 15 operand
 registers and 32 nested control frames. Branches with unsupported dead
 tails, recursive calls and indirect calls still need another execution path.
@@ -486,7 +492,7 @@ arguments, linear memory and globals between Forth and ARM64 without a
 JS call. Imports and unsupported helpers return to the browser for dispatch.
 The register machine checks the script watchdog every 1024 instructions.
 
-For mixed types, JS decodes each body once and packs its instructions
+For mixed types, JS decodes bodies and packs their instructions
 into fixed-size records. The Forth words in `web/waops.fth` execute them
 using 16-byte slots for integers, floats and SIMD values. On ARM64,
 `WX-COLON` emits Forth literals and calls to known words for eligible
@@ -496,9 +502,16 @@ The page caches up to 256 such words. Longer bodies, branches and other
 operations use the same Forth primitives through `WX-STEP`, which checks
 the watchdog every 1024 instructions.
 
-There is no JS opcode interpreter. JS still routes calls out of mixed
-bodies (including calls to other Wasm functions), manages memory growth
-and data segments, and provides the browser API and host imports.
+The packer can link up to four levels of direct calls into a mixed
+body, with a budget of 512 additional instructions. Each linked helper
+has at most 256 bytes of source and 64 parameters and locals combined.
+`WX-LINK` reuses argument slots as locals, clears scratch locals and
+gives the callee its own control stack. `WX-UNLINK` returns the raw
+result to the caller. This keeps i64 and floating-point values in
+Wasm slots across calls, including calls made inside loops.
+
+JS still dispatches unlinked calls, including imports, indirect calls
+and recursion. It also manages memory growth and data segments.
 
 This is an experimental subset. Validation
 is incomplete. Shared memory supports a single execution thread. The page

@@ -61,8 +61,11 @@ VARIABLE ANIMATION-DIRTY                     \ a canvas changed since the last c
 : STAMP    ( t -- ) NOW @ ON-GLASS? 0= + SWAP .USED ! ;
 : KEEP-IT  ( -- ) FIND-TILE ?DUP IF STAMP THEN ;
 : PAINT-TILE ( t -- )
-  TICKS >R >R  0 R@ .ZOOM !                  \ an error on the way leaves it empty
+  TICKS >R >R
+  R@ THERE? IF 0 R@ .IMAGE @ GL-LEVEL 2DROP DROP ELSE 0 THEN OLD-TILE-AT !
+  0 R@ .ZOOM !                              \ an error on the way leaves it empty
   0 R@ .IMAGE @ GL-LEVEL ROT ROT  COL @ TILE-W *  ROW @ TILE-H *  PAINT-PAGE
+  0 OLD-TILE-AT !
   0 R@ .IMAGE @ GL-LEVEL 2DROP DROP @ PAPER !
   COL @ R@ .COL !  ROW @ R@ .ROW !  PAGE# @ R@ .PAGE !  R@ STAMP  0 R@ .STALE !  ZOOM @ R> .ZOOM !
   ON-GLASS? IF 1 FPS-TILE-MADE ! THEN  1 MADE +!  1 ALL-MADE +!  TICKS R> - TILE-TIME ! ;
@@ -86,6 +89,9 @@ VARIABLE TILES-PAGE   VARIABLE TILES-DOC                 \ PAGE# and DOC# of the
   PAGE# @ TILES-PAGE !  DOC# @ TILES-DOC ! ;
 VARIABLE OVER-ZOOM   VARIABLE OVER-PAGE   VARIABLE OVER-X       \ of what is the picture of all that stays on the glass; 0: none
 : REPAINT  ( y h -- )                        \ this strip of the page has changed; the old one is shown meanwhile
+  \ A busy isolated page can invalidate the whole view every turn.
+  \ Give older visible rows priority before repainting the top again.
+  'PAINT-TO @ ['] PAINT-TO = 0= IF -1 ANIMATION-DIRTY ! THEN
   0 OVER-ZOOM !  TILE-H ROWS-IN #TILES FOR
     OVER R@ 1- TILE .ROW @ SWAP - OVER U< IF -1 R@ 1- TILE STALE! THEN NEXT 2DROP ;
 VARIABLE DIRTY-COL   VARIABLE DIRTY-COLS

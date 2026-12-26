@@ -16,6 +16,9 @@ const PAGES = {
 (async () => { for (const [n, s] of Object.entries(PAGES)) fs.writeFileSync(`${D}/${n}.htm`, s);
   await phone(Object.keys(PAGES).map(n => `web/=${D}/${n}.htm`), async ({ line, word, still, tap, down, shot, px, to }) => {
     await line('HEX DISK 48 + @ LATEST ! -1 SEEN !');
+    await line('VARIABLE SAVED-PIXEL 1234 SAVED-PIXEL ! SAVED-PIXEL B-A ! 4 B-LINE ! 1 B-W ! 0 B-Y !');
+    say(await word('-1 BOX-LATE ! SAVED-PIXEL OLD-TILE-AT ! 1 BOX-STRIP SAVED-PIXEL @ U. 0 OLD-TILE-AT ! 1 BOX-STRIP SAVED-PIXEL @ . 0 BOX-LATE !') === '1234 -1',
+      'late paint retains a matching tile and clears a reused destination');
     await line(': COAST? SPEED ! PICTURE-PAUSED? 0= IF 1 ELSE 0 THEN U. ;');
     await line(': CHECK-COAST 1 COAST? -1 COAST? SEEN-H COAST? -1 AGAIN? ! 1 COAST? 0 AGAIN? ! 0 SPEED ! ;');
     say(await word('CHECK-COAST') === '1 1 0 0', 'pictures load during slow glides in either direction, defer during a fling or pending layout');

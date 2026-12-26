@@ -61,6 +61,18 @@ say(": WSUM WARGS ! WARGS 1 0 0 WLOOP WASM-RUN . ; : WFOREVER 0 0 0 0 WSPIN WASM
 say(`${globalFile} FILE# WASM-INSTANCE CONSTANT WINST WINST 0 WASM-FUNCTION CONSTANT WADD WINST 1 WASM-FUNCTION CONSTANT WREAD ${globalFile} FILE# 1 WASM-WORD CONSTANT WOTHER`, '');
 say('1001 WARGS ! WARGS 1 0 0 WADD WASM-RUN . 0 0 0 0 WREAD WASM-RUN . 0 0 0 0 WOTHER WASM-RUN .',
   '2005 2005 3', 'two compiled words share i32 globals within one instance only');
+// Exercise the generated ARM instructions directly, without interpreter fallback.
+const divBodies=[109,110,111,112].flatMap(op=>[7,0,32,0,32,1,op,11]);
+const divBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,2,127,127,1,127),
+  ...sec(3,4,0,0,0,0),...sec(7,4,1,97,0,0,1,98,0,1,1,99,0,2,1,100,0,3),...sec(10,4,...divBodies)];
+new WebAssembly.Module(new Uint8Array(divBytes));
+const divFile=hex(add(Buffer.from(divBytes)));
+say(`${divFile} FILE# WASM-INSTANCE CONSTANT DIVMOD-I CREATE DIVMOD-XT 4 ALLOT`, '');
+say(': DIVMOD-RUN WARGS 2 0 0 DIVMOD-XT @ WASM-RUN . ; : DIVMOD-TEST DIVMOD-I SWAP WASM-FUNCTION DIVMOD-XT ! 0 WARGS 4 + ! [\'] DIVMOD-RUN CATCH . -7 WARGS ! 3 WARGS 4 + ! DIVMOD-RUN ;', '');
+say('0 DIVMOD-TEST 1 DIVMOD-TEST 2 DIVMOD-TEST 3 DIVMOD-TEST',
+  '-457 -2 -457 55555553 -457 -1 -457 0', 'native signed and unsigned division and remainder recover after zero divisors');
+say("80000000 WARGS ! -1 WARGS 4 + ! DIVMOD-I 0 WASM-FUNCTION DIVMOD-XT ! ' DIVMOD-RUN CATCH . DIVMOD-I 2 WASM-FUNCTION DIVMOD-XT ! DIVMOD-RUN",
+  '-457 0', 'INT_MIN divided by -1 traps but the remainder is zero');
 // A clean Forth process with its own sparse memory and no page engine.
 const runtime=[DOM[0],DOM[1],file('waread'),file('wadecode'),file('warun')];
 say('VARIABLE WBX : W> WBX @ DUP >R TELL-INSIDE 0= IF -459 THROW THEN R> AWAIT-INSIDE 1 = 0= IF -459 THROW THEN ;','');
@@ -283,11 +295,22 @@ const leafWord = add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(leafWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 1$/, 'two calls reuse one native Forth word in an isolated page');
-// Division keeps the caller in the threaded VM. The unexported helper
+const divideWord=add(`(() => {
+  const e=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${divBytes}]))).exports;
+  for (const f of [e.a,e.b,e.c,e.d]) {
+    try { f(7,0); return false; } catch (err) { if (!/zero/.test(err.message)) return false; }
+  }
+  try { e.a(-2147483648,-1); return false; } catch (err) { if (!/overflow/.test(err.message)) return false; }
+  return e.a(-7,3)===-2 && e.b(-7,3)===1431655763 && e.c(-7,3)===-1 &&
+    e.d(-7,3)===0 && e.c(-2147483648,-1)===0;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(divideWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 4$/, 'browser traps and recovers on all four compiled i32 division and remainder operations');
+// Popcount keeps the caller in the threaded VM. The unexported helper
 // updates a global, then reads memory. The first call must compile it in
 // Forth, and a later bounds trap must leave the global increment intact.
 const helper=[0,35,0,65,1,106,36,0,32,0,40,2,0,35,0,106,11];
-const caller=[0,32,0,65,2,110,16,0,11];
+const caller=[0,32,0,105,26,32,0,65,2,110,16,0,11];
 const bridgeBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),
   ...sec(3,2,0,0),...sec(5,1,0,1),...sec(6,1,127,1,65,0,11),
   ...sec(7,2,3,114,117,110,0,1,3,109,101,109,2,0),
@@ -331,6 +354,19 @@ const wideWord=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(wideWord)} FILE# P1 @ SCRIPT> . S" WX-WORDS @ . WX-CALLS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 3 5$/, 'compiled mixed words');
+// f loops over two nested i64 calls. The innermost word has an early
+// return and a scratch local which must be zero on every invocation.
+const nestedBytes=[0,97,115,109,1,0,0,0,1,11,2,96,1,126,1,126,96,1,127,1,126,3,4,3,0,0,1,7,9,2,1,102,0,2,1,103,0,1,10,60,3,22,1,1,126,32,0,80,4,64,0,11,32,0,32,1,124,66,1,124,34,1,15,11,6,0,32,0,16,0,11,28,1,1,126,66,1,33,1,3,64,32,1,16,1,33,1,32,0,65,1,107,34,0,13,0,11,32,1,11];
+const nestedRef=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(nestedBytes))).exports;
+const linkedWide=add(`(() => {
+  const e=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${nestedBytes}]))).exports;
+  try { e.g(0n); return false; } catch (_) {}
+  const start=performance.now(), n=e.f(500);
+  console.log('nested-ms',Math.round(performance.now()-start));
+  return n===${nestedRef.f(500)}n && e.g(-2n)===${nestedRef.g(-2n)}n;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(linkedWide)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+nested-ms \d+\s+true\s+-1 3EA$/, '1002 raw linked calls including trap recovery');
 const atomicWide=add(`(() => {
   const b=new Uint8Array([0,97,115,109,1,0,0,0,1,9,2,96,0,1,126,96,0,1,127,3,3,2,0,1,5,4,1,3,1,1,7,19,2,6,98,111,114,114,111,119,0,0,6,110,97,114,114,111,119,0,1,10,52,2,29,0,65,0,66,128,128,128,128,16,254,24,3,0,65,0,66,1,254,38,3,0,26,65,0,254,17,3,0,11,20,0,65,0,65,255,3,65,7,254,74,0,0,26,65,0,254,18,0,0,11]);
   const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;
@@ -518,13 +554,21 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
   process.on('exit', () => q.kill('SIGKILL')); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
   let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
   while (!got.includes('\n')) await sleep(5); await sleep(300);
-  for (const [l, want, what, also] of [['HEX 50000000 PHYS CONSTANT AT..', ''], ...lines]) {
+  const steps = [['HEX 50000000 PHYS CONSTANT AT..', ''], ...lines];
+  for (let i = 0; i < steps.length; i++) {
+    const [l, want, what, also, poll] = steps[i];
     for (const part of l.split('\n')) {
       got = ''; q.stdin.write(part + '\r'); const max = process.env.TCG ? 300000 : 60000, t = Date.now();
       while (!/ ok\r\n$/.test(got) && Date.now() - t < max) { await sleep(2); if (/\?( line \S+ )?\r\n$|fault.*\r\n$/.test(got)) { await sleep(200); if (!/ ok\r\n$/.test(got)) break; } }
       if (Date.now() - t >= max) got += '[no end]';
     }
     const s = got.replace(l.split('\n').pop(), '').replace(/\r/g, '').replace(/ ok\n$/, '').trim();
+    // Only repeat explicit observation steps. Never replay user input.
+    if (poll && poll.pending.test(s) && (!also || also(s)) && poll.remaining > 0) {
+      poll.remaining--;
+      i--;
+      continue;
+    }
     if (want === undefined) { console.log('    ', what + ':', s); continue; }
     const ok = (typeof want === 'string' ? s === want : want.test(s)) && (!also || also(s));
     if (!ok || what) { console.log(ok ? 'ok  ' : 'FAIL', what || l.slice(0, 100), ok ? s.replace(/^-1 /, '').replace(/^shown -1 /, '') : '-> ' + JSON.stringify(s.slice(-400))); failed += !ok; good += ok; }

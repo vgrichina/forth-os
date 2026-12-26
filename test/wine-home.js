@@ -107,7 +107,7 @@ function launchApp({ id, assets, add, say, hex }) {
     return String.fromCharCode(...bytes) === ${JSON.stringify(expected)};
   })()`));
   say(`MENU-TURNS ${check('')} FILE# P1 @ SCRIPT> .`, /true\s+-1$/, 'site launched Notepad and focused its edit control');
-  say('78 96 5 P1 @ INPUT> . MENU-TURNS 1 P1 @ PAGE-WANTS .', /^-1\s+[\s\S]*-1$/, 'tap requests the phone keyboard');
+  say('78 96 5 P1 @ INPUT> MENU-TURNS . 1 P1 @ PAGE-WANTS .', /(?:^|\s)-1 -1$/, 'tap requests the phone keyboard');
   say('46 QUEUE-PAGE-KEY 6F QUEUE-PAGE-KEY 8 QUEUE-PAGE-KEY -1 PORT-HELD ! 1 PAGE-HURRY ! P1 @ PAGE-KEY> . 0 PORT-HELD ! KEY-TAIL @ KEY-HEAD @ - .',
     '0 3', 'busy browser keeps all three queued keys');
   for (const text of ['F', 'Fo', 'F'])
@@ -130,10 +130,15 @@ function checkMinesweeper({ add, say, hex }) {
     }
     return raised;
   })()`));
-  say(`MENU-TURNS ${board} FILE# P1 @ SCRIPT> .`, /\b64\s+-1$/, 'Minesweeper paints 64 raised cells');
+  const healthy = s => !/Uncaught|CPU fault|dictionary is full|launchApp\] failed/.test(s);
+  const observe = `MENU-TURNS MENU-TURNS MENU-TURNS MENU-TURNS ${board} FILE# P1 @ SCRIPT> .`;
+  say(observe, /\b64\s+-1$/, 'Minesweeper paints 64 raised cells', healthy,
+    { pending: /\b(?:loading|0)\s+-1$/, remaining: 60 });
   say('CLEAR-PAGE-TOUCHES B4 16B 1 QUEUE-PAGE-TOUCH B4 16B 3 QUEUE-PAGE-TOUCH B4 16B 5 QUEUE-PAGE-TOUCH -1 PORT-HELD ! 1 PAGE-HURRY ! P1 @ PAGE-TOUCH> . 0 PORT-HELD ! TOUCH-TAIL @ TOUCH-HEAD @ - .',
     '0 3', 'busy page retains finger down, release and tap');
-  say('P1 @ PAGE-TOUCH> . P1 @ PAGE-TOUCH> . P1 @ PAGE-TOUCH> . PAGE-TOUCH? .', /^-1\s+[\s\S]*-1\s+[\s\S]*-1 0$/, 'deliver the gesture once in order');
+  say('P1 @ PAGE-TOUCH> P1 @ PAGE-TOUCH> AND P1 @ PAGE-TOUCH> AND . PAGE-TOUCH? .', /(?:^|\s)-1 0$/, 'deliver the gesture once in order', healthy);
   for (let i = 0; i < 16; i++) say('MENU-TURNS', /^[\s\S]*$/, null, s => !/Uncaught|CPU fault/.test(s));
-  say(`${board} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`, /\b([1-9]|[1-5]\d|6[0-3])\s+-1$/, 'touch reveals cells and leaves the board visible');
+  say(observe, /\b([1-9]|[1-5]\d|6[0-3])\s+-1$/, 'touch reveals cells and leaves the board visible', healthy,
+    { pending: /\b64\s+-1$/, remaining: 30 });
+  say('P1 @ KILL-INSIDE', '');
 }

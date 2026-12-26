@@ -202,6 +202,7 @@ VARIABLE PAINTED                   \ ticks it took to paint
 : ROW-AT    ( row of the glass -- a ) DUP R-H @ < IF VIEW-Y @ + RING-AT ELSE RING-LINE * RING + THEN ;
 VARIABLE DOWN-BY   0 DOWN-BY !     \ so far down is what is painted there
 VARIABLE 'PAINT-TO  ' PAINT-TO 'PAINT-TO !     \ ( a line w h x y -- ) who paints the page: we, or its box (boxview.fth)
+VARIABLE OLD-TILE-AT  0 OLD-TILE-AT !          \ destination already contains this page's tile at the same zoom
 CREATE PAINT-ARGS 18 ALLOT
 : HITS-ON   ( -- ) \ over what PAINT-PAGE has painted: those found, the one at hand darker
   PAINT-ARGS @ TO !  PAINT-ARGS 4 + @ BOX-LINE !  PAINT-ARGS 8 + @ ALL-W !  PAINT-ARGS C + @ ALL-H !  PAINT-ARGS 10 + @ AT-X !  PAINT-ARGS 14 + @ AT-Y !

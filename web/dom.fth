@@ -131,10 +131,13 @@ VARIABLE WF-BUSY  0 WF-BUSY !
 : X-WASM-COMPILE ( -- v ) ['] WF-NEW CATCH IF UNDEF ELSE INT>V THEN ; 7 M: wasmCompile
 : WF-WATCH ( -- )
   -1 WF-BUSY ! ['] WATCH CATCH 0 WF-BUSY ! THROW ;
+: WF-RESULT? ( -- f )
+  WF-OK? DUP -2 = IF S" integer divide by zero" JS-RANGEERROR THEN
+  DUP -3 = IF S" integer overflow" JS-RANGEERROR THEN ;
 : X-WASM-FAST ( -- v )
   ['] WF-PREPARE CATCH IF UNDEF EXIT THEN
   ['] WF-WATCH SWAP ['] WF-JS-HOST SWAP WF-APPLY
-  WF-OK? 0= IF DROP NULL EXIT THEN INT>V ; 5 M: wasmFast
+  WF-RESULT? 0= IF DROP NULL EXIT THEN INT>V ; 5 M: wasmFast
 
 \ memory.fill and memory.copy on already sliced byte views. The view
 \ lengths bound all accesses, including when the two ranges overlap.
@@ -173,7 +176,7 @@ VARIABLE WM-REGS VARIABLE WM-FRAME VARIABLE WM-PC VARIABLE WM-INST VARIABLE WM-I
   4 * WM-DST WF-LOCALS ROT MOVE
   WM-BASE @ WM-SIZE @ WF-MEMORY WM-G @ WF-LOCALS 150 + !
   ['] WF-WATCH ['] WM-NO-HOST WF-ENTRY @ @ WF-APPLY
-  WF-OK? 0= IF WM-ACCESS-BOUNDS THEN WM-DST ! -1 ;
+  WF-RESULT? 0= IF WM-ACCESS-BOUNDS THEN WM-DST ! -1 ;
 : WM-CALL ( -- handled? )
   WM-IMM @ WM-CELL @ DUP 0= IF
     DROP WF-BUSY @ IF 0 EXIT THEN
@@ -375,9 +378,9 @@ WX-LOAD-PORTABLE
 \ Each table entry belongs to this page. The page sees only a handle.
 \ Compile straight-line bodies with the same colon compiler as ordinary
 \ Forth. Only emit known words and LIT data. Never compile page text.
-VARIABLE WX-WORDS VARIABLE WX-CALLS
+VARIABLE WX-WORDS VARIABLE WX-CALLS VARIABLE WX-LINKS
 CREATE WX-XTS 100 4 * ALLOT
-: WX-CLEAN 0 WX-WORDS ! 0 WX-CALLS ! ;
+: WX-CLEAN 0 WX-WORDS ! 0 WX-CALLS ! 0 WX-LINKS ! ;
 ' WX-CLEAN +LIB
 : WX-BUILD ( -- id )
   ARCH @ 2 = WF-ASSERT WX-WORDS @ 100 U< WF-ASSERT
@@ -395,12 +398,45 @@ CREATE WX-XTS 100 4 * ALLOT
   1- DUP WX-WORDS @ U< WX-CHECK 1 WX-CALLS +!
   4 * WX-XTS + @ EXECUTE 0 WX-FP# ! WX-SIZE @ WX-PC ! WX-SAVE ;
 
+\ Linked calls use the argument slots as the child's first locals. Each
+\ callee sees only its suffix of the value and control stacks.
+CREATE WX-PARENTS 80 ALLOT
+VARIABLE WX-DEPTH
+: WX-PARENT ( -- p ) WX-DEPTH @ 5 LSHIFT WX-PARENTS + ;
+: WX-LINK ( -- )
+  WX-DEPTH @ 4 U< WX-CHECK
+  WX-SP @ WX-LOC @ - WX-B @ U< 0= WX-CHECK
+  WX-INS @ 10 + @ 2 U< WX-CHECK
+  WX-PARENT >R
+  WX-PC @ R@ ! WX-LOC @ R@ 4 + ! WX-FP# @ R@ 8 + !
+  WX-VAL @ R@ 10 + ! WX-CAP @ R@ 14 + !
+  WX-CTRL @ R@ 18 + ! WX-MAX @ R@ 1C + !
+  WX-SP @ WX-B @ - DUP WX-INS @ 10 + @ + R> 0C + !
+  DUP NEGATE WX-CAP +! 4 LSHIFT WX-VAL +!
+  WX-B @ WX-CAP @ WA-U> 0= WX-CHECK
+  WX-C @ WX-CAP @ WX-B @ - WA-U> 0= WX-CHECK
+  WX-INS @ 10 + @ WX-CAP @ WA-U> 0= WX-CHECK
+  WX-B @ WX-C @ + DUP WX-SP ! WX-LOC !
+  WX-VAL @ WX-B @ 4 LSHIFT + WX-C @ 4 LSHIFT ERASE
+  WX-FP# @ WX-FRAME WX-CTRL ! WX-FP# @ NEGATE WX-MAX +!
+  0 WX-FRAME DUP 10 ERASE DUP WX-LOC @ SWAP ! 8 + WX-INS @ 10 + @ 10 LSHIFT SWAP !
+  1 WX-FP# ! WX-A @ WX-PC ! 1 WX-DEPTH +! 1 WX-LINKS +! ;
+: WX-UNLINK ( -- )
+  -1 WX-DEPTH +! WX-PARENT >R
+  R@ 0C + @ R@ 14 + @ WX-CAP @ - > IF WX-PEEK WX-VAL @ 10 WA-BYTES THEN
+  R@ @ WX-PC ! R@ 4 + @ WX-LOC ! R@ 8 + @ WX-FP# ! R@ 0C + @ WX-SP !
+  R@ 10 + @ WX-VAL ! R@ 14 + @ WX-CAP !
+  R@ 18 + @ WX-CTRL ! R> 1C + @ WX-MAX ! ;
 : X-WASM-WIDE ( -- v )
-  WX-START 6 WF-INTEGER ?DUP IF WX-RUN 0 INT>V EXIT THEN BEGIN 400 FOR
+  WX-START 0 WX-DEPTH ! 6 WF-INTEGER ?DUP IF WX-RUN 0 INT>V EXIT THEN BEGIN 400 FOR
     WX-NEXT
     DUP 10 12 WITHIN OVER 40 = OR OVER 0FC08 0FC0A WITHIN OR IF
-      WX-SAVE INT>V R> DROP EXIT THEN
-    WX-STEP WX-FP# @ 0= IF WX-SAVE 0 INT>V R> DROP EXIT THEN
+      WX-DEPTH @ 0= WX-CHECK WX-SAVE INT>V R> DROP EXIT THEN
+    DUP 10000 = IF DROP WX-LINK ELSE
+      WX-STEP WX-FP# @ 0= IF
+        WX-DEPTH @ IF WX-UNLINK ELSE WX-SAVE 0 INT>V R> DROP EXIT THEN
+      THEN
+    THEN
   NEXT WATCH AGAIN ; 7 M: wasmWide
 NATIVE-OFF
 

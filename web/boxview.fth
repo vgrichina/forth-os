@@ -1,7 +1,7 @@
 \ boxview.fth: the scripts of a page of the network run only in a box of pageinside.fth, and view.fth shows it. With
 \ SCRIPTS 2 such a page is laid out and painted here first, as if it had no scripts; meanwhile a task makes its box. Then
 \ the box paints it, in strips or tiles through TILE>, and fingers, keys and scrolling go in through INPUT>. No port call
-\ takes more of the viewer's turn than FRAME-MS: what a box has not painted in time is white, and is painted again once
+\ normally takes more of the viewer's turn than FRAME-MS. Late tiles keep their previous pixels and are painted again once
 \ it answers. The address bar, Back and Close are ours, and work while a box hangs; when it dies we paint the page again.
 \ Not yet: a page that keeps a finger, another zoom.
 \ After domout.fth, pageinside.fth and view.fth (tiles.fth, if it is there).
@@ -47,9 +47,13 @@ VARIABLE LATE-TOP   VARIABLE LATE-END
 : MISSED-ROWS ( y h -- )
   OVER + BOX-LATE @ IF LATE-END @ MAX SWAP LATE-TOP @ MIN SWAP THEN
   LATE-END ! LATE-TOP ! -1 BOX-LATE ! ;
+: STRIP-TIME ( -- ) \ A Run app canvas blit may need several frames. Keep input on the usual deadline.
+  QUICK APP-DOC @ DOC# @ = IF PAGE-HURRY @ 40 MAX PAGE-HURRY ! THEN ;
 : BOX-STRIP ( n -- ) \ n lines of the page at B-X B-Y, to B-A
-  BOX-LATE @ 0= IF DUP >R B-X @ B-Y @ B-W @ R> B-A @ B-LINE @ QUICK VIEW-BOX @ TILE> IF DROP EXIT THEN THEN
-  B-Y @ OVER MISSED-ROWS  >R B-A @ B-LINE @ B-W @ R> WHITE ;
+  BOX-LATE @ 0= IF DUP >R B-X @ B-Y @ B-W @ R> B-A @ B-LINE @ STRIP-TIME VIEW-BOX @ TILE> IF DROP EXIT THEN THEN
+  B-Y @ OVER MISSED-ROWS
+  B-A @ OLD-TILE-AT @ = IF DROP EXIT THEN
+  >R B-A @ B-LINE @ B-W @ R> WHITE ;
 : (BOX-PAINT) ( a line w h x y -- )
   B-Y ! B-X ! >R B-W ! B-LINE ! B-A ! R>
   BEGIN DUP 0 > WHILE  TILE# B-W @ 4 * / 1 MAX OVER MIN  DUP BOX-STRIP  DUP B-Y +!  DUP B-LINE @ * B-A +!  - REPEAT DROP ;
