@@ -131,8 +131,8 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     try{e.t(-2);return false;}catch(err){if(err!==marker)return false;}
     return e.f(1)===36;
   })()`);
-  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(callback)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . WB-HOSTS @ . WB-ENTRIES @ ." PB @ GIVE PB @ KILL-INSIDE`,
-    /^-1 -1\s+true\s+-1 6 6 4$/, 'direct integer imports rebind memory, preserve tail results, reenter and propagate conversion errors');
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(callback)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . WB-HOSTS @ . WB-ENTRIES @ . WB-KEPT @ 1 4 WITHIN ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 6 6 4 -1$/, 'reuse ordinary import frames, rebind after growth and reentry, and propagate conversion errors');
   // A host callback replaces the table entry between two calls. The
   // second type is an alias for the first, even at native call sites.
   const liveTable=[0,97,115,109,1,0,0,0,
