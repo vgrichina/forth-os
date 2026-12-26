@@ -54,6 +54,8 @@ else (async () => {
     await line(`HEX : NOW-FINDS ( a u -- n ) FIND ;   : OLD S" LOOK" NOW-FINDS . S" NOTE" NOW-FINDS . S" EDGE" NOW-FINDS . S" DISK-AT" NOW-FINDS . ;`); await line('DECIMAL');
     const old = await line('OLD'), base = await line('SP@ .');
     await has('INCLUDE /web.fth', /The browser's words are here/, 'web.fth on a fresh boot, the browser never opened', 60000);
+    // SELECT and GET collide in the low byte of NAME-SUM.
+    await has('S" SELECT" WEB-XT S" GET" WEB-XT OVER = . S" select" WEB-XT = .', '0 -1', 'browser lookup checks names on collisions and folds case');
     say(await line('OLD') === old, 'the commander\'s LOOK, NOTE, EDGE and DISK-AT are still those', old); await has('SP@ .', base, 'the stack is as deep as before');
     // a word of house n; in http.fth: TLS, the wire in use, and how many links are open over TLS
     await line(`HEX : OF ( a u n -- xt ) 4 * DISK + 40 + @ LATEST @ >R LATEST ! -1 SEEN ! FIND R> LATEST ! -1 SEEN ! 4 + @ ;`);
