@@ -258,6 +258,11 @@ CODE K-SAME 28C106E0 2A1603E2 B84046F6 8B000280 4E010C20 71004042 5400008B 3C810
 \   ldp w1,w0,[x23],#8; mov w2,w22; ldr w22,[x23],#4; add x0,x20,x0; add x1,x20,x1; subs w2,w2,#8; b.lt 2f; 1: ldp
 \   q0,q1,[x0],#32; stp q0,q1,[x1],#32; subs w2,w2,#8; b.ge 1b; 2: adds w2,w2,#8; b.eq 4f; 3: ldr w3,[x0],#4; str w3,[x1],#4;
 \   subs w2,w2,#1; b.ne 3b; 4:
+\ ( pixels n -- f ) A row is opaque if its minimum unsigned packed pixel is at least FF000000.
+\ Load eight at a time, combining pairs with AND before reducing. Check the tail without reading past it.
+CODE K-OPAQUE-ROW? B84046E0 8B000280 2A1603E1 12800016 52BFE002 7100203F 54000143 ACC10400 4E211C00 6EB1A800
+  1E260003 6B02007F 54000163 51002021 7100203F 54FFFF02 34000101 B8404403 6B02007F 54000083 71000421 54FFFF81
+  14000002 2A1F03F6 ;
 CODE K-COPY 28C102E1 2A1603E2 B84046F6 8B000280 8B010281 71002042 540000AB ACC10400 AC810420 71002042 54FFFFAA 31002042
   540000A0 B8404403 B8004423 71000442 54FFFFA1 ;
 \ ( from to n -- ) n pixels of an ImageData to ours

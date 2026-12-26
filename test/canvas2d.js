@@ -62,6 +62,21 @@ const DRAW = {
     const p = make(16, 12, k => { k.fillStyle = '#c00'; k.fillRect(0, 0, 8, 6); k.fillStyle = 'rgba(0,0,255,.5)'; k.fillRect(8, 6, 8, 6); k.fillStyle = '#0a0'; k.fillRect(6, 4, 4, 4); });
     c.fillStyle = '#eee'; c.fillRect(0, 0, 160, 120); c.drawImage(p, 5, 5); c.drawImage(p, 30, 5, 32, 24); c.drawImage(p, 4, 2, 8, 8, 70, 5, 30, 30); c.imageSmoothingEnabled = false; c.drawImage(p, 110, 5, 40, 30); c.drawImage(p, 0, 0, 10, 10, 5.5, 40.25, 15, 15); c.imageSmoothingEnabled = true;
     c.save(); c.translate(60, 70); c.rotate(.6); c.globalAlpha = .6; c.drawImage(p, -20, -15, 40, 30); c.restore(); c.save(); c.scale(-1, 1); c.drawImage(p, -120, 50); c.restore(); c.drawImage(p, 150, 50); c.drawImage(p, -5, 100); c.drawImage(p, -8, -6, 24, 18, 100, 80, 48, 36); },
+  nearestRows(c, make) {
+    const p = make(3, 4, k => {
+      k.fillStyle = '#a20'; k.fillRect(0, 0, 3, 1);
+      k.fillStyle = 'rgba(0,180,0,.5)'; k.fillRect(1, 1, 2, 1);
+      k.fillStyle = '#068'; k.fillRect(0, 3, 3, 1);
+    });
+    c.fillStyle = '#ffe'; c.fillRect(0, 0, 160, 120);
+    c.imageSmoothingEnabled = false;
+    c.drawImage(p, 0, 0, 21, 28);
+    c.drawImage(p, -7, 30, 21, 28);
+    c.drawImage(p, 21, 0.5, 21, 28);
+    c.globalAlpha = .5; c.drawImage(p, 42, 0, 21, 28); c.globalAlpha = 1;
+    c.beginPath(); c.arc(84, 20, 15, 0, Math.PI * 2); c.clip();
+    c.drawImage(p, 70, 6, 21, 28);
+  },
   patterns(c, make) {
     const p = make(10, 8, k => { k.fillStyle = '#a40'; k.fillRect(0, 0, 5, 4); k.fillStyle = '#04a'; k.fillRect(5, 4, 5, 4); });
     c.fillStyle = c.createPattern(p, 'repeat'); c.fillRect(3, 3, 60, 40); c.fillStyle = c.createPattern(p, 'repeat-x'); c.fillRect(70, 0, 60, 40); c.fillStyle = c.createPattern(p, 'no-repeat'); c.fillRect(0, 0, 160, 120);

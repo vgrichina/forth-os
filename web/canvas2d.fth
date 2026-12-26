@@ -78,10 +78,21 @@ VARIABLE K-G                       \ the gradient or pattern
 : K-ROUND-ROW ( x y n -- pixels ) >R K-HERE K-ROUNDS K-PT! K-P-ROW @ R> K-ROUNDS K-ROUND K-P-ROW @ ;
 : K-16.16   ( ~ -- n ) 47800000 ~* ~>N ;
 : K-AGAIN   ( ~u ~size -- ~u' ) 2DUP ~/ ~>N N>~ ~* ~- ;
-: K-PICK-ROW ( x y n -- pixels )
-  >R K-HERE  K-PICKS 28 + @ 4 AND IF K-PICKS 24 + @ 1+ N>~ K-AGAIN THEN  K-16.16 K-PICKS 4 + !
-  K-PICKS 28 + @ 2 AND IF K-PICKS 20 + @ 1+ N>~ K-AGAIN THEN  K-16.16 K-PICKS !
-  K-P-ROW @ R> K-PICKS K-PICK K-P-ROW @ ;
+: K-PICK-START ( x y -- )
+  K-HERE  K-PICKS 28 + @ 4 AND IF K-PICKS 24 + @ 1+ N>~ K-AGAIN THEN  K-16.16 K-PICKS 4 + !
+  K-PICKS 28 + @ 2 AND IF K-PICKS 20 + @ 1+ N>~ K-AGAIN THEN  K-16.16 K-PICKS ! ;
+: K-SAMPLED ( n -- pixels ) K-P-ROW @ SWAP K-PICKS K-PICK K-P-ROW @ ;
+: K-PICK-ROW ( x y n -- pixels ) >R K-PICK-START R> K-SAMPLED ;
+VARIABLE K-SAMPLE-X   VARIABLE K-SAMPLE-Y   VARIABLE K-SAMPLE-N   VARIABLE K-SAMPLE-OPAQUE
+: K-REPEAT-ROW ( x y n -- pixels )
+  \ The sampler's output stays in K-P-ROW while coverage and global alpha are full.
+  K-SOLID @ 0= IF -1 K-SAMPLE-N ! 0 K-SAMPLE-OPAQUE ! K-PICK-ROW EXIT THEN
+  >R K-PICK-START
+  K-PICKS 4 + @ 10 K-ASR
+  DUP K-SAMPLE-Y @ =  K-PICKS @ K-SAMPLE-X @ = AND  R@ K-SAMPLE-N @ = AND IF
+    DROP R> DROP K-P-ROW @ EXIT
+  THEN K-SAMPLE-Y !  K-PICKS @ K-SAMPLE-X !  R@ K-SAMPLE-N !  R> K-SAMPLED
+  DUP K-SAMPLE-N @ K-OPAQUE-ROW? K-SAMPLE-OPAQUE ! ;
 VARIABLE K-DX   VARIABLE K-DY      \ from here to there in a picture that is not turned or scaled
 : K-SAME-ROW ( x y n -- pixels ) \ the picture's own, if all of them are there
   K-3RD K-DX @ + DUP K-PICKS 18 + @ < 0= ROT ROT OVER + K-PICKS 20 + @ 1+ > 0= ROT AND            ( x y n f )
@@ -214,7 +225,9 @@ VARIABLE K-X   VARIABLE K-Y   VARIABLE K-N   VARIABLE K-COV-NOW     \ a row
   DUP K-C-ROW @ K-N @ K-TIMES  K-T-ROW @ K-N @ K-LIGHTER K-BLEND ;
 : K-PART-ROW ( i -- )
   DUP K-SPAN@ DUP K-N ! IF  DUP K-LEFT @ + K-X !  OVER K-COV-AT + K-COV-NOW !  K-TOP @ + K-Y !
-    K-PIXELS-OF K-SOME  K-X @ K-Y @ K-PIXEL SWAP K-N @ K-PUT-ROW ELSE 2DROP THEN ;
+    K-PIXELS-OF K-SOME K-X @ K-Y @ K-PIXEL
+    K-SOURCE @ ['] K-REPEAT-ROW = K-SAMPLE-OPAQUE @ AND IF K-N @ K-COPY ELSE SWAP K-N @ K-PUT-ROW THEN
+  ELSE 2DROP THEN ;
 CREATE K-INK-BOX 20 ALLOT
 : K-TOUCHED ( -- ) \ remember for K-CHANGED
   K-LEFT @ K-NEWS K-MIN!  K-TOP @ K-NEWS 4 + K-MIN!  K-LEFT @ K-WIDE @ + K-NEWS 8 + K-MAX!  K-TOP @ K-ROWS @ + K-NEWS C + K-MAX! ;
@@ -596,6 +609,12 @@ VARIABLE K-AXIS
   OVER ~* K-AXIS @ 6 + K-N!  K-AXIS @ 2 + K-N!  K-AXIS @ K-N!  0 K-AXIS @ 6 + K-N@ ~< ;
 VARIABLE K-HELP                    \ a copy, if a canvas is drawn on itself
 VARIABLE K-P-A   VARIABLE K-P-W   VARIABLE K-P-H
+: K-REUSE-SAMPLES ( -- )
+  K-SOURCE @ ['] K-PICK-ROW = K-SMOOTHS @ 0= AND K-MASK @ 0= AND K-SHARE @ FF = AND
+  K-OP @ 0= AND K-SHADOW? 0= AND K-WAY 4 + @ K-WAY 8 + @ OR ~ABS 0= AND
+  K-WAY C + @ ~ABS 3F800000 U< AND IF
+    -1 K-SAMPLE-N ! ['] K-REPEAT-ROW K-SOURCE !
+  THEN ;
 : K-UP-TO   ( ~start ~size limit -- last ) >R ~+ ~NEG ~>N NEGATE R> MIN 1- ;
 : K-DRAW    ( a w h ~sx ~sy ~sw ~sh ~dx ~dy ~dw ~dh -- ) \ this part of these pixels (colors times A, as ours) to there
   8 K-ARGS >R  K-P-H ! K-P-W ! K-P-A !  R> K-P-W @ 0 > AND K-P-H @ 0 > AND 0= IF EXIT THEN
@@ -606,7 +625,7 @@ VARIABLE K-P-A   VARIABLE K-P-W   VARIABLE K-P-H
     K1 ~>N DUP >R K1 K3 K-P-H @ K-UP-TO OVER - 1+ K-P-W @ * SWAP K-P-W @ * 4 * K-P-A @ + SWAP     ( from n )
     DUP 4 * K-GRAB DUP K-HELP ! 0= IF 2DROP R> DROP EXIT THEN
     K-HELP @ SWAP K-COPY  K-HELP @ R> K-P-W @ * 4 * - K-P-A ! THEN
-  K-P-A @ K-P-W @ K0 ~>N K1 ~>N K0 K2 K-P-W @ K-UP-TO K1 K3 K-P-H @ K-UP-TO 0 K-PICTURE
+  K-P-A @ K-P-W @ K0 ~>N K1 ~>N K0 K2 K-P-W @ K-UP-TO K1 K3 K-P-H @ K-UP-TO 0 K-PICTURE K-REUSE-SAMPLES
   K4 K5 K6 K7 K-ANY-RECT  K-HELP @ K-FREE ;
 
 \ --- pixels in and out: R G B A, the colors not times A, as ImageData has them ---
