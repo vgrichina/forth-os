@@ -664,18 +664,20 @@ class Instance {
       m.code[0]=first*4;
       m.codeView=[m.code];
     }
+    // WB-HEADER-WORDS in wabridge.fth includes 1024 calls and 4096 controls.
+    const stackValues=0x6008;
     // Word 5 protects the primary stack while a callback reenters this
     // instance. Nested calls keep their own reusable stack at each depth.
     function run(i,sig,args){
       const primary=!entry[1] || !entry[1][5];
       let s=primary?entry[1]:stacks[depth];
       if(!s){
-        s=new Uint32Array(0x4808+4*32768);
+        s=new Uint32Array(stackValues+4*65536);
         if(primary)entry[1]=s;else stacks[depth]=s;
       }
       s[5]=1;
       try{
-        for(let j=0;j<sig.args.length;j++)put(s,0x4808+4*j,sig.args[j],args[j]);
+        for(let j=0;j<sig.args.length;j++)put(s,stackValues+4*j,sig.args[j],args[j]);
         return drive(i,sig,s);
       } finally {s[5]=0;}
     }
@@ -694,7 +696,7 @@ class Instance {
           if(s[4])throw e;
           failed(e);
         }
-        if(r===-1)return sig.result.length?get(s,0x4808,sig.result[0]):undefined;
+        if(r===-1)return sig.result.length?get(s,stackValues,sig.result[0]):undefined;
         if(r===-5){
           const size=Math.max(m.code.length*2,s[1]/4);
           if(size>33554432)trap("WebAssembly code too large");

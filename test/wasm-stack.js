@@ -105,15 +105,15 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     ...section(3,[1,0]),...section(7,[1,1,97,0,0]),
     ...section(10,[1,...leb(nestedLoop.length),...nestedLoop])];
   check(`const {a}=new WebAssembly.Instance(${module(deep)}).exports;
-    if(a(193)!==235 || a(0)!==42)return false;
-    try{a(300);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    if(a(193)!==235 || a(300)!==342 || a(0)!==42)return false;
+    try{a(1024);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
     return a(65)===107;`, 'true',
     'loop allowance spans calls, deep recursion traps and the next export recovers');
   const plain=deep.slice();
   const at=plain.length-nestedLoop.length;
   plain[at+4]=0x81; plain[at+5]=0; // one iteration per child, same LEB size
   check(`const {a}=new WebAssembly.Instance(${module(plain)}).exports;
-    return a(0)===42 && a(64)===106 && a(65)===107 && a(193)===235;`, 'true',
+    return a(0)===42 && a(64)===106 && a(65)===107 && a(193)===235 && a(256)===298 && a(1023)===1065;`, 'true',
     'native calls cross the private stack limit with a partial budget');
   // These tests require an actual call frame. Route the argument through
   // a block so the straight-line leaf inliner cannot erase the boundary.

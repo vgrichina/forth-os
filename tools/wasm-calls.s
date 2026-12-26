@@ -147,7 +147,7 @@ cmp x6,#2048                       // 64 private pairs of 16 bytes each
 b.hs Lstop
 ldr w7,[x19,#0x40]
 add w6,w7,w6,lsr #5
-cmp w6,#256
+cmp w6,#1024 // WB-MAX-DEPTH
 b.hs Lstop
 // Commit the caller and initialize the ordinary WB frame for the child.
 stp x21,x29,[x24,#-16]!
