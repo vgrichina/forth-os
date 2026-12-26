@@ -249,6 +249,7 @@ say(`: SPARSE PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-
   /^-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1\s+-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1$/,
   'a sparse 512 MiB ArrayBuffer reads zero across distinct boxes and supports views across pages');
 say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
+require("./dom-events.js")({ add, say, hex });
 const logPage = add('<!doctype html><body><div id="log" style="display:none">old</div><script>window.pane=document.getElementById("log")</script>');
 const appendLog = add('pane.appendChild(document.createTextNode("new")); [pane.scrollHeight,pane.childNodes.length,pane.textContent].join()');
 const showLog = add('pane.style.display="block"; pane.scrollHeight>0 && pane.textContent==="oldnew"');

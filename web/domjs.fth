@@ -902,8 +902,14 @@ class Event {
   get cancelBubble() { return !!(this["\x01stop"] & 1); }  set cancelBubble(v) { if (v) this.stopPropagation(); } }
 ["CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"].forEach((k, i) => { Event[k] = i + 1; set(Event.prototype, k, i + 1); });
 all({ Event, DOMException, console });
-const eventClass = (name, Base, fields) => all({ [name]: { [name]: class extends Base {
-  constructor(type, o) { super(type, o); o = o || {}; for (const k in fields) this[k] = o[k] === undefined ? fields[k] : o[k]; } } }[name] });
+const eventClass = (name, Base, fields) => {
+  const keys = O.keys(fields);
+  const C = { [name]: class extends Base {
+    constructor(type, o) { super(type, o); o = o || {};
+      for (let i = 0; i < keys.length; i++) { const k = keys[i]; this[k] = o[k] === undefined ? fields[k] : o[k]; } }
+  } }[name];
+  all({ [name]: C });
+};
 eventClass("CustomEvent", Event, { detail: null }); eventClass("UIEvent", Event, { view: null, detail: 0 });
 P("CustomEvent").initCustomEvent = function (t, b, c, detail) { this.initEvent(t, b, c); this.detail = detail; };
 eventClass("MouseEvent", G.UIEvent, { screenX: 0, screenY: 0, clientX: 0, clientY: 0, button: 0, buttons: 0, relatedTarget: null, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, movementX: 0, movementY: 0 });
@@ -923,7 +929,17 @@ eventClass("HashChangeEvent", Event, { oldURL: "", newURL: "" }); eventClass("Pr
 eventClass("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null }); eventClass("PageTransitionEvent", Event, { persisted: false });
 eventClass("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "" }); eventClass("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "" });
 eventClass("CloseEvent", Event, { wasClean: false, code: 0, reason: "" }); eventClass("MediaQueryListEvent", Event, { matches: false, media: "" });
-class Touch { constructor(o) { O.assign(this, { identifier: 0, target: null, clientX: 0, clientY: 0, screenX: 0, screenY: 0, pageX: 0, pageY: 0, radiusX: 10, radiusY: 10, rotationAngle: 0, force: 1 }, o); } }
+const CONTACT = {};
+class Touch {
+  constructor(o, id = 0, t) {
+    if (o === CONTACT) {
+      const pageY = t.y + G.scrollY;
+      this.identifier = id; this.target = t.target; this.clientX = t.x; this.clientY = t.y;
+      this.screenX = t.x; this.screenY = t.y; this.pageX = t.x; this.pageY = pageY;
+      this.radiusX = 10; this.radiusY = 10; this.rotationAngle = 0; this.force = 1;
+    } else O.assign(this, { identifier: 0, target: null, clientX: 0, clientY: 0, screenX: 0, screenY: 0, pageX: 0, pageY: 0, radiusX: 10, radiusY: 10, rotationAngle: 0, force: 1 }, o);
+  }
+}
 
 const TOUCHY = ["touchstart", "touchmove", "wheel", "mousewheel"];
 const HEEDED = [...TOUCHY, "pointerdown", "pointermove"]; let rapt = 0;    // of so many listeners a finger has to ask whether the page may scroll
@@ -931,24 +947,27 @@ const removeListener = (me, type, l) => {
   if (l.gone) return;
   l.gone = true;
   if (!l.quiet && HEEDED.includes(type)) $.rapt(--rapt);
-  me[LIST][type] = me[LIST][type].filter(x => x !== l);
+  const bucket = me[LIST][type]; bucket.items = bucket.items.filter(x => x !== l);
   if (l.signal) l.signal.removeEventListener("abort", l.abort);
+};
+const listenerBucket = (me, type) => {
+  let lists = me[LIST]; if (!lists) set(me, LIST, lists = O.create(null));
+  return lists[type] || (lists[type] = { items: [], handler: null });
 };
 class EventTarget {
   addEventListener(type, f, o) {
     const me = this || G; if (f == null) return; type = String(type);
     if (typeof o !== "object" || o === null) o = { capture: !!o }; const capture = !!o.capture;
     if (o.signal && o.signal.aborted) return;
-    let lists = me[LIST]; if (!lists) set(me, LIST, lists = O.create(null));
-    const list = lists[type] || (lists[type] = []);
-    if (list.some(l => l.f === f && l.capture === capture)) return;
+    const list = listenerBucket(me, type).items;
+    for (let i = 0; i < list.length; i++) if (list[i].f === f && list[i].capture === capture) return;
     const top = me === G || me === doc || me === doc.body || me === doc.documentElement, quiet = o.passive === undefined ? top && TOUCHY.includes(type) : !!o.passive;
     const l = { f, capture, once: !!o.once, quiet, gone: false };
     list.push(l);
     if (!quiet && HEEDED.includes(type)) $.rapt(++rapt);
     if (o.signal) { l.signal = o.signal; l.abort = () => removeListener(me, type, l); l.signal.addEventListener("abort", l.abort, { once: true }); } }
   removeEventListener(type, f, o) {
-    const list = (this || G)[LIST]?.[type], capture = !!(typeof o === "object" && o !== null ? o.capture : o); if (!list) return;
+    const list = (this || G)[LIST]?.[type]?.items, capture = !!(typeof o === "object" && o !== null ? o.capture : o); if (!list) return;
     const i = list.findIndex(l => l.f === f && l.capture === capture && !l.on);
     if (i >= 0) removeListener(this || G, type, list[i]); }
   dispatchEvent(ev) {
@@ -957,36 +976,61 @@ class EventTarget {
     ev.isTrusted = false; return dispatch(this || G, ev); } }
 const HANDLERS = words("abort animationend animationstart beforeinput blur cancel canplay canplaythrough change click close contextmenu dblclick drag dragend dragover dragstart drop durationchange ended error focus focusin focusout input invalid keydown keypress keyup load loadstart loadeddata loadedmetadata mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup reset resize scroll seeked seeking select submit timeupdate toggle touchcancel touchend touchmove touchstart transitionend waiting wheel");
 const compiled = new Map();
-const handlerOf = (o, type) => { // onclick=".." in the page counts until a script sets the property
-  const l = o[LIST]?.[type]?.find(l => l.on); if (l) return l.f;
-  if (!(o instanceof Element) && o !== G) return null;
+const inlineHandler = (o, type) => { // onclick=".." in the page counts until a script sets the property
+  if (o !== G && !(o instanceof Element)) return null;
   const from = o === G ? doc.body : o; if (!from || o === doc.body && "\x01load\x01error\x01resize\x01scroll\x01hashchange\x01popstate\x01message\x01".includes("\x01" + type + "\x01")) return null;
   const s = $.attr(from, "on" + type); if (s === null) return null;
-  let f = compiled.get(s); if (f === undefined) { try { f = $.eval("(function (event) {" + s + "\n})"); } catch (e) { report(e); f = null; } compiled.set(s, f); } return f; };
+  let f = compiled.get(s); if (f === undefined) { try { f = $.eval("(function (event) {" + s + "\n})"); } catch (e) { report(e); f = null; } compiled.set(s, f); } return f;
+};
+const handlerOf = (o, type) => {
+  const slot = o[LIST]?.[type]?.handler;
+  return slot ? slot.f : inlineHandler(o, type);
+};
 const on = (o, names, after) => { for (const n of names) get(o, "on" + n, function () { return handlerOf(this || G, n); }, function (f) {
-  const me = this || G; if (typeof f !== "function") f = null; let lists = me[LIST]; if (!lists) set(me, LIST, lists = O.create(null));
-  const list = lists[n] || (lists[n] = []), l = list.find(l => l.on); if (HEEDED.includes(n) && !!f !== !!l?.f) $.rapt(rapt += f ? 1 : -1);
-  if (l) l.f = f; else list.push({ f, on: true, capture: false, once: false, quiet: false, gone: false }); if (after) after(me); }); };
+  const me = this || G; if (typeof f !== "function") f = null;
+  const bucket = listenerBucket(me, n), l = bucket.handler;
+  if (HEEDED.includes(n) && !!f !== !!l?.f) $.rapt(rapt += f ? 1 : -1);
+  if (l) l.f = f; else bucket.items.push(bucket.handler = { f, on: true, capture: false, once: false, quiet: false, gone: false }); if (after) after(me);
+}); };
 let depth = 0;
-const callOn = (o, ev, phase) => { // phase: 1 down, 2 both, 3 up
-  const type = ev.type; let list = o[LIST]?.[type]; const attr = phase !== 1 && !list?.some(l => l.on) && handlerOf(o, type);
-  if (attr) list = [{ f: attr, on: true }, ...list || NONE]; if (!list || !list.length) return;
+const callOn = (o, ev, phase) => {
+  const type = ev.type, bucket = o[LIST]?.[type], list = bucket?.items, capture = phase <= 2;
+  const attr = !capture && !bucket?.handler ? inlineHandler(o, type) : null;
+  // Registration only appends. Removal leaves a tombstone in this array and
+  // installs a new one, so the original length is the dispatch snapshot.
+  const count = list?.length || 0;
+  if (!attr && !count) return;
   ev.currentTarget = o; ev.eventPhase = phase < 4 ? phase : 2;
-  for (const l of [...list]) {                                           // those added now have to wait
-    if (l.gone || !l.f || phase === 1 && !l.capture || phase === 3 && l.capture || phase === 2 && !l.capture || phase === 4 && l.capture) continue;
-    if (l.once) removeListener(o, type, l);
-    ev["\x01quiet"] = l.quiet;
-    try { const f = l.f, r = typeof f === "function" ? type === "error" && l.on && ev instanceof G.ErrorEvent && o === G ? f.call(o, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) : f.call(o, ev) : f.handleEvent(ev);
-      if (l.on && (type === "error" && o === G ? r === true : r === false)) ev.preventDefault(); } catch (e) { report(e); }
+  const end = attr ? count : list.length;
+  for (let i = attr ? -1 : 0; i < end; i++) {
+    const l = i < 0 ? null : list[i];
+    if (l && (l.gone || !l.f || l.capture !== capture)) continue;
+    if (l?.once) removeListener(o, type, l);
+    ev["\x01quiet"] = l?.quiet;
+    try {
+      const f = l ? l.f : attr, on = !l || l.on, windowError = type === "error" && o === G;
+      const r = typeof f === "function" ? windowError && on && ev instanceof G.ErrorEvent ? f.call(o, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) : f.call(o, ev) : f.handleEvent(ev);
+      if (on && (windowError ? r === true : r === false)) ev.preventDefault();
+    } catch (e) { report(e); }
     ev["\x01quiet"] = false; if (depth === 1) $.jobs();
-    if (ev["\x01stop"] & 2) break; } };
+    if (ev["\x01stop"] & 2) break;
+  }
+};
 let nowEvent; O.defineProperty(G, "event", { get: () => nowEvent, set(value) { O.defineProperty(G, "event", { value, writable: true }); }, enumerable: true, configurable: true });
-const dispatch = (o, ev, target = o) => { // -> false if somebody said preventDefault
-  const path = [o]; if (o instanceof Node) { for (let n = o.parentNode; n; n = n.parentNode) path.push(n); if (path[path.length - 1] === doc && ev.type !== "load") path.push(G); }
-  const outer = nowEvent; nowEvent = ev; ev.target = target; ev["\x01path"] = path; const passed = () => ev["\x01stop"];
-  for (let i = path.length - 1; i > 0 && !passed(); i--) callOn(path[i], ev, 1);
-  if (!passed()) callOn(o, ev, 2); if (!passed()) callOn(o, ev, 4);
-  if (ev.bubbles) for (let i = 1; i < path.length && !passed(); i++) callOn(path[i], ev, 3);
+const eventPath = o => {
+  const path = [o];
+  if (o instanceof Node) for (let n = o.parentNode; n; n = n.parentNode) path.push(n);
+  return path;
+};
+const dispatch = (o, ev, target = o, path) => { // -> false if somebody said preventDefault
+  if (!path) {
+    path = eventPath(o);
+    if (path[path.length - 1] === doc && ev.type !== "load") path.push(G);
+  }
+  const outer = nowEvent; nowEvent = ev; ev.target = target; ev["\x01path"] = path;
+  for (let i = path.length - 1; i > 0 && !ev["\x01stop"]; i--) callOn(path[i], ev, 1);
+  if (!ev["\x01stop"]) callOn(o, ev, 2); if (!ev["\x01stop"]) callOn(o, ev, 4);
+  if (ev.bubbles) for (let i = 1; i < path.length && !ev["\x01stop"]; i++) callOn(path[i], ev, 3);
   ev.eventPhase = 0; ev.currentTarget = null; ev["\x01path"] = NONE; ev["\x01stop"] = 0; nowEvent = outer; return !ev.defaultPrevented; };
 const KINDS = {}; // as they were before a script could change them
 for (const k of ["Event", "CustomEvent", "UIEvent", "MouseEvent", "PointerEvent", "WheelEvent", "TouchEvent", "KeyboardEvent", "InputEvent", "FocusEvent", "ErrorEvent", "PromiseRejectionEvent", "MessageEvent", "PopStateEvent", "HashChangeEvent", "ProgressEvent", "SubmitEvent", "StorageEvent", "PageTransitionEvent", "MediaQueryListEvent"]) KINDS[k] = G[k];
@@ -1505,19 +1549,76 @@ const clickOn = (n, trusted, init) => { // with what a click does of itself
     if (k === "summary" && e.parentElement?.localName === "details") { e.parentElement.open = !e.parentElement.open; soon(() => fire(e.parentElement, "toggle")); break; } }
   return true; };
 const down = new Map();                                                  // fingers
-const touchOf = (id, t) => new Touch({ identifier: id, target: t.target, clientX: t.x, clientY: t.y, screenX: t.x, screenY: t.y, pageX: t.x, pageY: t.y + G.scrollY });
+const touchOf = (id, t) => new Touch(CONTACT, id, t);
 // A canvas that listens to the finger keeps it, as if its touch-action were none: a game or a cube to turn, not the page to scroll
 const GRABBY = ["pointerdown", "pointermove", "touchstart", "touchmove", "mousedown", "mousemove"];
-const grabs = n => n?.localName === "canvas" && GRABBY.some(k => (n[LIST]?.[k] || []).some(l => !l.gone && !l.quiet) || $.attr(n, "on" + k) !== null);
+const grabs = n => {
+  if (n?.localName !== "canvas") return false;
+  const listeners = n[LIST];
+  for (let i = 0; i < GRABBY.length; i++) {
+    const k = GRABBY[i], list = listeners?.[k]?.items;
+    if (list) for (let j = 0; j < list.length; j++) if (!list[j].gone && !list[j].quiet) return true;
+    if ($.attr(n, "on" + k) !== null) return true;
+  }
+  return false;
+};
+const POINTER_TYPES = ["", "pointerdown", "pointermove", "pointerup", "pointercancel"];
+const TOUCH_TYPES = ["", "touchstart", "touchmove", "touchend", "touchcancel"];
+
+// Trusted input may arrive in families (over, enter, down). Before making
+// an event, check for listeners along its path, including content attributes.
+const inputObserved = (path, type, bubbles) => {
+  for (let i = 0; i < path.length; i++) if (path[i][LIST]?.[type]?.items.length) return true;
+  const key = "on" + type, count = bubbles ? path.length : 1;
+  for (let i = 0; i < count; i++) {
+    const n = path[i] === G ? doc.body : path[i];
+    if (n instanceof Element && $.attr(n, key) !== null) return true;
+  }
+  return false;
+};
+const inputPath = o => {
+  const path = eventPath(o);
+  if (path[path.length - 1] === doc) path.push(G);
+  return path;
+};
+const pointerFire = (o, type, init, path) => {
+  if (!path) path = inputPath(o);
+  if (!inputObserved(path, type, init.bubbles)) return path;
+  const ev = new KINDS.PointerEvent(type, init); ev.isTrusted = true;
+  dispatch(o, ev, o, path);
+  return null;                         // a listener may have reparented the target
+};
 const pointer = (kind, x, y, id) => { // 1 comes down, 2 moves, 3 goes up, 4 the page scrolls instead. -> 1: a script keeps it for itself
   let t = down.get(id);
   if (kind === 1) { down.set(id, t = { target: $.at(x, y) || doc.documentElement, x, y, kept: false, captured: null }); if (t.target.nodeType !== 1) t.target = t.target.parentElement; t.grab = grabs(t.target); }
-  if (!t) return 0; const moved = [x - t.x, y - t.y]; t.x = x; t.y = y; if (kind > 2) down.delete(id);
-  const mouse = { bubbles: true, cancelable: true, composed: true, view: G, clientX: x, clientY: y, screenX: x, screenY: y }, over = t.captured || t.target;
-  const p = (type, more) => fire(over, type, "PointerEvent", { ...mouse, pointerId: id + 2, pointerType: "touch", isPrimary: id === 0, width: 20, height: 20, pressure: kind < 3 ? 0.5 : 0, movementX: moved[0], movementY: moved[1], button: kind === 2 ? -1 : 0, buttons: kind < 3 ? 1 : 0, ...more });
-  if (kind === 1) { p("pointerover"); p("pointerenter", { bubbles: false }); } p(["", "pointerdown", "pointermove", "pointerup", "pointercancel"][kind]); if (kind > 2) { p("pointerout"); p("pointerleave", { bubbles: false }); }
-  const mine = touchOf(id, t), touches = [...down].map(([i, t]) => touchOf(i, t));
-  if (!fire(t.target, ["", "touchstart", "touchmove", "touchend", "touchcancel"][kind], "TouchEvent", { bubbles: true, cancelable: kind < 4, composed: true, view: G, touches, targetTouches: touches.filter(o => o.target === t.target), changedTouches: [mine] })) t.kept = true;
+  if (!t) return 0;
+  const movementX = x - t.x, movementY = y - t.y;
+  t.x = x; t.y = y; if (kind > 2) down.delete(id);
+  const over = t.captured || t.target;
+  const init = { bubbles: true, cancelable: true, composed: true, view: G, clientX: x, clientY: y, screenX: x, screenY: y,
+    pointerId: id + 2, pointerType: "touch", isPrimary: id === 0, width: 20, height: 20, pressure: kind < 3 ? 0.5 : 0,
+    movementX, movementY, button: kind === 2 ? -1 : 0, buttons: kind < 3 ? 1 : 0 };
+  let path = null;
+  if (kind === 1) {
+    path = pointerFire(over, "pointerover", init, path);
+    init.bubbles = false; path = pointerFire(over, "pointerenter", init, path); init.bubbles = true;
+  }
+  path = pointerFire(over, POINTER_TYPES[kind], init, path);
+  if (kind > 2) {
+    path = pointerFire(over, "pointerout", init, path);
+    init.bubbles = false; path = pointerFire(over, "pointerleave", init, path);
+  }
+  const type = TOUCH_TYPES[kind];
+  if (!path || over !== t.target) path = inputPath(t.target);
+  if (inputObserved(path, type, true)) {
+    const mine = touchOf(id, t), touches = [], targetTouches = [];
+    for (const entry of down) {
+      const o = touchOf(entry[0], entry[1]); touches.push(o);
+      if (o.target === t.target) targetTouches.push(o);
+    }
+    const ev = new KINDS.TouchEvent(type, { bubbles: true, cancelable: kind < 4, composed: true, view: G, touches, targetTouches, changedTouches: [mine] });
+    ev.isTrusted = true; if (!dispatch(t.target, ev, t.target, path)) t.kept = true;
+  }
   return t.kept || kind < 3 && (t.grab || $.seen(t.target, "touch-action") === "none") ? 1 : 0; };
 const AROUND = [0, 0, 0, -4, 0, 4, -4, 0, 4, 0, 0, -8, 0, 8, -8, 0, 8, 0, -8, -8, 8, -8, -8, 8, 8, 8];
 const minds = n => { for (; n && n !== doc.body && n !== doc; n = n.parentNode) if (n.nodeType === 1 && (canFocus(n) || n.localName === "label" || n.localName === "summary" || n[LIST]?.click || $.attr(n, "onclick") !== null)) return true; return false; };
@@ -1814,7 +1915,7 @@ const mediaList = text => {
 };
 const queries = new Set(), QUERY = "\x01query", QUERY_TEXT = "\x01queryText", QUERY_MATCH = "\x01was";
 const watchQuery = q => {
-  if (q[LIST]?.change?.some(l => l.f && !l.gone)) { if (!queries.has(q)) { q[QUERY_MATCH] = q.matches; queries.add(q); $.look(1); } }
+  if (q[LIST]?.change?.items.some(l => l.f && !l.gone)) { if (!queries.has(q)) { q[QUERY_MATCH] = q.matches; queries.add(q); $.look(1); } }
   else queries.delete(q);
 };
 class MediaQueryList extends EventTarget {
