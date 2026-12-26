@@ -393,7 +393,7 @@ class Instance {
       const maxLinks=8;
       let room=512;
       function link(id,depth){
-        if(depth===maxLinks||id<m.nf||id>=m.funcs.length)return null;
+        if(m.ahead?.[id]||depth===maxLinks||id<m.nf||id>=m.funcs.length)return null;
         if(linked.has(id)){
           const entry=linked.get(id);
           return entry && depth+entry.height<=maxLinks?entry:null;
@@ -447,6 +447,13 @@ class Instance {
         code[j]=op;
         if(op===65536){
           code[j+1]=a;code[j+2]=ins.b;code[j+3]=ins.c;code[j+4]=ins.results;
+        } else if(op>=16 && op<=19){
+          code[j+1]=a;
+          const indirect=op&1;
+          if(m.ahead && (indirect?indices:m.ahead[a])){
+            if(!indirect)code[j+2]=m.ahead[a];
+            code[j+3]=1+m.types[indirect?a:m.funcs[a]].result.length;
+          }
         } else if(op>=2 && op<=4){
           const t=a>=0?m.types[a]:null;
           check(a<0||t);
@@ -482,7 +489,7 @@ class Instance {
       v.fill(0,4+args.length*4,4+count*4);
       for(let j=0;j<args.length;j++)put(v,4+j*4,sig.args[j],args[j]);
       for(;;){
-        const request=$.wasmWide(code,v,f,wideGlobals,ig,u8||empty,word.xt,parents);
+        const request=$.wasmWide(code,v,f,wideGlobals,ig,u8||empty,word.xt,parents,indices,m.funcs,m.ahead);
         if(!request){
           if(!sig.result.length)return;
           if(v[1]<=count)trap("Missing result");

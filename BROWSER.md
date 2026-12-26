@@ -544,6 +544,13 @@ stores its own parent frames as slot counts and program indices.
 An import can therefore reenter the instance without overwriting the
 suspended caller's frames.
 
+Mixed bodies also call ahead-of-time ARM64 words directly. For a direct
+call the packed instruction contains a handle. For an indirect call
+`WX-TARGET` checks the current table slot and signature before loading
+the handle. `WX-NATIVE` copies i32 operands into the native locals and
+returns the result to the mixed stack. `WX-NATIVE#` counts entries,
+including calls that trap. No JS argument array is created on this path.
+
 The i32 register machine resolves indirect calls against the current
 table and checks the target signature. Direct and indirect tail calls
 reuse the current frame in both the register machine and standalone

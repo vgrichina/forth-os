@@ -435,6 +435,15 @@ const rareWide=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(rareWide)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+rare-ms \d+\s+true\s+-1 3EA$/, 'linked helper resumes after a rare host call');
+// Leave an i64 live over direct and indirect i32 calls, including a trap.
+const mixedNativeBytes=[0,97,115,109,1,0,0,0,1,14,2,96,2,127,127,1,127,96,3,126,127,127,1,126,3,4,3,0,0,1,4,4,1,112,0,2,7,5,1,1,102,0,2,9,8,1,0,65,0,11,2,0,1,10,38,3,7,0,32,0,32,1,109,11,7,0,32,0,32,1,107,11,20,0,66,2,32,0,167,32,1,16,0,65,2,32,2,17,0,0,172,124,11];
+const mixedNative=add(`(() => {
+  const e=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${mixedNativeBytes}]))).exports;
+  try { e.f(84n,0,0); return false; } catch (_) {}
+  return e.f(84n,2,1)===42n && e.f(84n,2,0)===23n;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(mixedNative)} FILE# P1 @ SCRIPT> . S" WX-NATIVE# @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 5$/, 'mixed Wasm calls ARM64 words directly and through a table');
 const atomicWide=add(`(() => {
   const b=new Uint8Array([0,97,115,109,1,0,0,0,1,9,2,96,0,1,126,96,0,1,127,3,3,2,0,1,5,4,1,3,1,1,7,19,2,6,98,111,114,114,111,119,0,0,6,110,97,114,114,111,119,0,1,10,52,2,29,0,65,0,66,128,128,128,128,16,254,24,3,0,65,0,66,1,254,38,3,0,26,65,0,254,17,3,0,11,20,0,65,0,65,255,3,65,7,254,74,0,0,26,65,0,254,18,0,0,11]);
   const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;
