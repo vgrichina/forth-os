@@ -155,4 +155,15 @@ module.exports = [
   'function m(c,x){return [(c?x&0xff000000:0xff000000)|0x123456,(c?0x90000000:-0)>>>0,(c?0x100000001:x)^0x100000002, x<<(c?4294967297:1.5)].join()}[m(true,0x80000000),m(false,-1)].join("|")',
   'let log="";const a={valueOf(){log+="a";return 12}}, b={valueOf(){log+="b";return 13}};function f(c){return (c?a:0xff000000)|b}[f(true),f(false),log].join()',
   'function weird(c,x){return ((c?(1e100):(false?0x80000000:-0))>>>0)+(x&0xffffffff)}let mixed;try{(false?0:0xffffffff)|1n}catch(e){mixed=e.name}[weird(true,1),weird(false,1),mixed,Object.is(false?1:-0,-0),(4294967295>>>0)].join()',
+  // Reuse one call site while private property tables grow or change.
+  ...[
+    'const a=make(2),b=make(5);r.push(get(a),get(b));set(a,7);r.push(get(a),get(b));delete a.x;r.push(get(a));a.x=8;r.push(get(a))',
+    'const a=make(4);r.push(get(a));set(a,8);Object.defineProperty(a,"x",{get(){return 10},set(v){r.push(v+1)}});r.push(get(a));set(a,19);r.push(get(a))',
+    'const a=make(2);r.push(get(a));set(a,11);Object.defineProperty(a,"x",{writable:false});try{set(a,9)}catch(e){r.push(e.name)}r.push(get(a))',
+    'const a=make(2);delete a.x;r.push(get(a));a.x=9;r.push(get(a));delete a.x;Object.setPrototypeOf(a,{x:17});r.push(get(a));a.x=25;r.push(get(a))',
+    'const a=make(3);r.push(get(a));const b=Object.create(a);r.push(get(b));set(a,8);r.push(get(b));delete a.x;r.push(get(b));Object.defineProperty(a,"x",{get(){return this.n}});b.n=2;r.push(get(b))',
+    'const a=make(7);r.push(get(a));set(a,5);for(let i=0;i<158;i++)delete a["k"+i];for(let i=0;i<500;i++)a["b"+i]=i;r.push(get(a));set(a,43);r.push(a.x,a.b499)',
+    'const a=make(3);delete a.x;const p={get x(){return this.k2}};Object.setPrototypeOf(a,p);r.push(get(a));Object.defineProperty(a,"x",{value:17});r.push(get(a))',
+    'const a=make(3);set(a,4);Object.freeze(a);try{set(a,15)}catch(e){r.push(e.name)}r.push(get(a))',
+  ].map(body => 'function make(v){const a={};for(let i=0;i<160;i++)a["k"+i]=i;a.x=v;return a}function get(a){return a.x}function set(a,v){"use strict";a.x=v}const r=[];' + body + ';r.join()'),
 ];

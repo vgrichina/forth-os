@@ -136,7 +136,8 @@ VARIABLE NAMES   0 NAMES !
 \ --- shapes: which names an object has, and where ---
 \ 4 prototype, 8 the shape before, C the key that is new, 10 its place, and attributes above; for the first of a line C has the
 \ places in the object * 2 + 1. 14 how many places, 18 a table or 0, 1C: 1 it belongs to one object, and all is in the table,
-\ 2 nothing can be added, 4 it has indexes in the table, 10 jshost.fth is asked first, 20 a Proxy. Places from F000000 on do not exist
+\ 2 nothing can be added, 4 it has indexes in the table, 10 jshost.fth is asked first, 20 a Proxy.
+\ 40 a cache uses this private shape. Places from F000000 on do not exist
 1 CONSTANT %W   2 CONSTANT %E   4 CONSTANT %C   8 CONSTANT %GS   7 CONSTANT %WEC   5 CONSTANT %WC
 : PROTO   ( sh -- a ) 4 + ;       : BEFORE  ( sh -- a ) 8 + ;      : NEWKEY  ( sh -- a ) C + ;
 : PLACE   ( sh -- a ) 10 + ;      : PLACES  ( sh -- a ) 14 + ;     : KTABLE  ( sh -- a ) 18 + ;
@@ -198,7 +199,13 @@ VARIABLE S-P   VARIABLE S-B   VARIABLE S-K   VARIABLE S-A
 : BUMP    ( -- ) 1 JCTX 8 + +! ;           \ what places in the code know about prototypes is not true any more
 : TOUCH   ( o -- ) @ 1000000 AND IF BUMP THEN ;
 : DICT?   ( o -- f ) SHAPE SFLAGS @ 1 AND ;
-: STRANGE? ( o -- f ) SHAPE SFLAGS @ 31 AND ;              \ nothing about it can be remembered
+: UNCACHED? ( ic o -- f )
+  DUP SHAPE SFLAGS @ 31 AND DUP 1 <> IF NIP NIP EXIT THEN DROP
+  \ A plain object's own table gives it a unique shape. Never cache
+  \ indexed storage or objects used as prototypes through this path.
+  DUP C@ %PLAIN <> SWAP @ 1000000 AND OR SWAP @ INDEX? OR ;
+: CACHED-SHAPE ( o -- sh )
+  SHAPE DUP SFLAGS @ 1 AND IF 40 OVER SFLAGS FLAG! THEN ;
 : PROXY?  ( o -- f ) SHAPE SFLAGS @ 20 AND ;
 VARIABLE PX                        \ the Proxy at which a LOOKUP ended, or 0: jsproxy.fth has to be asked
 ROOT OBJECT-PROTO   ROOT ARRAY-PROTO   ROOT FUNCTION-PROTO   ROOT STRING-PROTO   ROOT NUMBER-PROTO   ROOT BOOLEAN-PROTO
@@ -222,8 +229,15 @@ ROOT $TOPRIMITIVE   ROOT $ITERATOR   ROOT $HASINSTANCE   ROOT $TAG   ROOT $ASYNC
   OVER 8 + @ ?DUP IF 4 + @ OVER > IF 2DROP EXIT THEN THEN
   2* 4 MAX NEW-VALUES                                     ( o new )
   OVER 8 + @ ?DUP IF DUP 8 + 2PICK 8 + ROT 4 + @ VCOPY THEN  SWAP 8 + HP! ;
+: CHANGE-TABLE ( o -- )
+  \ Retire the identity before mutating a cached dictionary. Its key
+  \ table still belongs exclusively to this object. A plain value
+  \ overwrite keeps the same slot and needs no change here.
+  DUP SHAPE DUP SFLAGS @ 40 AND 0= IF 2DROP EXIT THEN
+  20 %SHAPE ALLOC >R 4 + R@ 4 + 1C MOVE
+  -40 R@ SFLAGS +!  R> SWAP 4 + HP! ;
 : OF-ITS-OWN ( o -- ) \ its shape becomes a table that no other object has
-  DUP DICT? IF DROP EXIT THEN  DUP SHAPE                  ( o sh )
+  DUP DICT? IF CHANGE-TABLE EXIT THEN  DUP SHAPE          ( o sh )
   DUP KTABLE @ 0= IF DUP BUILD-TABLE THEN
   DUP PROTO @ S-P !  0 S-B !  0 S-A !
   DUP BEGIN DUP BEFORE @ ?DUP WHILE NIP REPEAT NEWKEY @ S-K !
@@ -252,6 +266,7 @@ VARIABLE AP-A
   AP-A !  OVER TOUCH
   OVER DICT? 0= IF DUP INDEX? 2PICK SHAPE PLACES @ 80 > OR IF OVER OF-ITS-OWN THEN THEN
   OVER DICT? IF
+    OVER CHANGE-TABLE
     OVER SHAPE >R  R@ PLACES @ R@ KTABLE @ C + @ 2* 10 + > IF OVER TIGHTEN THEN
     DUP INDEX? IF 4 R@ SFLAGS FLAG! THEN
     R@ PLACES @ SWAP OVER AP-A @ 18 LSHIFT OR SWAP R@ KTABLE @ KPUT R@ KTABLE HP!  1 R> PLACES +!
@@ -573,7 +588,7 @@ VARIABLE NAME-ICS                  \ three banks of 100 cells each
   OVER 3 RSHIFT FF AND 4 * + NAME-ICS @ + >R  R@ @ ?DUP IF DUP @ 2PICK = OVER 18 + @ 0= AND IF NIP R> DROP EXIT THEN DROP THEN
   OWN-IC DUP R> ! ;
 : IC!     ( shape where address ic -- ) >R  R@ C + !  2DUP 10000 U< AND R@ 1C + !  R@ 8 + !  R@ 4 + !  0 R@ 14 + !  JCTX 8 + @ R> 10 + ! ;
-: FROM-PROTO ( a o ic -- ) >R SHAPE 80000000 ROT R> IC! ;
+: FROM-PROTO ( a o ic -- ) >R CACHED-SHAPE 80000000 ROT R> IC! ;
 : OFFSET  ( a o -- where -1 | 0 ) \ of a value in it
   2DUP -  OVER CAP 8 * 10 + OVER U> IF NIP NIP -1 EXIT THEN DROP
   8 + @ ?DUP IF - DUP 10000 U< IF 10000 OR -1 EXIT THEN THEN DROP 0 ;
@@ -581,19 +596,19 @@ VARIABLE NAME-ICS                  \ three banks of 100 cells each
   BEGIN DUP WHILE SHAPE DUP SFLAGS @ 30 AND IF DROP -1 EXIT THEN PROTO @ REPEAT ;
 VARIABLE RM-A   VARIABLE RM-T
 : REMEMBER ( ic o a attr -- ) \ if that helps
-  RM-T ! RM-A !  DUP STRANGE? RM-A @ TMPV = OR IF 2DROP EXIT THEN              ( ic o )
+  RM-T ! RM-A !  2DUP UNCACHED? RM-A @ TMPV = OR IF 2DROP EXIT THEN            ( ic o )
   HOLDER @ OVER = IF
     RM-T @ %GS AND IF 2DROP EXIT THEN
-    RM-A @ OVER OFFSET IF >R SHAPE R> ROT 0 SWAP IC! ELSE 2DROP THEN EXIT THEN
+    RM-A @ OVER OFFSET IF >R CACHED-SHAPE R> ROT 0 SWAP IC! ELSE 2DROP THEN EXIT THEN
   DUP GUESTS? IF 2DROP EXIT THEN
-  RM-T @ %GS AND IF SHAPE SWAP >R 0 0 RM-A @ R@ IC!  R> 14 + ! EXIT THEN
+  RM-T @ %GS AND IF CACHED-SHAPE SWAP >R 0 0 RM-A @ R@ IC!  R> 14 + ! EXIT THEN
   RM-A @ SWAP ROT FROM-PROTO ;
 : SLOW-GET ( ic -- ) \ object -> value
   TOP V@ %OBJ = IF                                        ( ic o )
     OVER 14 + @ OVER SHAPE = IF OVER 10 + @ JCTX 8 + @ = IF DROP C + @ @ CALL-GETTER EXIT THEN THEN
     2DUP SWAP @ SWAP LOOKUP IF
       2OVER 2OVER REMEMBER  %GS AND IF NIP NIP @ CALL-GETTER ELSE V@ TOP V! 2DROP THEN
-    ELSE PX @ IF DROP @ GETV EXIT THEN  UNDEF TOP V!  DUP STRANGE? OVER GUESTS? OR IF 2DROP ELSE NOTHING SWAP ROT FROM-PROTO THEN THEN EXIT THEN DROP
+    ELSE PX @ IF DROP @ GETV EXIT THEN  UNDEF TOP V!  2DUP UNCACHED? OVER GUESTS? OR IF 2DROP ELSE NOTHING SWAP ROT FROM-PROTO THEN THEN EXIT THEN DROP
   TOP 4 + @ %STR = IF DUP @ $LENGTH @ = 0= IF DUP @ STRING-PROTO @ LOOKUP IF                    ( ic a attr )
     %GS AND 0= IF DUP V@ TOP V!  SWAP >R 3 80000000 ROT R> IC! EXIT THEN DROP THEN THEN THEN
   @ GETV ;
@@ -602,7 +617,7 @@ VARIABLE OLD-SHAPE
 : SET-ANY ( ic -- ) DUP 18 + @ IF @ TOP V@ ROT %WEC 2ND @ DEFINE JNIP ELSE @ SETV THEN ;
 : SLOW-SET ( ic -- ) \ object value -> value
   2ND V@ %OBJ = 0= IF DROP @ SETV EXIT THEN               ( ic o )
-  DUP STRANGE? OVER ARRAY? 2OVER DROP @ $LENGTH @ = AND OR IF DROP SET-ANY EXIT THEN
+  2DUP UNCACHED? OVER ARRAY? 2OVER DROP @ $LENGTH @ = AND OR IF DROP SET-ANY EXIT THEN
   2DUP SWAP @ SWAP OWN IF                                 ( ic o a attr )
     %GS %W OR AND %W = 0= IF 2DROP SET-ANY EXIT THEN
     OVER HOLDER !  TOP V@ 2PICK V!  2 REMEMBER JNIP EXIT THEN
