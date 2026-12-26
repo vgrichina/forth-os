@@ -50,8 +50,9 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     const a=new WebAssembly.Instance(${module(growBytes)}).exports;
     const n=a.run();try{a.run();return false;}catch(e){return n===132 && e instanceof WebAssembly.RuntimeError;}`,
     'true','Forth stack grows memory, initializes and drops data, and calls through a table');
-  check(`return new WebAssembly.Instance(${module(tailBytes)}).exports.run(2000);`,
-    '42','direct and indirect tail calls reuse a browser stack frame');
+  const tails=add(`new WebAssembly.Instance(${module(tailBytes)}).exports.run(2000)`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(tails)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ F00 U< . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+42\s+-1 0 0$/, 'native direct and indirect tail calls reuse one frame across safe points');
   // Keep a live high half around a compiled callee and an indirect JS
   // import. A duplicate type denotes the same signature. The last body
   // tail-calls the JS import, discarding its own activation.
@@ -66,6 +67,31 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wide)} FILE# PB @ SCRIPT> . S" WB-RUNS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
   const body=(...code)=>[...leb(code.length+2),0,...code,11];
+  // A host callback replaces the table entry between two calls. The
+  // second type is an alias for the first, even at native call sites.
+  const liveTable=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,1,127,1,127,96,1,127,1,127,96,0,0]),
+    ...section(2,[1,1,101,1,104,0,2]),...section(3,[6,0,0,0,0,0,2]),
+    ...section(4,[1,112,0,4]),...section(7,[5,1,116,1,0,1,97,0,3,1,98,0,4,1,99,0,5,1,100,0,6]),
+    ...section(9,[1,0,65,0,11,4,1,1,2,6]),...section(10,[6,
+      ...body(32,0,65,1,106),...body(32,0,65,2,106),
+      ...body(32,0,65,0,17,1,0,16,0,65,0,17,1,0),
+      ...body(32,0,65,0,19,1,0),...body(32,0,16,4,65,12,106),...body()])];
+  const liveTest=add(`(()=>{
+    const {a,b,c,d,t}=new WebAssembly.Instance(${module(liveTable)},{e:{h(){t.set(0,t.get(2))}}}).exports;
+    if(a(7)!==10||a(7)!==11||b(7)!==9||c(7)!==21)return false;
+    d();
+    for(const target of [null,t.get(3)]) {
+      t.set(0,target);
+      for(const f of [a,b,c]) {
+        try{f(7);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+      }
+    }
+    t.set(0,t.get(1));
+    return c(9)===22 && a(9)===12;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(liveTest)} FILE# PB @ SCRIPT> . S" WB-LEAVES @ 5 > . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 3 0$/, 'native indirect calls see table changes, reject mismatched and null targets and return through a tail leaf');
   const direct=[0,97,115,109,1,0,0,0,
     ...section(1,[3,96,1,127,1,127,96,1,127,0,96,0,1,127]),
     ...section(2,[1,1,101,1,109,2,1,1,3]),...section(3,[3,0,1,2]),

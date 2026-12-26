@@ -55,8 +55,8 @@ cmn w17,#1
 b.eq Ldone
 cmp w17,#1
 b.ne Lstop
-// A direct call yields a one-based site. An import, indirect or tail
-// call, a cold target, or exhausted work budget returns to WB-DISPATCH.
+// A call yields a one-based site. Imports, cold targets, invalid table
+// entries and an exhausted work budget return to WB-DISPATCH.
 cbz w28,Lstop
 sub w28,w28,#1
 sub w1,w22,#1
@@ -70,6 +70,32 @@ add x29,x20,x2
 add x29,x29,x1
 ldp w0,w1,[x29]                     // function index, argument count
 ldp w2,w3,[x19,#0x10]
+mov w8,w0
+and w0,w0,#0x3fffffff
+tbz w8,#31,Ltarget
+// The descriptor carries a type index. Read the current table entry
+// and compare canonical signatures exactly as WB-ELEMENT does.
+ldr w4,[x27,#0x110]
+ldp w5,w6,[x19,#0x64]
+cmp w4,w6
+b.hs Lstop
+add x5,x20,x5
+ldr w4,[x5,x4,lsl #2]
+cmp w4,w2
+b.hs Lstop
+ldr w5,[x19,#0x74]
+cmp w0,w5
+b.hs Lstop
+ldp w5,w6,[x19,#0x6c]
+add x5,x20,x5
+ldr w5,[x5,x4,lsl #2]
+add x6,x20,x6
+add x6,x6,x0,lsl #4
+ldr w6,[x6,#8]
+cmp w5,w6
+b.ne Lstop
+mov w0,w4
+Ltarget:
 cmp w0,w2
 b.hs Lstop
 cmp w0,w3
@@ -101,11 +127,12 @@ ldr w5,[x19,#0x2c]
 cmp w4,w5
 b.ne Lstop
 ldr w4,[x26,#8]
-ldr w5,[x19,#4]
-add w6,w4,#124
-cmp w6,w5
-b.hi Lstop
 ldr w5,[x26,#20]
+tbnz w8,#30,Ltail
+ldr w7,[x19,#4]
+add w6,w4,#124
+cmp w6,w7
+b.hi Lstop
 cmp w5,#4095
 b.hs Lstop
 sub x6,x26,x25
@@ -122,6 +149,21 @@ str w8,[x26,#16]
 add x26,x26,#32
 add w4,w4,#62
 add w5,w5,#1
+ldr w2,[x29,#8]
+add x2,x27,x2
+add x27,x27,#0x3e0
+b Lframe
+Ltail:
+// Reuse both frames. All saved arguments lie at or above 0x358,
+// past the final possible parameter slot in the same activation.
+ldr w7,[x3,#16]
+ldr w6,[x26,#28]
+cmp w6,w7
+b.ne Lstop
+mov x21,x3
+ldr w2,[x29,#8]
+add x2,x27,x2
+Lframe:
 mov w6,#62
 mov w8,#1
 stp w0,wzr,[x26]
@@ -131,9 +173,6 @@ stp w8,w7,[x26,#24]
 ldr w6,[x19,#0x58]
 add w6,w6,#1
 str w6,[x19,#0x58]
-ldr w2,[x29,#8]
-add x2,x27,x2
-add x27,x27,#0x3e0
 add x3,x27,#0x158
 cbz w1,Linit
 Largs:
@@ -156,6 +195,21 @@ b Lenter
 // Only a bounded AOT leaf can use the scratch activation. Words with
 // loop/bulk safe points and all host calls stay with the Forth driver.
 Lleaf:
+tbz w8,#30,Lleafcheck
+// Check a tail target's result count before any side effects.
+ldp w4,w5,[x19,#0x6c]
+add x4,x20,x4
+ldr w4,[x4,x0,lsl #2]
+ldr w6,[x19,#0x74]
+cmp w4,w6
+b.hs Lstop
+add x5,x20,x5
+add x5,x5,x4,lsl #4
+ldr w5,[x5,#4]
+ldr w6,[x26,#28]
+cmp w5,w6
+b.ne Lstop
+Lleafcheck:
 and w3,w3,#0x7fffffff
 ldp w4,w5,[x19,#0x20]
 cmp w3,w5
@@ -210,7 +264,9 @@ ldr w17,[x3,#0x108]
 cmn w17,#1
 b.ne Lstop
 mov w15,w22
-b Lreturn
+ldr w2,[x29]
+tbz w2,#30,Lreturn
+str x15,[x27]
 // Restore the caller after a completed child. The module's mapping cannot
 // move or change between native instructions. Recheck the handle on use.
 Ldone:
@@ -257,6 +313,8 @@ sub x0,x26,x25
 ldr w1,[x19,#0x40]
 add w1,w1,w0,lsr #5
 str w1,[x19,#0x40]
+ldr w2,[x26]                         // a tail call can change ID at equal depth
+str w2,[x19,#0x4c]
 str w17,[x19,#0x54]
 ldr x30,[x24],#8
 ldp x28,x29,[x24],#16
