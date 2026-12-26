@@ -275,22 +275,50 @@ class Instance {
     }
     const indices=tableIndices.get(table);
     let program, next=m.funcs.length, registers=[];
+    // Offsets in suspended frames survive growth. Never replace the
+    // program while Forth is executing it, only between dispatches.
+    function reserveProgram(need){
+      if(need>4194304)return false;
+      let size=program?program.length:(m.b.length<65536?256:262144);
+      while(size<need)size*=2;
+      if(!program){
+        program=new Uint32Array(size);
+        if(m.ahead)program.set(m.ahead);
+        program.fill(0xffffffff,0,m.nf);
+      } else if(size>program.length){
+        const larger=new Uint32Array(size);
+        larger.set(program);
+        program=larger;
+      }
+      return true;
+    }
     function lower(word,sig) {
       const ops=word.ops, base=sig.args.length+word.locals.length, entry=next;
       if(!$.wasmThread || !memory || !word.onlyI32 || !ints(sig) || base>240 ||
-        entry+2+ops.length*2>262144)return 0;
-      if(!program){
-        program=new Uint32Array(262144);
-        if(m.ahead)program.set(m.ahead);
-        program.fill(0xffffffff,0,m.nf); // imports always return to the host
-      }
-      let n=base, pc=entry+2, tables=pc+2*ops.length;
+        !reserveProgram(entry+2+ops.length*2))return 0;
+      let n=base, pc=entry+2, tables=pc+2*ops.length, pair=-1, both=false;
       const blocks=[{base,results:sig.result.length,exit:ops.length-1}];
       for(let j=0;j<ops.length;j++,pc+=2){
         const ins=ops[j], op=ins.op, a=ins.a;
         let code=op, dest=n, x=n-2, y=n-1, imm=a;
         const f=blocks[blocks.length-1];
         if(!f || n<base || n>255)return 0;
+        // Keep two i64 loads in four consecutive registers for eq/ne.
+        // Only straight-line i32 address calculations may separate them.
+        if(pair>=0){
+          if(both){
+            if(op!==81 && op!==82)return 0;
+            program[pc]=(op===81?209:210)|(pair<<8);
+            n=pair+1;pair=-1;both=false;continue;
+          }
+          if(op!==32 && op!==35 && op!==65 && op!==41 &&
+             !(op>=106 && op<=120 && n>=pair+4))return 0;
+        }
+        if(op===41){
+          if(n<=f.base || n>=255 || (pair>=0 && y!==pair+2))return 0;
+          if(pair<0)pair=y;else both=true;
+          program[pc]=208|(y<<8);program[pc+1]=a;n++;continue;
+        }
         if(op===1){program[pc]=1;continue;}
         if(op===0)n=f.base+f.results;
         else if(op>=2 && op<=4){
@@ -324,8 +352,9 @@ class Instance {
           }
           if(op!==13)n=f.base+f.results;
         } else if(op===14){
-          if(a.length>256 || tables+a.length>program.length || n<=f.base)return 0;
-          code=202;imm=tables;x=a.length-1;
+          if(a.length>65536 || n<=f.base || !reserveProgram(tables+a.length))return 0;
+          // No destination register: bits 8..23 hold the default index.
+          code=202;imm=tables;dest=(a.length-1)&255;x=(a.length-1)>>>8;
           for(const level of a){
             const target=blocks[blocks.length-1-level];
             if(!target || target===blocks[0] || (!target.loop && target.results && n!==target.base+2))return 0;
@@ -364,6 +393,9 @@ class Instance {
         if(dest<0 || n<base || n>255)return 0;
         program[pc]=code|(dest<<8)|((x&255)<<16)|(y<<24);
         program[pc+1]=imm|0;
+        // No block can target the suffix after an unconditional return
+        // at function scope. It need not have a balanced operand stack.
+        if(code===15 && blocks.length===1 && op!==11)break;
       }
       program[entry]=sig.args.length;program[entry+1]=word.locals.length;
       next=tables;return entry;

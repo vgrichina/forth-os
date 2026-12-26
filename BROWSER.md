@@ -520,6 +520,13 @@ linear memory, compiled code can invoke a JS import and resume in ARM64.
 The compiler and the Forth register machine share i32 global storage.
 For other functions the browser can lower i32
 control flow, memory, globals and calls to a Forth register machine.
+The program buffer doubles when needed, up to 16 MiB per instance.
+Suspended frames keep offsets so calls can resume after a resize.
+A branch table can have up to 65,535 explicit labels and one default.
+Two i64 loads followed by equality or inequality can use four adjacent
+i32 slots when only address arithmetic separates the loads. Each load
+checks its own bounds before reading. Other mixed cases use the wide loop.
+
 On the first internal call to an unresolved helper, the register machine
 tries to compile the helper directly from the module bytes. It caches a
 native handle in the instance's function table. These calls pass raw i32
@@ -911,3 +918,19 @@ pixel change and excludes display scanout. An unchanged cell gives a
 nonzero exit status, including when the cell was already open. The
 quantum is Wine's block budget at the start of each tap. The probe
 leaves that setting alone.
+
+### Check what the phone actually displays
+
+To show a prepared Run app page after the REPL checks, load
+`tools/show-app.fth` with `node tools/phone.js run WEB tools/show-app.fth`.
+Run `SHOW-APP` at the phone prompt while the current document still owns
+NEW-BOX. This hands the existing page to the viewer on its first turn.
+The viewer takes touch input until Close and the USB prompt remains
+available. The page now belongs to VIEW-BOX, so run the NEW-BOX timing
+probe before this handoff.
+
+Use `node tools/panel.js -n WEB > build/panel.ppm` for a 180 by 320
+sample of the Nexus 5X display buffer including the browser toolbar.
+The tool samples every sixth pixel and sends six bits per channel.
+This catches missing repaints and misplaced controls that a read of the
+game canvas alone would miss.

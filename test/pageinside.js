@@ -450,6 +450,44 @@ const linkedWide=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(linkedWide)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+nested-ms \d+\s+true\s+-1 3EA$/, '1002 raw linked calls including trap recovery');
+// Branch index 256 must not alias zero. A negative i32 selects the default.
+// Like Wine's dispatcher, the final return has an unreachable constant after it.
+const largeSwitch=add(`(() => {
+  const b=[0,97,115,109,1,0,0,0,1,6,1,96,1,127,1,127,3,2,1,0,
+    5,3,1,0,1,7,5,1,1,102,0,0];
+  const labels=new Array(300).fill(0);
+  labels[256]=1;
+  const body=[0,2,64,2,64,32,0,14,172,2,...labels,1,11,65,7,15,11,65,9,15,65,127,11];
+  const size=n=>[128|(n&127),n>>7];
+  b.push(10,...size(body.length+3),1,...size(body.length),...body);
+  const f=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(b))).exports.f;
+  return f(0)===7 && f(256)===9 && f(299)===7 && f(300)===9 && f(-1)===9;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(largeSwitch)} FILE# P1 @ SCRIPT> . S" WM-PC @ 0<> . WX-CALLS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 -1 0$/, 'threaded caller keeps large branch tables in Forth');
+// The switch keeps these functions off the native compiler path. Compare
+// unaligned loads with different offsets and exercise trap recovery.
+const pairBody=op=>[0,2,64,65,0,14,172,2,...Array(301).fill(0),11,32,0,41,0,1,32,1,65,1,106,41,0,2,op,11];
+const pairEq=pairBody(81),pairNe=pairBody(82);
+const pairSized=b=>[128|(b.length&127),b.length>>7,...b];
+const pairModule=[0,97,115,109,1,0,0,0,...sec(1,1,96,2,127,127,1,127),...sec(3,2,0,0),
+  ...sec(5,1,0,1),...sec(7,3,1,101,0,0,1,110,0,1,1,109,2,0),
+  10,...pairSized([2,...pairSized(pairEq),...pairSized(pairNe)])];
+const compareLoads=add(`(() => {
+  const f=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${pairModule}]))).exports;
+  const b=new Uint8Array(f.m.buffer);
+  if(f.e(0,16)!==1 || f.n(0,16)!==0)return false;
+  b[26]=128;
+  if(f.e(0,16)!==0 || f.n(0,16)!==1)return false;
+  b[8]=128;b[1]=1;
+  if(f.n(0,16)!==1)return false;
+  b[19]=1;
+  try{f.e(65528,16);return false;}catch(_){}
+  try{f.n(0,65526);return false;}catch(_){}
+  return f.e(0,16)===1 && f.n(0,16)===0;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(compareLoads)} FILE# P1 @ SCRIPT> . S" WM-PC @ 0<> . WX-CALLS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 -1 0$/, 'threaded caller compares two i64 loads and traps at either boundary');
 // A chain of eight i64 helpers should stay in the Forth dispatch loop.
 const chain=[0,97,115,109,1,0,0,0,1,6,1,96,1,126,1,126,3,10,9,...Array(9).fill(0),
   7,5,1,1,102,0,8,10,65,9,7,0,32,0,66,1,124,11,
