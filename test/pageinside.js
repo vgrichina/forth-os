@@ -256,6 +256,19 @@ const offscreen = add(`<!doctype html><body style="margin:0"><canvas width=64 he
 </script>`);
 say(`PAGE-BOX P1 ! ${hex(offscreen)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 10 10 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U. P1 @ KILL-INSIDE`,
   '-1 -1 -1 -1 FF0000FF', 'resized OffscreenCanvas draws through the isolated page renderer');
+const detached = add(`<!doctype html><body style="margin:0"><script>
+  window.bufferCanvas = document.createElement('canvas');
+  bufferCanvas.width=64; bufferCanvas.height=64;
+  window.bufferInk = bufferCanvas.getContext('2d');
+</script>`);
+const detachedDraw = add("bufferInk.fillStyle='#00ff00'; bufferInk.fillRect(0,0,64,64);");
+const attachCanvas = add("document.body.appendChild(bufferCanvas);");
+say(`PAGE-BOX P1 ! ${hex(detached)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . VARIABLE BEFORE-CANVAS 3 P1 @ PAGE-WANTS BEFORE-CANVAS !`,
+  '-1 -1 -1', 'paint revisions: baseline for a detached canvas');
+say(`${hex(detachedDraw)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-WANTS BEFORE-CANVAS @ = .`,
+  /^undefined\s+-1 -1 -1$/, 'detached Canvas2D drawing does not invalidate the page');
+say(`${hex(attachCanvas)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-WANTS BEFORE-CANVAS @ = . 10 10 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U. P1 @ KILL-INSIDE`,
+  /^\[object HTMLCanvasElement\]\s+-1 -1 0 -1 FF00FF00$/, 'attaching the detached canvas invalidates the page and paints its latest pixels');
 // A compiler in front of a parser script must not block the menu on small screens.
 const MENU = add(process.env.MENU_HTML ? fs.readFileSync(process.env.MENU_HTML, 'utf8').replace(/<script[^>]+src="https:\/\/app\.rybbit\.io[^>]*><\/script>/g, '') :
   `<!doctype html><script src="https://cdn.tailwindcss.com?plugins=typography"></script>
