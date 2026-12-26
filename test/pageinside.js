@@ -469,8 +469,14 @@ const moveFallback = add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(translated)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . S" D-UPDATE VARIABLE BEFORE-SHIFT LAYOUTS @ BEFORE-SHIFT ! VARIABLE BEFORE-MOVE-EDIT EDITS# @ BEFORE-MOVE-EDIT !" P1 @ GIVE`,
   '-1 -1 -1', 'fixed canvas translation: settle initial layout');
+say('3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED 0 0 0 P1 @ INPUT> .', '-1');
 say(`${hex(moveSprite)} FILE# P1 @ SCRIPT> . S" LAYOUTS @ BEFORE-SHIFT @ = . EDITS# @ BEFORE-MOVE-EDIT @ - . 1 OVER# !" P1 @ GIVE 29 33 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U.`,
   /^5:7\|sprite\|24:30\|base\|sprite\|40:50\|sprite\|translate\(40px, 50px\)\s+-1 -1 2 -1 FF0000FF$/, 'fixed canvas translation updates paint and hit testing without reflow');
+say('0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE', '-1 7 42',
+  'fixed canvas damage covers the old, intermediate and new rows');
+const backUp = add("document.getElementById('sprite').style.transform='translate(25px, 12px)'; true");
+say(`3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED 0 0 0 P1 @ INPUT> . ${hex(backUp)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE`,
+  /^-1 true\s+-1 -1 C 42$/, 'moving up clears the bottom of the previous sprite after acknowledgement');
 say(`${hex(moveFallback)} FILE# P1 @ SCRIPT> . S" LAYOUTS @ BEFORE-SHIFT @ = ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^true\s+-1 0$/, 'fixed canvas translation: percentages still reflow');
 const shiftPriority = add('<!doctype html><style>canvas{transform:translate(11px,13px)!important}</style><canvas id=sprite width=16 height=16 style="position:fixed;left:0;top:0;z-index:1"></canvas>');
