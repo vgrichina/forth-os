@@ -1,6 +1,12 @@
 // Scripts for test/js262.js. What is right is what node says
 module.exports = [
   // expressions
+  'const f=Object.is,d=Object.getOwnPropertyDescriptor(Object,"is");[f.length,f.name,d.writable,d.configurable,d.enumerable,f(0,-0),f(-0,-0),f(NaN,NaN),f(1,1),f(1,"1"),f(Symbol(),Symbol()),f(42n,BigInt("42")),f()]',
+  'const a=[1,2,3];let log="";const p=Object.create(Array.prototype,{1:{get(){log+="g";return 7}}});const r=a.map(function(v,i,o){log+=this===p&&o===a?i:"?";if(!i){delete a[1];Object.setPrototypeOf(a,p);a.push(4)}return v+i},p);[r.join(),r.length,log]',
+  'const a=[1,2,3];const r=a.map((v,i)=>{if(!i)a.length=1;return v});[r.join(),r.length,1 in r]',
+  'const a=[1,2];let out={};a.constructor={[Symbol.species]:function(n){out.size=n;return out}};const r=a.map((v,i)=>v+i);[r===out,out[0],out[1],out.size]',
+  'const a=[1,2],out=[0,0];a.constructor={[Symbol.species]:function(){return out}};let calls=0;try{a.map(v=>{calls++;Object.freeze(out);return v})}catch(e){[e.name,calls,out.join()]}',
+  'const s=[];const a=new Proxy({0:7,2:9,length:3},{has(o,k){s.push("h"+k);return k in o},get(o,k){s.push("g"+k);return o[k]}});[Array.prototype.map.call(a,(v,i)=>v+i).join(),s.join()]',
   'function f(...v){return [this.x,v.length,v[0],v[1]===undefined,v[2]].join()}f.apply({x:"receiver"},[1,,3])',
   'function f(...v){return [v.length,typeof v[0],v[1],v[2]===undefined].join()}let log="";const a={get length(){log+="l";return 3},get 0(){log+="0";return Symbol()},get 1(){log+="1";return 8}};f.apply(null,a)+":"+log',
   'function f(...v){return v.length}let a=Array.from({length:257},(_,i)=>i);[f.apply(null,[]),f.apply(null,a),f.apply(null,null)].join()',

@@ -76,7 +76,6 @@ methods(O, {
   getOwnPropertySymbols(o) { return keys(obj(o), 4); },
   getOwnPropertyDescriptor(o, k) { return describe(own(obj(o), toKey(k))); },
   getOwnPropertyDescriptors(o) { o = obj(o); const r = {}; for (const k of keys(o, 6)) r[k] = describe(own(o, k)); return r; },
-  is(a, b) { return same(a, b); },
   hasOwn(o, k) { o = obj(o); return own(o, toKey(k)) !== undefined; },
   preventExtensions(o) { return isObj(o) ? fix(o) : o; },
   isExtensible(o) { return isObj(o) && !fixed(o); },
@@ -118,7 +117,7 @@ const each = (o, f, t, n) => { for (let i = 0; i < n; i++) if (i in o) $call(f, 
 methods(A, {
   forEach(f, t = undefined) { const o = obj(this), n = toLen(o.length); each(o, fn(f), t, n); },
   map(f, t = undefined) { const o = obj(this), n = toLen(o.length); fn(f); const r = make(o, n);
-    for (let i = 0; i < n; i++) if (i in o) add(r, i, $call(f, t, o[i], i, o)); return r; },
+    for (let i = $.denseMap(o, n, f, t, r, add); i < n; i++) if (i in o) add(r, i, $call(f, t, o[i], i, o)); return r; },
   filter(f, t = undefined) { const o = obj(this), n = toLen(o.length); fn(f); const r = make(o, 0); let k = 0;
     for (let i = 0; i < n; i++) if (i in o) { const x = o[i]; if ($call(f, t, x, i, o)) add(r, k++, x); } return r; },
   some(f, t = undefined) { const o = obj(this), n = toLen(o.length); fn(f); for (let i = 0; i < n; i++) if (i in o && $call(f, t, o[i], i, o)) return true; return false; },
