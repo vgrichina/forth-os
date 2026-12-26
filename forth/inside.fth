@@ -374,7 +374,11 @@ VARIABLE OLD                       \ the old one
 
 \ --- a task for each, see tasks.fth ---
 VARIABLE NEW-ONE
-: OTHERS   ( -- ) \ have a millisecond after each turn of an inside. A line typed over USB needs 2000 PAUSEs: else they last 4 ms each
+: OTHERS   ( -- )
+  \ Always poll once. With just the viewer running there is nobody to
+  \ schedule, so it can resume the page without spinning for a millisecond.
+  ALONE? IF PAUSE EXIT THEN
+  \ A competing task typing a USB line can need 2000 PAUSEs.
   BEGIN PAUSE TICKS QUIET @ - HZ 3E8 / U< 0= UNTIL ;
 : AWAIT-INSIDE ( box -- state ) \ runs it until it waits for a message or is dead, and lets the others have their turn
   BEGIN 4 OVER RUN-INSIDE DUP 0= WHILE DROP OTHERS REPEAT NIP ;
