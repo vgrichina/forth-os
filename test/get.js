@@ -60,6 +60,8 @@ else (async () => {
     await has('VARIABLE CHILD-ORDER : CHILD-WL GET-ORDER CHILD-ORDER ! 2DROP ONLY PAUSE GET-ORDER CHILD-ORDER +! DROP ;', '', 'define search order task');
     await has(`' CHILD-WL S" test" RUN-TASK DROP PAUSE CHILD-ORDER @ . GET-ORDER . 2DROP WL-SAMPLE .`, '3 2 33', 'task inherits search order and changes only its own copy');
     await has('PREVIOUS WL-SAMPLE . ALSO FORTH GET-ORDER . 2DROP ONLY', '11 2', 'previous restores root and ALSO duplicates the first list');
+    await has('HEX LATEST @ : FC 1234 ; : WL-PUBLIC FC ; S" WL-PUBLIC" FIND ! FC . WL-PUBLIC . DECIMAL', 'FC 1234',
+      'relinking the indexed head hides the compiler private FC while keeping compiled calls bound');
     await has(': EMPTY-ORDER 0 SET-ORDER GET-ORDER ONLY ; EMPTY-ORDER .', '0', 'compiled words can restore an empty order');
     await has('1 NEW-WID CONSTANT W-TINY W-TINY SET-CURRENT : COLL-A 45 ; : COLL-B 67 ; FORTH-WORDLIST SET-CURRENT', '', 'prepare a full wordlist');
     await has('S" COLL-A" W-TINY SEARCH-WORDLIST DROP EXECUTE . S" COLL-B" W-TINY SEARCH-WORDLIST DROP EXECUTE . S" MISSING" W-TINY SEARCH-WORDLIST .', '45 67 0', 'full index falls back to bounded dictionary links');

@@ -157,6 +157,8 @@ say(`${hex(FONT)} T 0 FONT-INSIDE . ${hex(MONO)} T 2 FONT-INSIDE .`, '-1 -1', 't
 say("VARIABLE PB  : COPY PAGE-BOX PB ! ; ' COPY TIMED  PB @ KILL-INSIDE", /^\d+ us$/, 'a copy of it');
 say(`COPY S" 'TRANSLATE @ 0= 0= ." PB @ GIVE PB @ KILL-INSIDE`, '-1',
   'the isolated page uses the ARM64 JavaScript translator');
+say(`COPY S" HEX FC . 6A ' WD-OP CATCH ." PB @ GIVE PB @ KILL-INSIDE`, 'FC 0',
+  'private compiler names stay hidden when the Wasm decoder compiles its opcode range');
 // outside: the same files as in a box, where the browser's are on the phone; the same fonts
 say('2D00000 DP !', ''); for (const i of [STUB, ...WEB]) say(`${hex(i)} FILE# EVALUATE HEX`, '');
 say(`${hex(FONT)} FILE# 0 FONT+ . ${hex(MONO)} FILE# 2 FONT+ .`, '-1 -1');

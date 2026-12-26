@@ -12,6 +12,7 @@
 4000 CONSTANT #SLOTS                      \ the browser with its scripts has more than 2000 hex names
 CREATE NAME-TABLE #SLOTS 4 * ALLOT       \ dictionary entries, or 0
 VARIABLE SEEN  -1 SEEN !                 \ LATEST when it was filled
+VARIABLE SEEN-LINK                       \ the link of that entry before a possible hide
 VARIABLE NO-SLOT                         \ a full table: names that do not fit are not found, rather than a search without end
 NATIVE-ON
 : NAME     ( entry -- a u ) 9 + DUP 1- C@ 3F AND ;
@@ -22,15 +23,19 @@ NATIVE-ON
   2DUP TMP# ! TMP !  NAME-SUM
   #SLOTS FOR #SLOTS 1- AND DUP 4 * NAME-TABLE + DUP @ DUP IF NAMED? ELSE 0= THEN
     IF NIP R> DROP EXIT THEN DROP 1+ NEXT  DROP 0 NO-SLOT ! NO-SLOT ;
+\ A file can hide its private words by linking its last entry to the
+\ previous dictionary head. LATEST stays put, but earlier hits are stale.
+: INDEXED? ( entry -- f )
+  DUP SEEN @ = IF DUP IF @ SEEN-LINK @ = ELSE DROP -1 THEN ELSE DROP 0 THEN ;
 : FILL-IN  ( entry -- ) \ it and those before it, oldest first; all if SEEN is gone
-  DUP SEEN @ = IF DROP EXIT THEN
+  DUP INDEXED? IF DROP EXIT THEN
   DUP 0= IF DROP NAME-TABLE #SLOTS 4 * ERASE EXIT THEN
   DUP @ RECURSE
   DUP HIDDEN? IF DROP ELSE DUP NAME NAME-SLOT ! THEN ;
 VARIABLE 'ORDERED-FIND  0 'ORDERED-FIND !
 : ROOT-FIND ( a u head -- entry | 0 )
   DUP HIDDEN? IF @ THEN         \ the word being defined
-  DUP SEEN @ = IF DROP ELSE DUP FILL-IN SEEN ! THEN  NAME-SLOT @ ;
+  DUP INDEXED? IF DROP ELSE DUP FILL-IN DUP IF DUP @ SEEN-LINK ! THEN SEEN ! THEN  NAME-SLOT @ ;
 : LOOKUP   ( a u -- entry | 0 )
   'ORDERED-FIND @ ?DUP IF EXECUTE ELSE LATEST @ ROOT-FIND THEN ;
 : CELLS-OF ( entry -- a ) NAME + 3 + -4 AND ;   \ which its old callers run
