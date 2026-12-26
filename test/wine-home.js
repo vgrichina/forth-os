@@ -2,7 +2,8 @@
 // Run the public page and all its versioned desktop scripts in an isolated ARM page.
 // node test/wine-home.js --capture  downloads public assets into build/wine-home.json.
 // Add --notepad, --minesweeper or --quake2 to both commands for a full app launch.
-// Add --play to the Quake II replay to enter the first level.
+// Add --play to exercise Game → Easy and check changing pixels.
+// Add --gameplay to verify camera movement in the original first level.
 // node test/wine-home.js            repeats the test offline.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,8 +12,9 @@ const root = path.resolve(__dirname, '..');
 const notepad = process.argv.includes('--notepad');
 const mines = process.argv.includes('--minesweeper');
 const quake = process.argv.includes('--quake2');
-const play = process.argv.includes('--play');
-if (play && !quake) throw new Error('Use --play with --quake2');
+const gameplay = process.argv.includes('--gameplay');
+const play = gameplay || process.argv.includes('--play');
+if (play && !quake) throw new Error('Use --play or --gameplay with --quake2');
 if ([mines, notepad, quake].filter(Boolean).length > 1) throw new Error('Choose one Wine app per run');
 const app = quake ? 'quake2_demo' : mines ? 'winmine_wep' : notepad ? 'notepad' : '';
 const file = path.resolve(process.env.WINE_FIXTURE || path.join(root,
@@ -83,7 +85,7 @@ if (require.main === module) {
   if (!fs.existsSync(file)) throw new Error('Run node test/wine-home.js --capture first');
   execFileSync(process.execPath, ['test/pageinside.js'], { cwd: root, stdio: 'inherit',
     env: { ...process.env, ONE: 'responsive', WINE_FIXTURE: file, WINE_QUAKE2: quake ? '1' : '0',
-      WINE_QUAKE_PLAY: play ? '1' : '0' } });
+      WINE_QUAKE_PLAY: play ? '1' : '0', WINE_QUAKE_GAMEPLAY: gameplay ? '1' : '0' } });
 }
 module.exports = ({ add, say, hex }) => {
   const { html, files, assets, app: fixtureApp } = JSON.parse(fs.readFileSync(process.env.WINE_FIXTURE, 'utf8'));
@@ -182,6 +184,7 @@ function checkMinesweeper({ add, say, hex }) {
 }
 
 function checkQuake({ add, say, hex }) {
+  if (process.env.WINE_QUAKE_GAMEPLAY === '1') return require('./wine-gameplay.js')(say);
   const play = process.env.WINE_QUAKE_PLAY === '1';
   // Compare sparse RGB samples on the site's visible compositor canvas. A
   // driver copy alone could be an empty buffer or an unchanged frame.
@@ -214,7 +217,7 @@ function checkQuake({ add, say, hex }) {
     ${play ? 'WINE-ENTER ' : ''}WINE-SWAPS @ 18 U< IF ." quake-pending " ELSE ." quake-swaps " THEN
     WINE-SWAPS @ U. ." draws " WINE-DRAWS @ U. ." keys " WINE-KEYS @ U. ;`, '');
   const hashes = new Set();
-  const levelHashes = new Set();
+  const postMenuHashes = new Set();
   const totals = /quake-(?:pending|swaps) ([0-9A-F]+) draws ([0-9A-F]+) keys ([0-9A-F]+)$/;
   let samples = 0, lastSample = '';
   const inspect = s => {
@@ -226,10 +229,10 @@ function checkQuake({ add, say, hex }) {
       if (samples === 0) console.log('Quake II presented its first multicolor WebGL frame');
       samples++;
       hashes.add(pixel[2]);
-      // The demo menu's palette is much smaller than the textured level.
+      // The loading console can also satisfy this palette threshold.
       if (play && Number(pixel[1]) >= 60 && /keys 2$/.test(s)) {
-        if (levelHashes.size === 0) console.log('Quake II presented a textured frame after Game → Easy');
-        levelHashes.add(pixel[2]);
+        if (postMenuHashes.size === 0) console.log('Quake II presented a multicolor frame after Game → Easy');
+        postMenuHashes.add(pixel[2]);
       }
     }
     return true;
@@ -237,11 +240,11 @@ function checkQuake({ add, say, hex }) {
   const ready = s => {
     const done = totals.exec(s);
     return done && parseInt(done[1], 16) >= 24 && parseInt(done[2], 16) >= 24 && hashes.size >= 2 &&
-      (!play || (done[3] === '2' && levelHashes.size >= 2));
+      (!play || (done[3] === '2' && postMenuHashes.size >= 2));
   };
   const passed = { test(s) {
     console.log(`Quake II observed ${samples} multicolor 640×480 samples and ${hashes.size} different pixel hashes`);
-    if (play) console.log(`Quake II observed ${levelHashes.size} distinct textured level samples after both Enter events`);
+    if (play) console.log(`Quake II observed ${postMenuHashes.size} distinct multicolor samples after both Enter events`);
     return ready(s);
   } };
   say('WINE-TURN', passed, 'Quake II WebGL swaps and changing visible pixels', inspect,

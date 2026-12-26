@@ -739,8 +739,17 @@ a test-only copy of the virtual boot image with a 512 MiB box pool in a
 1 GiB emulator. Set `VIRT_IMG` to select another virtual boot image.
 
 Add `--play` to select **Game → Easy** with two Enter events and check
-for changing textured level frames. The demo's mip-filtered gameplay
-shaders use `OES_standard_derivatives` and `EXT_shader_texture_lod`.
+for changing pixels. The loading console can satisfy that smoke test.
+
+Run `node test/wine-home.js --quake2 --gameplay` to verify the first
+level. This mode uses the normal keyboard path to start the demo and
+type `+right` and `-right` in the Quake console. It samples the center
+of successive WebGL frames to confirm that the world changes while
+turning and settles afterward. It uses the same offline fixture and
+requires no changes to the game or page.
+
+The demo's mip-filtered gameplay shaders use
+`OES_standard_derivatives` and `EXT_shader_texture_lod`.
 The boxed page presents Wine's detached WebGL canvas through a pixel
 snapshot. That copy waits for drawing to finish before the 2D compositor
 can use the pixels. `readPixels` also waits for rendering.
