@@ -52,12 +52,13 @@ CREATE KEYS KEYS,
   void float int bool vec2 vec3 vec4 ivec2 ivec3 ivec4 bvec2 bvec3 bvec4 mat2 mat3 mat4 sampler2D samplerCube G
   floor abs sign inversesqrt sqrt exp2 log2 sin cos dFdx dFdy
   texture2D texture2DProj texture2DLod texture2DProjLod textureCube textureCubeLod
-  texture2DLodEXT texture2DProjLodEXT textureCubeLodEXT
+  texture2DLodEXT texture2DProjLodEXT textureCubeLodEXT texture2DGradEXT texture2DProjGradEXT textureCubeGradEXT
   min max dot any all not lessThan lessThanEqual greaterThan greaterThanEqual equal notEqual matrixCompMult
   const uniform attribute varying invariant lowp mediump highp in out inout
   precision struct if else for while do return break continue discard true false
   define undef ifdef ifndef elif endif error pragma extension version line defined __LINE__
-  main gl_Position gl_PointSize gl_FragColor gl_FragData gl_FragCoord gl_FrontFacing gl_PointCoord . 0 C,
+  main gl_Position gl_PointSize gl_FragColor gl_FragData gl_FragCoord gl_FrontFacing gl_PointCoord
+  GL_OES_standard_derivatives GL_EXT_shader_texture_lod require enable warn disable . 0 C,
 : FIND-KEY ( a u -- id )
   NU ! NA !  1 KEYS BEGIN DUP C@ WHILE
     DUP C@ NU @ = IF DUP 1+ NA @ NU @ SAME IF DROP EXIT THEN THEN  COUNT + SWAP 1+ SWAP
@@ -194,6 +195,16 @@ VARIABLE #MACROS   40 BUFFER FORMAL   \ the parameters' names
     TK @ TV @  OVER 1 = IF DUP R@ 4 + @ 0 MAX FORMAL# DUP 0< IF DROP ELSE NIP NIP 5 SWAP THEN THEN  M-TOKEN,
   REPEAT  MT> @ DUP MT0 !  R@ C + !  NAME. C + R> SWAP ! ;
 : WHOLE-LINE ( -- a u ) TEXT> @ BEGIN C? DUP A = SWAP 0= OR 0= WHILE C+ REPEAT  TEXT> @ OVER - ;
+VARIABLE GLSL-AVAILABLE  VARIABLE GLSL-ENABLED
+: GLSL-EXTENSION ( -- )
+  LEX TV @ DUP KW GL_OES_standard_derivatives = IF DROP 1 ELSE
+    DUP KW GL_EXT_shader_texture_lod = IF DROP 2 ELSE KW all = IF 3 ELSE 0 THEN THEN THEN
+  LEX TOK : SIGN? 0= IF S" missing extension behavior" OOPS THEN
+  LEX TV @ DUP KW disable = IF DROP -1 XOR GLSL-ENABLED @ AND GLSL-ENABLED ! EXIT THEN
+  DUP KW require = IF OVER DUP 1 3 WITHIN IF GLSL-AVAILABLE @ AND THEN 1 3 WITHIN 0= IF S" unsupported required extension" OOPS THEN THEN
+  DUP KW enable = 2 PICK 3 = AND IF S" all extensions cannot be enabled together" OOPS THEN
+  DUP KW enable = OVER KW require = OR SWAP KW warn = OR 0= IF S" unknown extension behavior" OOPS THEN
+  GLSL-AVAILABLE @ AND GLSL-ENABLED @ OR GLSL-ENABLED ! ;
 : IF-STATE! ( n -- ) IFS @ 0= IF S" #if is missing" OOPS THEN IF-STATE C! ;
 : DIRECTIVE ( -- )
   1 DIR !  LEX  TV @ TK @ 1 = AND
@@ -209,8 +220,8 @@ VARIABLE #MACROS   40 BUFFER FORMAL   \ the parameters' names
     DUP KW line = IF TOKEN 1 IF-EXPR 1- LINE ! ELSE
     DUP KW error = IF WHOLE-LINE OOPS ELSE
     DUP KW version = IF LEX TV @ 64 = 0= IF S" #version is not 100" OOPS THEN ELSE
-    DUP KW extension = OVER KW pragma = OR OVER 0= OR 0= IF S" unknown # line" OOPS
-  THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN DROP
+    DUP KW extension = IF GLSL-EXTENSION ELSE DUP KW pragma = OVER 0= OR 0= IF S" unknown # line" OOPS
+  THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN DROP
   BEGIN TK @ 6 = 0= WHILE LEX REPEAT  0 DIR ! ;
 ' DIRECTIVE 'DIRECTIVE !
 
@@ -224,12 +235,15 @@ VARIABLE #TOKENS   VARIABLE OURS       \ our own functions are being read; only 
 4 CONSTANT #ADD   5 CONSTANT #MUL   6 CONSTANT #MIN    7 CONSTANT #MAX   8 CONSTANT #MAD   9 CONSTANT #FLOOR   A CONSTANT #TRUNC
 B CONSTANT #ABS   C CONSTANT #SIGN  D CONSTANT #RCP    10 CONSTANT #EXP2  14 CONSTANT #SEL  15 CONSTANT #AND  16 CONSTANT #OR
 17 CONSTANT #NOT  18 CONSTANT #DDX  1A CONSTANT #MOVE  1B CONSTANT #LT   1C CONSTANT #LE   1D CONSTANT #EQ   1E CONSTANT #NE
-\ and those that RUN does not know: d is a constant's bits, a uniform's or an input's number, a sampler's uniform; TEX: a b c
-\ where, and how detailed, d: sampler + 100 * (1: c is a bias, 2: the level) + 1000 for a cube; PART: number d of TEX a
+\ For TEX, a and b are coordinates. d holds the sampler, sampling mode in
+\ bits 16–17 (implicit, bias, LOD, gradients), and bit 20 for a cube.
+\ c is the bias/LOD, or an operand group holding z, LOD and both gradient
+\ vectors. PART selects channel d of TEX a.
 40 CONSTANT #CONST   41 CONSTANT #UNI    42 CONSTANT #IN   43 CONSTANT #SAMPLER   44 CONSTANT #TEX   45 CONSTANT #PART
 \ LOOP d: at most so often; PHI a: at first, b: the next time, d: its loop; UNTIL a: once more?, d: loop; LAST a: what a PHI
 \ would be after the loop; RESULT a, d: 0-3 place or color, 4 point size, 8.. varyings; KILL a: no pixel; UNI-AT: see below
 46 CONSTANT #LOOP    47 CONSTANT #PHI    48 CONSTANT #UNTIL  49 CONSTANT #LAST  4A CONSTANT #RESULT  4B CONSTANT #KILL  4C CONSTANT #UNI-AT
+4D CONSTANT #TEX-ARGS                  \ three operand references, or nested groups of three
 VARIABLE NODE>                       \ how many
 : NODE     ( value -- a ) 1 RSHIFT 5 LSHIFT NODES + ;
 : OP@      ( value -- op ) NODE @ ;

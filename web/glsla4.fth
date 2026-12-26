@@ -11,7 +11,11 @@ HEX  NATIVE-ON
 : USES.    ( value -- a ) 1 RSHIFT 2 LSHIFT AREA @ + ;                 \ how many use it
 : USER.    ( value -- a ) USES. 10000 + ;                              \ one who does; of a texture: which parts, a bit each
 : HOME.    ( value -- a ) USES. 20000 + ;                              \ the operand where it is
-: UNIT.    ( reg -- a ) FFFF AND 2 RSHIFT 4 LSHIFT AREA @ + 30000 + ;           \ registers in a row: how many, first, last use, which one
+: UNIT-SLOT ( reg -- a ) FFFF AND 2 RSHIFT 4 LSHIFT AREA @ + 30000 + ;
+\ A gradient input spans several virtual groups. Its extra slots point
+\ back to the first one so their scalar registers stay consecutive.
+: UNIT.    ( reg -- a ) UNIT-SLOT DUP @ DUP 0< IF -1 XOR UNIT-SLOT NIP ELSE DROP THEN ;
+: UNIT-PART ( reg -- n ) DUP UNIT-SLOT @ DUP 0< IF -1 XOR - ELSE DROP 3 AND THEN ;
 : INSTR.   ( i -- a ) 5 LSHIFT AREA @ + 50000 + ;                      \ bits to, three from, more bits, how many to, flags
 : ORDER.   ( i -- a ) 2 LSHIFT AREA @ + 90000 + ;
 : AVAIL.   ( reg -- a ) FFFF AND 2 LSHIFT AREA @ + 98000 + ;                    \ since when it is there, 4 times, and who made it
@@ -34,7 +38,10 @@ VARIABLE SHADER'   VARIABLE CHIP   VARIABLE I>   VARIABLE UNIT>   VARIABLE FENCE
 : NODE.    ( value -- a ) 1 RSHIFT 14 * SHADER' @ 8 + @ + ;
 : OPERAND  ( value -- s ) DUP HOME. @ SWAP 1 AND 12 LSHIFT XOR ;
 : NEW-REGS ( n -- reg )
-  UNIT> @ 1FF0 UP-TO 2 LSHIFT  1 UNIT> +!  2DUP UNIT. !  -1 OVER UNIT. 8 + !  -1 OVER UNIT. C + !
+  UNIT> @ 1FF0 UP-TO 2 LSHIFT
+  OVER 3 + 2 RSHIFT DUP UNIT> +!
+  1- ?DUP IF FOR DUP -1 XOR OVER R@ 2 LSHIFT + UNIT-SLOT ! NEXT THEN
+  2DUP UNIT-SLOT !  -1 OVER UNIT. 8 + !  -1 OVER UNIT. C + !
   SWAP FOR -1 OVER R@ 1- + AVAIL. ! NEXT ;
 : FIXED-REGS ( n r -- reg )          \ those that have something at the start
   OVER NEW-REGS TUCK UNIT. C + !  SWAP FOR 0 OVER R@ 1- + AVAIL. ! NEXT  -1 OVER UNIT. 4 + ! ;
@@ -90,11 +97,24 @@ VARIABLE ND   VARIABLE NV   VARIABLE A0-HAS   VARIABLE WAITING   VARIABLE STAGE'
   DUP 10 < 0= IF S" too many textures" OOPS THEN  TUCK 2 LSHIFT 24 + CHIP. !  1 20 CHIP. +! ;
 : PIXEL-ONLY ( -- ) STAGE' @ 0= IF S" no textures in vertex shaders here" OOPS THEN 1 FLAG ;
 : SLOPE    ( op -- ) PIXEL-ONLY  >R 1 ARG BARE NONE NONE R> 16 LSHIFT A0001100 + OP, HOME!  1 I> @ 1- INSTR. 14 + ! ;
+: TEX-MODE ( -- n ) ND @ 10 + @ 10 RSHIFT 3 AND ;
+: CUBE-TEX? ( -- f ) ND @ 10 + @ 100000 AND ;
+: TEX-ARGS ( -- a ) ND @ C + @ NODE. ;
+: GRADIENT, ( group reg -- ) OVER 4 + @ OVER INTO  OVER 8 + @ OVER 1+ INTO
+  CUBE-TEX? IF SWAP C + @ SWAP 2 + INTO ELSE 2DROP THEN ;
 : SAMPLE,  ( -- )
-  PIXEL-ONLY  ND @ 10 + @ >R  R@ 100000 AND IF 3 ELSE 2 THEN DUP NEW-REGS                 ( n reg )
-  ND @ 4 + @ OVER INTO  ND @ 8 + @ OVER 1+ INTO  OVER 3 = IF ND @ C + @ OVER 2 + INTO THEN
+  PIXEL-ONLY  ND @ 10 + @ >R
+  TEX-MODE 3 = IF CUBE-TEX? IF A ELSE 8 THEN ELSE CUBE-TEX? IF 3 ELSE 2 THEN THEN DUP NEW-REGS
+  ND @ 4 + @ OVER INTO  ND @ 8 + @ OVER 1+ INTO  CUBE-TEX? IF TEX-ARGS 4 + @ OVER 2 + INTO THEN
+  TEX-MODE 3 = IF
+    \ samgq reads derivatives starting four registers after the coordinates.
+    CUBE-TEX? 0= IF 0 OVER 2 + INTO THEN  0 OVER 3 + INTO
+    TEX-ARGS C + @ NODE. DUP 4 + @ NODE. 2 PICK 4 + GRADIENT,
+    8 + @ NODE. OVER CUBE-TEX? IF 7 ELSE 6 THEN + GRADIENT,
+  THEN
   4 NEW-REGS DUP HOME!  SWAP  NONE  3                                  ( n to reg lod op )
-  R@ 130000 AND DUP 10000 = IF >R 2DROP 3 ARG BARE 4 R> THEN  20000 = IF 2DROP 3 ARG BARE 5 THEN
+  TEX-MODE DUP 1 3 WITHIN IF >R 2DROP CUBE-TEX? IF TEX-ARGS 8 + @ OPERAND ELSE 3 ARG THEN BARE R> 3 +
+  ELSE 3 = IF DROP 6 THEN THEN
   16 LSHIFT  NV @ USER. @ 8 LSHIFT OR  R@ 100000 AND 4 RSHIFT OR  A0001000 OR  NONE SWAP EMIT,
   I> @ 1- INSTR. >R  8 LSHIFT R@ 1C + +!  4 R@ 18 + !  R> R> DUP FFFF AND SWAP 100000 AND B LSHIFT OR SAMPLER# 2200000 * 1+ SWAP 14 + ! ;
 : LOOK-UP  ( -- )                    \ a uniform whose number is computed; it was kept in its array
@@ -199,9 +219,10 @@ VARIABLE WINDOW   VARIABLE NOW   VARIABLE LOW   VARIABLE BEST   VARIABLE BEST-I 
 VARIABLE AT'   VARIABLE TOP
 : TOUCH    ( s -- ) DUP REG? IF UNIT. AT' @ OVER 4 + @ MIN OVER 4 + !  AT' @ SWAP 8 + ! ELSE DROP THEN ;
 : ROUND    ( from -- )               \ what a loop finds at its start and uses must live to its end
-  UNIT> @ FOR R@ 1- 2 LSHIFT UNIT.  2DUP 4 + @ > OVER 8 + @ 3 PICK < 0= AND IF AT' @ OVER 8 + ! THEN DROP NEXT DROP ;
+  UNIT> @ FOR R@ 1- 2 LSHIFT UNIT-SLOT DUP @ 0< IF DROP ELSE
+    2DUP 4 + @ > OVER 8 + @ 3 PICK < 0= AND IF AT' @ OVER 8 + ! THEN DROP THEN NEXT DROP ;
 : LIVES    ( -- )
-  UNIT> @ FOR R@ 1- 2 LSHIFT UNIT.  DUP C + @ 0< IF 7FFFFFFF ELSE -1 THEN SWAP 4 + ! NEXT
+  UNIT> @ FOR R@ 1- 2 LSHIFT UNIT-SLOT DUP @ 0< IF DROP ELSE DUP C + @ 0< IF 7FFFFFFF ELSE -1 THEN SWAP 4 + ! THEN NEXT
   0 AT' !  BEGIN AT' @ ORDER> @ < WHILE  AT' @ ORDER. @ INSTR.
     DUP 8 + @ TOUCH  DUP C + @ TOUCH  DUP 10 + @ TOUCH  DUP 4 + @ TOUCH
     DUP 1C + @ DUP 1000 AND IF DROP 14 + @ AT' @ SWAP REPEAT. ! ELSE 2000 AND IF 14 + @ REPEAT. @ ROUND ELSE DROP THEN THEN  1 AT' +! REPEAT
@@ -212,7 +233,7 @@ VARIABLE AT'   VARIABLE TOP
   0 BEGIN 2DUP SWAP @ SWAP FREE? 0= WHILE  1+  2DUP SWAP @ + 30 > IF S" too many registers" OOPS THEN REPEAT  OVER C + !  OCCUPY ;
 : REGISTERS ( -- )
   LIVES  0 TOP !  30 FOR -1 R@ 1- BUSY. ! NEXT
-  UNIT> @ FOR R@ 1- 2 LSHIFT UNIT. DUP C + @ 0< IF DROP ELSE OCCUPY THEN NEXT
+  UNIT> @ FOR R@ 1- 2 LSHIFT UNIT-SLOT DUP @ 0< OVER C + @ 0< OR IF DROP ELSE OCCUPY THEN NEXT
   0 AT' !  BEGIN AT' @ ORDER> @ < WHILE
     AT' @ ORDER. @ INSTR. 4 + @ DUP REG? IF UNIT. DUP C + @ 0< IF GIVE ELSE DROP THEN ELSE DROP THEN  1 AT' +! REPEAT ;
 
@@ -220,7 +241,7 @@ VARIABLE AT'   VARIABLE TOP
 VARIABLE CODE>   VARIABLE CYCLE   VARIABLE NOPS   VARIABLE SS   VARIABLE SY
 : WORD,    ( low high -- )
   CODE> @ FE0 < 0= IF S" too many instructions" OOPS THEN  CODE> @ CODE. DUP >R 4 + ! R> !  1 CODE> +!  1 CYCLE +! ;
-: WHICH    ( s -- r ) DUP REG? IF DUP UNIT. C + @ SWAP 3 AND + ELSE FFFF AND THEN ;
+: WHICH    ( s -- r ) DUP REG? IF DUP UNIT. C + @ SWAP UNIT-PART + ELSE FFFF AND THEN ;
 : NUMBER   ( s -- n ) DUP HALF0 = OVER NONE = OR IF DROP 0 ELSE WHICH THEN ;
 : BITS     ( s -- 16bits ) DUP NUMBER SWAP 4 RSHIFT F000 AND OR ;
 : ON-CHIP? ( s -- f ) DUP REG? SWAP FF0000 AND FIXED = OR ;

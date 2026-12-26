@@ -73,7 +73,8 @@
 \   WG-GETPARAMETER ( name -- kind n )  WG-TEXPARAMETER? ( target name -- kind n )  WG-BUFFER? ( target name -- kind n )
 \   WG-RENDERBUFFER? ( target name -- kind n )  WG-ATTACHMENT? ( target attachment name -- kind n )
 \   WG-EXTENSION ( a u -- f )    getExtension: is it there? It is on from then. WG-EXTENSIONS ( -- a u ) all names, spaces between:
-\                                OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object EXT_blend_minmax;
+\                                OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context
+\                                OES_vertex_array_object EXT_blend_minmax EXT_shader_texture_lod;
 \   WG-CREATEVERTEXARRAY ( -- h ) WG-BINDVERTEXARRAY ( h -- ) OES_vertex_array_object, with 0 the default array.
 \                                WG-LOSE ( -- ) is its loseContext.
 \ How a script's values become these numbers is the caller's matter: a long is mod 2^32, a float rounded to 32 bits.
@@ -422,7 +423,8 @@ CREATE SWIZZLES 6880 , A880 , A000 , 6000 , 7240 ,                   \ which of 
 : (SOURCE)  ( h a u -- ) P3 100000 U< 0= ?VALUE  P2 P3 P1 3 OBJECT 14 + KEEP-IN ;
 : WG-SHADERSOURCE 3 ARGS ['] (SOURCE) GUARD ;
 : (COMPILE) ( h -- )
-  P1 3 OBJECT >R  R@ 14 + @ R@ 18 + @  R@ 10 + @ 8B30 = 1 AND  GLSL-COMPILE R@ 1C + !  GLSL-LOG R> 20 + KEEP-IN ;
+  P1 3 OBJECT >R  R@ 14 + @ R@ 18 + @  R@ 10 + @ 8B30 = 1 AND
+  .EXT S@ DUP 2 AND 1 RSHIFT SWAP 40 AND 5 RSHIFT OR GLSL-COMPILE-EXT R@ 1C + !  GLSL-LOG R> 20 + KEEP-IN ;
 : WG-COMPILESHADER 1 ARGS ['] (COMPILE) GUARD ;
 : TEXT-OF  ( o field -- a u ) + DUP @ SWAP 4 + @ ;
 : (SOURCE?) P1 3 OBJECT 14 TEXT-OF ;   : (SHADERLOG) P1 3 OBJECT 20 TEXT-OF ;   : (PROGRAMLOG) P1 4 OBJECT 1C TEXT-OF ;
@@ -979,13 +981,13 @@ VARIABLE TO'   VARIABLE TO#
 : WG-GETERROR ( -- n ) CTX @ 0= IF 0 EXIT THEN  LOST? DROP  .ERROR S@ 0 .ERROR S! ;
 : WG-LOST? ( -- f ) CTX @ 0= IF -1 EXIT THEN  LOST? ;
 : WG-LOSE  ( -- ) LOST? 0= IF 1 .GONE S! 0 .ERROR S! 9242 ERR ELSE CTX @ IF 502 ERR THEN THEN ;
-: WG-EXTENSIONS ( -- a u ) S" OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object EXT_blend_minmax" ;
+: WG-EXTENSIONS ( -- a u ) S" OES_element_index_uint OES_standard_derivatives ANGLE_instanced_arrays WEBGL_lose_context OES_vertex_array_object EXT_blend_minmax EXT_shader_texture_lod" ;
 : ALIKE    ( a u a -- f )            \ whatever the case
   SWAP FOR OVER C@ OVER C@ XOR 5F AND IF R> 2DROP DROP 0 EXIT THEN 1+ SWAP 1+ SWAP NEXT 2DROP -1 ;
-CREATE NAMES# 0 C, 16 C,  17 C, 18 C,  30 C, 16 C,  47 C, 12 C, 5A C, 17 C, 72 C, 10 C,          \ where and how long
+CREATE NAMES# 0 C, 16 C,  17 C, 18 C,  30 C, 16 C,  47 C, 12 C, 5A C, 17 C, 72 C, 10 C, 83 C, 16 C,
 : WG-EXTENSION ( a u -- f )
   LOST? IF 2DROP 0 EXIT THEN
-  6 FOR R@ 1- 2* NAMES# + >R  DUP R@ 1+ C@ = IF 2DUP R@ C@ WG-EXTENSIONS DROP + ALIKE ELSE 0 THEN R> DROP
+  7 FOR R@ 1- 2* NAMES# + >R  DUP R@ 1+ C@ = IF 2DUP R@ C@ WG-EXTENSIONS DROP + ALIKE ELSE 0 THEN R> DROP
     IF 2DROP 1 R> 1- LSHIFT .EXT S@ OR .EXT S! -1 EXIT THEN NEXT 2DROP 0 ;
 : WG-PRECISION ( kind -- min max bits ) 8DF3 < IF 7F 7F 17 ELSE 1F 1E 0 THEN ;
 \ getParameter: name, kind, how many, field of the state; + 100: the number itself; + 200: a handle of that kind

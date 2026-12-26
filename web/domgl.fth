@@ -273,7 +273,7 @@ const EXT = { ANGLE_instanced_arrays: gl => ({ VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE
     drawElementsInstancedANGLE: (m, c, t, o, n) => own.elementsInstanced.call(gl, m, c, t, o, n), vertexAttribDivisorANGLE: (i, d) => own.divisor.call(gl, i, d) }),
   OES_vertex_array_object: gl => ({ VERTEX_ARRAY_BINDING_OES: 0x85B5, createVertexArrayOES: () => own.createVertexArray.call(gl),
     bindVertexArrayOES: a => own.bindVertexArray.call(gl, a), deleteVertexArrayOES: a => own.deleteVertexArray.call(gl, a), isVertexArrayOES: a => own.isVertexArray.call(gl, a) }),
-  EXT_blend_minmax: () => ({ MIN_EXT: 0x8007, MAX_EXT: 0x8008 }),
+  EXT_blend_minmax: () => ({ MIN_EXT: 0x8007, MAX_EXT: 0x8008 }), EXT_shader_texture_lod: () => ({}),
   OES_standard_derivatives: () => ({ FRAGMENT_SHADER_DERIVATIVE_HINT_OES: 0x8B8B }), OES_element_index_uint: () => ({}),
   WEBGL_lose_context: gl => ({ loseContext() { own.lose.call(gl); }, restoreContext() { if (own.restore.call(gl, false)) G.setTimeout(() => {
     if (own.restore.call(gl, true)) gl.canvas.dispatchEvent(new WebGLContextEvent("webglcontextrestored")); }, 0); } }) }, exts = new WeakMap();

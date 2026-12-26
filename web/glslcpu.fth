@@ -34,12 +34,22 @@ VARIABLE NOW   VARIABLE NOW-S
     3 PICK OVER 1+ 2* + NOW-S @ PACKED. 8 + @ REG  3 PICK 2 PICK 4 LSHIFT + MOVE,  1+ REPEAT DROP
   0 BEGIN 2DUP > WHILE  2 PICK OVER 4 LSHIFT +  4 PICK 2 PICK 1+ 2* + REG MOVE,  1+ REPEAT 2DROP 2DROP
   R> ;
+: TEX-EXTRA? ( flags -- f ) DUP 100000 AND SWAP 30000 AND 30000 = OR ;
+: TEX-GROUP. ( value -- a ) NOW-S @ PACKED. ;
+: TEX-GROUP, ( tuple -- ) TEX-GROUP. 3 FOR DUP 4 + @ REG KEEP, 4 + NEXT DROP ;
+\ Two extra instruction slots keep z, LOD and both gradient vectors.
+: TEX-ARGS, ( tex -- )
+  C + @ TEX-GROUP. DUP 4 + @ REG KEEP, DUP 8 + @ REG KEEP,
+  C + @ TEX-GROUP. DUP 4 + @ TEX-GROUP, 8 + @ TEX-GROUP,
+  4 FOR 0 KEEP, NEXT ;
 : INSTRUCTION, ( cs value a -- cs value a )
   DUP @  DUP 40 < IF OVER >R  2 PICK REG  R@ 4 + @ REG  R@ 8 + @ REG  R> C + @ REG  0 OP, EXIT THEN
   DUP #IN = IF DROP OVER REG  OVER 10 + @ 2 LSHIFT 4 PICK 10 + + !  EXIT THEN
   DUP #RESULT = IF DROP DUP 4 + @ REG  OVER 10 + @ 2 LSHIFT 4 PICK 450 + + !  EXIT THEN
   DUP #KILL = IF DROP DUP 4 + @ REG  3 PICK 8 + !  EXIT THEN
-  DUP #TEX = IF DROP >R  4 REGS DUP 2 PICK MAP. !  1 SWAP R@ 4 + @ REG  R@ 8 + @ REG  R@ C + @ REG  R@ 10 + @ OP,  R> EXIT THEN
+  DUP #TEX = IF DROP >R  4 REGS DUP 2 PICK MAP. !  1 SWAP R@ 4 + @ REG  R@ 8 + @ REG
+    R@ 10 + @ TEX-EXTRA? IF 0 ELSE R@ C + @ REG THEN R@ 10 + @ OP,
+    R@ 10 + @ TEX-EXTRA? IF R@ TEX-ARGS, THEN R> EXIT THEN
   DUP #PART = IF DROP DUP 4 + @ MAP. @  OVER 10 + @ 4 LSHIFT +  2 PICK REG MOVE,  EXIT THEN
   DUP #UNI-AT = IF DROP >R  2 OVER REG  R@ 4 + @ REG 0 0 R@ 10 + @ OP,  R> EXIT THEN
   DUP #LAST = IF DROP DUP 4 + @ REG 2 PICK REG MOVE,  EXIT THEN
@@ -110,6 +120,22 @@ VARIABLE CS   VARIABLE CI   VARIABLE CP   VARIABLE LANE#
 : ARG'     ( i -- f ) 2 LSHIFT CI @ + 8 + @ LANE ;
 : SQ       ( f -- f ) DUP F* ;
 : SPAN2    ( lane -- f ) 3 LSHIFT QS + DUP @ QS @ F- TU @ 4 + @ N>F F* SQ  SWAP 4 + @ QS 4 + @ F- TU @ 8 + @ N>F F* SQ F+ ;
+: GRAD-SPAN ( ds dt -- f )
+  TU @ 8 + @ N>F F* SQ SWAP TU @ 4 + @ N>F F* SQ F+ ;
+: TEX-ARG ( i -- f ) 2 LSHIFT CI @ 18 + + @ LANE ;
+VARIABLE CUBE-S VARIABLE CUBE-T VARIABLE MAJOR
+VARIABLE GR-X VARIABLE GR-Y VARIABLE GR-Z
+: PROJECT-GRAD ( -- sc tc d-ma ma )
+  FACE @ DUP 0= IF DROP GR-Z @ -F GR-Y @ -F GR-X @ CX @ EXIT THEN
+  DUP 1 = IF DROP GR-Z @ GR-Y @ -F GR-X @ -F CX @ -F EXIT THEN
+  DUP 2 = IF DROP GR-X @ GR-Z @ GR-Y @ CY @ EXIT THEN
+  DUP 3 = IF DROP GR-X @ GR-Z @ -F GR-Y @ -F CY @ -F EXIT THEN
+  4 = IF GR-X @ GR-Y @ -F GR-Z @ CZ @ ELSE GR-X @ -F GR-Y @ -F GR-Z @ -F CZ @ -F THEN ;
+: CUBE-GRAD ( dx dy dz -- ds dt )
+  GR-Z ! GR-Y ! GR-X ! PROJECT-GRAD MAJOR !
+  >R CUBE-T @ DUP F+ 1.0 F- R@ F* F- MAJOR @ F/ 0.5 F*
+  SWAP CUBE-S @ DUP F+ 1.0 F- R> F* F- MAJOR @ F/ 0.5 F* SWAP ;
+: GRAD-LOD ( span-x span-y -- ) MAX FLOG2 0.5 F* LOD' ! ;
 : LOD      ( -- )                    \ log2 of texels a pixel, from the quad: lanes 1 and 2 against 0
   LANE# @  3 FOR 3 R@ - DUP LANE# ! 3 LSHIFT QS + 0 ARG' OVER ! 1 ARG' SWAP 4 + ! NEXT  LANE# !
   1 SPAN2 2 SPAN2 MAX FLOG2 0.5 F* LOD' ! ;
@@ -119,9 +145,14 @@ VARIABLE CS   VARIABLE CI   VARIABLE CP   VARIABLE LANE#
 : TEXTURED ( -- )
   CI @ 14 + @ DUP FFFF AND MAPPED@ F>N 0 MAX F MIN UNIT. TU !  0 FACE !
   TU @ @ 0= IF DROP MIXED 10 ERASE 1.0 MIXED C + ! ELSE
-    DUP 100000 AND IF DROP 0 LOD' ! 0 ARG' 1 ARG' 2 ARG' CUBE ELSE
-      30000 AND DUP 20000 = IF DROP 2 ARG' LOD' ! ELSE
-        LOD 10000 = IF 2 ARG' LOD' @ F+ LOD' ! THEN
+    DUP 100000 AND IF 30000 AND >R 0 ARG' 1 ARG' 0 TEX-ARG CUBE
+      0 LOD' ! R@ 20000 = IF 1 TEX-ARG LOD' ! THEN
+      R@ 30000 = IF OVER CUBE-S ! DUP CUBE-T !
+        2 TEX-ARG 3 TEX-ARG 4 TEX-ARG CUBE-GRAD GRAD-SPAN
+        5 TEX-ARG 6 TEX-ARG 7 TEX-ARG CUBE-GRAD GRAD-SPAN GRAD-LOD THEN R> DROP
+    ELSE
+      30000 AND DUP 30000 = IF DROP 2 TEX-ARG 3 TEX-ARG GRAD-SPAN 5 TEX-ARG 6 TEX-ARG GRAD-SPAN GRAD-LOD ELSE
+        DUP 20000 = IF DROP 2 ARG' LOD' ! ELSE LOD 10000 = IF 2 ARG' LOD' @ F+ LOD' ! THEN THEN
       THEN 0 ARG' 1 ARG'
     THEN SAMPLE
   THEN
@@ -129,7 +160,8 @@ VARIABLE CS   VARIABLE CI   VARIABLE CP   VARIABLE LANE#
 : AT-INDEX ( -- ) CI @ 14 + @ DUP FFF AND SWAP C RSHIFT 1F AND +  0 ARG' F>N + MAPPED@  CI @ 4 + @ LANE. ! ;
 : SHADE    ( cs -- )
   CS !  CS @ @ BEGIN CS @ 4 + @ RUN DUP @ WHILE
-    DUP CI !  4 FOR 4 R@ - LANE# !  CI @ @ 1 = IF TEXTURED ELSE AT-INDEX THEN NEXT  18 + REPEAT DROP ;
+    DUP CI !  4 FOR 4 R@ - LANE# !  CI @ @ 1 = IF TEXTURED ELSE AT-INDEX THEN NEXT
+    DUP @ 1 = IF DUP 14 + @ TEX-EXTRA? IF 30 + THEN THEN 18 + REPEAT DROP ;
 
 \ --- triangles, without clipping: inside is where the three weights, linear in x and y of the screen, are not below 0
 \ (Olano, Greer: Triangle scan conversion using 2D homogeneous coordinates, 1997) ---

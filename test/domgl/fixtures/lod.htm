@@ -1,0 +1,72 @@
+<!doctype html>
+<title>WebGL texture LOD and gradients</title>
+<canvas width="16" height="16"></canvas>
+<script>
+const gl = document.querySelector('canvas').getContext('webgl', {alpha: false, preserveDrawingBuffer: true});
+const check = (ok, name) => console.log((ok ? 'ok ' : 'FAIL ') + name);
+const lod = '#extension GL_EXT_shader_texture_lod : require\n';
+const derivatives = '#extension GL_OES_standard_derivatives : require\n';
+const shader = (kind, text) => {
+  const s = gl.createShader(kind);
+  gl.shaderSource(s, text);
+  gl.compileShader(s);
+  return s;
+};
+const fragment = (directive, type, expression) => shader(gl.FRAGMENT_SHADER,
+  directive + 'precision highp float; varying vec2 uv; uniform ' + type +
+  ' image; void main() { gl_FragColor = ' + expression + '; }');
+const expression = 'texture2DLodEXT(image, uv, 1.0)';
+const compiled = s => gl.getShaderParameter(s, gl.COMPILE_STATUS);
+check(gl.getSupportedExtensions().includes('EXT_shader_texture_lod'), 'explicit texture LOD is listed');
+check(!compiled(fragment(lod, 'sampler2D', expression)), 'required extension must first be enabled on the WebGL context');
+check(!!gl.getExtension('ext_shader_texture_lod'), 'explicit texture LOD is enabled case-insensitively');
+check(!compiled(fragment('', 'sampler2D', expression)), 'shader must request texture LOD extension');
+check(!compiled(fragment('#extension GL_UNKNOWN : require\n', 'sampler2D', 'vec4(1.0)')), 'unknown required extension fails compilation');
+check(!!gl.getExtension('OES_standard_derivatives'), 'derivatives are enabled');
+const vs = shader(gl.VERTEX_SHADER,
+  'attribute vec2 position; varying vec2 uv; void main() { uv = position * 0.5 + 0.5; gl_Position = vec4(position, 0., 1.); }');
+const buffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const colors = [[255,0,0,255], [0,255,0,255], [0,0,255,255]];
+for (const target of [gl.TEXTURE_2D, gl.TEXTURE_CUBE_MAP]) {
+  gl.bindTexture(target, gl.createTexture());
+  gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_NEAREST);
+  const uploads = target === gl.TEXTURE_2D ? [target] :
+    [0,1,2,3,4,5].map(i => gl.TEXTURE_CUBE_MAP_POSITIVE_X + i);
+  for (let level = 0; level < colors.length; level++) {
+    const size = 4 >> level;
+    const pixels = new Uint8Array(size * size * 4);
+    for (let i = 0; i < pixels.length; i += 4) pixels.set(colors[level], i);
+    for (const face of uploads)
+      gl.texImage2D(face, level, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  }
+}
+function draw(name, type, code, level, directive = lod) {
+  const fs = fragment(directive, type, code);
+  if (!compiled(fs)) { check(false, name + ' compilation ' + gl.getShaderInfoLog(fs)); return; }
+  const p = gl.createProgram();
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { check(false, name + ' link ' + gl.getProgramInfoLog(p)); return; }
+  gl.useProgram(p);
+  const a = gl.getAttribLocation(p, 'position');
+  gl.enableVertexAttribArray(a);
+  gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const got = new Uint8Array(4);
+  gl.readPixels(7, 7, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, got);
+  check(gl.getError() === 0 && got.join(',') === colors[level].join(','), name + ' read ' + got.join(','));
+}
+draw('2D explicit level', 'sampler2D', expression, 1);
+draw('projected explicit level', 'sampler2D', 'texture2DProjLodEXT(image, vec4(uv * 2., 0., 2.), 2.)', 2);
+draw('cube explicit level', 'samplerCube', 'textureCubeLodEXT(image, vec3(1., uv - 0.5), 1.)', 1);
+draw('2D explicit gradients', 'sampler2D', 'texture2DGradEXT(image, uv, vec2(0.5, 0.), vec2(0., 0.5))', 1);
+draw('projected gradients', 'sampler2D', 'texture2DProjGradEXT(image, vec3(uv * 2., 2.), vec2(1., 0.), vec2(0., 1.))', 2);
+draw('cube gradients', 'samplerCube', 'textureCubeGradEXT(image, vec3(1., 0., 0.), vec3(0., 0., 1.), vec3(0., 1., 0.))', 1);
+draw('fragment derivatives select a mip', 'sampler2D',
+  'texture2DLodEXT(image, uv, 0.5 * log2(max(dot(dFdx(uv) * 32., dFdx(uv) * 32.), dot(dFdy(uv) * 32., dFdy(uv) * 32.))))', 1, lod + derivatives);
+console.log('done');
+</script>

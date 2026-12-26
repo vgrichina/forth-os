@@ -11,7 +11,7 @@
 \   GLSL-NAME    ( record -- a u )     GLSL-TYPE ( record -- type ) see below    GLSL-BASE ( record -- n )
 \ A uniform's numbers are floats at n UNIFORM-AT ( n p -- a ), n from GLSL-BASE, a cell each, column by column; ints and
 \ bools too, and a sampler is the float of its unit. An attribute's base is 4 times its number (a matrix has more numbers).
-\ Not as others do: precision may be missing, the bias of textureCube is ignored, textures of vertex shaders have one size.
+\ Precision may be omitted. The Adreno WebGL driver exposes zero vertex texture units.
 \ GLSL-COST ( s -- n ) operations for a pixel at most: loops have fixed limits, so every shader ends, and we know when.
 \
 \ How: the preprocessor makes a list of tokens. The parser goes through it once and calls each function where it is used, by
@@ -160,19 +160,34 @@ VARIABLE TS>
 \ --- textures ---
 VARIABLE STAGE                       \ 0: vertices, 1: pixels
 VARIABLE LOD   VARIABLE HOW
-CREATE TEXTURES  0 C, 1 C, 2 C, 3 C, 4 C, 6 C, 2 C, 3 C, 6 C,     \ of each name: 1 divide by the last, 2 the level is given, 4 cube
+\ Bits 0 through 3 select projection, explicit LOD, cube and gradients.
+CREATE TEXTURES  0 C, 1 C, 2 C, 3 C, 4 C, 6 C, 2 C, 3 C, 6 C, 8 C, 9 C, C C,
 : ?TEXTURE ( f -- ) IF S" wrong arguments of a texture function" OOPS THEN ;
+: TEX-GROUP ( a b c -- value ) 0 #TEX-ARGS SHARED ;
+: TEX-GRADIENT ( slot -- value )
+  DUP REF OVER 1+ REF ROT 2 + HOW @ 4 AND IF REF ELSE DROP 0 THEN TEX-GROUP ;
+: TEX-EXTRA ( -- value )
+  HOW @ 4 AND IF BOTTOM @ 3 + REF ELSE 0 THEN LOD @
+  HOW @ 8 AND IF
+    BOTTOM @ R2 @ + 1+ DUP TEX-GRADIENT SWAP HOW @ 4 AND IF 3 ELSE 2 THEN + TEX-GRADIENT 0 TEX-GROUP
+  ELSE 0 THEN TEX-GROUP ;
 : TEXTURE  ( name t0 v0 -- type )
-  BOTTOM !  AT !  KW texture2D - TEXTURES + C@ HOW !  0 LOD !
-  AT @ ARGS# DUP 2 - 2 U< 0= ?TEXTURE  3 = IF TS> @ 1- ARG-TYPE. @ FLOAT' = 0= ?TEXTURE VS> @ 1- REF LOD ! ELSE HOW @ 2 AND ?TEXTURE THEN
+  BOTTOM !  AT !  KW texture2D - DUP 6 U< 0= GLSL-ENABLED @ 2 AND 0= AND IF S" texture LOD extension is disabled" OOPS THEN
+  TEXTURES + C@ HOW !  0 LOD !
+  HOW @ 8 AND IF
+    AT @ ARGS# 4 = 0= ?TEXTURE
+    1 HOW @ 4 AND IF 3 ELSE 2 THEN VEC DUP AT @ 2 + ARG-TYPE. @ = SWAP AT @ 3 + ARG-TYPE. @ = AND 0= ?TEXTURE
+  ELSE
+    AT @ ARGS# DUP 2 - 2 U< 0= ?TEXTURE  3 = IF TS> @ 1- ARG-TYPE. @ FLOAT' = 0= ?TEXTURE VS> @ 1- REF LOD ! ELSE HOW @ 2 AND ?TEXTURE THEN
+  THEN
   AT @ ARG-TYPE. @ 1104 - HOW @ 4 AND 0= 0= BIT = 0= ?TEXTURE
   AT @ 1+ ARG-TYPE. @ DUP ROWS R2 !  1 R2 @ VEC = 0= ?TEXTURE
   R2 @ HOW @ 1 AND IF 3 - 2 U< ELSE HOW @ 4 AND IF 3 ELSE 2 THEN = THEN 0= ?TEXTURE
   BOTTOM @ REF DUP OP@ #SAMPLER = IF BITS ELSE DROP TRIALS @ IF 0 ELSE C THROW THEN THEN       \ which one is known if loops are unrolled
-  HOW @ 2 AND IF 20000 ELSE STAGE @ 0= IF 0 LOD ! 20000 ELSE AT @ ARGS# 3 = IF 10000 ELSE 0 THEN THEN THEN +
+  HOW @ 8 AND IF 30000 ELSE HOW @ 2 AND IF 20000 ELSE STAGE @ 0= IF 0 LOD ! 20000 ELSE AT @ ARGS# 3 = IF 10000 ELSE 0 THEN THEN THEN THEN +
   HOW @ 4 AND IF 100000 + THEN >R
   BOTTOM @ 1+ REF  BOTTOM @ 2 + REF  HOW @ 1 AND IF BOTTOM @ R2 @ + REF FRCP SWAP OVER FMUL ROT ROT FMUL SWAP THEN
-  HOW @ 4 AND IF BOTTOM @ 3 + REF ELSE LOD @ THEN  R> #TEX SHARED
+  HOW @ C AND IF TEX-EXTRA ELSE LOD @ THEN  R> #TEX SHARED
   BOTTOM @ VS> !  4 FOR DUP 0 0 4 R@ - #PART SHARED PUSH NEXT DROP 1401 ;
 
 \ --- functions ---
@@ -227,9 +242,11 @@ VARIABLE 'STATEMENTS
   'F !  I1 !  DUP SIZE FOR I1 @ REF 'F @ EXECUTE I1 @ REF. !  -1 I1 @ PLACE. !  1 I1 +! NEXT ;
 : SINGLE   ( value -- value' ) HOW @ DUP #ABS = IF DROP ABS' ELSE OP1 THEN ;
 : BUILT-IN ( name t0 v0 -- type )
-  >R  DUP ARGS# 0= 0= ?ARGS  OVER KW texture2D - 9 U< IF R> TEXTURE EXIT THEN
+  >R  DUP ARGS# 0= 0= ?ARGS  OVER KW texture2D - C U< IF R> TEXTURE EXIT THEN
   DUP 0 ARG SWAP DUP ARGS# 1 = IF DROP                                 ( name type )
-    OVER KW floor - B U< IF DUP BASE-OF 1 = ?ARGS  SWAP KW floor - SINGLES + C@ HOW !  R> ['] SINGLE CHANGE EXIT THEN
+    OVER KW floor - B U< IF DUP BASE-OF 1 = ?ARGS  SWAP KW floor - SINGLES + C@ DUP HOW !
+      #DDX - 2 U< IF STAGE @ GLSL-ENABLED @ 1 AND AND 0= IF S" derivative extension is disabled" OOPS THEN THEN
+      R> ['] SINGLE CHANGE EXIT THEN
     DUP BASE-OF 3 = OVER SIZE 1 > AND ?ARGS
     OVER KW not = IF NIP R> ['] NOT' CHANGE EXIT THEN  R> DROP
     SIZE OVER KW any = IF -1 ELSE OVER KW all = ?ARGS 0 THEN ALL' DROP BOOL' EXIT THEN
@@ -523,8 +540,6 @@ CREATE OUR-TEXT
 | #define GL_ES 1
 | #define __VERSION__ 100
 | #define GL_FRAGMENT_PRECISION_HIGH 1
-| #define GL_OES_standard_derivatives 1
-| #define GL_EXT_shader_texture_lod 1
 | const int gl_MaxVertexAttribs=16; const int gl_MaxVertexUniformVectors=240; const int gl_MaxVaryingVectors=15;
 | const int gl_MaxVertexTextureImageUnits=0; const int gl_MaxCombinedTextureImageUnits=16; const int gl_MaxTextureImageUnits=16;
 | const int gl_MaxFragmentUniformVectors=224; const int gl_MaxDrawBuffers=1;
@@ -617,15 +632,18 @@ VARIABLE TEXT-A   VARIABLE TEXT-U
   KEPT> @  0 #NAMES !  HEADS 1000 ERASE  0 #TOKENS !  0 #MACROS !  0 MT> !  0 MT0 !  0 WORK !  0 NESTED !  0 LINE !  0 NEAR !
   KEYS BEGIN DUP C@ WHILE COUNT 2DUP INTERN DROP + REPEAT DROP
   1 OURS !  OUR-TEXT OUR-TEXT# TOKENIZE  #TOKENS @ C * TOKENS + OUTPUT !
-  0 OURS !  1 LINE !  TEXT-A @ TEXT-U @ TOKENIZE  0 TV !  TOKEN,  PARSED PACKED ;
+  GLSL-AVAILABLE @ 1 AND IF S" #define GL_OES_standard_derivatives 1" TOKENIZE THEN
+  GLSL-AVAILABLE @ 2 AND IF S" #define GL_EXT_shader_texture_lod 1" TOKENIZE THEN
+  0 GLSL-ENABLED !  0 OURS !  1 LINE !  TEXT-A @ TEXT-U @ TOKENIZE  0 TV !  TOKEN,  PARSED PACKED ;
 : COMPLAIN ( a u -- )
   S" ERROR: 0:" MESSAGE+ LINE @ MESSAGE.  S" : '" MESSAGE+  NEAR @ ?DUP IF SPELLED 40 MIN MESSAGE+ THEN  S" ' : " MESSAGE+  MESSAGE+
   S"  " MESSAGE+  A MESSAGE MESSAGE# @ + 1- C! ;
-: GLSL-COMPILE ( a u kind -- s | 0 )
-  STAGE !  TEXT-U !  TEXT-A !  0 MESSAGE# !  KEPT> @ >R
+: GLSL-COMPILE-EXT ( a u kind available -- s | 0 )
+  GLSL-AVAILABLE ! STAGE !  TEXT-U !  TEXT-A !  0 MESSAGE# !  KEPT> @ >R
   ['] COMPILED CATCH ?DUP IF
     R> KEPT> !  DUP 11 = IF DROP OOPS-A @ OOPS-U @ ELSE C = 0= IF -1 THROW THEN S" this index must be a constant" THEN COMPLAIN 0
   ELSE R> DROP THEN ;
+: GLSL-COMPILE ( a u kind -- s | 0 ) 3 GLSL-COMPILE-EXT ;
 : GLSL-COST ( s -- n ) 1C + @ ;
 
 \ A program: 0 and 4 its shaders, 8 how many numbers of uniforms, C records 10 their end, 14 the uniforms, 18 and 1C the program's number

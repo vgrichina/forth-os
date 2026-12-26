@@ -52,10 +52,22 @@ function machine(m, start, bary, texture) {
       const f = [x => 1 / x, x => 1 / Math.sqrt(x), Math.log2, x => 2 ** x, Math.sin, Math.cos, Math.sqrt][op]; if (!f) no('operation', op);
       floats(l => { const x = a(l); if ((op === 4 || op === 5) && Math.abs(x) > 3.1416) no('angle', x); return f(x); }); store(d, 1); war[lo & 255] = 1; }
     else if (cat === 5) { const op = hi >>> 22 & 31, mask = hi >> 8 & 15, is3 = hi >> 16 & 1, s1 = lo >> 1 & 255, s2 = lo >> 9 & 255, samp = lo >>> 21 & 15, tex = lo >>> 25; if (!(lo & 1) || (hi >> 12 & 7) !== 1 || hi & 0x003e8000) no('bits');
-      const n = op > 13 ? 1 : 2 + is3; for (let i = 0; i < n; i++) use(s1 + i, 6); let v;
+      const n = op > 13 ? 1 : 2 + is3, sources = op === 6 ? 4 + 2 * n : n;
+      for (let i = 0; i < sources; i++) use(s1 + i, 6); let v;
       if (op === 14 || op === 15) { if (mask !== 1) no('mask'); const x = R.map(r => F(r[s1])), a = op === 14 ? [x[1] - x[0], x[3] - x[2]] : [x[2] - x[0], x[3] - x[1]]; v = [0, 1, 2, 3].map(l => [op === 14 ? a[l >> 1] : a[l & 1]]); }
-      else if (op >= 3 && op <= 5) { if (samp !== tex || samp >= m.units.length) no('sampler', samp); if (op > 3) use(s2, 6); v = R.map(r => texture(m.units[samp], Array.from({ length: n }, (_, i) => F(r[s1 + i])), is3)); if (op > 3) war[s2] = 1; } else no('operation', op);
-      for (let k = 0; k < 4; k++) if (mask >> k & 1) { to = v.map(x => B(x[k])); store(d + k, 2); } for (let i = 0; i < n; i++) war[s1 + i] = 1; }
+      else if (op >= 3 && op <= 6) {
+        if (samp !== tex || samp >= m.units.length) no('sampler', samp);
+        if (op === 4 || op === 5) use(s2, 6);
+        v = R.map(r => {
+          const vector = base => Array.from({ length: n }, (_, i) => F(r[base + i]));
+          const extra = op === 6 ? { dx: vector(s1 + 4), dy: vector(s1 + 4 + n) }
+            : op === 5 ? { lod: F(r[s2]) } : op === 4 ? { bias: F(r[s2]) } : {};
+          return texture(m.units[samp], vector(s1), is3, extra);
+        });
+      } else no('operation', op);
+      for (let k = 0; k < 4; k++) if (mask >> k & 1) { to = v.map(x => B(x[k])); store(d + k, 2); }
+      if (op === 4 || op === 5) war[s2] = 1;
+      for (let i = 0; i < sources; i++) war[s1 + i] = 1; }
     else no('category');
     now += 1 + rep; pc++;
   }
