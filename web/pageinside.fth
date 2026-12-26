@@ -10,7 +10,7 @@
 \     box GO> ( -- url u how )  x y box LINK> ( -- url u )  box GET> ( -- ok? )   where it goes, a link, a request: see GO> and GET>
 \     a u box SCRIPT> ( -- ok? )                 runs a script in it; what it prints comes out as the box's, see SAYS
 \     x y w h to line box TILE> ( -- ok? )       that rectangle of the page, painted inside, to us; at most TILE# bytes
-\ A box has its dictionary and the engine's code below the data area, its compiler from 740000; so the places of the
+\ A box has its dictionary and the engine's code below the data area, its compiler from 800000; so the places of the
 \ pages and the letters move up, the vector registers are allowed already, and nobody needs the screen of text.
 \ What a box says is copied first, then checked, then used; a box that lies paints wrong pixels, nothing more.
 HEX
@@ -50,7 +50,9 @@ VARIABLE THE-PAGE-MOULD   0 THE-PAGE-MOULD !
   S" /web/layout.fth" FILE>  S" /web/grid.fth" FILE>  S" /web/places.fth" FILE>  S" /web/get.fth" FILE>  S" /web/change.fth" FILE>  S" /web/paint.fth" FILE>  S" /web/paint64.fth" FILE>  S" /web/boximage.fth" FILE>
   S" /web/canvas64.fth" FILE> S" /web/path2d.fth" FILE> S" /web/canvas2d.fth" FILE> ;
 VARIABLE 'PAGE-TEXT   ' PAGE-FROM-DISK 'PAGE-TEXT !     \ ( box -- ) gives it the files of a page
-: DOM-FROM-DISK ( box -- ) FOR-BOX !  S" /web/wasm.fth" FILE> S" /web/waops.fth" FILE> S" /web/domjs.fth" FILE>  S" /web/dom.fth" FILE> ;
+: DOM-FROM-DISK ( box -- ) FOR-BOX !
+  S" /web/wasm.fth" FILE> S" /web/waops.fth" FILE> S" /web/wadecode.fth" FILE>
+  S" /web/domjs.fth" FILE> S" /web/dom.fth" FILE> S" /web/wabridge.fth" FILE> ;
 VARIABLE 'DOM-TEXT   ' DOM-FROM-DISK 'DOM-TEXT !        \ ( box -- ) after the engine: the half of the DOM that knows only the page
 \ What domout.fth does for the DOM outside, a box does with what we tell it, and says what it wants: GLASS is the glass as we
 \ tell it (width and height in CSS pixels, USUAL, view x and y in pixels of the glass); WANTS what it says, see INPUT>
@@ -96,9 +98,9 @@ VARIABLE 'CANVAS-TEXT   ' CANVAS-FROM-DISK 'CANVAS-TEXT !
   DUP MOULD-FIRST  >R  S" FONT" FIND ?DUP IF 4 + @ EXECUTE P-FONT 1000 R@ >BOX DROP THEN
   R@ 'PAGE-TEXT @ EXECUTE  R@ WORDS-IN  R@ 'ENGINE-TEXT @ EXECUTE  R@ 'DOM-TEXT @ EXECUTE  R@ GLASS-IN
   S" : CANVAS-NEW DROP TOUCHED ;" R@ GIVE  R@ 'CANVAS-TEXT @ EXECUTE
-  S" HEX 32000000 CANVAS-AT ! 2000000 CANVAS-ROOM ! 740000 JS-AT !  4700000 JS-ROOM !  : BOX-SAID-LINE ( a u -- ) TYPE CR ;  ' BOX-SAID-LINE 'LOGGED !" R@ GIVE
+  S" HEX 32000000 CANVAS-AT ! 2000000 CANVAS-ROOM ! 800000 JS-AT !  4640000 JS-ROOM !  : BOX-SAID-LINE ( a u -- ) TYPE CR ;  ' BOX-SAID-LINE 'LOGGED !" R@ GIVE
   S" : WAKE-IN ( -- ) OUTSIDE  RESET-ALL  8000000 JS-PAGES-AT ! 12000000 JS-PAGES-END !  0 LOG# !  0 AWAKE !  D-ON IF  JS-AT @ JS-ROOM @ NET-ROOM - JS-OPEN  ['] BREATH 'JS-PAUSE !  JS-PAGES-END @ CANVAS-AT @ WASM-BUFFERS  -1 AWAKE !  SET-PAGE IF 0 TELL ELSE 0 AWAKE ! THEN THEN  AWAKE @ 6B00010 !  REPLIED ;" R@ GIVE  S" : SEED-IN ( -- ) 0 TOLD ?DUP IF SEED ! THEN REPLIED ;  : SCRIPT-IN ( -- ) 6F00000 0 TOLD ['] JS. CATCH 0= IF REPLIED THEN ;" R@ GIVE
-  ['] READY 4 R@ PORT  0 OPENED !  S" HEX MEMORY DROP JS-CODE-LIMIT ! 1 INSIDE? !  2710 JS-LIMIT  740000 1A00000 JS-OPEN  JCTX @ ERRS @ 0= AND HERE 740000 U< AND 0 4 ASK DROP" R@ GIVE
+  ['] READY 4 R@ PORT  0 OPENED !  S" HEX MEMORY DROP JS-CODE-LIMIT ! 1 INSIDE? !  2710 JS-LIMIT  800000 1A00000 JS-OPEN  JCTX @ ERRS @ 0= AND HERE 800000 U< AND 0 4 ASK DROP" R@ GIVE
   0 4 R> PORT  OPENED @ 0= IF S" a page's files do not load inside" ERROR THEN ;
 : BOX-FACTORY S" BROWSER-INSIDE" FIND DUP IF 4 + @ THEN ;  BOX-FACTORY CONSTANT BROWSER-BOX-XT
 : PAGE-MOULD ( -- box | 0 )

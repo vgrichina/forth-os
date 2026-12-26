@@ -8,7 +8,7 @@ const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t))
 const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
 const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
 const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64 boximage canvas64 path2d canvas2d'.split(' ').map(file);  // what a box has
-const DOM = 'wasm waops domjs dom'.split(' ').map(file);
+const DOM = 'wasm waops wadecode domjs dom wabridge'.split(' ').map(file);
 const OWNNET = add(fs.readFileSync('web/ownnet.fth')), NETSTUB = add("HEX VARIABLE HOME-OK  0 HOME-OK !  : HOME-HERE HOME-OK ;  VARIABLE 'HOP-OK?  VARIABLE 'DIAL-OK?  VARIABLE 'LINK-OK?  VARIABLE TCP-IP  VARIABLE ROOM-AT  VARIABLE ROOM#  VARIABLE WHY#  VARIABLE HTTP-CODE  : REGION ROOM# ! ROOM-AT ! ;  VARIABLE 'STUB-GET  : GET 'STUB-GET @ EXECUTE ;  : PAGE-URL S\" https://example.org/end\" ;");
 const JSIN = add(fs.readFileSync('web/jsinside.fth')), PAGEIN = add(fs.readFileSync('web/pageinside.fth'));
 const FONT = add(font(c => c === 32 || c === 160 ? 300 : 300 + c * 7 % 4 * 100)), MONO = add(font(() => 600));
@@ -92,14 +92,16 @@ const hostLen=upload(Buffer.from(hostBytes),'3100000');
 inner(`3100000 ${hostLen} 0 0 WASM-OPEN : TWICE 2DROP NIP DUP @ 2* SWAP ! ; ' TWICE 'WASM-HOST ! A WASM-ARG CALL-RUN`,'2A','Forth imports receive raw slots');
 // Grow by one page, copy a passive byte (65), double it through table[0],
 // then add memory.size. The second call traps on the dropped data segment.
-const growLen=upload(Buffer.from([0,97,115,109,1,0,0,0,1,10,2,96,1,127,1,127,96,0,1,127,3,3,2,0,1,4,4,1,112,0,1,5,3,1,0,1,7,7,1,3,114,117,110,0,1,9,7,1,0,65,0,11,1,0,12,1,1,10,47,2,7,0,32,0,65,2,108,11,37,0,65,1,64,0,26,65,128,128,4,65,0,65,1,252,8,0,0,252,9,0,65,128,128,4,45,0,0,65,0,17,0,0,63,0,106,11,11,4,1,1,1,65]),'3200000');
+const growBytes=[0,97,115,109,1,0,0,0,1,10,2,96,1,127,1,127,96,0,1,127,3,3,2,0,1,4,4,1,112,0,1,5,3,1,0,1,7,7,1,3,114,117,110,0,1,9,7,1,0,65,0,11,1,0,12,1,1,10,47,2,7,0,32,0,65,2,108,11,37,0,65,1,64,0,26,65,128,128,4,65,0,65,1,252,8,0,0,252,9,0,65,128,128,4,45,0,0,65,0,17,0,0,63,0,106,11,11,4,1,1,1,65];
+const growLen=upload(Buffer.from(growBytes),'3200000');
 inner(`3200000 ${growLen} D000000 20000000 WASM-OPEN WASM: run run WASM-RESULT . ' run CATCH .`,'84 -457','named Forth word grows memory and calls through the Wasm table');
 // Alternate direct and indirect tail calls for twice the spill stack depth.
 const recur=[0,32,0,69,4,64,65,42,15,11,32,0,65,1,107,18,1,11];
 const bounce=[0,32,0,65,0,19,0,0,11];
-const tailLen=upload(Buffer.from([0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),
+const tailBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),
   ...sec(3,2,0,0),...sec(4,1,112,0,1),...sec(7,1,3,114,117,110,0,1),
-  ...sec(9,1,0,65,0,11,1,0),...sec(10,2,recur.length,...recur,bounce.length,...bounce)]),'3300000');
+  ...sec(9,1,0,65,0,11,1,0),...sec(10,2,recur.length,...recur,bounce.length,...bounce)];
+const tailLen=upload(Buffer.from(tailBytes),'3300000');
 inner(`3300000 ${tailLen} 0 0 WASM-OPEN 200 WASM-ARG CALL-RUN`,'2A','standalone direct and indirect tail calls reuse frames');
 say('WBX @ KILL-INSIDE','');
 if(process.env.WINE_WASM && process.env.WINE_EXE){
@@ -189,6 +191,7 @@ const WASM = add(`(() => {
   return [b instanceof ArrayBuffer, n, a.length, zero, d.getUint8(n - 1), d.getUint32(4094, true), bounded, single, limited].join(" ");
 })()`);
 const WB = add('<!doctype html><script>0</script>');
+require('./wasm-stack.js')({ add, say, hex, WB, linkedBytes, growBytes, tailBytes });
 const fullCanvas = add(`(() => {
   const src = new OffscreenCanvas(400,658), c = src.getContext('2d');
   c.fillStyle='#00ff00'; c.fillRect(0,0,400,658);

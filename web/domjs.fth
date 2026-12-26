@@ -642,12 +642,75 @@ class Instance {
         i=TAIL.id;args=TAIL.input;TAIL.input=null;fromThread=false;
       }
     }
+    // Large modules share a lazily decoded Forth program across instances.
+    // A suspended export owns its stack until the last import returns.
+    const raw=$.wasmRun && m.ahead && m.funcs.length>256;
+    const stacks=[], noTable=new Uint32Array(0);
+    if(raw && !m.code) {
+      const types=new Uint32Array(4*m.types.length);
+      for(let j=0;j<m.types.length;j++){
+        const t=m.types[j];
+        types[4*j]=t.args.length;types[4*j+1]=t.result.length;types[4*j+2]=m.canonical[j];
+      }
+      m.slots=types;
+      const first=1+3*m.funcs.length;
+      m.code=new Uint32Array(Math.max(first,Math.min(2097152,Math.max(65536,m.b.length))));
+      m.code[0]=first*4;
+    }
+    function run(i,sig,args){
+      const s=stacks[depth] || (stacks[depth]=new Uint32Array(0x4808+4*32768));
+      for(let j=0;j<sig.args.length;j++)put(s,0x4808+4*j,sig.args[j],args[j]);
+      let id=i;
+      for(;;){
+        let r;
+        try{
+          r=$.wasmRun(id,s,m.code,u8||empty,m.funcs,m.bodies,m.slots,flags,indices||noTable,m.ahead,ig,wideGlobals,m.b);
+        }catch(e){
+          if(e instanceof RangeError)trap(e.message);
+          throw e;
+        }
+        if(r===-1)return sig.result.length?get(s,0x4808,sig.result[0]):undefined;
+        if(r===-5){
+          const size=Math.max(m.code.length*2,s[1]/4);
+          if(size>33554432)trap("WebAssembly code too large");
+          const larger=new Uint32Array(size);
+          larger.set(m.code);m.code=larger;
+          id=s[0]?-1:i;continue;
+        }
+        id=-1;
+        const p=s[2];
+        if(r>=0) {
+          const t=m.types[m.funcs[r]];
+          let result;
+          if(direct[r])result=hostCall(r,s,p,4,t);
+          else {
+            const a=[];
+            for(let j=0;j<t.args.length;j++)a.push(get(s,p+4*j,t.args[j]));
+            const fn=host[r];result=fn(...a);
+          }
+          if(t.result.length)put(s,p,t.result[0],coerce(t.result[0],result));
+          if(memory && d.buffer!==memory.buffer)refresh();
+        } else if(r===-2){
+          try{s[p]=memory.grow(s[p]);refresh();}catch(e){s[p]=-1;}
+        } else if(r===-4)data[s[3]]=null;
+        else {
+          const dest=s[p],src=s[p+4],n=s[p+8],from=data[s[3]];
+          if(dest+n>u8.length || src+n>(from?from.length:0))trap("Memory access out of bounds");
+          if(n)$.wasmCopy(u8.subarray(dest,dest+n),from.subarray(src,src+n));
+        }
+      }
+    }
     function invoke(i,args,fromThread) {
       const sig=m.types[m.funcs[i]];
       if(!sig)trap("Invalid function");
       if(i<m.nf) {
         const fn=host[i], result=fn(...args);
         return sig.result.length?coerce(sig.result[0],result):undefined;
+      }
+      if(raw){
+        if(depth>192)trap("WebAssembly call stack exhausted");
+        depth++;
+        try{return run(i,sig,args);}finally{depth--;}
       }
       let word=words[i];
       if(!word) {

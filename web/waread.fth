@@ -1,7 +1,6 @@
 \ Standalone scalar Wasm module reader. Keep module bytes alive while these tables are used.
 HEX NATIVE-OFF
 VARIABLE WA-FUNCS   VARIABLE WA-NF   VARIABLE WA-NI
-VARIABLE WA-TYPES   VARIABLE WA-NT
 VARIABLE WA-G       VARIABLE WA-NG
 VARIABLE WA-MIN     VARIABLE WA-MAX
 VARIABLE WA-TABLE   VARIABLE WA-NE

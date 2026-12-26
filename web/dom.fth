@@ -417,6 +417,13 @@ CREATE WXF-ARITH ' F+ , ' F- , ' F* , ' F/ , ' WXF-MIN , ' WXF-MAX ,
 : WX-LOAD-PORTABLE ARCH @ 2 = 0= IF WX-PORTABLE DUP 4 + SWAP @ EVALUATE THEN ;
 WX-LOAD-PORTABLE
 
+\ Optional integer/memory burst. Rebind all three views on every resume,
+\ including after a call that grows the instance's memory.
+CREATE WX-CTX 18 ALLOT
+: WX-CONTEXT! ( -- )
+  WM-BASE @ WM-SIZE @ WX-CTX WA-V!
+  WX-GL @ WX-G# @ WX-CTX 8 + WA-V!
+  WM-G @ WM-G# @ WX-CTX 10 + WA-V! ;
 : WX-START ( -- )
   0 WM-WORDS 3 RSHIFT WX-SIZE ! WX-CODE !
   1 WM-WORDS 2 RSHIFT DUP 1 > WX-CHECK 1- WX-CAP ! 10 + WX-VAL !
@@ -424,7 +431,7 @@ WX-LOAD-PORTABLE
   3 WM-WORDS 2 RSHIFT WX-G# ! WX-GL !
   4 WM-WORDS WM-G# ! WM-G !
   5 WM-VIEW WM-SIZE ! WM-BASE !
-  WX-RESUME ;
+  WX-CONTEXT! WX-RESUME ;
 \ Each table entry belongs to this page. The page sees only a handle.
 \ Compile straight-line bodies with the same colon compiler as ordinary
 \ Forth. Only emit known words and LIT data. Never compile page text.
@@ -524,9 +531,11 @@ VARIABLE WX-DEPTH
   DUP 10000 = IF DROP WX-LINK ELSE WX-STEP THEN 0 ;
 \ At most 63 raw operations followed by one normal Forth dispatch.
 : WX-ACCELERATOR
-  S" WX-BURST" FIND IF
+  S" WX-BURST-MEM" FIND IF
+    S" : WX-ADVANCE WX-CODE @ WX-SIZE @ WX-VAL @ WX-CAP @ WX-LOC @ WX-CTRL @ WX-MAX @ WX-FP# WX-SP WX-CTX WX-PC @ WX-BURST-MEM WX-PC ! ; 20 CONSTANT WX-QUOTA"
+  ELSE S" WX-BURST" FIND IF
     S" : WX-ADVANCE WX-CODE @ WX-SIZE @ WX-VAL @ WX-CAP @ WX-LOC @ WX-CTRL @ WX-MAX @ WX-FP# WX-SP WX-PC @ WX-BURST WX-PC ! ; 20 CONSTANT WX-QUOTA"
-  ELSE S" : WX-ADVANCE ; 400 CONSTANT WX-QUOTA" THEN EVALUATE ;
+  ELSE S" : WX-ADVANCE ; 400 CONSTANT WX-QUOTA" THEN THEN EVALUATE ;
 WX-ACCELERATOR
 : X-WASM-WIDE ( -- v )
   WX-START 6 WF-INTEGER ?DUP IF WX-RUN 0 INT>V EXIT THEN WX-CONTINUE BEGIN WX-QUOTA FOR

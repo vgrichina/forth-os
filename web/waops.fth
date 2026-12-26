@@ -27,6 +27,8 @@ VARIABLE 'WA-BYTES  VARIABLE 'WA-VFILL
 
 VARIABLE WM-G  VARIABLE WM-G#
 VARIABLE WM-BASE   VARIABLE WM-SIZE
+\ Function type descriptors shared by the standalone and browser decoders.
+VARIABLE WA-TYPES VARIABLE WA-NT
 \ Numeric operations of the threaded Wasm VM. Cells hold raw i32 bits.
 HEX
 : WM-NONZERO ( y -- y )
