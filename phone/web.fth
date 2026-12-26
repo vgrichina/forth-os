@@ -9,16 +9,9 @@ DISK 48 + @ CONSTANT WEB-HOME        \ the newest word there, see reside.fth
 WEB-HOME 8 + @ CONSTANT WEB-MARK     \ the start of its name
 : WEB?     ( -- f ) DISK 48 + @ WEB-HOME =  WEB-HOME 8 + @ WEB-MARK = AND ;
 : ?WEB     ( -- ) WEB? 0= IF S" The browser's house is gone: INCLUDE /web.fth" ERROR THEN ;
-: WEB-SEARCH ( a u -- entry | 0 )
-  LATEST @ >R  WEB-HOME LATEST !  -1 SEEN !  FIND  R> LATEST !  -1 SEEN !  DUP 4000000 - 800000 U< AND ;
-\ Switching LATEST rebuilds the prompt's name table. Remember hits for this
-\ browser dictionary only. A collision must match the entire name as FIND does.
-CREATE WEB-HITS 400 ALLOT  WEB-HITS 400 ERASE
-: IN-WEB ( a u -- entry | 0 )
-  ?WEB 2DUP NAME-SUM FF AND 4 * WEB-HITS + >R
-  R@ @ ?DUP IF 8 + C@ 7F AND OVER = IF
-    2DUP R@ @ 9 + SWAP SAME? IF 2DROP R> @ EXIT THEN
-  THEN THEN WEB-SEARCH DUP IF DUP R@ ! THEN R> DROP ;
+\ Index only this house. Its links continue into Wi-Fi and the system.
+WEB-HOME 4000000 4800000 ' WEB? 4000 FIXED-WID CONSTANT WEB-WORDLIST
+: IN-WEB ( a u -- entry | 0 ) ?WEB WEB-WORDLIST WID-FIND ;
 : WEB-XT ( a u -- xt )
   IN-WEB DUP 0= IF DROP S" unknown browser word" ERROR THEN 4 + @ ;
 : WEB-RUN ( a u -- ... ) WEB-XT EXECUTE ;

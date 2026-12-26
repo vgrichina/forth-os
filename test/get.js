@@ -52,9 +52,23 @@ else (async () => {
     await c.control(0, 5, 7, 0, 0); await c.control(0, 9, 1, 0, 0); await c.control(0x21, 0x22, 3, 0, 0); await sleep(4000);
     await line("HEX 401 1FE000 ! 600000 1FE004 ! DSB 8000000 PHYS ' GICD 4 + ! 8010000 PHYS ' GICC 4 + ! 1B ' VTIMER 4 + ! HERE ' TIMER 100 + DP ! INTERRUPTS DP !");     // this board's timer, for Ctrl-C
     await line(`HEX : NOW-FINDS ( a u -- n ) FIND ;   : OLD S" LOOK" NOW-FINDS . S" NOTE" NOW-FINDS . S" EDGE" NOW-FINDS . S" DISK-AT" NOW-FINDS . ;`); await line('DECIMAL');
+    await has('GET-ORDER . FORTH-WORDLIST = . GET-CURRENT FORTH-WORDLIST = .', '1 -1 -1', 'default search order and compilation wordlist');
+    await has(': WL-SAMPLE 11 ; WORDLIST CONSTANT W-TEST FORTH-WORDLIST W-TEST 2 SET-ORDER DEFINITIONS : WL-SAMPLE 22 ; WL-SAMPLE .', '22', 'first wordlist shadows the root');
+    await has(': OLD-SAMPLE WL-SAMPLE ; : WL-SAMPLE 33 ; WL-SAMPLE . OLD-SAMPLE .', '33 22', 'redefinition leaves compiled calls bound');
+    await has('S" wl-sample" W-TEST SEARCH-WORDLIST . EXECUTE . S" DUP" W-TEST SEARCH-WORDLIST .', '-1 33 0', 'explicit lookup folds case and respects the wordlist boundary');
+    await has('S" ;" FORTH-WORDLIST SEARCH-WORDLIST . DROP FORTH-WORDLIST SET-CURRENT GET-ORDER . W-TEST = . FORTH-WORDLIST = .', '1 2 -1 -1', 'immediate flag and search order survive changing compilation target');
+    await has('VARIABLE CHILD-ORDER : CHILD-WL GET-ORDER CHILD-ORDER ! 2DROP ONLY PAUSE GET-ORDER CHILD-ORDER +! DROP ;', '', 'define search order task');
+    await has(`' CHILD-WL S" test" RUN-TASK DROP PAUSE CHILD-ORDER @ . GET-ORDER . 2DROP WL-SAMPLE .`, '3 2 33', 'task inherits search order and changes only its own copy');
+    await has('PREVIOUS WL-SAMPLE . ALSO FORTH GET-ORDER . 2DROP ONLY', '11 2', 'previous restores root and ALSO duplicates the first list');
+    await has(': EMPTY-ORDER 0 SET-ORDER GET-ORDER ONLY ; EMPTY-ORDER .', '0', 'compiled words can restore an empty order');
+    await has('1 NEW-WID CONSTANT W-TINY W-TINY SET-CURRENT : COLL-A 45 ; : COLL-B 67 ; FORTH-WORDLIST SET-CURRENT', '', 'prepare a full wordlist');
+    await has('S" COLL-A" W-TINY SEARCH-WORDLIST DROP EXECUTE . S" COLL-B" W-TINY SEARCH-WORDLIST DROP EXECUTE . S" MISSING" W-TINY SEARCH-WORDLIST .', '45 67 0', 'full index falls back to bounded dictionary links');
+    await has(': OVER-ORDER 9 SET-ORDER ; \' OVER-ORDER CATCH . GET-ORDER . DROP', '-49 1', 'reject excessive order depth without losing the prompt');
     const old = await line('OLD'), base = await line('SP@ .');
     await has('INCLUDE /web.fth', /The browser's words are here/, 'web.fth on a fresh boot, the browser never opened', 60000);
-    // SELECT and GET collide in the low byte of NAME-SUM.
+    // SELECT and GET used to evict each other from the 256-slot REPL cache.
+    await has('S" SELECT" WEB-XT S" select" WEB-WORDLIST SEARCH-WORDLIST . = . S" DUP" WEB-WORDLIST SEARCH-WORDLIST .', '-1 -1 0', 'browser wordlist excludes the system dictionary');
+    await has('S" GET" WEB-XT DROP : SAME-ROOT SEEN @ S" GET" WEB-XT DROP S" SELECT" WEB-XT DROP SEEN @ = ; SAME-ROOT .', '-1', 'browser lookups leave the prompt index intact');
     await has('S" SELECT" WEB-XT S" GET" WEB-XT OVER = . S" select" WEB-XT = .', '0 -1', 'browser lookup checks names on collisions and folds case');
     say(await line('OLD') === old, 'the commander\'s LOOK, NOTE, EDGE and DISK-AT are still those', old); await has('SP@ .', base, 'the stack is as deep as before');
     // a word of house n; in http.fth: TLS, the wire in use, and how many links are open over TLS

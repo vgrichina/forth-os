@@ -27,9 +27,12 @@ NATIVE-ON
   DUP 0= IF DROP NAME-TABLE #SLOTS 4 * ERASE EXIT THEN
   DUP @ RECURSE
   DUP HIDDEN? IF DROP ELSE DUP NAME NAME-SLOT ! THEN ;
-: LOOKUP   ( a u -- entry | 0 )
-  LATEST @ DUP HIDDEN? IF @ THEN         \ the word being defined
+VARIABLE 'ORDERED-FIND  0 'ORDERED-FIND !
+: ROOT-FIND ( a u head -- entry | 0 )
+  DUP HIDDEN? IF @ THEN         \ the word being defined
   DUP SEEN @ = IF DROP ELSE DUP FILL-IN SEEN ! THEN  NAME-SLOT @ ;
+: LOOKUP   ( a u -- entry | 0 )
+  'ORDERED-FIND @ ?DUP IF EXECUTE ELSE LATEST @ ROOT-FIND THEN ;
 : CELLS-OF ( entry -- a ) NAME + 3 + -4 AND ;   \ which its old callers run
 : SWITCH   ( entry -- ) ['] LOOKUP OVER 4 + !  CELLS-OF  ['] LOOKUP OVER !  0 SWAP 4 + ! ;
 S" FIND" FIND SWITCH

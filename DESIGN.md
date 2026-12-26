@@ -619,6 +619,34 @@ A program's words are forgotten when it ends, but a radio chip goes on, and take
 keeps the words of Wi-Fi at 2A00000 and those of Bluetooth at 2B00000, 1 MB each, and the browser's at 4000000. The camera writes to
 physical 14000000..14400000.
 
+### Phone wordlists
+
+`forth/wordlist.fth` gives each phone task a search order of up to eight wordlists.
+The first one searched is on top of the stack just below the count in `SET-ORDER`.
+The main task owns the compiler. Its compilation destination changes only through
+`SET-CURRENT` or `DEFINITIONS`. For example, at the phone prompt with a fresh order,
+
+    WORDLIST CONSTANT EXAMPLE
+    FORTH-WORDLIST EXAMPLE 2 SET-ORDER
+    DEFINITIONS
+    : ANSWER 42 ;
+    FORTH-WORDLIST SET-CURRENT
+    ANSWER .
+    PREVIOUS
+    S" ANSWER" EXAMPLE SEARCH-WORDLIST DROP EXECUTE .
+
+The last line assumes the word exists. A miss returns only zero.
+A hit returns an execution token and a flag,
+1 for an immediate word and -1 otherwise. Changing the order leaves compiled calls
+bound to their original execution tokens. Keep a wordlist and its code allocated
+as long as any task uses them.
+
+The main dictionary retains its existing hash index. Each new wordlist starts with
+256 slots, checks the name on a collision, and follows the dictionary links if
+the index fills. The browser uses a separate read-only index of 16,384 slots
+bounded by its resident memory region. A wordlist controls name resolution only.
+Untrusted scripts still run in the isolated pages described in ISOLATION.md.
+
 ### Tasks
 
 Several programs on one core (`tasks.fth`, on all systems) take turns. Nobody is interrupted: the turn goes on only in PAUSE,
@@ -627,7 +655,8 @@ computations, every few milliseconds.
 
     ' JOB S" copy" RUN-TASK ( -- n | 0 )      .TASKS      n STOP-TASK
 
-A task has its own stacks with missing pages below, CATCH, BASE, STATE, HOLD, HASTE, input text and `'PAUSE`. Everything else is
+A task has its own stacks with missing pages below, CATCH, BASE, STATE, HOLD, HASTE, input text and `'PAUSE`.
+On the phone it inherits a copy of the parent's search order. Everything else is
 there once, above all HERE, LATEST, the screen and the keys: no compiling and no KEY in a task. A THROW or a fault ends only
 the task and says so. Ctrl-C is for the main program; a task that says no PAUSE for half a second after it ends, too. To stop
 one is to THROW `STOPPED` out of its PAUSE: its CATCHes clean up, and HASTE tells all that waits not to.

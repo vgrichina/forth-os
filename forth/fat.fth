@@ -58,14 +58,14 @@ VARIABLE NAME>
     DUP FF > IF FFFF = 0= 3F AND THEN  OVER C! 1+
   NEXT 2DROP ;
 VARIABLE VISIT
-CREATE ALSO 0 , 0 ,         \ one more directory for the root, see store.fth: its entry, and a word that describes
+CREATE EXTRA-ROOT 0 , 0 ,         \ one more directory for the root, see store.fth: its entry, and a word that describes
                             \ a file of it ( entry -- a u )
 VARIABLE DIR-END            \ of the directory EACH read into BUF
 : NAMED   ( entry -- )
   NAME C@ 0= IF DUP SHORT THEN  VISIT @ EXECUTE  NAME 400 ERASE ;
 : EACH    ( cluster xt -- ) \ call xt ( entry -- ) with NAME set
   VISIT ! NAME 400 ERASE
-  DUP 0= IF ROM NAMED  ALSO @ ?DUP IF NAMED THEN THEN  BUF CHAIN DUP DIR-END ! 0 SWAP !
+  DUP 0= IF ROM NAMED  EXTRA-ROOT @ ?DUP IF NAMED THEN THEN  BUF CHAIN DUP DIR-END ! 0 SWAP !
   BUF BEGIN DUP C@ WHILE
     DUP C@ E5 = 0= IF
       DUP B + C@ DUP F = IF DROP DUP LONG ELSE

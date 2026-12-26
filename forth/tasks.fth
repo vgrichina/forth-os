@@ -14,7 +14,7 @@
 HEX
 \ 8000 for each: a missing page, 3 pages data, a missing page, 3 pages return stack, and in its last 100 bytes who it is:
 \ 0 the next in the ring, 4 its stacks while it waits, C its number or 0, 10 1: to be stopped, 14 what it runs,
-\ 18 turns it had, 1C its name with the length, 30 its own variables
+\ 18 turns it had, 1C its name with the length, 30 its own variables, 60..83 phone search order
 4 CONSTANT MOST-TASKS
 : TASK-AT  ( i -- task ) 8000 * 127F00 + ;
 100 BUFFER MAIN-TASK   MAIN-TASK 100 ERASE   MAIN-TASK MAIN-TASK !
@@ -68,7 +68,7 @@ B CONSTANT #OURS
 : RUN-TASK ( xt name u -- n | 0 )
   0 MOST-TASKS FOR R@ 1- TASK-AT DUP C + @ IF DROP ELSE NIP THEN NEXT
   ?DUP 0= IF 2DROP DROP 0 EXIT THEN  >R
-  R@ 100 ERASE  10 MIN DUP R@ 1C + C!  R@ 1D + SWAP MOVE  R@ 14 + !
+  R@ 100 ERASE  RUNNING @ 60 + R@ 60 + 24 MOVE  10 MIN DUP R@ 1C + C!  R@ 1D + SWAP MOVE  R@ 14 + !
   1 TASKS# +!  TASKS# @ DUP R@ C + !
   RUNNING @ @ R@ !  R@ RUNNING @ !                            \ after us
   1 ASKING !  KEEP-OURS  R> LAUNCH-IT  OURS-BACK OUR-TURN ;

@@ -38,7 +38,7 @@ VARIABLE HEAD                      \ the one that counts
 : FIND-ITEM ( a u -- entry | 0 )
   #MODELS FOR 2DUP R@ 1- ITEM CALLED? IF 2DROP R> 1- ITEM EXIT THEN NEXT 2DROP 0 ;
 
-\ --- its directory: ALSO of fat.fth hangs it into the root. Long names, as a model's is no 8.3 ---
+\ --- its directory: EXTRA-ROOT of fat.fth hangs it into the root. Long names, as a model's is no 8.3 ---
 HALL 10000 + CONSTANT SHELF        \ 10000, as CHAIN takes so much
 CREATE IN-ROOT 20 ALLOT
 VARIABLE AT-ENTRY
@@ -161,5 +161,5 @@ CREATE TRY-ITEM 80 ALLOT
 
 TRIED BE ERASE  FIND-HEAD FILL-SHELF
 IN-ROOT 20 ERASE  IN-ROOT AT-ENTRY !  S" STORE      " DROP SHORT-IS  0 SHELF 80000000 OR 10 ENTRY-IS
-IN-ROOT ALSO !  ' TELL ALSO 4 + !
+IN-ROOT EXTRA-ROOT !  ' TELL EXTRA-ROOT 4 + !
 S" MODELS" FIND !  -1 SEEN !       \ the words before it are hidden, also from the faster FIND
