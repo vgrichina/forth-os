@@ -37,7 +37,10 @@ function capture() {
     for (const family of ['Sans', 'Serif', 'Mono'])
       for (const style of ['Regular', 'Bold', 'Italic', 'BoldItalic'])
         fonts.push('Liberation' + family + '-' + style);
-    for (const name of [versioned('build/wine-assembly.compat.wasm'), versioned('src/api_table.json'),
+    // The site probes tail calls before picking its runtime. Capture both
+    // binaries so a change in engine support doesn't turn into a fake 404.
+    for (const name of [versioned('build/wine-assembly.wasm'),
+      versioned('build/wine-assembly.compat.wasm'), versioned('src/api_table.json'),
       versioned('fonts/substitutions.json'), ...binaries, ...fonts.map(f => 'fonts/subset/' + f + '.ttf'),
       ...['System', 'MSSansSerif', 'Fixedsys', 'Courier', 'Terminal'].map(f => 'fonts/' + f + '.fon')])
       assets[name] = get(name, null).toString('base64');
