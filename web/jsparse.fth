@@ -603,7 +603,7 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
   DUP 4 = OVER 7 = OR IF DROP DIRECTIVES STATEMENTS ALL-OF TOK @ IF S" this is not expected here" SYNTAX THEN EXIT THEN
   6 = IF BLOCK-BODY THEN ;   ' BODY 'BODY !
 : READ-FUNCTION ( info -- ) \ makes FN, with tree and scopes, for the code generator
-  ARENA @ ARENA> !  0 FN ! 0 SCOPE ! 0 NO-IN ! 0 NESTED ! 0 CLASS-STRICT !  MEMO @ 1000 4 * ERASE
+  ARENA @ ARENA> !  0 FN ! 0 SCOPE ! 0 NO-IN ! 0 NESTED ! 0 CLASS-STRICT !  MEMO @ 4000 JS-ZERO
   DUP 2C + @ DUP SCRIPT ! @ SOURCE!
   DUP 10 + @ P !  DUP FN-OPEN  DUP 3C + @ 4 = IF 5 SCOPE @ 8 + !  1 FN @ 3C + ! THEN
   DUP 3C + @ 7 = IF DUP 30 + @ 0= FN @ 3C + ! THEN

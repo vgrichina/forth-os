@@ -24,6 +24,18 @@ CODE CTX! 8B16029D B84046F6 D51B441F ;
 \ lets this core count with doubles; only outside of forth/inside.fth, which has done it: mov x0,#0x300000; msr
 \   cpacr_el1,x0; isb
 CODE FP-ON D2A00600 D5181040 D5033FDF ;
+\ JS-ZERO ( a u -- ) clear whole blocks, then the byte count's remaining pieces.
+\ ldr w0,[x23],#4; add x0,x20,x0; cmp w22,#16; b.lo 2f
+\ 1: stp xzr,xzr,[x0],#16; sub w22,w22,#16; cmp w22,#16; b.hs 1b
+\ 2: tbz w22,#3,3f; str xzr,[x0],#8
+\ 3: tbz w22,#2,4f; str wzr,[x0],#4
+\ 4: tbz w22,#1,5f; strh wzr,[x0],#2
+\ 5: tbz w22,#0,6f; strb wzr,[x0]
+\ 6: ldr w22,[x23],#4
+CODE JS-ZERO
+  B84046E0 8B000280 710042DF 540000A3 A8817C1F 510042D6 710042DF 54FFFFA2
+  36180056 F800841F 36100056 B800441F 36080056 7800241F 36000056 3900001F B84046F6 ;
+
 \ --- values ---
 \ ( a -- v ): add x0,x20,x22; ldp w1,w22,[x0]; str w1,[x23,#-4]!
 CODE V@ 8B160280 29405801 B81FCEE1 ;

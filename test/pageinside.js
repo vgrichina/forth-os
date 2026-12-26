@@ -157,6 +157,17 @@ say(`${hex(FONT)} T 0 FONT-INSIDE . ${hex(MONO)} T 2 FONT-INSIDE .`, '-1 -1', 't
 say("VARIABLE PB  : COPY PAGE-BOX PB ! ; ' COPY TIMED  PB @ KILL-INSIDE", /^\d+ us$/, 'a copy of it');
 say(`COPY S" 'TRANSLATE @ 0= 0= ." PB @ GIVE PB @ KILL-INSIDE`, '-1',
   'the isolated page uses the ARM64 JavaScript translator');
+const ZERO_TEST = add(`HEX CREATE ZERO-CANARY 40 ALLOT
+: ZERO-CHECK ( n -- ok )
+  40 FOR A5 ZERO-CANARY R@ 1- + C! NEXT
+  ZERO-CANARY 3 + OVER JS-ZERO 3 +
+  40 FOR R@ 1- 3 U< 0= R@ 1- 2PICK U< AND IF 0 ELSE A5 THEN
+    ZERO-CANARY R@ 1- + C@ <> IF R> 2DROP 0 EXIT THEN
+  NEXT DROP -1 ;
+: TEST-ZERO 22 FOR R@ 1- ZERO-CHECK 0= IF R> DROP 0 EXIT THEN NEXT -1 ;
+TEST-ZERO .`);
+say(`COPY ${hex(ZERO_TEST)} FILE# PB @ GIVE PB @ KILL-INSIDE`, '-1',
+  'compiler scratch clearing handles unaligned spans and all short tails');
 say(`COPY S" HEX FC . 6A ' WD-OP CATCH ." PB @ GIVE PB @ KILL-INSIDE`, 'FC 0',
   'private compiler names stay hidden when the Wasm decoder compiles its opcode range');
 // outside: the same files as in a box, where the browser's are on the phone; the same fonts

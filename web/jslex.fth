@@ -1,10 +1,14 @@
 \ jslex.fth: JavaScript source to words of the language, one at a time as the parser asks. See JS.md
 HEX
+: CHOOSE-ZERO
+  S" JS-ZERO" FIND 0= IF
+    S" : JS-ZERO OVER 3 AND IF ERASE EXIT THEN BEGIN DUP 4 U< 0= WHILE 0 2PICK ! SWAP 4 + SWAP 4 - REPEAT ERASE ;" EVALUATE
+  THEN ;  CHOOSE-ZERO
 \ --- memory for one function: tree, scopes. It is empty again when the function is compiled ---
 VARIABLE ARENA   VARIABLE ARENA>   VARIABLE ARENA-END
 : ROOM    ( n -- a ) \ n bytes, all 0
   3 + -4 AND  ARENA> @ SWAP 2DUP + DUP ARENA-END @ U> IF S" this function is too long" JS-RANGEERROR THEN ARENA> !
-  OVER >R BEGIN DUP WHILE 0 2PICK ! SWAP 4 + SWAP 4 - REPEAT 2DROP R> ;
+  OVER >R JS-ZERO R> ;
 \ a list: 0 or its first pair ( thing, next ); while it grows a variable has the first, and behind it the last
 : LIST+   ( thing list -- ) \ list: two cells
   8 ROOM >R  SWAP R@ !  DUP @ IF R@ OVER 4 + @ 4 + ! ELSE R@ OVER ! THEN  R> SWAP 4 + ! ;

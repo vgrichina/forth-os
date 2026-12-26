@@ -216,7 +216,7 @@ VARIABLE LAST-R
 : FREED   ( v -- ) DUP IN-R? IF -1 SWAP REG @ USE +! ELSE DROP THEN ;
 : FIND-R  ( pl pool -- r|0 ) BEGIN DUP C@ DUP WHILE 2PICK OVER HOLD @ = IF NIP NIP EXIT THEN DROP 1+ REPEAT NIP NIP ;
 : LOSE-L  ( pl -- ) 38 FOR DUP R@ 1- HOLD @ = IF 0 R@ 1- HOLD ! THEN NEXT DROP ;
-: LOSE    ( -- ) HOLDS 100 ERASE  0 LIMITS? ! ;            \ somebody else had the registers
+: LOSE    ( -- ) HOLDS 100 JS-ZERO  0 LIMITS? ! ;            \ somebody else had the registers
 : LIMITS, ( -- ) LIMITS? @ 0= IF B2607FEE , B25C6FEF , 1 LIMITS? ! THEN ;  \ mov x14,#0xffffffff00000000; mov x15,#0xfffffff000000000
 
 \ --- values ---
@@ -248,7 +248,7 @@ VARIABLE LAST-R
 
 \ --- cold code ---
 : JUMPS,  ( condition -- ) BC% OR NOW @ LINK, ;            \ to the cold code of this operation
-: NEW-COLD ( -- a ) COLD> @ DUP COLD# ERASE  COLD# COLD> +! ;
+: NEW-COLD ( -- a ) COLD> @ DUP COLD# JS-ZERO  COLD# COLD> +! ;
 : BEGINS  ( -- ) NEW-COLD NOW ! ;
 : ENDS-AS ( what n how r -- ) \ the operation is complete, here it goes on
   NOW @ >R  R@ 1C + ! R@ 18 + ! R@ 14 + ! R@ C + !  IC @ R@ 10 + ! 0 IC !  HERE R@ 8 + !
@@ -539,7 +539,7 @@ VARIABLE LN                        \ a local
   BEGINS  7100054A , A 1D 0 STW, LE JUMPS,  2320 0 0 0 ENDS-AS              \ subs w10,w10,#1
   R> NOW ! IC ! 0 0 7 0 ENDS-AS  0 LIMITS? ! ;   1 FOR: JENTER
 : H-SAFE  ROOMY BEGINS  0 1D 0 LDW, 71000400 , 0 1D 0 STW, LE JUMPS,  2320 0 0 0 ENDS-AS ;   0 FOR: JSAFE
-: NOTHING ( -- ) 0 SV# ! 0 FC# ! -1 CC! USES 100 ERASE LOSE ;
+: NOTHING ( -- ) 0 SV# ! 0 FC# ! -1 CC! USES 100 JS-ZERO LOSE ;
 : H-RET   1OP  VA 0 IN-X 1C 0 STX,  1 1C C1 4 * LDW,  9100239A , 1C 1 ADDR,  NOTHING ;   1 FOR: JRET     \ add x26,x28,#8
 : H-EXIT  F-REAL FLUSH B840471E , D65F03C0 ,  NOTHING 1 DEAD ! ;   0 FOR: EXIT                           \ ldr w30,[x24],#4; ret
 
@@ -573,7 +573,7 @@ VARIABLE END                       \ of its cells
 : EATS-CC? ( xt -- f ) DUP ['] 0= = OVER ['] 0BRANCH = OR SWAP ['] JBOOL = OR ;
 : OPERAND? ( xt -- f ) DUP ['] LIT = OVER ['] BRANCH = OR SWAP ['] 0BRANCH = OR ;
 : SCAN    ( -- ) \ where are labels?
-  LABELS0 END @ 2* 8 + ERASE  0 IP ! BEGIN IP @ END @ U< WHILE
+  LABELS0 END @ 2* 8 + JS-ZERO  0 IP ! BEGIN IP @ END @ U< WHILE
     OPERAND DUP OPERAND? IF OPERAND SWAP ['] LIT = IF DROP ELSE W0 @ - DUP IP @ 4 - CELLS0 + !  2 SWAP LABEL 4 + ! THEN ELSE DROP THEN REPEAT ;
 : CELL    ( xt -- ) \ one word
   DUP EATS-CC? 0= IF CC-FLAG THEN  DUP THIS !  FIND-H DUP 4 + @ ?DUP IF SWAP 8 + @ FC# @ > 0= IF EXECUTE EXIT THEN THEN DROP ANY-WORD ;
@@ -588,7 +588,7 @@ VARIABLE END                       \ of its cells
 : AS-CELLS ( -- ) CELLS0 W0 @ END @ BYTES  W0 @ END @ + DP !  SEMIS EXECUTE ;   \ a jump to nowhere: we failed, cells don't
 : ARM     ( -- ) \ what END-CELLS does for a word that starts at W0
   AT-OFF DUP CELLS#MAX U< 0= SLOT# @ LOCALS# U< 0= OR CORO? OR IF DROP SEMIS EXECUTE EXIT THEN   \ generators: TABLE, behind EXIT
-  EXAMPLES 400 ERASE  FN-INFO @ EXAMPLE# @ MIN 0 MAX 3FD MIN FOR  R@ 1- 8 * EXAMPLE @ +  DUP 4 + @ -2 = IF
+  EXAMPLES 400 JS-ZERO  FN-INFO @ EXAMPLE# @ MIN 0 MAX 3FD MIN FOR  R@ 1- 8 * EXAMPLE @ +  DUP 4 + @ -2 = IF
     @ DUP C@ 1E = IF 18 + @ DUP 7 = OVER 8 = OR IF R@ 1+ EXAMPLES + C! ELSE DROP THEN ELSE DROP THEN ELSE DROP THEN NEXT
   END !  W0 @ CELLS0 END @ BYTES  SLOT# @ N-LOCALS !  KINDS0 KINDS> !  LOCALS# FOR %ANY R@ 1- 4 * ANYS + ! NEXT  SCAN
   0 BEGIN PASS CHANGED @ WHILE AGAIN-FROM-0
