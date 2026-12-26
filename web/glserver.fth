@@ -5,6 +5,7 @@ HEX NATIVE-OFF
 VARIABLE BG-OWNER 0 BG-OWNER !
 VARIABLE BG-GEN VARIABLE BG-DOC VARIABLE BG-OPENED
 VARIABLE BG-BUSY 0 BG-BUSY !
+VARIABLE BG-REPLY-BITS
 VARIABLE BG-SPEC VARIABLE BG-WRITE VARIABLE BG-SIZE
 CREATE BG-ARGS 40 ALLOT
 : BG-ARG ( i -- a ) 4 * BG-ARGS + ;
@@ -69,11 +70,11 @@ VARIABLE BG-IN
 : BG-REPLAY ( count -- )
   DUP 5 LSHIFT 6B00500 BG-ROWS ROT BG-GET
   \ Check every operation before applying any. These descriptors have no
-  \ host addresses, spans, outputs, context changes, or GPU submissions.
-  DUP FOR R@ 1- BG-ROW DUP @ BG-ENTRY DUP 4 + @ 100 = BG-NEED SWAP ! NEXT
+  \ host addresses, spans, outputs, or context changes.
+  DUP FOR R@ 1- BG-ROW DUP @ BG-ENTRY DUP 4 + @ DUP 100 = SWAP 200 = OR BG-NEED SWAP ! NEXT
   DUP FOR DUP R@ - BG-ROW DUP @ >R 4 + R@ BG-VALUES R> @ EXECUTE NEXT DROP ;
 : BG-CALL ( context op -- ok? )
-  DUP 0= IF 2DROP
+  DUP 0= IF DROP 4 AND BG-REPLY-BITS !
     BG-OPENED @ OPENED# @ = IF -1 EXIT THEN
     JS-AT @ C00000 + 400000 WG-OPEN DUP IF OPENED# @ BG-OPENED ! THEN EXIT
   THEN
@@ -89,19 +90,22 @@ VARIABLE BG-IN
     FOR R@ 1- BG-ARG ! NEXT BG-SPEC @ 4 + @ FF AND BG-AFTER
     BG-ARGS 6B00040 BG-SPEC @ 8 + @ 4 * BG-PUT
   ELSE BG-SPEC @ 4 + @ FF AND BG-AFTER THEN -1 ;
-: BG-PORT ( context op box -- ok? )
+: BG-PORT ( context op box -- status )
+  \ Bit 0 acknowledges the request. Bit 2 says this context is healthy.
+  \ Driver loss is recorded synchronously by a host WebGL command.
   DUP BOX? 0= IF DROP 2DROP 0 EXIT THEN
   DUP BG-OWNER @ = SWAP BOX-GEN BOX'S @ BG-GEN @ = AND
   DOC# @ BG-DOC @ = AND APP-DOC @ BG-DOC @ = AND
   OPENED# @ 0= AWAKE @ OR BG-BUSY @ OR 0= AND
   JS-ROOM @ 1800000 NET-ROOM + STORE-ROOM + STORE-LIMIT + U< 0= AND
   0= IF 2DROP 0 EXIT THEN
-  -1 BG-BUSY ! ['] BG-CALL CATCH IF 2DROP 0 THEN 0 BG-BUSY ! 1 AND ;
+  DUP >R -1 BG-BUSY ! ['] BG-CALL CATCH IF 2DROP 0 THEN 0 BG-BUSY ! 1 AND
+  DUP R> 0= 0= AND BG-REPLY-BITS @ 0= 0= AND IF WG-ALIVE? IF 4 OR THEN THEN ;
 : BG-CLIENT ( box -- )
   FOR-BOX ! S" /web/glclient.fth" FILE> S" /web/glcalls.fth" FILE> S" /web/domgl.fth" FILE>
   S" HEX -1 WEBGL-ROOM !" FOR-BOX @ GIVE ;
 : BG-ADMIT ( box -- )
-  DUP BG-OWNER ! DUP BOX-GEN BOX'S @ BG-GEN ! DOC# @ BG-DOC ! 0 BG-OPENED !
+  DUP BG-OWNER ! DUP BOX-GEN BOX'S @ BG-GEN ! DOC# @ BG-DOC ! 0 BG-OPENED ! 0 BG-REPLY-BITS !
   ['] BG-PORT 7 ROT PORT ;
 : BG-CLOSE ( -- )
   0 BG-OWNER !

@@ -132,6 +132,8 @@ VARIABLE DEAD                        \ the GPU did not end
 : ERR      ( code -- ) .ERROR S@ IF DROP ELSE .ERROR S! THEN ;
 : ?E       ( f code -- ) SWAP IF THROW ELSE DROP THEN ;
 : ?ENUM    ( f -- ) 500 ?E ;   : ?VALUE ( f -- ) 501 ?E ;   : ?OP ( f -- ) 502 ?E ;
+: WG-ALIVE? ( -- f )                 \ a status sample, without consuming or creating errors
+  CTX @ IF .GONE S@ DEAD @ OR 0= .TIMES S@ OPENED# @ = AND ELSE 0 THEN ;
 : LOST?    ( -- f )                  \ and tells it once, as an error
   CTX @ 0= IF -1 EXIT THEN  .GONE S@ IF -1 EXIT THEN
   DEAD @  .TIMES S@ OPENED# @ = 0= OR DUP IF 0 .ERROR S! 9242 ERR 1 .GONE S! THEN ;

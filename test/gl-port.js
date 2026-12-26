@@ -8,7 +8,7 @@ const readWeb = name => fs.readFileSync('web/' + name + '.fth', 'latin1');
 const soft = fs.readFileSync('test/gpusoft.fth', 'latin1').split(/^(?=\\ --- after glslcpu)/m);
 const host = [
   soft[0], ...'glsl64 glslpre glsl glsla4 glslgpu webgl glslcpu'.split(' ').map(readWeb),
-  soft[1], 'GLSL-ALONE', readWeb('wasm'), readWeb('waops'),
+  soft[1], ': WG-TEST-DEVICE-LOSS -1 DEAD ! ; GLSL-ALONE', readWeb('wasm'), readWeb('waops'),
   `HEX VARIABLE DOC# VARIABLE APP-DOC VARIABLE AWAKE VARIABLE 'APP-DRAWERS VARIABLE 'APP-CLOSE
   VARIABLE JS-AT VARIABLE JS-ROOM 4800000 JS-AT ! 4000000 JS-ROOM ! 1 OPENED# !
   600000 CONSTANT NET-ROOM 80000 CONSTANT STORE-ROOM 20000 CONSTANT STORE-LIMIT
@@ -23,7 +23,7 @@ const host = [
   CREATE GL-RESULT 0 ,
   7000000 MOULD LARGER-INSIDE GL-BOX ! GL-BOX @ BG-ADMIT ' COUNT-PORT 7 GL-BOX @ PORT`,
 ];
-const operations = readWeb('glcalls').split('\n').map(line => / BG[CQ] (WG-\S+)$/.exec(line)?.[1]).filter(Boolean);
+const operations = readWeb('glcalls').split('\n').map(line => / BG[CQW] (WG-\S+)$/.exec(line)?.[1]).filter(Boolean);
 const scripts = [
   [`HEX : WX-LITERAL ['] LIT , , ;  ' ; CONSTANT WA-SEMIS
      : JS-RANGEERROR 2DROP -55 THROW ; : REQUIRE 0= IF -56 THROW THEN ;`],
@@ -52,6 +52,18 @@ const scripts = [
   [`${(operations.indexOf('WG-DISABLE') + 1).toString(16)} BG-QUEUE ! C11 BG-QUEUE 4 + !
     1 BG-QUEUE 20 + !
     THIRD-CTX 200 7 ASK 0= REQUIRE C11 WG-ENABLED? REQUIRE`, 29],
+  [`: LOSS-CHECKS 2 FOR WG-LOST? 0= REQUIRE NEXT ;
+    LOSS-CHECKS DEAD WG-ENABLE LOSS-CHECKS WG-GETERROR 500 = REQUIRE
+    SECOND-CTX WG-ON LOSS-CHECKS
+    WG-LOSE WG-LOST? REQUIRE WG-GETERROR 9242 = REQUIRE WG-GETERROR 0= REQUIRE
+    THIRD-CTX WG-ON LOSS-CHECKS`, 38],
+  [`THIRD-CTX WG-GONE THIRD-CTX WG-ON WG-LOST? REQUIRE
+    6 7 13 WG-NEW DUP REQUIRE CONSTANT FOURTH-CTX LOSS-CHECKS`, 42],
+  [`0 0 7 ASK 1 = REQUIRE
+    FOURTH-CTX ${(operations.indexOf('WG-LOST?') + 1).toString(16)} 7 ASK 1 = REQUIRE
+    0 0 WG-OPEN REQUIRE LOSS-CHECKS
+    8892 0 WG-BINDBUFFER LOSS-CHECKS WG-SIZE? 2DROP`, 48],
+  [`WG-LOST? 0= REQUIRE WG-LOST? REQUIRE WG-GETERROR 9242 = REQUIRE`, 50, 'WG-TEST-DEVICE-LOSS'],
 ];
 const hex = n => '0' + n.toString(16).toUpperCase();
 const index = Buffer.alloc((host.length + scripts.length) * 8);
@@ -97,5 +109,5 @@ async function line(text, expected = '') {
     await line(hex(host.length + i) + ' SOURCE# GL-BOX @ GIVE');
     if (count !== undefined) await line('6B00000 GL-RESULT 4 GL-BOX @ BOX> . GL-RESULT @ . GL-REQUESTS @ U.', '-1 -1 ' + count.toString(16).toUpperCase());
   }
-  console.log('WebGL port checks passed for alternating contexts, rejected requests and context recreation.');
+  console.log('WebGL port checks passed for alternating contexts, ordered errors, loss, and recreation.');
 })().catch(e => { console.error(e.message); process.exitCode = 1; }).finally(() => qemu.kill('SIGKILL'));

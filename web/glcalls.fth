@@ -1,10 +1,12 @@
 \ The isolated WebGL 1 protocol. The host and page compile the same
 \ list. Columns are input cells, output cells, transfer and driver word.
 \ 0 scalars, 1..9 byte span at that argument (one based), B uniform,
-\ C/D RGBA, E/F readback, 10 query, 11 string, 12 active variable.
-\ BGQ marks scalar state that can be queued in order (no results).
+\ C/D RGBA, E/F readback, 10 query, 11 string, 12 active variable, 13 cacheable loss query.
+\ BGQ queues scalar state. BGW also invalidates the loss sample because
+\ the operation can wait for GPU memory or retire a resource.
 HEX
 : BGQ ( in "name" -- ) 0 100 BGC ;
+: BGW ( in "name" -- ) 0 200 BGC ;
 \ Keep these first three slots in order for glclient.fth's context bookkeeping.
 3 1 0 BGC WG-NEW
 1 0 0 BGC WG-ON
@@ -25,11 +27,11 @@ HEX
 2 1 0 BGC WG-IS?
 1 1 0 BGC WG-KIND?
 1 0 0 BGC WG-ERROR!
-2 BGQ WG-BINDBUFFER
+2 BGW WG-BINDBUFFER
 2 BGQ WG-BINDTEXTURE
 2 BGQ WG-BINDFRAMEBUFFER
 2 BGQ WG-BINDRENDERBUFFER
-1 BGQ WG-BINDVERTEXARRAY
+1 BGW WG-BINDVERTEXARRAY
 1 BGQ WG-ACTIVETEXTURE
 4 0 2 BGC WG-BUFFERDATA
 4 0 3 BGC WG-BUFFERSUBDATA
@@ -47,7 +49,7 @@ A 0 D BGC WG-TEXSUBPICTURE
 2 0 0 BGC WG-ATTACHSHADER
 2 0 0 BGC WG-DETACHSHADER
 1 0 0 BGC WG-LINKPROGRAM
-1 BGQ WG-USEPROGRAM
+1 BGW WG-USEPROGRAM
 1 0 0 BGC WG-VALIDATEPROGRAM
 1 2 11 BGC WG-SOURCE?
 1 2 11 BGC WG-SHADERLOG
@@ -65,7 +67,7 @@ A 0 D BGC WG-TEXSUBPICTURE
 1 BGQ WG-ENABLEARRAY
 1 BGQ WG-DISABLEARRAY
 5 BGQ WG-VERTEXATTRIB
-6 BGQ WG-ATTRIBPOINTER
+6 BGW WG-ATTRIBPOINTER
 2 BGQ WG-ATTRIBDIVISOR
 2 2 10 BGC WG-ATTRIB?
 1 BGQ WG-ENABLE
@@ -103,7 +105,7 @@ A 0 D BGC WG-TEXSUBPICTURE
 0 0 0 BGC WG-FINISH
 8 0 E BGC WG-READPIXELS
 0 1 0 BGC WG-GETERROR
-0 1 0 BGC WG-LOST?
+0 1 13 BGC WG-LOST?
 1 2 10 BGC WG-GETPARAMETER
 2 2 10 BGC WG-TEXPARAMETER?
 2 2 10 BGC WG-BUFFER?
