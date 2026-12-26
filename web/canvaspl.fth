@@ -141,6 +141,8 @@ VARIABLE K-ODD
 : K-ONTO    ( mask cov n -- ) FOR OVER C@ OVER C@ SWAP OVER FF XOR * K-/FF + K-3RD C! 1+ SWAP 1+ SWAP NEXT 2DROP ;       \ bytes: this, too
 : K-FILLED  ( box -- ) K-BOX !  0 K-AT  C K-AT FOR 10 K-AT OVER 8 K-AT FOR 2DUP ! 4 + NEXT 2DROP 4 K-AT + NEXT DROP ;    \ as K-INK, but all of it
 : K-COPY    ( from to n -- ) FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;                  \ n pixels, upwards
+: K-ROW= ( a b n -- f )
+  FOR 2DUP @ SWAP @ = 0= IF 2DROP R> DROP 0 EXIT THEN 4 + SWAP 4 + SWAP NEXT 2DROP -1 ;
 : K-OPAQUE-ROW? ( pixels n -- f )
   FOR DUP @ FF000000 U< IF DROP R> DROP 0 EXIT THEN 4 + NEXT DROP -1 ;
 : K-PRE     ( from to n -- ) \ n pixels of an ImageData to ours

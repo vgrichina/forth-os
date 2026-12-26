@@ -45,10 +45,16 @@ VARIABLE K-LOW   VARIABLE K-END   VARIABLE K-ROVER
   2DUP @ SWAP - DUP 20 < IF DROP NIP ELSE  >R 2DUP ! 2DUP + R> OVER ! 0 SWAP 4 + ! NIP THEN
   1 OVER 4 + !  10 + ;
 : K-FREE    ( a | 0 -- ) ?DUP IF 10 - 0 OVER 4 + ! K-ROVER ! THEN ;
+\ A single optional snapshot for repeated scaled canvas presentations.
+VARIABLE K-SCALE-CANVAS VARIABLE K-SCALE-PIXELS VARIABLE K-SCALE-CAP
+: K-DROP-SCALE ( -- )
+  K-SCALE-PIXELS @ K-FREE 0 K-SCALE-PIXELS ! 0 K-SCALE-CAP ! 0 K-SCALE-CANVAS ! ;
+: K-FORGET-SCALE ( k -- ) K-SCALE-CANVAS @ = IF 0 K-SCALE-CANVAS ! THEN ;
 : K-KEEP-ROOM ( -- f ) 0 ;
 VARIABLE 'K-GIVE-ROOM   ' K-KEEP-ROOM 'K-GIVE-ROOM !
 : K-GRAB ( n -- a | 0 )
   DUP K-GRAB-ONCE ?DUP IF NIP EXIT THEN
+  K-SCALE-PIXELS @ IF K-DROP-SCALE DUP K-GRAB-ONCE ?DUP IF NIP EXIT THEN THEN
   'K-GIVE-ROOM @ EXECUTE IF K-GRAB-ONCE ELSE DROP 0 THEN ;
 
 \ Things that are held from more than one side have a count in their first cell
@@ -65,7 +71,11 @@ VARIABLE K-P-ROW   VARIABLE K-T-ROW   VARIABLE K-C-ROW   VARIABLE K-M-ROW   \ a 
 \ --- a canvas, and its state ---
 VARIABLE K-NOW                     \ the canvas we draw on. Cells: pixels, w, h, state, SAVEs without memory; the path: points,
 : K-C       ( n -- a ) K-NOW @ + ; \ how many fit, how many, where the last part starts, is it shut?; changed: left top right bottom
-: K-BITS 0 K-C @ ;  : K-W 4 K-C @ ;  : K-H 8 K-C @ ;  : K-LOST 10 K-C ;
+\ Canvas header 38/3C: a uniform fill waiting to be written, as premultiplied RGBA.
+: K-RAW-BITS 0 K-C @ ;
+: K-MATERIALIZE ( k -- )
+  DUP 3C + @ IF DUP K-FORGET-SCALE 0 OVER 3C + ! DUP 38 + @ OVER @ K-3RD 4 + @ K-4TH 8 + @ * K-FLOOD THEN DROP ;
+: K-BITS K-NOW @ K-MATERIALIZE K-RAW-BITS ;  : K-W 4 K-C @ ;  : K-H 8 K-C @ ;  : K-LOST 10 K-C ;
 : K-PATH 14 K-C @ ;  : K-PATH-ROOM 18 K-C ;  : K-PATH# 1C K-C ;  : K-PART# 20 K-C ;  : K-IS-SHUT 24 K-C ;  : K-NEWS 28 K-C ;
 VARIABLE K-STATE                   \ its state, 100 bytes: the one before; matrix a b c d e f; clip left top right bottom, mask;
 : K-S       ( n -- a ) K-STATE @ + ;     \ fill color and style, stroke color and style, shadow color blur x y; alpha, spare, mode;
@@ -77,6 +87,7 @@ NATIVE-OFF
 : K-ROOM    ( a n -- ) \ all that canvases need comes from here: 4 MB and the pixels
   DUP 480000 < IF S" no room for a canvas" ERROR THEN
   K-FAST  SWAP F + -10 AND SWAP 20 - -10 AND  OVER K-LOW ! OVER K-ROVER !  2DUP + K-END !  OVER ! 0 SWAP 4 + !
+  0 K-SCALE-PIXELS ! 0 K-SCALE-CAP ! 0 K-SCALE-CANVAS !
   K-MOST-EDGES 10 * 40 + K-GRAB K-EDGES !  K-SHEET# 4 * 40 + K-GRAB DUP K-SHEET ! K-SHEET# 4 * 40 + K-CLEAN
   K-SHEET# 40 + K-GRAB K-INKS !  K-SHEET# 4 / 40 + K-GRAB K-SPANS !  K-MOST-OUT 8 * 40 + K-GRAB K-OUT !
   K-MOST 40 + 4 * K-GRAB K-P-ROW !  K-MOST 40 + 4 * K-GRAB K-T-ROW !  K-MOST 40 + K-GRAB K-C-ROW !  K-MOST 40 + K-GRAB K-M-ROW !
@@ -100,9 +111,9 @@ NATIVE-OFF
 : K-BEGIN   ( -- ) 0 K-PATH# ! 0 K-IS-SHUT ! ;
 : K-RESET   ( -- ) \ as new, but for the size
   0 K-LOST ! BEGIN 0 K-S @ WHILE K-RESTORE REPEAT  K-DROP-STATE K-FIRST-STATE K-BEGIN
-  K-BITS K-W K-H * 4 * K-CLEAN  0 K-NEWS ! 0 K-NEWS 4 + ! K-W K-NEWS 8 + ! K-H K-NEWS C + ! ;
+  K-NOW @ K-FORGET-SCALE 0 3C K-C ! K-RAW-BITS K-W K-H * 4 * K-CLEAN  0 K-NEWS ! 0 K-NEWS 4 + ! K-W K-NEWS 8 + ! K-H K-NEWS C + ! ;
 : K-SIZE    ( w h k -- ok? ) \ also empties it, as the standard wants. If there is no memory for it, it is 0 x 0
-  K-ON  K-BITS K-FREE  0 0 K-C !  0 4 K-C !  0 8 K-C !
+  K-ON  K-RAW-BITS K-FREE  0 0 K-C !  0 4 K-C !  0 8 K-C !
   2DUP K-MOST 1+ U< SWAP K-MOST 1+ U< AND IF 2DUP * ?DUP IF 4 * 40 + K-GRAB ?DUP IF 0 K-C ! 2DUP 8 K-C ! 4 K-C ! THEN THEN THEN
   2DROP K-RESET  K-BITS 0= 0= ;
 : K-NEW     ( w h -- k | 0 ) \ the one that K-ON has named stays
@@ -112,9 +123,10 @@ NATIVE-OFF
 : K-MAKE    ( w h -- k | 0 ) K-NEW ;   \ for those after jslex.fth, which names a keyword K-NEW
 : K-GONE    ( k -- ) \ gives its memory back
   DUP K-ON K-RESET K-DROP-STATE K-STATE @ K-FREE K-PATH K-FREE K-BITS K-FREE K-FREE 0 K-NOW ! 0 K-STATE ! ;
-: K-PIXELS  ( k -- a w h ) DUP @ OVER 4 + @ ROT 8 + @ ;
+: K-PIXELS  ( k -- a w h ) DUP K-MATERIALIZE DUP @ OVER 4 + @ ROT 8 + @ ;
 : K-CHANGED ( -- x y w h -1 | 0 ) \ what has changed since the last time
   K-NEWS K-PT@  K-NEWS 8 + @ K-NEWS @ -  K-NEWS C + @ K-NEWS 4 + @ -  K-NO-NEWS
+  3C K-C @ IF K-NEWS 40 K-C 4 K-COPY THEN
   2DUP 1 < SWAP 1 < OR IF 2DROP 2DROP 0 ELSE -1 THEN ;
 NATIVE-ON
 
