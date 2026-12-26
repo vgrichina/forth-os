@@ -189,6 +189,9 @@ say(`14 14 5 P1 @ INPUT> . 3 P1 @ PAGE-WANTS 0= .  78 0 6 P1 @ INPUT> . 0 P1 @ P
 say('61 QUEUE-PAGE-KEY 62 QUEUE-PAGE-KEY -1 PORT-HELD ! 1 PAGE-HURRY ! P1 @ PAGE-KEY> . 0 PORT-HELD ! P1 @ PAGE-KEY> . P1 @ PAGE-KEY> . PAGE-KEY? .',
   /^0\s+key a\s+-1\s+key b\s+-1 0$/, 'queued keys survive contention and arrive once in order');
 say('63 QUEUE-PAGE-KEY CLEAR-PAGE-KEYS P1 @ PAGE-KEY> .', '0', 'cancelled keys stay out of the page');
+say('CLEAR-PAGE-TOUCHES 1 2 1 QUEUE-PAGE-TOUCH 3 4 2 QUEUE-PAGE-TOUCH 5 6 2 QUEUE-PAGE-TOUCH 5 6 3 QUEUE-PAGE-TOUCH TOUCH-TAIL @ . 1 TOUCH-SLOT DUP @ . 4 + @ . 2 TOUCH-SLOT 8 + @ .',
+  '3 5 6 3', 'adjacent moves collapse to the latest position before release');
+say('CLEAR-PAGE-TOUCHES P1 @ PAGE-TOUCH> .', '0', 'a new page cannot receive an old gesture');
 say(`4 P1 @ PAGE-WANTS . 5 P1 @ PAGE-WANTS . 6 P1 @ PAGE-WANTS . 7 P1 @ PAGE-WANTS .  0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .  P1 @ KILL-INSIDE`, /^-1 -1 0 0\s+-1\s+tapped 1 360\s*-1$/, 'INPUT: a tap and a key go into the page; the key it did not stop, and what else it wants, come back');
 const canvas = add('<!doctype html><body style="margin:0"><canvas width=64 height=64></canvas><script>const ctx=document.querySelector("canvas").getContext("2d");ctx.fillStyle="#ff0000";ctx.fillRect(0,0,64,64);</script>');
 say(`PAGE-BOX P1 ! ${hex(canvas)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 10 10 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U. P1 @ KILL-INSIDE`,

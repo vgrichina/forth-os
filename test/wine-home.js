@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Run the public page and all its versioned desktop scripts in an isolated ARM page.
 // node test/wine-home.js --capture  downloads public assets into build/wine-home.json.
-// Add --notepad to both commands to launch the site’s own Notepad.
+// Add --notepad or --minesweeper to both commands for a full app launch.
 // node test/wine-home.js            repeats the test offline.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const notepad = process.argv.includes('--notepad');
-const file = path.join(root, notepad ? 'build/wine-notepad.json' : 'build/wine-home.json');
+const mines = process.argv.includes('--minesweeper');
+if (mines && notepad) throw new Error('Choose one Wine app per run');
+const app = mines ? 'winmine_wep' : notepad ? 'notepad' : '';
+const file = path.join(root, 'build/wine-' + (mines ? 'minesweeper' : app || 'home') + '.json');
 const origin = 'https://berrry.wine/';
 function sources(html) {
   const list = /const WINE_RUNTIME_SCRIPTS\s*=\s*Object\.freeze\(\[([\s\S]*?)\]\)/.exec(html);
@@ -20,12 +23,14 @@ function sources(html) {
 function capture() {
   const get = (name, encoding = 'utf8') => execFileSync('curl', ['-fsSL', '--proto', '=https', '--max-time', '60', origin + name],
     { encoding, maxBuffer: 8 << 20 });
-  const html = get(notepad ? '?app=notepad' : ''), files = { 'build-info.js': get('build-info.js') };
+  const html = get(app ? '?app=' + app : ''), files = { 'build-info.js': get('build-info.js') };
   const version = /window\.WINE_BUILD\s*=\s*"([^"]+)"/.exec(files['build-info.js']);
   if (!version) throw new Error('No release ID');
   for (const name of sources(html).slice(1)) files[name] = get(name + '?v=' + encodeURIComponent(version[1]));
   const assets = {};
-  if (notepad) {
+  if (app) {
+    const binaries = mines ? ['binaries/entertainment-pack/winmine.exe', 'binaries/dlls/msvcrt.dll']
+      : ['binaries/notepad.exe', 'binaries/help/notepad.hlp', 'binaries/help/notepad.cnt'];
     const versioned = name => name + '?v=' + encodeURIComponent(version[1]);
     const fonts = ['tahoma', 'tahomabd', 'marlett', 'symbol', 'wingding', 'webdings',
       'ComicRelief-Regular', 'ComicRelief-Bold'];
@@ -33,13 +38,12 @@ function capture() {
       for (const style of ['Regular', 'Bold', 'Italic', 'BoldItalic'])
         fonts.push('Liberation' + family + '-' + style);
     for (const name of [versioned('build/wine-assembly.compat.wasm'), versioned('src/api_table.json'),
-      versioned('fonts/substitutions.json'), 'binaries/notepad.exe', 'binaries/help/notepad.hlp',
-      'binaries/help/notepad.cnt', ...fonts.map(f => 'fonts/subset/' + f + '.ttf'),
+      versioned('fonts/substitutions.json'), ...binaries, ...fonts.map(f => 'fonts/subset/' + f + '.ttf'),
       ...['System', 'MSSansSerif', 'Fixedsys', 'Courier', 'Terminal'].map(f => 'fonts/' + f + '.fon')])
       assets[name] = get(name, null).toString('base64');
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ html, files, assets }));
+  fs.writeFileSync(file, JSON.stringify({ html, files, assets, app }));
 }
 if (require.main === module) {
   if (process.argv.includes('--capture')) capture();
@@ -48,16 +52,17 @@ if (require.main === module) {
     env: { ...process.env, ONE: 'responsive', WINE_FIXTURE: file } });
 }
 module.exports = ({ add, say, hex }) => {
-  const { html, files, assets } = JSON.parse(fs.readFileSync(process.env.WINE_FIXTURE, 'utf8'));
+  const { html, files, assets, app: fixtureApp } = JSON.parse(fs.readFileSync(process.env.WINE_FIXTURE, 'utf8'));
   const launch = assets && Object.keys(assets).length;
+  const id = fixtureApp || (launch ? 'notepad' : '');
   const page = add(html), names = sources(html);
   const entries = names.map(name => [add(origin + name), add(files[name])]);
   say(`VARIABLE WX ${hex(entries[0][0])} WX ! : W-GET ( a n -- a n code a n ) 2DUP WX @ FILE# ROT OVER < IF DROP 2DROP 2DROP 0 0 0 0 0 EXIT THEN ROT SWAP SAME? 0= IF 2DROP 0 0 0 0 0 EXIT THEN >R >R WX @ 1+ FILE# 2 WX +! C8 R> R> ; ' W-GET 'BOX-GET !`, '');
-  say(`PAGE-BOX P1 ! ${launch ? '186A0 P1 @ LIMIT-INSIDE S" 15F90 SPENT !" P1 @ GIVE' : ''} S" ${origin}${launch ? '?app=notepad' : ''}" P1 @ PAGE-ADDRESS! . ${hex(page)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 168 250 8 P1 @ INPUT> . MENU-TURNS`, '-1 -1 -1 -1', 'Wine document loads');
+  say(`PAGE-BOX P1 ! ${launch ? '186A0 P1 @ LIMIT-INSIDE S" 15F90 SPENT !" P1 @ GIVE' : ''} S" ${origin}${launch ? '?app=' + id : ''}" P1 @ PAGE-ADDRESS! . ${hex(page)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 168 250 8 P1 @ INPUT> . MENU-TURNS`, '-1 -1 -1 -1', 'Wine document loads');
   for (const name of names)
     say('P1 @ GET> . GET-CODE @ . 0 0 0 P1 @ INPUT> .', /^-1 C8 [\s\S]*-1$/, 'Wine ' + name,
       s => !/Uncaught|dictionary is full|too much code|CPU fault/.test(s));
-  if (launch) return launchNotepad({ assets, add, say, hex });
+  if (launch) return launchApp({ id, assets, add, say, hex });
   const probe = add(`(() => {
     const start = document.getElementById('start-btn'), menu = document.getElementById('start-menu');
     const icons = document.querySelectorAll('.desktop-icon').length;
@@ -83,13 +88,14 @@ module.exports = ({ add, say, hex }) => {
 // Serve raw responses through the normal browser request port. Unknown URLs
 // (including the optional bundle service) return 404. The page does its own
 // Wasm loading, host linking, program launch, event processing and rendering.
-function launchNotepad({ assets, add, say, hex }) {
+function launchApp({ id, assets, add, say, hex }) {
   const entries = Object.entries(assets).map(([name, data]) =>
     [add(origin + name), add(Buffer.from(data, 'base64'))]);
   say(': W-MATCH ( a u i -- a u f ) >R 2DUP R> FILE# ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;', '');
   say(`: W-ASSET ${hex(entries[0][0])} ${hex(entries.length)} FOR DUP >R W-MATCH IF R> 1+ R> DROP ROT ROT >R >R FILE# C8 R> R> EXIT THEN R> 2 + NEXT DROP >R >R 0 0 194 R> R> ; ' W-ASSET 'BOX-GET !`, '');
-  for (let i = 0; i < 80; i++)
+  for (let i = 0; i < (id === 'winmine_wep' ? 140 : 80); i++)
     say('MENU-TURNS P1 @ GET> .', /-1$/, null, s => !/Uncaught|CPU fault|dictionary is full|launchApp\] failed/.test(s));
+  if (id === 'winmine_wep') return checkMinesweeper({ add, say, hex });
   const check = expected => hex(add(`(() => {
     const windows = Object.values(wineShell.renderer.windows);
     const win = windows.find(w => w.visible && /Notepad/.test(w.title));
@@ -107,4 +113,27 @@ function launchNotepad({ assets, add, say, hex }) {
   for (const text of ['F', 'Fo', 'F'])
     say(`P1 @ PAGE-KEY> . MENU-TURNS MENU-TURNS ${check(text)} FILE# P1 @ SCRIPT> .`, /true\s+-1$/, 'browser key reaches the real Notepad buffer (' + text + ')');
   say('PAGE-KEY? . P1 @ KILL-INSIDE', '0', 'no queued key left');
+}
+
+function checkMinesweeper({ add, say, hex }) {
+  // Read the logical canvas. The site's phone view zooms the window to fit
+  // the viewport, so input coordinates are different from bitmap coordinates.
+  const board = hex(add(`(() => {
+    const win = Object.values(wineShell.renderer.windows).find(w => w.visible && w.title === 'Minesweeper');
+    if (!win || document.body.classList.contains('app-booting')) return 'loading';
+    const ctx = document.getElementById('screen').getContext('2d');
+    const pixels = ctx.getImageData(win.x + 15, win.y + 96, 128, 128).data;
+    let raised = 0;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const i = ((16 * y + 6) * 128 + x * 16) * 4;
+      if (pixels[i] > pixels[i + 32] && pixels[i + 32] > pixels[i + 60]) raised++;
+    }
+    return raised;
+  })()`));
+  say(`MENU-TURNS ${board} FILE# P1 @ SCRIPT> .`, /\b64\s+-1$/, 'Minesweeper paints 64 raised cells');
+  say('CLEAR-PAGE-TOUCHES B4 16B 1 QUEUE-PAGE-TOUCH B4 16B 3 QUEUE-PAGE-TOUCH B4 16B 5 QUEUE-PAGE-TOUCH -1 PORT-HELD ! 1 PAGE-HURRY ! P1 @ PAGE-TOUCH> . 0 PORT-HELD ! TOUCH-TAIL @ TOUCH-HEAD @ - .',
+    '0 3', 'busy page retains finger down, release and tap');
+  say('P1 @ PAGE-TOUCH> . P1 @ PAGE-TOUCH> . P1 @ PAGE-TOUCH> . PAGE-TOUCH? .', /^-1\s+[\s\S]*-1\s+[\s\S]*-1 0$/, 'deliver the gesture once in order');
+  for (let i = 0; i < 16; i++) say('MENU-TURNS', /^[\s\S]*$/, null, s => !/Uncaught|CPU fault/.test(s));
+  say(`${board} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`, /\b([1-9]|[1-5]\d|6[0-3])\s+-1$/, 'touch reveals cells and leaves the board visible');
 }

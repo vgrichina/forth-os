@@ -371,6 +371,14 @@ then reads the Windows edit buffer to check typing and Backspace.
 The phone keeps up to 64 pending keys while a focused page is busy.
 Closing the keyboard or leaving the page clears that queue.
 
+For Minesweeper, run `node test/wine-home.js --capture --minesweeper`
+once, then `node test/wine-home.js --minesweeper` for offline ARM replay.
+The test launches the site's `?app=winmine_wep` page, counts the 64 raised
+cells on the logical canvas and taps the zoomed board in phone coordinates.
+It checks that cells open after the page has been busy during the tap.
+The viewer queues finger events while a page is busy and combines consecutive
+moves, preserving the release before the tap. Switching pages clears the queue.
+
 ### WebAssembly on ARM64
 
 #### Standalone phone REPL

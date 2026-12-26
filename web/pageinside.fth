@@ -195,6 +195,31 @@ CLEAR-PAGE-KEYS
 : PAGE-KEY> ( box -- replied? )
   PAGE-KEY? 0= IF DROP 0 EXIT THEN
   PORT-OPEN? IF ['] (PAGE-KEY>) PORT-DONE ELSE DROP 0 THEN ;
+\ A long frame may still own the port when the finger lifts. Keep the
+\ release and subsequent tap in order. Only adjacent moves may coalesce.
+CREATE PAGE-TOUCHES 400 ALLOT
+VARIABLE TOUCH-HEAD  VARIABLE TOUCH-TAIL
+: CLEAR-PAGE-TOUCHES 0 TOUCH-HEAD ! 0 TOUCH-TAIL ! ;
+CLEAR-PAGE-TOUCHES
+: PAGE-TOUCH? TOUCH-HEAD @ TOUCH-TAIL @ = 0= ;
+: TOUCH-SLOT ( i -- p ) 3F AND 10 * PAGE-TOUCHES + ;
+: MERGE-MOVE ( kind -- kind )
+  DUP 2 = PAGE-TOUCH? AND IF
+    TOUCH-TAIL @ 1- TOUCH-SLOT 8 + @ 2 = IF -1 TOUCH-TAIL +! THEN
+  THEN ;
+: QUEUE-PAGE-TOUCH ( x y kind -- )
+  MERGE-MOVE
+  \ Leave room for the release and tap at the end of a drag.
+  TOUCH-TAIL @ TOUCH-HEAD @ - OVER 3 < IF 3E ELSE 40 THEN U< 0= IF DROP 2DROP EXIT THEN
+  TOUCH-TAIL @ TOUCH-SLOT >R R@ 8 + ! R@ 4 + ! R@ ! TICKS R> C + ! 1 TOUCH-TAIL +! ;
+: (PAGE-TOUCH>) ( box -- replied? )
+  TOUCH-HEAD @ TOUCH-SLOT DUP C + @ >R SWAP >R
+  DUP @ OVER 4 + @ ROT 8 + @ 1 TOUCH-HEAD +!
+  DUP 5 = IF R@ (INPUT>) R> BOX-TAPPED BOX'S R> SWAP !
+  ELSE R> (INPUT>) R> DROP THEN ;
+: PAGE-TOUCH> ( box -- replied? )
+  PAGE-TOUCH? 0= IF DROP 0 EXIT THEN
+  PORT-OPEN? IF ['] (PAGE-TOUCH>) PORT-DONE ELSE DROP 0 THEN ;
 \ --- the network, GO and LINK. The page's address is what WE noted, never what the box says. What a box says is copied, then
 \ made whole against that address: only http and https, the own network only for a page that comes from there. Needs url.fth
 : (PAGE-ADDRESS!) ( url u box -- ok? )
