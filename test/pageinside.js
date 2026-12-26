@@ -285,6 +285,39 @@ say(`${hex(repeatStatus)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHAN
   /^1,ready,new\s+-1\s+-1 0$/, 'unchanged status and detached text keep mutations observable without repainting');
 say(`${hex(changeStatus)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHANGED? ." PB @ GIVE PB @ KILL-INSIDE`,
   /^running\s+-1\s+0 -1$/, 'a visible text change still requests a new frame');
+// A phone key includes both the typed character and the underlying physical key.
+const punctPage = add(`<!doctype html><body><input id="keys"><script>
+  window.events=[];
+  const box=document.getElementById("keys");
+  for(const type of ["keydown","keypress","keyup"]) box.addEventListener(type,e=>{
+    events.push([type,e.key,e.code,e.keyCode,e.which,e.charCode,e.shiftKey,e.location].join("/"));
+  });
+  box.focus();
+</script>`);
+const baseKeys = "0123456789-=[]\\;',./\x60", shiftKeys = ")!@#$%^&*(_+{}|:\"<>?~";
+const codes = "Digit0 Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Minus Equal BracketLeft BracketRight Backslash Semicolon Quote Comma Period Slash Backquote".split(" ");
+const vks = [48,49,50,51,52,53,54,55,56,57,189,187,219,221,220,186,222,188,190,191,192];
+const expectedKeys = [];
+for (const shifted of [false,true]) for (let i = 0; i < baseKeys.length; i++) {
+  const key = (shifted ? shiftKeys : baseKeys)[i], ch = key.charCodeAt(0);
+  if (shifted) expectedKeys.push('keydown/Shift/ShiftLeft/16/16/0/true/1');
+  for (const type of ['keydown','keypress','keyup']) {
+    const n = type === 'keypress' ? ch : vks[i];
+    expectedKeys.push([type,key,codes[i],n,n,type === 'keypress' ? ch : 0,shifted,0].join('/'));
+  }
+  if (shifted) expectedKeys.push('keyup/Shift/ShiftLeft/16/16/0/false/1');
+}
+const checkKeys = add(`(() => {
+  const expected=${JSON.stringify(expectedKeys)};
+  const i=expected.findIndex((s,i)=>s!==events[i]);
+  if(i>=0)return i+" "+events[i];
+  return events.length===expected.length && document.getElementById("keys").value===${JSON.stringify(baseKeys+shiftKeys)};
+})()`);
+say(`PAGE-BOX PB ! ${hex(punctPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> .`, '-1 -1 -1');
+for (const group of [baseKeys,shiftKeys]) {
+  for(let i=0;i<group.length;i+=7) say([...group.slice(i,i+7)].map(key=>key.charCodeAt(0).toString(16).toUpperCase()+' 0 6 PB @ INPUT> .').join(' '), '-1 -1 -1 -1 -1 -1 -1');
+}
+say(`${hex(checkKeys)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`, /^true\s+-1$/, 'US punctuation and shifted digits carry physical codes and insert the original characters');
 const emptyPane = add('<!doctype html><body><div id="pane" style="color: red;"></div>');
 const clearEmpty = add(`(() => {
   const el = document.getElementById("pane");

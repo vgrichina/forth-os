@@ -1527,14 +1527,28 @@ const tap = (x, y) => { // after a finger that nobody kept -> 1: something was t
   fire(e, "mousemove", "MouseEvent", mouse); if (fire(e, "mousedown", "MouseEvent", { ...mouse, buttons: 1 })) { let f = e; while (f && !canFocus(f)) f = f.parentElement; if (f && f === focused) $.focus(f, isText(f) && !f.readOnly); else focus(f); if (f && isText(f)) { const z = f.value.length; set(f, VAL + "s", z); set(f, VAL + "f", z); } } fire(e, "mouseup", "MouseEvent", mouse);
   clickOn(e, true, { clientX: x, clientY: y, screenX: x, screenY: y }); return 1; };
 const CODES = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, " ": 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PageUp: 33, PageDown: 34, End: 35, Home: 36, Delete: 46 };
+// The phone supplies characters. Reconstruct the US physical key for apps
+// that use KeyboardEvent.code and the legacy keyCode for scan codes.
+const keyBase = "0123456789-=[]\\;',./`", keyShift = ")!@#$%^&*(_+{}|:\"<>?~";
+const keyPunct = ["Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote", "Comma", "Period", "Slash", "Backquote"];
+const keyVK = [189, 187, 219, 221, 220, 186, 222, 188, 190, 191, 192];
 const keyOn = key => { // pressed and let go; into the field that has the focus -> 1: a script took it
-  const n = focused || doc.body || doc.documentElement, one = key.length === 1, up = one ? key.toUpperCase() : key, code = !one ? key : up >= "A" && up <= "Z" ? "Key" + up : key >= "0" && key <= "9" ? "Digit" + key : key === " " ? "Space" : "", keyCode = CODES[key] || (one ? up.charCodeAt(0) : 0);
-  const init = { bubbles: true, cancelable: true, composed: true, view: G, key, code, keyCode, which: keyCode, shiftKey: one && key !== key.toLowerCase() }; let go = fire(n, "keydown", "KeyboardEvent", init);
+  const n = focused || doc.body || doc.documentElement, one = key.length === 1, up = one ? key.toUpperCase() : key;
+  const shifted = one ? keyShift.indexOf(key) : -1, slot = shifted >= 0 ? shifted : one ? keyBase.indexOf(key) : -1;
+  const letter = one && up.length === 1 && up >= "A" && up <= "Z";
+  const code = !one ? key : letter ? "Key" + up : slot >= 10 ? keyPunct[slot - 10] : slot >= 0 ? "Digit" + keyBase[slot] : key === " " ? "Space" : "";
+  const keyCode = CODES[key] || (slot >= 10 ? keyVK[slot - 10] : slot >= 0 ? 48 + slot : one ? up.charCodeAt(0) : 0);
+  const init = { bubbles: true, cancelable: true, composed: true, view: G, key, code, keyCode, which: keyCode, shiftKey: shifted >= 0 || (one && key !== key.toLowerCase()) };
+  const modifier = (shifted >= 0 || (letter && init.shiftKey)) && { ...init, key: "Shift", code: "ShiftLeft", location: 1, keyCode: 16, which: 16 };
+  if (modifier) fire(n, "keydown", "KeyboardEvent", modifier);
+  let go = fire(n, "keydown", "KeyboardEvent", init);
   if (go && (one || key === "Enter")) go = fire(n, "keypress", "KeyboardEvent", { ...init, charCode: one ? key.charCodeAt(0) : 13, keyCode: one ? key.charCodeAt(0) : 13, which: one ? key.charCodeAt(0) : 13 });
   const e = focused; let used = !go; if (go && e && isText(e) && !e.readOnly && !e.disabled) { used = true; const area = e.localName === "textarea";
     if (one || key === "Enter" && area) { const c = one ? key : "\n"; if ((e.maxLength < 0 || e.value.length < e.maxLength)) edit(e, c, one ? "insertText" : "insertLineBreak"); } else if (key === "Backspace") { if (e.value) edit(e, "", "deleteContentBackward"); } else if (key === "Enter") { changed(e); const f = formOf(e); if (f && e.localName === "input") implicit(f); } else if (key === "Escape") { focus(null); } else used = false; }
   else if (go && e && (key === "Enter" || key === " ") && ["button", "a", "summary"].includes(e.localName)) { used = true; clickOn(e, true); } else if (go && e && key === " " && isBox(e)) { used = true; clickOn(e, true); }
-  fire(focused || n, "keyup", "KeyboardEvent", init); return used ? 1 : 0; };
+  fire(focused || n, "keyup", "KeyboardEvent", init);
+  if (modifier) fire(focused || n, "keyup", "KeyboardEvent", { ...modifier, shiftKey: false });
+  return used ? 1 : 0; };
 const implicit = f => { // Enter in a field: its form's first submit button is clicked; without one the form is sent if this is its only field of text
   const l = fields(f), b = l.find(isSubmit); if (b) { if (!off(b)) clickOn(b, true, { detail: 0 }); return; }
   if (l.filter(n => n.localName === "input" && words("text search url tel email password date month week time datetime-local number").includes(typeOf(n))).length < 2) submitForm(f, null, false); };
