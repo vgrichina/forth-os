@@ -211,8 +211,10 @@ VARIABLE GETTER
     THEN EXIT THEN CLEAR-PAGE-KEYS
   THEN
   VIEW-Y @ BOX-TOLD-Y @ = IF  TICKS BOX-TURN-AT @ - HZ 20 / U< IF EXIT THEN  0 0 0
-  ELSE VIEW-Y @ BOX-TOLD-Y !  0 VIEW-Y @ 7 THEN
-  TICKS BOX-TURN-AT !  BOX-INPUT IF BOX-WANTS-DO ELSE -1 BOX-TOLD-Y ! THEN ;
+  \ After a timeout the last turn may already have finished. Read its edits
+  \ before starting more script work, even if every turn exceeds FRAME-MS.
+  ELSE 0 VIEW-Y @ BOX-TOLD-Y @ -2 = IF 9 ELSE 7 THEN VIEW-Y @ BOX-TOLD-Y ! THEN
+  TICKS BOX-TURN-AT !  BOX-INPUT IF BOX-WANTS-DO ELSE -2 BOX-TOLD-Y ! THEN ;
 : ?NEW-BOX  ( -- ) NEW-BOX @ ?DUP 0= IF EXIT THEN  0 NEW-BOX !  NEW-DOC @ DOC# @ = VIEW-BOX @ 0= AND IF NEW-ZOOM @ BOX-ON ELSE KILL-INSIDE THEN ;
 
 \ --- fingers and keys: to the box while it paints, else as before ---

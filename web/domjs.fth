@@ -1284,11 +1284,23 @@ const edit = (e, s, inputType) => { const data = inputType === "insertText" ? s 
 
 // --- time ---
 let timers = [], last = 0, nested = 0, frames = [], drawing = [], drawIndex = 0, drawAt = 0, lastFrame = 0;
-const wake = () => $.wake(timers.length ? timers[0].at : -1);
+// Port messages are tasks, independent of nested timer clamping. Give an
+// overdue timer a turn after at most three consecutive port deliveries.
+const readyPorts = [];
+let portTurns = 0;
+const wake = () => $.wake(readyPorts.length ? 0 : timers.length ? timers[0].at : -1);
 const later = t => { let i = timers.length; while (i && timers[i - 1].at > t.at) i--; timers.splice(i, 0, t); };
 const timer = (f, ms, args, every) => { ms = Math.min(Math.max(0, Math.trunc(+ms) || 0), 2147483647); if (nested > 4) ms = Math.max(4, ms); if (every) ms = Math.max(1, ms); const id = ++last; later({ id, f, args, at: $.now() + ms, every: every ? ms : -1, deep: nested + 1 }); wake(); return id; };
 const stopTimer = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) { timers.splice(i, 1); wake(); } };
-const ring = () => { // one timer that is due
+const ring = () => { // one task, then the host drains microtasks
+  if (readyPorts.length && (portTurns < 3 || !timers.length || timers[0].at > $.now())) {
+    portTurns++;
+    const p = readyPorts.shift();
+    try { fire(p, "message", "MessageEvent", { data: p["\x01q"].shift(), ports: [] }); }
+    finally { wake(); }
+    return;
+  }
+  portTurns = 0;
   const t = timers[0]; if (!t || t.at > $.now()) return wake(); timers.shift(); nested = t.deep; if (t.every >= 0) { t.deep++; t.at = Math.max($.now(), t.at + (nested > 4 ? Math.max(4, t.every) : t.every)); later(t); }
   try { typeof t.f === "function" ? t.f.apply(G, t.args) : $.eval(String(t.f)); } catch (e) { report(e); } finally { nested = 0; wake(); } };
 const draw = () => { // the host drains microtasks after each callback
@@ -1631,8 +1643,9 @@ const forget = id => { answers.delete(id); const i = queue.findIndex(q => q[0] =
 const lines = h => { const a = []; for (const l of h.split("\n")) { const i = l.indexOf(":"); if (i > 0) a.push([low(l.slice(0, i)).trim(), l.slice(i + 1).trim()]); } return a; };
 const answer = (status, head, url, body, w, h) => { const id = out1, f = answers.get(id); out1 = 0; askNext(); if (!f) return; answers.delete(id); f({ status, ok: status > 199 && status < 300, head, url, body, w, h, text: () => $.utf8(body) }); };
 class MessagePort extends EventTarget { constructor() { super(); set(this, "\x01q", []); set(this, "\x01open", 0); set(this, "\x01to", null); }
-  postMessage(v) { const to = this["\x01to"]; if (!to) return; to["\x01q"].push(clone(v)); if (to["\x01open"]) handOut(to); } start() { if (!this["\x01open"]) { this["\x01open"] = 1; handOut(this); } } close() { const to = this["\x01to"]; this["\x01to"] = null; if (to) to["\x01to"] = null; } }
-const handOut = p => timer(() => { if (p["\x01q"].length) fire(p, "message", "MessageEvent", { data: p["\x01q"].shift(), ports: [] }); if (p["\x01q"].length) handOut(p); }, 0, NONE);
+  postMessage(v) { const to = this["\x01to"]; if (!to) return; to["\x01q"].push(clone(v)); if (to["\x01open"]) { readyPorts.push(to); wake(); } }
+  start() { if (!this["\x01open"]) { this["\x01open"] = 1; for (let n = this["\x01q"].length; n; n--) readyPorts.push(this); wake(); } }
+  close() { const to = this["\x01to"]; this["\x01to"] = null; if (to) to["\x01to"] = null; } }
 on(MessagePort.prototype, ["message", "messageerror"]); { const d = O.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage"); get(MessagePort.prototype, "onmessage", d.get, function (f) { d.set.call(this, f); if (f) this.start(); }); }
 class MessageChannel { constructor() { const a = this.port1 = new MessagePort(), b = this.port2 = new MessagePort(); a["\x01to"] = b; b["\x01to"] = a; } }
 class PerformanceObserver { constructor() {} observe() {} disconnect() {} takeRecords() { return []; } static get supportedEntryTypes() { return []; } }

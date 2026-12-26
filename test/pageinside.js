@@ -197,6 +197,23 @@ say(`: SPARSE PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-
   /^-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1\s+-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1$/,
   'a sparse 512 MiB ArrayBuffer reads zero across distinct boxes and supports views across pages');
 say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
+const PENDING = add('window.taskRan = 0; setTimeout(() => taskRan++, 0); 1');
+const RAN = add('taskRan');
+say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 0 0 9 P1 @ INPUT> . 4 P1 @ PAGE-WANTS 0< . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,
+  /^1\s+-1 -1 0 0\s+-1 -1 1\s+-1$/, 'a viewer recovering from a missed deadline reads pending work without starting it');
+const PORTS = add(`(() => {
+  const c = new MessageChannel(), seen = [];
+  for (let i = 1; i <= 4; i++) c.port2.postMessage(i);
+  setTimeout(() => seen.push("timer"), 0);
+  c.port1.onmessage = e => { seen.push(e.data); Promise.resolve().then(() => seen.push("micro")); };
+  c.port1.start();
+  c.port2.postMessage(5);
+  window.portOrder = seen;
+  return 1;
+})()`);
+const ORDER = add('portOrder.join(",")');
+say(`${hex(PORTS)} FILE# P1 @ SCRIPT> . : PORT-TURNS 8 FOR 0 0 0 P1 @ INPUT> DROP NEXT ; PORT-TURNS ${hex(ORDER)} FILE# P1 @ SCRIPT> .`,
+  /^1\s+-1\s+1,micro,2,micro,3,micro,timer,4,micro,5,micro\s*-1$/, 'port tasks preserve FIFO and microtasks while overdue timers get a turn');
 say(`14 14 5 P1 @ INPUT> . 3 P1 @ PAGE-WANTS 0= .  78 0 6 P1 @ INPUT> . 0 P1 @ PAGE-WANTS . 1 P1 @ PAGE-WANTS . 2 P1 @ PAGE-WANTS . 3 P1 @ PAGE-WANTS .`, /^-1 0\s+key x\s+-1 -1 0 78 [1-9]\d*$/, 'INPUT: a tap and a key go into the page; the key it did not stop comes back');
 say('61 QUEUE-PAGE-KEY 62 QUEUE-PAGE-KEY -1 PORT-HELD ! 1 PAGE-HURRY ! P1 @ PAGE-KEY> . 0 PORT-HELD ! P1 @ PAGE-KEY> . P1 @ PAGE-KEY> . PAGE-KEY? .',
   /^0\s+key a\s+-1\s+key b\s+-1 0$/, 'queued keys survive contention and arrive once in order');
