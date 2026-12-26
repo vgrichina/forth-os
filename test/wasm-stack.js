@@ -248,6 +248,31 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(typedLeafCall)} FILE# PB @ SCRIPT> . S" WB-LEAVES @ . WB-CHAINS @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 0 0$/, 'typed leaf blocks inline both branches, nested return and bounds traps');
 
+  // Inline a helper's fast arm and leave its slow native call intact.
+  // The call yields through a JS import, once throwing and once reentering.
+  const outlinedLeaf=[0,97,115,109,1,0,0,0,
+    ...section(1,[1,96,1,127,1,127]),...section(2,[1,1,101,1,104,0,0]),
+    ...section(3,[4,0,0,0,0]),...section(7,[1,1,114,0,4]),
+    ...section(10,[4,
+      ...body(3,64,11,32,0,16,0),
+      ...body(32,0,65,42,0x48,4,127,32,0,5,32,0,16,1,11),
+      ...body(32,0,16,2),
+      ...body(3,64,11,65,5,32,0,16,3,106)])];
+  const outlinedLeafCall=add(`(()=>{
+    let calls=0;
+    const fail={};
+    const {r}=new WebAssembly.Instance(${module(outlinedLeaf)},{e:{h(x){
+      calls++;if(x===90)throw fail;
+      return x===99?r(7):x+1;
+    }}}).exports;
+    if(r(31)!==36 || calls!==0)return false;
+    if(r(42)!==48 || calls!==1)return false;
+    try{r(90);return false;}catch(e){if(e!==fail)return false;}
+    return r(99)===17 && r(31)===36 && calls===3;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(outlinedLeafCall)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 2 3 0$/, 'outlined leaf calls preserve caller operands through exceptions and reentry');
+
   // Both recursive targets compile to chain words. Change the target while
   // the chain is suspended in a host callback, then exercise null and type
   // mismatches through the same indirect site.
