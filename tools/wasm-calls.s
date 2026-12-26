@@ -43,23 +43,17 @@ add x16,x20,x16
 // x16 points at the validated CODE header. Skip its NATIVE cell.
 Lenter:
 add x16,x16,#4
-ldr x3,[x19,#0x30]
+// The chain ABI reads its memory bounds from x18/w23 and the base of
+// the wide globals from the context. No pointers in the activation,
+// even during a memory.copy or a call to a function with wide globals.
 ldr w4,[x19,#0x38]
-ldr w5,[x19,#0x60]                  // instance's wide global slots
-str x3,[x27,#0x100]
-str w4,[x27,#0x150]
-str w5,[x27,#0x118]
 add x29,x20,x4
 mov w3,#-1
-mov w4,#1024
-str w3,[x27,#0x108]
-str w4,[x27,#0x10c]
+movk x3,#1024,lsl #32              // status -1, 1024 loop entries
+str x3,[x27,#0x108]
 sub x22,x27,x20
 blr x16
 ldr w17,[x27,#0x108]
-str wzr,[x27,#0x100]
-str wzr,[x27,#0x150]
-str wzr,[x27,#0x118]
 cmn w17,#1
 b.eq Ldone
 cmp w17,#1

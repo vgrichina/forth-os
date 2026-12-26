@@ -252,6 +252,28 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     try{a.a(131072);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
     return a.a(0)===42 && calls===3;`, 'true',
     'a native ancestor resumes with live operands and new memory, traps, and recovers');
+  // Force the separate-word ABI with a loop. Fill the end of memory,
+  // copy it to the front and return memory.size, including after growth.
+  const copyTail=[0,3,64,11,32,0,65,42,32,1,252,11,0,
+    65,0,32,0,32,1,252,10,0,0,63,0,11];
+  const sizes=[0,97,115,109,1,0,0,0,...section(1,[1,96,2,127,127,1,127]),
+    ...section(3,[1,0]),...section(5,[1,1,1,2]),...section(7,[2,1,97,0,0,1,109,2,0]),
+    ...section(10,[1,...leb(copyTail.length),...copyTail])];
+  const bulkTest=add(`(()=>{
+    const {a,m}=new WebAssembly.Instance(${module(sizes)}).exports;
+    if(a(65520,16)!==1 || new Uint8Array(m.buffer)[15]!==42)return false;
+    m.grow(1);
+    const v=new Uint8Array(m.buffer);
+    v[0]=0;
+    if(a(131056,16)!==2 || v[0]!==42 || v[131071]!==42)return false;
+    v[131071]=17;
+    for(const p of [131057,-1]){
+      try{a(p,16);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    }
+    return v[131071]===17 && a(131072,0)===2;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(bulkTest)} FILE# PB @ SCRIPT> . S" WB-RUNS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 0$/, 'native bulk copies and memory.size track the current memory after growth');
   // A loop keeps the body in the native call runner, whose pinned
   // registers must survive the atomic retry sequence and the cold trap.
   const hot=[1,1,127,3,64,11,32,0,32,1,0xfe,0x1e,2,0,33,2,
