@@ -286,7 +286,7 @@ code that changes itself, endless requests; each ends in its box, and a sum over
 
 Inside is as fast as outside; its code takes 40 KB more, the room of its own pages for code.
 
-Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 2000000. The isolated 2D canvas pool occupies 32000000 to 34000000. An isolated browser page has an 832 MiB address space. The 160 MiB region from 8000000 to 12000000 holds the JavaScript object heap and its page table, separate from compiler scratch space and network buffers. 12000000 to 32000000 is reserved for one fixed WebAssembly linear memory of up to 512 MiB. These regions draw from the same physical pool on demand. Committing the whole virtual memory would exceed that pool.
+Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 2000000. The isolated 2D canvas pool occupies 3A000000 to 3C000000. An isolated browser page has a 960 MiB address space. The 288 MiB region from 8000000 to 1A000000 holds the JavaScript object heap and its page table, separate from compiler scratch space and network buffers. 1A000000 to 3A000000 is reserved for one fixed WebAssembly linear memory of up to 512 MiB. These regions draw from the same physical pool on demand. Committing the whole virtual memory would exceed that pool.
 
 The GPU viewer grants port 7 to the selected Run app page. Each call
 checks the box, generation and document and requires the host script

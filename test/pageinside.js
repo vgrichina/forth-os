@@ -228,6 +228,11 @@ const WASM = add(`(() => {
   return [b instanceof ArrayBuffer, n, a.length, zero, d.getUint8(n - 1), d.getUint32(4094, true), bounded, single, limited].join(" ");
 })()`);
 const WB = add('<!doctype html><script>0</script>');
+// Hold existing JS allocations and the chunks of a download while reserving
+// a contiguous result. Touch the ends only, so this also runs in small VMs.
+say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . S" HEX : RESERVE DUP LARGE DUP 5A SWAP C! + 1- A5 SWAP C! ;" PB @ GIVE`, '-1 -1');
+say('S" 6000000 RESERVE A00000 RESERVE A00000 RESERVE A00000 RESERVE 2000000 RESERVE 2000000 RESERVE WASM-AT @ . WASM-END @ . CANVAS-AT @ . MEMORY + . ERRS @ ." PB @ GIVE PB @ KILL-INSIDE',
+  '1A000000 3A000000 3A000000 3C000000 0', 'page heap fits chunked assets and their contiguous copies next to sparse Wasm and canvases');
 require('./wasm-stack.js')({ add, say, hex, WB, linkedBytes, growBytes, tailBytes });
 const fullCanvas = add(`(() => {
   const src = new OffscreenCanvas(400,658), c = src.getContext('2d');
@@ -954,7 +959,7 @@ say(`64 64 3 P3 @ INPUT> .  ${hex(A['next.html'])} FILE# P3 @ SCRIPT> . P3 @ GO>
 say(': END ( a u -- ) DUP GET-END# ! GET-END SWAP MOVE  P3 @ MAY-READ? . ;', '');
 say(`1 GET-HOW !  S" https://EXAMPLE.org/x" END  S" example.org:443" END  S" http://example.org/" END  S" https://example.org:444/" END  S" https://example.org.evil/" END  2 GET-HOW !  S" https://other.example/" END`, '-1 0 0 0 0 -1', 'a fetch may read only what ends at its own origin; a script runs from anywhere');
 say(`${hex(A.get)} FILE# P3 @ SCRIPT> . P3 @ GET> .`, /^0\s+-1 asked https:\/\/example\.org\/a\/data\.txt\s+got hello\s*-1$/, 'GET: a fetch of its own origin goes out with the address we made, and comes back');
-say('VARIABLE TRIMMER PAGE-BOX TRIMMER ! S" HEX 55 11FFF000 ! 11FFF000 1 6 ASK . 11FFF000 @ . 7FFF000 1 6 ASK . 11FFF000 2 6 ASK . 8000001 1 6 ASK . 8000000 -1 6 ASK ." TRIMMER @ GIVE TRIMMER @ KILL-INSIDE',
+say('VARIABLE TRIMMER PAGE-BOX TRIMMER ! S" HEX 55 19FFF000 ! 19FFF000 1 6 ASK . 19FFF000 @ . 7FFF000 1 6 ASK . 19FFF000 2 6 ASK . 8000001 1 6 ASK . 8000000 -1 6 ASK ." TRIMMER @ GIVE TRIMMER @ KILL-INSIDE',
   '-1 0 0 0 0 0', 'a returned heap page faults back as zero and only aligned in-heap ranges are accepted');
 const largeFetch = add("fetch('large').then(r=>r.arrayBuffer()).then(b=>{let v=new Uint8Array(b); console.log(b.byteLength,v[0],v[v.length-1])});0");
 say(`: BIG-GET 2DROP 3000000 A00000 2DUP ERASE 41 3000000 C! 42 39FFFFF C! C8 S" https://example.org/large" ; ' BIG-GET 'BOX-GET ! ${hex(largeFetch)} FILE# P3 @ SCRIPT> . P3 @ GET> .`,
