@@ -50,6 +50,8 @@ VARIABLE NEXT-LINK                                \ which one goes when all are 
 : OPEN?    ( -- f ) TCP-STATE @ 0= 0= TCP-OURS @ LINK @ = AND ;
 : ITS-WIRE ( -- ) LINK 4 + @ IF TLS @ ELSE BARE THEN WIRE ! ;
 : HANG-UP  ( -- ) OPEN? IF ITS-WIRE STREAM-CLOSE TCP-HANG-UP THEN 0 LINK ! ;
+: HTTP-DROP-SECURE ( -- ) \ stale secure links: drop TCP before asking TLS to scrub
+  #TCP FOR R@ 1- USE-LINK LINK 4 + @ IF OPEN? IF TCP-HANG-UP THEN 0 LINK ! THEN NEXT ;
 : ANY-LINK ( -- f ) -1 ;
 VARIABLE 'LINK-OK?  ' ANY-LINK 'LINK-OK? !         \ ( -- f ) asked of a link before we use it again, see web/ownnet.fth
 : FITS?    ( -- f ) \ does it lead to the host of the address, and is it still good?
@@ -230,3 +232,8 @@ VARIABLE ON-LINE   ' 2DROP ON-LINE !              \ xt ( a u -- )
   LINE# @ IF LINE-OUT THEN  WHY NIP 0= ;
 : ]HTTP    ( body u xt -- ok? ) ['] ASKING-FOR SENDS ;
 : ]HTTP-PLAIN ( body u xt -- ok? ) ['] ASKING-PLAIN SENDS ;
+
+: HTTP-WIPE ( -- ) \ after a private session, when no request is in progress
+  HEAD HEAD-ROOM 100 + ERASE  IN-BUF IN-ROOM ERASE  LINE-BUF LINE-ROOM ERASE
+  MINE MINE-ROOM ERASE ASK-BUF ASK-ROOM ERASE 0 HEAD# ! 0 LINE# ! 0 MINE# ! 0 ASK# !
+  0 SENT-BODY ! 0 SENT-BODY# ! 0 IN-AT ! 0 IN-END ! ;
