@@ -251,11 +251,17 @@ class Instance {
     const ints = t => t && t.result.length<=1 && (!t.result.length || t.result[0]===127) &&
       Array.from(t.args).every(x=>x===127);
     const flags=new Uint8Array(m.globalFlags), ig=new Int32Array(g.length);
-    // A signature byte packs the i32 parameter count and one result bit.
-    // 255 rejects mixed signatures before the compiler reads the body.
+    // Bit 7 is the result count. Counts 65..126 are scalar signatures
+    // usable only inside an inlined call. 255 rejects the signature.
     if($.wasmCompile && !m.signatures) {
-      m.signatures=new Uint8Array(m.types.map(t=>ints(t) && t.args.length<=64 ?
-        t.args.length|(t.result.length<<7) : 255));
+      m.signatures=new Uint8Array(m.types.map(t=>{
+        const n=t.args.length, r=t.result.length;
+        if(ints(t) && n<=64)return n|(r<<7);
+        const scalar=x=>x>=124&&x<=127;
+        if(n<=61 && r<=1 && (!r||scalar(t.result[0])) && Array.from(t.args).every(scalar))
+          return (65+n)|(r<<7);
+        return 255;
+      }));
       m.funcs=new Uint32Array(m.funcs);
       m.bodies=new Uint32Array(m.bodies);
     }

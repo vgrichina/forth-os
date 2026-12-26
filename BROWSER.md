@@ -475,13 +475,24 @@ the callback must finish before starting another native invocation.
 Unsupported input throws `-456`. A bounds trap throws `-457` and preserves
 stores that completed before the trap.
 
-The compiler handles i32 locals and globals, arithmetic, comparisons,
-sign extension, select, if/else, blocks, loops, branches, return and checked 8, 16 and
-32-bit loads and stores. It compiles `br_table` to a bounds check and a
+Native entry points accept i32 arguments and return one i32 or void.
+Inside a word the compiler handles i32 and i64 locals, integer arithmetic,
+comparisons, shifts, rotates, i32 globals and checked memory operations
+up to 64 bits. It also handles f32 and f64 locals, constants, loads,
+stores, comparisons, addition, subtraction, multiplication, division,
+abs, negation, square root, integer-to-float conversion, promotion,
+demotion and reinterpretation. Operations such as i64 division and
+float-to-integer truncation still use the mixed executor.
+
+The browser compiler can inline scalar helpers with up to 61 mixed
+arguments and one result, subject to the enclosing word's limits.
+These helpers use full-width argument slots. The compiler preserves
+all 64 bits of each live operand across imports and watchdog checks.
+Control flow includes select, if/else, blocks, loops, branches and
+return. The compiler lowers `br_table` to a bounds check and a
 jump table with up to 256 cases plus a default. If a branch carries a
 result, every target must take it in the same register as the source.
-The compiler inlines direct calls and saves live operands
-across imports and watchdog checks. Every 1,024 loop entries it returns
+Every 1,024 loop entries it returns
 to Forth. The browser checks the script watchdog there. Standalone calls
 throw `-458` at 1,048,576 loop entries to bound runaway code.
 

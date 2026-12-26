@@ -287,6 +287,42 @@ const hostWord=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(hostWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 1 0$/, 'native Wasm calls JS imports, propagates throws once and resumes');
+// Keep an i64 live below the loop across two watchdog spills. The loop
+// updates an i64 local, then passes the top half through an inlined helper.
+// The second export rotates INT64_MIN after an unaligned store/load.
+const wideIntBytes=[0,97,115,109,1,0,0,0,1,6,1,96,1,127,1,127,3,4,3,0,0,0,5,3,1,0,1,7,13,2,3,114,117,110,0,1,3,109,101,109,0,2,10,95,3,18,1,1,126,32,0,172,66,33,134,33,1,32,1,66,33,135,167,11,46,1,1,126,66,255,255,255,255,143,207,149,154,18,3,64,32,1,66,128,128,128,128,112,124,33,1,32,0,65,1,107,34,0,13,0,11,32,1,124,66,32,136,167,16,0,11,27,0,32,0,66,128,128,128,128,128,128,128,128,128,127,55,3,0,32,0,41,3,0,66,1,137,167,11];
+const wideHostBytes=[0,97,115,109,1,0,0,0,1,6,1,96,1,127,1,127,2,7,1,1,104,1,102,0,0,3,2,1,0,7,7,1,3,114,117,110,0,1,10,24,1,22,0,66,128,128,128,128,128,4,32,0,16,0,173,66,32,134,124,66,32,136,167,11];
+const wideInt=add(`(() => {
+  const e=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${wideIntBytes}]))).exports;
+  if(e.run(2049)!==305417847 || e.run(1)!==305419895 || e.mem(3)!==1)return false;
+  try { e.mem(65529); return false; } catch (_) {}
+  if(e.mem(65528)!==1)return false;
+  // Both the host result and the high half of a live operand contribute.
+  const h=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${wideHostBytes}])),
+    {h:{f(x){return x*2;}}}).exports;
+  return h.run(5)===42 && h.run(-1)===30;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(wideInt)} FILE# P1 @ SCRIPT> . S" WF-AOT# @ . WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 3 4 0$/, 'native mixed i64 locals, memory, watchdog and host spills');
+// Float locals, unaligned f64 memory, signed and unsigned conversions,
+ // sqrt, round to f32 and compare against zero (including unordered).
+const floatBytes=[0,97,115,109,1,0,0,0,1,6,1,96,1,127,1,127,3,4,3,0,0,0,5,3,1,0,1,7,17,3,4,99,97,108,99,0,0,2,108,116,0,1,1,117,0,2,10,81,3,46,2,1,124,1,125,32,0,183,68,0,0,0,0,0,0,2,64,162,33,1,65,1,32,1,57,3,0,65,1,43,3,0,159,182,33,2,32,2,67,0,0,0,63,146,188,11,16,0,32,0,190,187,68,0,0,0,0,0,0,0,0,99,11,15,0,32,0,173,181,67,0,0,0,64,149,140,139,188,11];
+const floatWord=add(`(() => {
+  const e=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${floatBytes}]))).exports;
+  return e.calc(4)===1080033280 && e.u(-1)===1325400064 &&
+    e.lt(-1082130432)===1 && e.lt(2143289344)===0;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(floatWord)} FILE# P1 @ SCRIPT> . S" WF-AOT# @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 3 0$/, 'native mixed float locals, arithmetic, conversions and NaN comparison');
+// Inline (i32, i64, f64) -> i64 inside an (i32) -> i32 entry. Only
+// the outer function can use the browser's native calling convention.
+const mixedHelperBytes=[0,97,115,109,1,0,0,0,1,13,2,96,3,127,126,124,1,126,96,1,127,1,127,3,3,2,0,1,7,7,1,3,114,117,110,0,1,10,57,2,25,1,1,126,32,1,32,3,124,33,3,32,0,4,126,32,3,32,2,189,133,5,32,3,11,11,29,0,32,0,66,240,189,243,213,137,207,149,154,18,68,0,0,0,0,0,0,248,63,16,0,66,32,136,167,11];
+const mixedHelper=add(`(() => {
+  const e=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${mixedHelperBytes}]))).exports;
+  return e.run(0)===305419896 && e.run(1)===768366200 && e.run(0)===305419896;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(mixedHelper)} FILE# P1 @ SCRIPT> . S" WF-AOT# @ . WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 1 0$/, 'native mixed helper preserves i64 and f64 arguments and wide result');
 const nativeSwitch=add(`(() => {
   const choose=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${tableBytes}]))).exports.run;
   return choose(0)===2 && choose(1)===1 && choose(-1)===-1;
