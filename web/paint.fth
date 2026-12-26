@@ -120,7 +120,7 @@ VARIABLE 'PIXELS                   \ ( node -- a w h | 0 ) if we have them
 : NO-PIXELS DROP 0 ;   ' NO-PIXELS 'PIXELS !
 VARIABLE S-FROM   VARIABLE S-WIDE  \ the first pixel, and how many in a row
 VARIABLE S-X   VARIABLE S-Y   VARIABLE S-W   VARIABLE S-H       \ the part that is shown
-VARIABLE X-AT   VARIABLE X-STEP   VARIABLE Y-AT   VARIABLE Y-STEP     \ there, in 1/10000 of a pixel
+VARIABLE SAMPLE-X   VARIABLE X-STEP   VARIABLE Y-AT   VARIABLE Y-STEP     \ there, in 1/10000 of a pixel
 : FITTED-IN ( fit -- ) \ 1: the box is full, the rest cut off; 2, 3: all of it is in the box; 0: stretched
   DUP 1 = IF DROP
     S-H @ R-W @ * R-H @ / 1 MAX S-W @ MIN  S-W @ R-H @ * R-W @ / 1 MAX S-H @ MIN
@@ -133,14 +133,14 @@ VARIABLE X-AT   VARIABLE X-STEP   VARIABLE Y-AT   VARIABLE Y-STEP     \ there, i
   DUP 7 RSHIFT + 100 SWAP - >R  OVER @ DUP FF00FF AND R@ * 8 RSHIFT FF00FF AND  SWAP 8 RSHIFT FF00FF AND R> * FF00FF00 AND OR + FF000000 OR SWAP ! ;
 : SOURCE-ROW ( y -- a ) S-WIDE @ * 4 * S-FROM @ + ;
 : NEAREST-PLAIN ( to -- ) \ a row
-  Y-AT @ 10 RSHIFT SOURCE-ROW  X-AT @  BOX-W @ FOR                                  ( to row x )
+  Y-AT @ 10 RSHIFT SOURCE-ROW  SAMPLE-X @  BOX-W @ FOR                                  ( to row x )
     2DUP 10 RSHIFT 4 * + @ >R  X-STEP @ +  ROT DUP R> OVER! 4 + ROT ROT NEXT 2DROP DROP ;
 VARIABLE 'NEAREST-ROW  ' NEAREST-PLAIN 'NEAREST-ROW !
 : NEAREST ( to -- ) 'NEAREST-ROW @ EXECUTE ;
 VARIABLE MUCH   VARIABLE ROW1   VARIABLE ROW2   VARIABLE DEEPER   VARIABLE LEFT1   VARIABLE RIGHT1   VARIABLE LAST-X
 CREATE PICTURE-ROW-ARGS 24 ALLOT
 : PICTURE-ROW-STEPS ( -- )
-  X-AT @ PICTURE-ROW-ARGS 18 + ! X-STEP @ PICTURE-ROW-ARGS 1C + ! BOX-W @ PICTURE-ROW-ARGS 20 + ! ;
+  SAMPLE-X @ PICTURE-ROW-ARGS 18 + ! X-STEP @ PICTURE-ROW-ARGS 1C + ! BOX-W @ PICTURE-ROW-ARGS 20 + ! ;
 : NEAREST-ROW-ARGS ( to -- a )
   PICTURE-ROW-ARGS ! Y-AT @ 10 RSHIFT SOURCE-ROW PICTURE-ROW-ARGS 4 + !
   PICTURE-ROW-STEPS PICTURE-ROW-ARGS ;
@@ -155,7 +155,7 @@ CREATE PICTURE-ROW-ARGS 24 ALLOT
 : HALF-LESS ( at first -- at' ) 10 LSHIFT SWAP 8000 - MAX ;
 : SMOOTH-PLAIN ( to -- ) \ a row, each from the four around it
   -1 LAST-X !
-  X-AT @  BOX-W @ FOR                                                               ( to x )
+  SAMPLE-X @  BOX-W @ FOR                                                               ( to x )
     DUP S-X @ HALF-LESS DUP 10 RSHIFT DUP LAST-X @ = IF DROP ELSE
       DUP LAST-X !  DUP FROM-TWO LEFT1 !  1+ S-X @ S-W @ + 1- MIN FROM-TWO RIGHT1 ! THEN
     8 RSHIFT FF AND LEFT1 @ RIGHT1 @ ROT BETWEEN2  ROT DUP >R SWAP OVER! R> 4 + SWAP X-STEP @ + NEXT 2DROP ;
@@ -166,7 +166,7 @@ VARIABLE 'SMOOTH-ROW  ' SMOOTH-PLAIN 'SMOOTH-ROW !
 : PIXELS-ON ( a w h fit -- )
   >R S-H ! DUP S-W ! S-WIDE ! S-FROM !  0 S-X ! 0 S-Y !  R> FITTED-IN
   R-X @ R-Y @ R-W @ R-H @ AREA 0= IF EXIT THEN
-  S-X @ S-W @ R-W @ CUT-X @ STEPS X-STEP ! X-AT !  S-Y @ S-H @ R-H @ CUT-Y @ STEPS Y-STEP ! Y-AT !
+  S-X @ S-W @ R-W @ CUT-X @ STEPS X-STEP ! SAMPLE-X !  S-Y @ S-H @ R-H @ CUT-Y @ STEPS Y-STEP ! Y-AT !
   R-X @ P-X ! R-Y @ P-Y ! ROW-AT  MIXED?
   BOX @ BOX-H @ FOR                                                                     ( mixed? to )
     OVER IF ROW-ROUND? ELSE 0 THEN DUP >R IF DUP KEEP-ROW THEN

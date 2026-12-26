@@ -182,9 +182,27 @@ F 3C 0 45 COVER-TEST F 3C 3 FF COVER-TEST
 COVER-MASKS F 0 3 FF COVER-TEST F 6 6 0 COVER-TEST ." COVER-CHECK " BAD @ . CR
 : SMOOTH-SPEED ( xt -- ticks ) TICKS >R  400 FOR FULL OVER EXECUTE NEXT DROP TICKS R> - ;
 PIC1 S-H ! DUP S-WIDE ! S-W ! S-FROM ! 0 S-X ! 0 S-Y !
-5 SOURCE-ROW ROW1 ! 6 SOURCE-ROW ROW2 ! 81 DEEPER ! 168 BOX-W ! 0 X-AT ! 1C71 X-STEP !
+5 SOURCE-ROW ROW1 ! 6 SOURCE-ROW ROW2 ! 81 DEEPER ! 168 BOX-W ! 0 SAMPLE-X ! 1C71 X-STEP !
 CR ." SMOOTH-TICKS " ' SMOOTH-PLAIN SMOOTH-SPEED . ' SMOOTH-NATIVE SMOOTH-SPEED . CR
-5 10 LSHIFT Y-AT ! ." NEAREST-TICKS " ' NEAREST-PLAIN SMOOTH-SPEED . ' NEAREST-NATIVE SMOOTH-SPEED . CR` : ''}
+5 10 LSHIFT Y-AT ! ." NEAREST-TICKS " ' NEAREST-PLAIN SMOOTH-SPEED . ' NEAREST-NATIVE SMOOTH-SPEED . CR
+2200 BUFFER UNIT-PIXELS
+: UNIT-RAMP ( -- ) UNIT-PIXELS 880 FOR R@ 13F73471 * FF000000 OR OVER ! 4 + NEXT DROP ;
+: RAW-NEAREST ( to -- ) NEAREST-ROW-ARGS NEAREST-FAST ;
+: RAW-SMOOTH ( to -- ) SMOOTH-ROW-ARGS SMOOTH-FAST ;
+: UNIT-ARGS ( -- )
+  UNIT-PIXELS S-FROM ! 440 DUP S-W ! S-WIDE ! 2 S-H ! 0 S-X ! 0 S-Y !
+  0 Y-AT ! 38000 SAMPLE-X ! 10000 X-STEP ! 435 BOX-W !
+  UNIT-PIXELS ROW1 ! UNIT-PIXELS 1100 + ROW2 ! 8C DEEPER ! ;
+: UNIT-TEST ( -- )
+  FULL PART BOX-W @ 2 + FOR FF104365 OVER ! 4 + SWAP FF104365 OVER ! 4 + SWAP NEXT 2DROP
+  FULL RAW-NEAREST PART NEAREST-NATIVE FULL PART BOX-W @ 2 + FOR ?SAME NEXT 2DROP
+  FULL RAW-SMOOTH PART SMOOTH-NATIVE FULL PART BOX-W @ 2 + FOR ?SAME NEXT 2DROP ;
+: TRANSLUCENT ( -- )
+  70301800 UNIT-PIXELS E00 + ! 0 UNIT-PIXELS E08 + ! 0 UNIT-PIXELS 1F18 + ! ;
+UNIT-RAMP UNIT-ARGS 0 BAD ! UNIT-TEST TRANSLUCENT UNIT-TEST
+0 DEEPER ! UNIT-TEST 1 BOX-W ! UNIT-TEST ." UNIT-ROWS " BAD @ . CR
+UNIT-RAMP UNIT-ARGS ." UNIT-COPY-TICKS " ' RAW-NEAREST SMOOTH-SPEED . ' NEAREST-NATIVE SMOOTH-SPEED . CR
+." UNIT-SMOOTH-TICKS " ' RAW-SMOOTH SMOOTH-SPEED . ' SMOOTH-NATIVE SMOOTH-SPEED . CR` : ''}
 CREATE INVISIBLE
 8 , 0 , 0 , 0 , 0 , 0 , PART , 100 ,
 8 , 0 , 0 , 0 , 0 , 80 , PART , 100 ,
@@ -236,7 +254,8 @@ BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b), EMOJIS]), 180000);   // b
     say('arm opacity detects a translucent pixel in every lane', /ALPHA-CHECK 0 /.test(out), out.match(/ALPHA-CHECK.*/)?.[0]);
     say('arm fast blending is the plain one', /MIXED 0 /.test(out), out.match(/MIXED.*/)?.[0]);
     say('arm rounded fills, borders and all corner masks match Forth', /COVER-CHECK 0 /.test(out), out.match(/COVER-CHECK.*/)?.[0]);
-    for (const name of ['SMOOTH', 'NEAREST', 'OPACITY']) {
+    say('arm contiguous opacity fast paths match the native sampler, including translucent fallback', /UNIT-ROWS 0 /.test(out), out.match(/UNIT-ROWS.*/)?.[0]);
+    for (const name of ['SMOOTH', 'NEAREST', 'OPACITY', 'UNIT-COPY', 'UNIT-SMOOTH']) {
       const timing = new RegExp(`${name}-TICKS ([0-9A-F]+) ([0-9A-F]+)`).exec(out);
       if (timing) console.log(`arm ${name.toLowerCase()} row benchmark (plain/native):`, timing.slice(1).map(s => parseInt(s, 16)).join(' / '), 'ticks');
     }
