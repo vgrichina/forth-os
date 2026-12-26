@@ -144,4 +144,12 @@ module.exports = [
   'function sample(a,i){return a[i]}const a=new Uint32Array([0,2147483647,2147483648,4294967295]);[sample(a,0),sample(a,1),sample(a,2),sample(a,3),sample(a,-1),sample(a,4),sample(a,0.5),sample(a,"2")].join()',
   'function sample(a,i){return a[i]}const kinds=[Int8Array,Uint8Array,Uint8ClampedArray,Int16Array,Uint16Array,Int32Array,Uint32Array,Float32Array,Float64Array];kinds.map(K=>sample(new K([-1]),0)).join()',
   'function pack(a,b){for(let i=0;i<a.length;i++){const v=a[i];b[i]=0xff000000|(v&0xff00)|((v&0xff)<<16)|((v>>>16)&0xff)}return Array.from(b).join()}pack(new Uint32Array([0xff0021f0,0x80564321,0x7fabcdef,0x0080ff01]),new Uint32Array(4))',
+  // Direct typed-array stores keep the value of the assignment and all coercions.
+  'function put(a,i,v){return a[i]=v}const a=new Uint32Array(8);const nums=[4294967295,4294967296,-4294967297,-0,2.75,1e40,NaN,Infinity];[nums.every((v,i)=>Object.is(put(a,i,v),v)),a.join()].join("|")',
+  'function put(a,i,v){a[i]=v}const a=new Uint8ClampedArray(10);[0.5,1.5,2.5,253.5,254.5,255.5,-1,NaN,Infinity,-Infinity].forEach((v,i)=>put(a,i,v));a.join()',
+  'function put(a,i,v){return a[i]=v}const kinds=[Int8Array,Uint8Array,Int16Array,Uint16Array,Int32Array,Uint32Array,Float32Array,Float64Array];kinds.map(K=>{const a=new K(2);put(a,1,-4294967295.75);put(a,0,2147483649.25);return a.join()}).join("|")',
+  'function put(a,i,v){return a[i]=v}let calls=0;const v={valueOf(){calls++;return 12}}, a=new Uint16Array(1);const same=put(a,0,v)===v;put(a,9,v);put(a,.5,v);put(a,"0",14);let errors=0;for(const t of [3n,Symbol()])try{put(a,0,t)}catch(e){errors+=e instanceof TypeError}const o={set 0(x){this.x=x}};put(o,0,v);[same,calls,errors,a[0],o.x===v].join()',
+  'function m(c,x){return [(c?x&0xff000000:0xff000000)|0x123456,(c?0x90000000:-0)>>>0,(c?0x100000001:x)^0x100000002, x<<(c?4294967297:1.5)].join()}[m(true,0x80000000),m(false,-1)].join("|")',
+  'let log="";const a={valueOf(){log+="a";return 12}}, b={valueOf(){log+="b";return 13}};function f(c){return (c?a:0xff000000)|b}[f(true),f(false),log].join()',
+  'function weird(c,x){return ((c?(1e100):(false?0x80000000:-0))>>>0)+(x&0xffffffff)}let mixed;try{(false?0:0xffffffff)|1n}catch(e){mixed=e.name}[weird(true,1),weird(false,1),mixed,Object.is(false?1:-0,-0),(4294967295>>>0)].join()',
 ];

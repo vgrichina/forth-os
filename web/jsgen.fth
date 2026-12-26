@@ -238,7 +238,6 @@ VARIABLE TP-A   VARIABLE TP-R   NAME: $RAW raw
 \ --- operators ---
 CREATE BIN-WORDS ' J+ , ' J- , ' J* , ' J/ , ' J% , ' J& , ' J| , ' J^ , ' J<< , ' J>> , ' J>>> , ' JPOW ,
 : BIN,    ( which -- ) 4 * BIN-WORDS + @ E, ;
-: G-BIN   DUP .A EXPR DUP .B EXPR .C BIN, ;   N-BIN GEN
 CREATE CMP-WORDS ' J< , ' J> , ' J<= , ' J>= , ' J=== , ' J== , ' J=== , ' J== , ' INSTANCE? , ' HAS? ,
 : CMP,    ( node -- ) \ a flag
   DUP .A EXPR DUP .B EXPR  .C DUP D - 4 * CMP-WORDS + @ E,  13 - 2 U< IF ~ 0= THEN  DROPPED DROPPED ;
@@ -273,6 +272,15 @@ VARIABLE 'IF-TRUE
   SWAP COND ~ 0= UNLESS SWAP LIST+ ;
 : IF-TRUE ( node list -- ) DEEPER JT1 HIGHER ;   ' IF-TRUE 'IF-TRUE !
 : G-COND  LIST >R  DUP .A R@ IF-FALSE  DUP .B EXPR DROPPED AHEAD-> R> LAND-ALL  SWAP .C EXPR LANDS ;   N-COND GEN
+: BITS-EXPR ( node -- )
+  \ Bitwise operators already use a literal Number modulo 2^32. An
+  \ unchosen branch and every nonliteral keep their original behavior.
+  DUP @ N-NUM = IF 4 + V@ V>BITS ~N ~ JINT V-DEPTH @ 1+ DEEP EXIT THEN
+  DUP @ N-COND = IF DEEPER LIST >R DUP .A R@ IF-FALSE
+    DUP .B RECURSE DROPPED AHEAD-> R> LAND-ALL SWAP .C RECURSE LANDS HIGHER EXIT THEN
+  EXPR ;
+: BIN-EXPR ( node op -- ) 5 B WITHIN IF BITS-EXPR ELSE EXPR THEN ;
+: G-BIN DUP .C >R DUP .A R@ BIN-EXPR .B R@ BIN-EXPR R> BIN, ;   N-BIN GEN
 : G-SEQ   DUP .A EFFECT .B EXPR ;   N-SEQ GEN
 : GOES-OUT ( -- ) \ of all the words of the function, with the value it stops with
   NESTING @ IF 1 ~N ELSE FN-PARAMS 2 + 2* ~N ~ JRET THEN ['] EXIT E, ;
