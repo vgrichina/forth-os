@@ -259,11 +259,12 @@ VARIABLE MARK
   S" tool_use" STOP? IF RESULTS[ ['] ON-BLOCK EACH-BLOCK ]RESULTS
     TEXT$ @ IF TEXT$ B$ 0E STEP THEN OVERFULL @ IF -1 ELSE 0 THEN EXIT THEN
   ['] ON-BLOCK EACH-BLOCK 1 ;
-: ASK      ( a u -- ) \ the answer into TEXT$, the steps into STEPS
+: LIVE-ASK ( a u -- ) \ the answer into TEXT$, the steps into STEPS
   HIST @ HIST 4 + @ 1 RSHIFT > IF HIST B0 THEN  0 OVERFULL !  HIST @ MARK !
   STEPS B0  0 CALLS# !  2DUP 0F STEP  SAID
   8 BEGIN DUP WHILE ONE-TURN DUP IF 0< IF GONE-WRONG THEN DROP TEXT$ B$ 0E STEP EXIT THEN DROP 1- REPEAT DROP
   MARK @ HIST !  TEXT$ B0  S" Sorry, that took too many steps." TEXT$ B+  TEXT$ B$ 0E STEP ;
+: ASK ( a u -- ) LIVE-ASK ;  \ keep the original prompt command
 CREATE TYPED 100 ALLOT   VARIABLE TYPED#   0 TYPED# !
 : TYPED!   ( a u -- ) 0FF MIN DUP TYPED# ! TYPED SWAP MOVE ;
 : ASK"     ( "text" -- ) 22 PARSE 0FF MIN TYPED SWAP DUP >R MOVE TYPED R> ASK ;
