@@ -20,9 +20,9 @@ const PAGES = {
     say(await word('BG-COUNT @ U. 0 0 0 BG-PORT .') === glCalls.toString(16).toUpperCase() + ' 0',
       'WebGL driver table loads and rejects requests without an app');
     await line(': APP-STRIPS APP-DOC @ >R DOC# @ APP-DOC ! 438 STRIP-ROWS . STRIP-TIME PAGE-HURRY @ . QUICK PAGE-HURRY @ . 0 PAGE-HURRY ! R> APP-DOC ! ;');
-    say(await word('APP-STRIPS') === '1E 80 10', 'full-width app strips fit the paint budget and input keeps its own deadline');
+    say(await word('APP-STRIPS') === '79 80 10', 'full-width app strips fit the paint budget and input keeps its own deadline');
     await line('VARIABLE SAVED-PIXEL VARIABLE POLLS : POLL-TEST 1 POLLS +! 0 ;');
-    await line(": POLL-STRIPS 'TOUCH @ >R ['] POLL-TEST 'TOUCH ! APP-DOC @ >R DOC# @ APP-DOC ! 0 POLLS ! -1 BOX-LATE ! SAVED-PIXEL OLD-TILE-AT ! SAVED-PIXEL 0 438 40 0 0 (BOX-PAINT) 0 OLD-TILE-AT ! 0 BOX-LATE ! POLLS @ . R> APP-DOC ! R> 'TOUCH ! ;");
+    await line(": POLL-STRIPS 'TOUCH @ >R ['] POLL-TEST 'TOUCH ! APP-DOC @ >R DOC# @ APP-DOC ! 0 POLLS ! -1 BOX-LATE ! SAVED-PIXEL OLD-TILE-AT ! SAVED-PIXEL 0 438 F4 0 0 (BOX-PAINT) 0 OLD-TILE-AT ! 0 BOX-LATE ! POLLS @ . R> APP-DOC ! R> 'TOUCH ! ;");
     say(await word('POLL-STRIPS') === '2', 'app checks fingers between three paint strips');
     say(await word('-1 BOX-PAINTING ! 1 2 1 BOX-TOUCH 1 2 3 BOX-TOUCH 0 BOX-PAINTING ! TOUCH-TAIL @ TOUCH-HEAD @ - . CLEAR-PAGE-TOUCHES') === '2',
       'a down and up during paint wait together for the next turn');

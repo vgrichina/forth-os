@@ -149,6 +149,24 @@ ${arm ? `: RAMP ( to -- ) 101 FOR R@ 100 FOR R@ OVER + FF AND 1010101 * ROT DUP 
   20 FOR ALPHA-SAMPLE R@ 4 * + 1- >R FE R@ C!
     ALPHA-SAMPLE 20 OPAQUE-16 IF 1 BAD +! THEN FF R> C! NEXT ;
 0 BAD ! CHECK-ALPHA ." ALPHA-CHECK " BAD @ . CR
+VARIABLE OP-TEST-W
+: CHECK-OPACITY ( width -- )
+  OP-TEST-W ! 0 0 OP-TEST-W @ FOR
+    DUP 13F79BDF * FF000000 OR OVER FULL + ! 4 + NEXT 2DROP
+  FULL PART OP-TEST-W @ OP-COPY-FAST
+  FULL PART OP-TEST-W @ FOR ?SAME NEXT 2DROP
+  100 FOR
+    FULL PART OP-TEST-W @ OP-COPY-FAST
+    FULL FULL 1000 + R@ 1- OP-TEST-W @ OP-MIX-ROW
+    PART FULL 1000 + R@ 1- OP-TEST-W @ OP-MIX-FAST
+    FULL PART OP-TEST-W @ FOR ?SAME NEXT 2DROP NEXT ;
+0 BAD ! 0 CHECK-OPACITY 1 CHECK-OPACITY 3 CHECK-OPACITY 4 CHECK-OPACITY
+7 CHECK-OPACITY 8 CHECK-OPACITY 168 CHECK-OPACITY
+." OPACITY-ROWS " BAD @ . CR
+VARIABLE OP-TIMER
+: OP-SPEED ( xt -- ticks ) OP-TIMER ! TICKS >R 400 FOR FULL PART 7F 168 OP-TIMER @ EXECUTE NEXT TICKS R> - ;
+." OPACITY-TICKS " ' OP-MIX-ROW OP-SPEED . ' OP-MIX-FAST OP-SPEED . CR
+
 : COVER-TEST ( corners radius border alpha -- )
   ALPHA# ! >R SWAP 10 LSHIFT OR R> SHAPE!
   -3 P-X ! R-W @ 6 + BOX-W !
@@ -177,6 +195,18 @@ CREATE INVISIBLE
 : TWO-PIXELS ( list n dst -- ) >R N# ! 'LIST ! R> 8 2 1 0 0 PAINT-TO ;
 INVISIBLE 6 FULL TWO-PIXELS  INVISIBLE A0 + 1 PART TWO-PIXELS
 0 BAD ! FULL PART ?SAME ?SAME 2DROP ." INVISIBLE " BAD @ . CR
+CREATE BOUNDED-GROUP
+1 , 0 , 0 , 8 , 1 , 00204060 , 0 , 0 ,
+8 , 0 , 0 , 0 , 0 , 80 , PART , 100 ,
+8 , 0 , 0 , 0 , 0 , 40 , PART , 100 ,
+1 , 3 , 0 , 2 , 1 , 00F02020 , 0 , 0 ,
+9 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+9 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+: BOUNDED-TEST ( -- )
+  BOUNDED-GROUP 'LIST ! 6 N# ! FULL 20 8 1 0 0 PAINT-TO
+  FF604020 FF2020F0 40 MIX2 FF604020 SWAP 80 MIX2
+  8 FOR FULL R@ 1- 4 * + @ R@ 1- 3 5 WITHIN IF OVER ELSE FF604020 THEN = 0= IF 1 BAD +! THEN NEXT DROP ;
+0 BAD ! BOUNDED-TEST ." BOUNDED-GROUP " BAD @ . CR
 DATA 4 + DATA @ 0 FONT+ DROP
 CREATE AB 41 C, 0 C, 4F C, 0 C, 42 C, 0 C,
 CREATE FONT-LIST2 2 C, 0 C, 64 C, 0 C, 0 , 0 , 0 , 0 , 0 , AB , 3 ,  FONT-LIST2 'LIST !
@@ -185,6 +215,8 @@ DATA ${hex(end)} + ${hex(EMOJIS.length)} EMOJI+ . 1F680 EMOJI# . 1F600 EMOJI# . 
 CREATE EM2 0 C, F0 C, 1 C, F0 C,  CREATE EMOJI-LIST 2 C, 0 C, 20 C, 0 C, 0 , 0 , 0 , 0 , 0 , EM2 , 2 ,  EMOJI-LIST 'LIST !
 1 SHOT FULL DUMP-IT  0 20 TALL-AS . ." EMOJI-AT" CR
 BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b), EMOJIS]), 180000);   // beside the other two, the js machine may need more than 90 s
+  if (arm) say('native opacity rows match scalar mix and copy', /OPACITY-ROWS 0\s/.test(out));
+  say('nested bounded opacity group matches scalar composition', /BOUNDED-GROUP 0\s/.test(out));
   say('nested invisible group leaves backdrop and following sibling intact', /INVISIBLE 0\s/.test(out));
   const [b, all, pics, f1, e1] = pixels(out), ppm = (n, p) => p && fs.writeFileSync(`${DIR}/${cpu}-${n}.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...p].filter((_, i) => i % 4 < 3))]));
   ppm('all', all); ppm('pictures', pics); ppm('font', f1);
@@ -200,7 +232,7 @@ BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b), EMOJIS]), 180000);   // b
     say('arm opacity detects a translucent pixel in every lane', /ALPHA-CHECK 0 /.test(out), out.match(/ALPHA-CHECK.*/)?.[0]);
     say('arm fast blending is the plain one', /MIXED 0 /.test(out), out.match(/MIXED.*/)?.[0]);
     say('arm rounded fills, borders and all corner masks match Forth', /COVER-CHECK 0 /.test(out), out.match(/COVER-CHECK.*/)?.[0]);
-    for (const name of ['SMOOTH', 'NEAREST']) {
+    for (const name of ['SMOOTH', 'NEAREST', 'OPACITY']) {
       const timing = new RegExp(`${name}-TICKS ([0-9A-F]+) ([0-9A-F]+)`).exec(out);
       if (timing) console.log(`arm ${name.toLowerCase()} row benchmark (plain/native):`, timing.slice(1).map(s => parseInt(s, 16)).join(' / '), 'ticks');
     }

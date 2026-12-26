@@ -50,8 +50,8 @@ VARIABLE LATE-TOP   VARIABLE LATE-END
 : STRIP-TIME ( -- ) \ A Run app canvas blit may need several frames. Keep input on the usual deadline.
   QUICK APP-DOC @ DOC# @ = IF PAGE-HURRY @ 80 MAX PAGE-HURRY ! THEN ;
 : STRIP-ROWS ( width -- rows )
-  \ Bound the pixel count for scaled app canvases.
-  4 * APP-DOC @ DOC# @ = IF 20000 ELSE TILE# THEN SWAP / 1 MAX ;
+  \ Amortize the page-box turn over more rows while retaining input checks between strips.
+  4 * APP-DOC @ DOC# @ = IF 80000 ELSE TILE# THEN SWAP / 1 MAX ;
 : BOX-STRIP ( n -- ) \ n lines of the page at B-X B-Y, to B-A
   BOX-LATE @ 0= IF DUP >R B-X @ B-Y @ B-W @ R> B-A @ B-LINE @ STRIP-TIME VIEW-BOX @ TILE> IF DROP EXIT THEN THEN
   B-Y @ OVER MISSED-ROWS
