@@ -4,6 +4,9 @@
 // from x20. Only compiler-owned descriptors supply machine code addresses.
 // x19 context, x21 current word header, x25 root frame, x26 current frame,
 // x27 activation, w28 remaining calls, x29 caller's private descriptor.
+// x18 marks the private Forth return stack after the fixed saves. Each
+// nested native call saves a validated (header, descriptor) pair there.
+// The existing call budget bounds the stack used in one native run.
 // A 32-byte saved frame has the same representation as WB-SAVE. No pointer
 // to code or native return address is placed on a page-controlled stack.
 .text
@@ -12,6 +15,7 @@ stp x21,x25,[x24,#-16]!
 stp x26,x27,[x24,#-16]!
 stp x28,x29,[x24,#-16]!
 str x30,[x24,#-8]!
+mov x18,x24
 ldp w16,w19,[x23],#8
 add x19,x20,x19
 add x27,x20,x22
@@ -141,6 +145,7 @@ add w6,w7,w6,lsr #5
 cmp w6,#256
 b.hs Lstop
 // Commit the caller and initialize the ordinary WB frame for the child.
+stp x21,x29,[x24,#-16]!
 mov x21,x3
 str w22,[x26,#4]
 ldr w7,[x21,#16]
@@ -267,47 +272,20 @@ mov w15,w22
 ldr w2,[x29]
 tbz w2,#30,Lreturn
 str x15,[x27]
-// Restore the caller after a completed child. The module's mapping cannot
-// move or change between native instructions. Recheck the handle on use.
+// The native loop cannot call out, mutate its private tables or move
+// code. The pair saved on entry remains valid until we leave WB-FLY.
 Ldone:
 cmp x26,x25
 b.eq Lstop
 ldr x15,[x27]
 sub x27,x27,#0x3e0
 sub x26,x26,#32
-ldp w0,w1,[x26]
-ldr w2,[x19,#0x10]
-cmp w0,w2
-b.hs Linvalid
-ldr w2,[x19,#8]
-add x2,x20,x2
-add w3,w0,w0,lsl #1
-add x2,x2,x3,lsl #2
-ldr w3,[x2,#4]
-tbz w3,#31,Linvalid
-and w3,w3,#0x7fffffff
-ldp w4,w5,[x19,#0x18]
-cmp w3,w5
-b.hs Linvalid
-add x4,x20,x4
-ldr w21,[x4,x3,lsl #2]
-add x21,x20,x21
-sub w1,w1,#1
-ldr w2,[x21,#4]
-cmp w1,w2
-b.hs Linvalid
-add x1,x21,x1,lsl #2
-ldr w1,[x1,#24]
-ldr w2,[x21]
-add x29,x20,x2
-add x29,x29,x1
+ldp x21,x29,[x24],#16
 Lreturn:
 ldr w2,[x29,#8]
 str x15,[x27,x2]
 add x16,x29,#12
 b Lenter
-Linvalid:
-mov w17,#-5
 Lstop:
 sub x0,x26,x25
 ldr w1,[x19,#0x40]
@@ -316,6 +294,7 @@ str w1,[x19,#0x40]
 ldr w2,[x26]                         // a tail call can change ID at equal depth
 str w2,[x19,#0x4c]
 str w17,[x19,#0x54]
+mov x24,x18
 ldr x30,[x24],#8
 ldp x28,x29,[x24],#16
 ldp x26,x27,[x24],#16
