@@ -52,4 +52,17 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     'true','Forth stack grows memory, initializes and drops data, and calls through a table');
   check(`return new WebAssembly.Instance(${module(tailBytes)}).exports.run(2000);`,
     '42','direct and indirect tail calls reuse a browser stack frame');
+  // Keep a live high half around a compiled callee and an indirect JS
+  // import. A duplicate type denotes the same signature. The last body
+  // tail-calls the JS import, discarding its own activation.
+  const mixed=[0,97,115,109,1,0,0,0,...section(1,[2,96,1,126,1,126,96,1,126,1,126]),
+    ...section(2,[1,1,101,1,104,0,0]),...section(3,[3,0,0,0]),...section(4,[1,112,0,1]),
+    ...section(7,[2,1,97,0,2,1,98,0,3]),...section(9,[1,0,65,0,11,1,0]),
+    ...section(10,[3,7,0,32,0,66,1,124,11,14,0,32,0,32,0,16,1,65,0,17,1,0,124,11,6,0,32,0,18,0,11])];
+  const wide=add(`(()=>{
+    const {a,b}=new WebAssembly.Instance(${module(mixed)},{e:{h:x=>x+2n}}).exports;
+    return a(8589934593n)===17179869189n && b(8589934593n)===8589934595n;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wide)} FILE# PB @ SCRIPT> . S" WB-RUNS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
 };

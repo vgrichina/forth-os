@@ -444,8 +444,8 @@ const mixedWord=add(`(() => {
   const f=new WebAssembly.Instance(new WebAssembly.Module(b)).exports.dispatch;
   return f(0)===22 && f(1)===7 && f(-1)===7;
 })()`);
-say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . S" 0 WX-PC !" P1 @ GIVE ${hex(mixedWord)} FILE# P1 @ SCRIPT> . S" WX-PC @ 0= 0= ." P1 @ GIVE P1 @ KILL-INSIDE`,
-  /^-1 -1\s+true\s+-1 -1$/, 'mixed switch and i64 case execute in Forth');
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . S" 0 WX-PC !" P1 @ GIVE ${hex(mixedWord)} FILE# P1 @ SCRIPT> . S" WF-AOT# @ . WX-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 0$/, 'mixed switch, i64 local and unreachable guard compile as one ARM64 word');
 // Exercise reuse, mixed float widths, unaligned memory, a trap, SIMD and control flow.
 const wideWord=add(`(() => {
   const b=new Uint8Array([0,97,115,109,1,0,0,0,1,27,5,96,1,126,1,126,96,2,125,124,1,124,96,1,127,1,126,96,1,127,1,127,96,1,127,1,124,3,6,5,0,1,2,3,4,5,3,1,0,1,7,47,6,6,109,101,109,111,114,121,2,0,4,119,105,100,101,0,0,4,99,97,108,99,0,1,3,109,101,109,0,2,5,108,97,110,101,115,0,3,6,110,101,115,116,101,100,0,4,10,102,5,10,0,32,0,66,3,126,66,127,124,11,14,0,32,0,67,0,0,0,63,148,187,32,1,160,11,14,0,32,0,66,121,55,0,0,32,0,41,0,0,11,32,0,32,0,253,1,3,0,253,12,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,253,142,1,253,24,3,11,26,0,32,0,4,124,68,0,0,0,0,0,0,12,64,5,68,0,0,0,0,0,0,0,192,11,11]);

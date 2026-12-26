@@ -155,6 +155,7 @@ VARIABLE WF-AOT# VARIABLE WF-SCANNED
 : WF-RESULT? ( -- f )
   WF-OK? DUP -2 = IF S" integer divide by zero" JS-RANGEERROR THEN
   DUP -3 = IF S" integer overflow" JS-RANGEERROR THEN
+  DUP -5 = IF S" unreachable" JS-RANGEERROR THEN
   DUP -4 = IF S" Unaligned WebAssembly atomic access" JS-RANGEERROR THEN ;
 : X-WASM-FAST ( -- v )
   ['] WF-PREPARE CATCH IF UNDEF EXIT THEN

@@ -664,7 +664,7 @@ class Instance {
       for(;;){
         let r;
         try{
-          r=$.wasmRun(id,s,m.code,u8||empty,m.funcs,m.bodies,m.slots,flags,indices||noTable,m.ahead,ig,wideGlobals,m.b);
+          r=$.wasmRun(id,s,m.code,u8||empty,m.funcs,m.bodies,m.slots,flags,indices||noTable,m.ahead,ig,wideGlobals,m.b,m.signatures);
         }catch(e){
           if(e instanceof RangeError)trap(e.message);
           throw e;
