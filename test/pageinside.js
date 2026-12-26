@@ -459,7 +459,8 @@ const deepWide=add(`new WebAssembly.Instance(new WebAssembly.Module(new Uint8Arr
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(deepWide)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 8$/, 'eight nested Wasm calls remain in Forth');
 // A hot i64 helper takes its host branch only on the first iteration.
-const rareBytes=[0,97,115,109,1,0,0,0,1,11,2,96,1,126,1,126,96,1,127,1,126,2,9,1,1,104,3,105,110,99,0,0,3,3,2,0,1,7,5,1,1,102,0,2,10,45,2,18,0,32,0,80,4,64,32,0,16,0,15,11,32,0,66,1,124,11,24,1,1,126,3,64,32,1,16,1,33,1,32,0,65,1,107,34,0,13,0,11,32,1,11];
+// Pad that branch with 260 nops to exceed the former 256-byte link limit.
+const rareBytes=[0,97,115,109,1,0,0,0,1,11,2,96,1,126,1,126,96,1,127,1,126,2,9,1,1,104,3,105,110,99,0,0,3,3,2,0,1,7,5,1,1,102,0,2,10,178,2,2,150,2,0,32,0,80,4,64,...Array(260).fill(1),32,0,16,0,15,11,32,0,66,1,124,11,24,1,1,126,3,64,32,1,16,1,33,1,32,0,65,1,107,34,0,13,0,11,32,1,11];
 const rareWide=add(`(() => {
   let calls=0;
   const e=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${rareBytes}])),

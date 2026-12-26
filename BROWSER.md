@@ -545,8 +545,8 @@ dispatches one instruction and checks the watchdog after at most
 source is in `tools/wasm-wide-step.s`.
 
 The packer can link up to eight levels of direct calls into a mixed
-body, with a budget of 512 additional instructions. Each linked helper
-has at most 256 bytes of source and 64 parameters and locals combined.
+body, with a budget of 1,024 additional instructions. Each linked helper
+has at most 768 bytes of source and 64 parameters and locals combined.
 `WX-LINK` reuses argument slots as locals, clears scratch locals and
 gives the callee its own control stack. `WX-UNLINK` returns the raw
 result to the caller. This keeps i64 and floating-point values in
@@ -558,7 +558,9 @@ stores its own parent frames as slot counts and program indices.
 `WX-SUSPEND` exposes the current stack position to the browser and
 `WX-CONTINUE` rebuilds the frame addresses from the current buffers.
 An import can therefore reenter the instance without overwriting the
-suspended caller's frames.
+suspended caller's frames. For imports taking up to four i32 arguments
+and returning i32 or nothing, the mixed and register loops pass slot
+values directly to a JS call without building an argument array.
 
 Mixed bodies also call ahead-of-time ARM64 words directly. For a direct
 call the packed instruction contains a handle. For an indirect call

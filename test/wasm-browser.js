@@ -97,9 +97,14 @@ async function probe(bytes, report) {
     new Uint8Array(custom[0]).join(',') === '49,50,51', 'compile returns a module with readable custom sections');
 
   const memory = new w.Memory({ initial: 1, maximum: 2 });
-  const imports = { env: { memory, bump: x => x + 1 } };
+  const imports = { env: { memory, bump(x) {
+    'use strict';
+    if (this !== undefined || arguments.length !== 1) throw new Error('import call shape');
+    return x + 1;
+  } } };
   const instance = await w.instantiate(module, imports);
   report(instance instanceof w.Instance && instance.exports.memory === memory &&
+    instance.exports.run(-3, 99) === -2 && instance.exports.run() === 1 &&
     instance.exports.run(41) === 42 && new Int32Array(memory.buffer)[0] === 42,
     'executes a scalar export with a host call and imported memory');
   report(new w.Instance(new w.Module(wasm), imports).exports.run(12) === 13,

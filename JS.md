@@ -64,6 +64,10 @@ reads it.
     JS stack:   function | this | arguments, as many as declared | caller's frame | locals | intermediate results
                 ^ frame pointer                                                              JS stack pointer ^
 
+Ordinary calls pass the values on the JS stack and their count to `JCALL`. A spread call
+builds an array for `JAPPLY`. A rest parameter gets an array from `JREST`. If the function
+uses `arguments`, `JARGS` copies the actual arguments into an object before frame setup.
+
 A built-in is a Forth word with the same frame. `throw` is THROW with a number of its own, `try` is CATCH: the
 body of a try is a word that shares the frame. Ctrl-C and STOPPED go through all of it, no script can catch them.
 

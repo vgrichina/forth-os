@@ -394,10 +394,10 @@ class Instance {
       root.levels=0;
       if(!ops.some(ins=>ins.op===16))return ops;
       const linked=new Map();
-      // Include deeper helper chains without increasing the decoded code
+      // Include helper chains within a bounded decoded code
       // budget. The Forth side reserves eight parent frames (WX-PARENTS).
       const maxLinks=8;
-      let room=512;
+      let room=1024;
       function link(id,depth){
         if(m.ahead?.[id]||depth===maxLinks||id<m.nf||id>=m.funcs.length)return null;
         if(linked.has(id)){
@@ -405,14 +405,16 @@ class Instance {
           return entry && depth+entry.height<=maxLinks?entry:null;
         }
         const k=(id-m.nf)*2, sig=m.types[m.funcs[id]];
-        if(m.bodies[k+1]-m.bodies[k]>256||room<=0||sig.result.length>1)return null;
+        if(m.bodies[k+1]-m.bodies[k]>768||room<=0||sig.result.length>1)return null;
         linked.set(id,null);
         const child=decode(m,id), body=child.ops;
+        if(body.length>room||sig.args.length+child.locals.length>64)return null;
+        for(const ins of body)
+          if((ins.op>=17 && ins.op<=19)||ins.op===64||ins.op===0xfc08||ins.op===0xfc09)return null;
+        // Rejected helpers must not consume the budget of their siblings.
         room-=body.length;
-        if(room<0||sig.args.length+child.locals.length>64)return null;
         let height=1;
         for(const ins of body){
-          if((ins.op>=17 && ins.op<=19)||ins.op===64||ins.op===0xfc08||ins.op===0xfc09)return null;
           if(ins.op===16){
             const callee=link(ins.a,depth+1);
             if(!callee)continue;
@@ -482,6 +484,24 @@ class Instance {
       word.code=code;word.frames=frames*(1+word.levels);word.ops=null;
       word.xt=code.length<=256?$.wasmWord(code):0;
     }
+    // Dispatch common imports from register slots. Keep the generic path
+    // for mixed signatures and larger arities. Void results need no coercion.
+    const direct=host.map((_,i)=>{
+      const t=m.types[m.funcs[i]];
+      return t.args.length<=4 && ints(t);
+    });
+    function hostCall(id,v,p,stride,t){
+      const fn=host[id];
+      let out;
+      switch(t.args.length){
+        case 0:out=fn();break;
+        case 1:out=fn(v[p]|0);break;
+        case 2:out=fn(v[p]|0,v[p+stride]|0);break;
+        case 3:out=fn(v[p]|0,v[p+stride]|0,v[p+2*stride]|0);break;
+        case 4:out=fn(v[p]|0,v[p+stride]|0,v[p+2*stride]|0,v[p+3*stride]|0);break;
+      }
+      return t.result.length?out|0:undefined;
+    }
     const wideFrames=[];
     function wide(word,sig,args){
       const count=sig.args.length+word.locals.length, code=word.code;
@@ -510,12 +530,19 @@ class Instance {
           if((request&1) && (!table||slot>=table.length))trap("Indirect call index out of bounds");
           const id=(request&1)?table.get(slot):a;
           if(id===null || (request&1) && m.funcs[id]!==a)trap("Indirect call type mismatch");
-          const type=m.types[m.funcs[id]],input=[];
+          const type=m.types[m.funcs[id]];
           sp-=type.args.length;
           if(sp<floor)trap("Missing argument");
-          for(let j=0;j<type.args.length;j++)input.push(get(v,(sp+1+j)*4,type.args[j]));
-          if(request>=18)return tail(id,input);
-          const result=call(id,input);
+          let result;
+          if(id<m.nf && direct[id]){
+            result=hostCall(id,v,(sp+1)*4,4,type);
+            if(request>=18)return result;
+          } else {
+            const input=[];
+            for(let j=0;j<type.args.length;j++)input.push(get(v,(sp+1+j)*4,type.args[j]));
+            if(request>=18)return tail(id,input);
+            result=call(id,input);
+          }
           if(type.result.length)put(v,++sp*4,type.result[0],result);
         } else if(request===64){
           if(sp<=floor)trap("Missing growth amount");
@@ -539,16 +566,20 @@ class Instance {
         const id=$.wasmThread(program,r,ig,u8,m.funcs,m.bodies,m.signatures,m.b,flags,indices);
         if(id<0)return r[2];
         const t=m.types[m.funcs[id]], start=2+r[1]*258+(program[r[0]-2]>>>8&255);
-        const input=[];
-        for(let j=0;j<t.args.length;j++)input.push(r[start+j]);
+        const fast=id<m.nf && direct[id];
+        let input;
+        if(!fast){
+          input=[];
+          for(let j=0;j<t.args.length;j++)input.push(r[start+j]);
+        }
         let dest=start;
         if(program[r[0]-2]&2){
-          if(!r[1])return tail(id,input);
+          if(!r[1])return fast?hostCall(id,r,start,1,t):tail(id,input);
           // Drop this frame before a host or mixed-type call returns.
           const parent=2+(--r[1])*258;
           r[0]=r[parent+256];dest=parent+r[parent+257];
         }
-        const result=call(id,input,true);
+        const result=fast?hostCall(id,r,start,1,t):call(id,input,true);
         if(t.result.length)r[dest]=result;
       }
     }
@@ -568,7 +599,7 @@ class Instance {
       const sig=m.types[m.funcs[i]];
       if(!sig)trap("Invalid function");
       if(i<m.nf) {
-        const result=host[i](...args);
+        const fn=host[i], result=fn(...args);
         return sig.result.length?coerce(sig.result[0],result):undefined;
       }
       let word=words[i];
@@ -612,9 +643,10 @@ class Instance {
     function exported(i) {
       if(!fun[i])fun[i]=function(...args) {
         const sig=m.types[m.funcs[i]];
-        const input=[]; for(let n=0;n<sig.args.length;n++)input.push(coerce(sig.args[n],args[n]));
+        args.length=sig.args.length;
+        for(let n=0;n<sig.args.length;n++)args[n]=coerce(sig.args[n],args[n]);
         if(memory && d.buffer!==memory.buffer)refresh();
-        return call(i,input);
+        return call(i,args);
       };
       return fun[i];
     }
