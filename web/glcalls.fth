@@ -3,6 +3,7 @@
 \ 0 scalars, 1..9 byte span at that argument (one based), B uniform,
 \ C/D RGBA, E/F readback, 10 query, 11 string, 12 active variable.
 HEX
+\ Keep these first three slots in order for glclient.fth's context bookkeeping.
 3 1 0 BGC WG-NEW
 1 0 0 BGC WG-ON
 1 0 0 BGC WG-GONE
