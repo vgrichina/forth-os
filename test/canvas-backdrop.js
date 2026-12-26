@@ -17,7 +17,7 @@ const sources = cpu => ['build/canvas-backdrop/top.fth', ...[
 const words = (cpu, n) => `
 ${cpu === "arm" ? "QUICK-PAINT" : ""}
 DATA 2000000 + 3000000 K-ROOM
-VARIABLE SOURCE   VARIABLE STAGE   VARIABLE OUTPUT   VARIABLE EAGER
+VARIABLE SOURCE   VARIABLE STAGE   VARIABLE OUTPUT   VARIABLE EAGER   VARIABLE CROPPED
 CREATE READ-PIXEL 4 ALLOT
 : CHECK 0= IF S" canvas backdrop mismatch" ERROR THEN ;
 VARIABLE FRAME#
@@ -34,7 +34,8 @@ SOURCE @ K-ON FF1199EE 0 K-COLOR ${floats(0, 0, 41, 235)} K-FILL-RECT
   OUTPUT @ K-ON 0 K-SMOOTH
   ${floats(0, 0, 1080, 1776)} K-CLEAR-RECT MATERIALIZE
   FF008080 0 K-COLOR ${floats(0, 0, 1080, 1776)} K-FILL-RECT MATERIALIZE
-  STAGE @ K-PIXELS ${floats(0, 0, 400, 658, 0, 64, 1080, 1648)} K-DRAW ;
+  STAGE @ K-PIXELS CROPPED @ IF ${floats(78, 40, 154, 235)} ELSE ${floats(0, 0, 400, 658)} THEN
+  ${floats(0, 64, 1080, 1648)} K-DRAW ;
 : DIGEST ( k -- hash )
   K-PIXELS * 811C9DC5 SWAP FOR OVER @ XOR 1000193 * SWAP 4 + SWAP NEXT NIP ;
 : US F4240 UM* HZ UM/MOD NIP ;
@@ -58,8 +59,9 @@ SOURCE @ K-ON FF1199EE 0 K-COLOR ${floats(0, 0, 41, 235)} K-FILL-RECT
   FF456789 READ-PIXEL ! READ-PIXEL 1 1 0 0 0 0 1 1 K-PUT
   READ-PIXEL 0 0 1 1 K-GET READ-PIXEL @ FF456789 = CHECK
   READ-PIXEL 1 0 1 1 K-GET READ-PIXEL @ FF0102FF = CHECK ;
-1 SAMPLE 0 SAMPLE 0 SAMPLE 1 SAMPLE
-CHECK-DAMAGE CHECK-READS
+: BOTH 1 SAMPLE 0 SAMPLE 0 SAMPLE 1 SAMPLE CHECK-DAMAGE ;
+0 CROPPED ! BOTH  -1 CROPPED ! BOTH
+CHECK-READS
 ." backdrop passed" CR
 BYE
 `;
@@ -68,10 +70,13 @@ async function test(cpu) {
   const n = cpu === 'arm' ? 24 : 4;
   const out = await run(cpu, 'canvas-backdrop2', sources(cpu), words(cpu, n));
   const samples = [...out.matchAll(/^([01]) ([\dA-F]+) ([\dA-F]+)\s*$/gm)];
-  if (!out.includes('backdrop passed') || samples.length !== 4 || new Set(samples.map(row => row[3])).size !== 1)
+  if (!out.includes('backdrop passed') || samples.length !== 8 || samples[0][3] === samples[4][3])
     throw Error(out.slice(-1600));
-  const timings = [1, 0].map(mode => samples.filter(row => +row[1] === mode).map(row => parseInt(row[2], 16) / n));
-  console.log(`${cpu} deferred/immediate pixels agree. Eager ${timings[0].join(', ')} us/frame, deferred ${timings[1].join(', ')} us/frame.`);
+  for (const [label, group] of [['whole', samples.slice(0, 4)], ['cropped', samples.slice(4)]]) {
+    if (new Set(group.map(row => row[3])).size !== 1) throw Error(out.slice(-1600));
+    const timings = [1, 0].map(mode => group.filter(row => +row[1] === mode).map(row => parseInt(row[2], 16) / n));
+    console.log(`${cpu} ${label} pixels agree. Eager ${timings[0].join(', ')} us/frame, deferred ${timings[1].join(', ')} us/frame.`);
+  }
 }
 (async () => {
   for (const cpu of process.argv.slice(2).length ? process.argv.slice(2) : ['arm', 'js']) await test(cpu);
