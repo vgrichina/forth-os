@@ -54,6 +54,8 @@ const PAGES = {
     say(await word('APP-CHECK 4 + @ U. APP-CHECK 8 + @ . APP-CHECK C + @ .') === glCalls.toString(16).toUpperCase() + ' 0 0',
       'isolated WebGL words load and require a driver reply');
     say(await word('BOX-PERIOD HZ 20 / = .') === '-1', 'idle pages retain the normal polling interval');
+    await line(': READY-PERIOD VIEW-BOX @ BOX-WANTS 10 + DUP @ >R 0 OVER ! BOX-PERIOD . R> SWAP ! ;');
+    say(await word('READY-PERIOD BOX-PERIOD HZ 20 / = .') === '0 -1', 'ready messages skip the polling delay until the queue drains');
     await line('S" requestAnimationFrame(function tick(){requestAnimationFrame(tick)})" VIEW-BOX @ SCRIPT> DROP');
     say(await until(async () => await word('BOX-PERIOD HZ 3C / = .') === '-1', 5000), 'a page requesting frames gets a 60 Hz polling interval');
     await to('http://qnet.test/web/box1.htm');

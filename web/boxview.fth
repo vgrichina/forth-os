@@ -214,7 +214,10 @@ VARIABLE GETTER
   3 VIEW-BOX @ PAGE-WANTS BOX-EDITS SAME! 0= IF 0 BOX-LATE ! ALL-ANEW ELSE
     BOX-LATE @ IF 0 BOX-LATE ! LATE-TOP @ LATE-END @ OVER - 'REDRAW @ EXECUTE -1 MORE ! THEN THEN
   5 VIEW-BOX @ PAGE-WANTS 0< 0= IF BOX-GO EXIT THEN  ?BOX-GET ;
-: BOX-PERIOD ( -- ticks ) \ 60 Hz for requested animation frames, 32 Hz otherwise
+\ A ready MessagePort sets the wake time to zero. Give it the next viewer
+\ turn after input. RUN-READY still bounds the work in each turn.
+: BOX-PERIOD ( -- ticks )
+  4 VIEW-BOX @ PAGE-WANTS 0= IF 0 EXIT THEN
   7 VIEW-BOX @ PAGE-WANTS IF HZ 3C / ELSE HZ 20 / THEN ;
 : BOX-TURN  ( -- )
   VIEW-BOX @ I-STATE @ 1 > IF BOX-GONE EXIT THEN
