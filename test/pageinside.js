@@ -413,6 +413,19 @@ const pair=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(pair)} FILE# P1 @ SCRIPT> . S" WF-AOT# @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 1 0$/, 'ahead of time atomic load/store checks alignment, offset and bounds');
+// Store a sign-extended i32, then inspect both halves with i64.clz/ctz.
+const atomic64Body=[0,32,0,32,1,172,254,24,3,8,
+  32,0,254,17,3,8,121,167,65,8,116,32,0,254,17,3,8,122,167,114,11];
+const atomic64Bytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,2,127,127,1,127),
+  ...sec(3,1,0),...sec(5,1,3,1,1),...sec(7,1,1,102,0,0),...sec(10,1,atomic64Body.length,...atomic64Body)];
+const atomic64Script=`(() => {
+  const {f}=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${atomic64Bytes}]))).exports;
+  for(const i of [4,65528,-8]) { try { f(i,12); return false; } catch(e) {} }
+  return f(65520,-8)===3 && f(0,1)===(63<<8) && f(8,0)===0x4040;
+})()`;
+const pair64=add(atomic64Script);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(pair64)} FILE# P1 @ SCRIPT> . S" WF-AOT# @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 0$/, 'native i64 atomic alignment, bounds, leading and trailing zeros');
 // The table selects add, compare-exchange, or (by default) exchange.
 const atomWord=add(`(() => {
   const b=new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 3, 2, 1, 0, 5, 4, 1, 3, 1, 1, 7, 14, 2, 3, 109, 101, 109, 2, 0, 4, 116, 101, 115, 116, 0, 0, 10, 48, 1, 46, 0, 2, 64, 2, 64, 2, 64, 32, 0, 14, 2, 0, 1, 2, 11, 65, 0, 65, 9, 254, 30, 2, 0, 15, 11, 65, 0, 65, 9, 65, 2, 254, 72, 2, 0, 15, 11, 65, 0, 65, 17, 254, 65, 2, 0, 11]);
