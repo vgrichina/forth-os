@@ -204,7 +204,11 @@ VARIABLE SAYING                    \ busy
 6E CONSTANT #FRAME                 \ samples in 5 ms
 CREATE SAY-OUT #FRAME 8 * ALLOT   VARIABLE OUT#          \ 4 frames
 : QUIET?   ( -- f ) HUSHED @ IF -1 ELSE INKEY DUP IF -1 HUSHED ! THEN 0= 0= THEN ;
-: FLUSHED  ( -- ) SAY-OUT OUT# @ 2* PCM  0 OUT# ! ;
+: SAY-ROOM? ( -- f ) \ wait for a single PCM piece, but a tap/TYPE-IN can hush it meanwhile
+  PCM-ROOM? IF -1 EXIT THEN
+  TICKS BEGIN QUIET? IF DROP 0 EXIT THEN PCM-ROOM? IF DROP -1 EXIT THEN
+    PAUSE DUP TICKS SWAP - HZ 2* U< 0= UNTIL DROP S" the sound is stuck" ERROR ;
+: FLUSHED  ( -- ) OUT# @ IF SAY-ROOM? IF SAY-OUT OUT# @ 2* PCM THEN THEN 0 OUT# ! ;
 : FRAME-OUT ( -- )
   NEW-FRAME  #FRAME FOR SAMPLE1 OUT# @ 2* SAY-OUT + W!  1 OUT# +! NEXT  1 FRAME-AT +!
   OUT# @ #FRAME 4 * = IF FLUSHED THEN ;
@@ -413,10 +417,12 @@ nineteen " NTH
     SAID# @ F0 > BEFORE @ 21 < AND IF 2C END, THEN                         \ a long one, in pieces
     0 CH DUP LETTER? IF DROP A-WORD ELSE DUP DIGIT? IF DROP A-NUMBER ELSE OTHER ON THEN THEN
   REPEAT  HUSHED @ 0= IF 2E END, THEN ;
+: SAY-FINISH ( sound-was-on -- ) PCM-END 0= IF SOUND-OFF THEN ;
 : ALOUD    ( xt -- ) \ with the speaker on; as it was afterwards, whatever happens
   SAYING @ IF DROP S" speaks already, HUSH" ERROR THEN
   SOUND-LIVE @ >R  SOUND-ON IF 5622 1 PCM-ON ELSE 0 THEN 0= IF DROP R> 0= IF SOUND-OFF THEN S" no sound" ERROR THEN
-  -1 SAYING !  0 HUSHED !  CATCH  0 SAYING !  PCM-END  R> 0= IF SOUND-OFF THEN  THROW ;
+  -1 SAYING !  0 HUSHED !  CATCH  R> ['] SAY-FINISH CATCH
+  0 SAYING ! ?DUP IF >R DROP R> THROW THEN THROW ;
 
 \ --- all before this gets hidden ---
 PACE CONSTANT SAY-PACE   PITCH CONSTANT SAY-PITCH
@@ -424,6 +430,11 @@ PACE CONSTANT SAY-PACE   PITCH CONSTANT SAY-PITCH
 : SAY:     ( -- ) SRC @ >IN @ +  SRC# @ >IN @ -  SRC# @ >IN !  SAY ;       \ the rest of the line
 : READ-OUT ( -- ) PARSE-NAME RESOLVE DUP IN-PLACE ?DUP IF ROT DROP ELSE FETCH THEN SAY ;
 : HUSH     ( -- ) -1 HUSHED ! ;
+: SAY-ACTIVE? ( -- f ) SAYING @ ;
+: SAY-CLEAR ( -- ) HUSH  SAID SAID-MAX 10 + ERASE  PARTS-OF SAID-MAX 3 * 4 * ERASE
+  SAY-OUT #FRAME 8 * ERASE  THE-WORD 24 ERASE  GUESS 20 ERASE  TRACT #TRACT 1+ 14 * ERASE  NOW-AT 2C ERASE
+  0 TEXT !  0 TEXT# !  0 SAID# !  0 PARTS# !  0 OUT# !  0 SOUGHT !  0 SOUGHT# !
+  S" PCM-WIPE" FIND ?DUP IF 4 + @ EXECUTE THEN ;
 : SAY-SOUNDS ( a u -- ) 0 SAID# ! SAID-S,  ['] UTTER ALOUD ;
 : SOUNDS-OF ( -- ) 0 SAID# !  PARSE-NAME TEXT# ! TEXT !  0 BEFORE !  A-WORD  SAID SAID# @ TYPE ;
 OPEN-WORDS

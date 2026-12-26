@@ -2,19 +2,7 @@
 \ begins and ends a recording, 30 seconds at most; S says the text, any key stops that; LEAVE, a volume key, Esc or Q
 \ end it. The microphone is on only while the top line is red. Recording and text are only in memory and are erased
 \ at the end. The network lies in the store: node tools/put.js build/speech/eco.fwts=tiny-eco, see SPEECH.md.
-NATIVE-ON
-INCLUDE /sys/voice.fth
-INCLUDE /sys/say.fth
-INCLUDE /sys/matmul.fth
-INCLUDE /sys/nn.fth
-NATIVE-ON
-HEX
-\ The last 62 MB of the store's place, physical 3C000000 to 3FE00000: it is mapped, and the store fills it from below.
-\ The network takes 10 MB there, and 33 more for 30 s of sound
-DISK C000000 + CONSTANT NET-AT
-DISK FD00000 + CONSTANT TAKE       \ the recording
-75300 CONSTANT TAKE#               \ samples: 30 s
-VARIABLE HAVE                      \ so many are there
+INCLUDE /sys/hearing.fth
 VARIABLE TEXT-AT   VARIABLE TEXT#  \ what was heard
 VARIABLE TOOK                      \ ms for that, 0: nothing was heard yet
 VARIABLE DOING                     \ 0 nothing, 1 recording, 2 finding the words
@@ -42,8 +30,6 @@ VARIABLE B-COL
 : .SECOND  ( -- ) HAVE @ 3E80 / DUP SECOND @ = IF DROP EXIT THEN  DUP SECOND !  4F 48 0 INKED 1E SWAP - 2 U.R ."  s" ;
 
 \ --- hearing ---
-: KEEP-IT  ( a n -- ) \ what VOICE-ON calls
-  TAKE# HAVE @ - MIN  DUP IF 2DUP 2* HAVE @ 2* TAKE + SWAP CARRY  DUP HAVE +! THEN 2DROP ;
 : READ-IT  ( -- ) \ the samples at TAKE. To try it without a microphone: put some there, their number into HAVE
   2 DOING !  0 TEXT# !  SHOW-ALL  TICKS >R  TAKE HAVE @ HEAR  TEXT# ! TEXT-AT !
   TICKS R> - HZ 3E8 / U/MOD NIP 1 MAX TOOK !  0 DOING !  SHOW-ALL ;
