@@ -8,7 +8,10 @@ const readWeb = name => fs.readFileSync('web/' + name + '.fth', 'latin1');
 const soft = fs.readFileSync('test/gpusoft.fth', 'latin1').split(/^(?=\\ --- after glslcpu)/m);
 const host = [
   soft[0], ...'glsl64 glslpre glsl glsla4 glslgpu webgl glslcpu'.split(' ').map(readWeb),
-  soft[1], 'GLSL-ALONE', readWeb('wasm'), readWeb('waops'),
+  soft[1], `-1 SOFT-CACHED-COLORS !
+  : WG-CACHE-READS SOFT-COLOR-READS @ ;
+  : WG-CACHED-TARGET? STATE-OF COLOR-OWNER @ = ;
+  GLSL-ALONE`, readWeb('wasm'), readWeb('waops'),
   `HEX VARIABLE DOC# VARIABLE APP-DOC VARIABLE AWAKE VARIABLE 'APP-DRAWERS VARIABLE 'APP-CLOSE
   VARIABLE JS-AT VARIABLE JS-ROOM 4800000 JS-AT ! 4000000 JS-ROOM ! 1 OPENED# !
   600000 CONSTANT NET-ROOM 80000 CONSTANT STORE-ROOM 20000 CONSTANT STORE-LIMIT
@@ -76,9 +79,9 @@ const scripts = [
       C11 WG-ENABLE
       3F800000 0 0 3F800000 WG-CLEARCOLOR 4000 WG-CLEAR
       C11 WG-DISABLE ;
-    0 0 WG-OPEN REQUIRE 23 8 12 RED-BLUE
+    0 0 WG-OPEN REQUIRE 23 8 32 RED-BLUE
     6E00000 460 TEST-CTX @ WG-PIXELS`],
-  [`280 1E0 12 RED-BLUE 6E0001F 12C000 TEST-CTX @ WG-PIXELS`],
+  [`280 1E0 32 RED-BLUE 6E0001F 12C000 TEST-CTX @ WG-PIXELS`],
   [`23 8 13 RED-BLUE 6E00000 460 TEST-CTX @ WG-PIXELS`],
 ];
 const hex = n => '0' + n.toString(16).toUpperCase();
@@ -126,6 +129,15 @@ async function line(text, expected = '') {
     await line(wide ? '6E0001F 12C000 COMPARE-AT' : '460 COMPARE-FRAME');
     console.log(wide ? '640×480 unaligned snapshot rows match' :
       i === 3 ? 'Padded opaque snapshot rows match' : 'Alpha snapshot fallback matches');
+    await line('FRAME-CONTEXT @ WG-CACHED-TARGET? .', i === 5 ? '0' : '-1');
+    if (i === 3) {
+      await line('WG-CACHE-READS U.', '2');
+      await line('FRAME-CONTEXT @ WG-ON 0 0 1 1 1908 1401 EXPECTED 4 WG-READPIXELS EXPECTED @ U.', 'FF0000FF');
+      await line('WG-CACHE-READS U.', '3');
+      await line('FRAME-CONTEXT @ WG-FRAME CHECK NEW-SNAPSHOT 460 COMPARE-FRAME');
+      await line('WG-CACHE-READS U.', '5');
+      await line('FRAME-CONTEXT @ WG-GONE');
+    }
     if (wide) {
       output = '';
       qemu.stdin.write('COPY-TIMES\r');
@@ -136,6 +148,7 @@ async function line(text, expected = '') {
       console.log('64 snapshots old/new microseconds:', ...times.slice(1).map(n => parseInt(n, 16)));
     }
   }
+  await line('400 201 20 WG-NEW DUP WG-CACHED-TARGET? . WG-GONE', '0');
   await line('FENCE-CHECKS');
   console.log('Readback fences reuse flush and published frame work');
 })().catch(e => { console.error(e.message); process.exitCode = 1; }).finally(() => qemu.kill('SIGKILL'));
