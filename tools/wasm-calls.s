@@ -20,6 +20,9 @@ str x30,[x24,#-8]!
 ldp w16,w19,[x23],#8
 str x23,[x24,#-8]!
 add x19,x20,x19
+// Clear the four compiled-target entries at the start of each native run.
+stp xzr,xzr,[x19,#0x80]
+stp xzr,xzr,[x19,#0x90]
 ldp w18,w23,[x19,#0x30]
 add x18,x20,x18
 add x27,x20,x22
@@ -50,13 +53,10 @@ add x16,x16,#4
 // even during a memory.copy or a call to a function with wide globals.
 ldr w4,[x19,#0x38]
 add x29,x20,x4
-mov w3,#-1
-bfi x3,x28,#32,#32                 // status -1, remaining loop allowance
-str x3,[x27,#0x108]
 sub x22,x27,x20
 blr x16
-ldr x17,[x27,#0x108]
-lsr x28,x17,#32
+// Generated chain words keep the remaining fuel in w28 and return
+// their status in w17, including traps and watchdog exits.
 cmn w17,#1
 b.eq Ldone
 cmp w17,#1
@@ -69,11 +69,10 @@ sub w1,w22,#1
 ldr w2,[x21,#4]
 cmp w1,w2
 b.hs Lstop
-add x1,x21,x1,lsl #2
-ldr w1,[x1,#24]
-ldr w2,[x21]
-add x29,x20,x2
-add x29,x29,x1
+// Only a separately compiled ABI word issues status 1 here. Its
+// call-site epilogue supplies the PC-relative address of the descriptor.
+// Keep w22 as the ordinary site index in case Forth has to take this call.
+mov x29,x12
 ldp w0,w1,[x29]                     // function index, argument count
 ldp w2,w3,[x19,#0x10]
 mov w8,w0
@@ -106,6 +105,16 @@ cmp w0,w2
 b.hs Lstop
 cmp w0,w3
 b.lo Lempty_import
+// The compiler maps and instance metadata are fixed until we return to
+// Forth. Keep a small cache indexed by function number. Indirect targets
+// reach here only after the live table lookup and signature check above.
+and w5,w0,#3
+add x6,x19,#0x80
+add x6,x6,x5,lsl #3
+ldp w4,w3,[x6]
+add w5,w0,#1
+cmp w4,w5
+b.eq Lcached
 ldr w2,[x19,#0xc]
 add x2,x20,x2
 ldr w3,[x2,x0,lsl #2]
@@ -125,16 +134,23 @@ b.hs Lstop
 add x4,x20,x4
 ldr w3,[x4,x3,lsl #2]
 add x3,x20,x3
-ldr w4,[x3,#12]
-cmp w4,w1
-b.ne Lstop
 ldr w4,[x3,#20]
 ldr w5,[x19,#0x2c]
 cmp w4,w5
 b.ne Lstop
+add w5,w0,#1
+sub x4,x3,x20
+stp w5,w4,[x6]
+b Lchecked
+Lcached:
+add x3,x20,x3
+Lchecked:
+ldr w4,[x3,#12]
+cmp w4,w1
+b.ne Lstop
+tbnz w8,#30,Ltail
 ldr w4,[x26,#8]
 ldr w5,[x26,#20]
-tbnz w8,#30,Ltail
 ldr w7,[x19,#4]
 add w6,w4,#124
 cmp w6,w7
@@ -173,6 +189,11 @@ b.ne Lstop
 mov x21,x3
 ldr w2,[x29,#8]
 add x2,x27,x2
+// A tail call needs no new base, control record or result count.
+stp w0,wzr,[x26]
+mov w6,#62
+str w6,[x26,#16]
+b Lactivate
 Lframe:
 mov w6,#62
 mov w8,#1
@@ -180,11 +201,17 @@ stp w0,wzr,[x26]
 stp w4,w6,[x26,#8]
 stp w6,w5,[x26,#16]
 stp w8,w7,[x26,#24]
+Lactivate:
 ldr w6,[x19,#0x58]
 add w6,w6,#1
 str w6,[x19,#0x58]
 add x3,x27,#0x158
 cbz w1,Linit
+cmp w1,#1
+b.ne Largs
+ldr x4,[x2]
+str x4,[x3]
+b Linit
 Largs:
 ldr x4,[x2],#8
 str x4,[x3],#8

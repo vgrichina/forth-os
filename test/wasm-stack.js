@@ -152,6 +152,37 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(callback)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . WB-HOSTS @ . WB-ENTRIES @ . WB-KEPT @ 1 4 WITHIN ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 6 6 4 -1$/, 'reuse ordinary import frames, rebind after growth and reentry, and propagate conversion errors');
+  // Both recursive targets compile to chain words. Change the target while
+  // the chain is suspended in a host callback, then exercise null and type
+  // mismatches through the same indirect site.
+  const chainTable=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,1,127,1,127,96,1,127,1,127,96,0,0]),
+    ...section(2,[1,1,101,1,104,0,2]), ...section(3,[4,0,0,0,2]),
+    ...section(4,[1,112,0,4]),
+    ...section(7,[2,1,114,0,1,1,116,1,0]),
+    ...section(9,[1,0,65,0,11,4,2,1,3,4]),
+    ...section(10,[4,
+      ...body(32,0,69,4,64,65,42,15,11,32,0,65,1,107,65,0,19,1,0),
+      ...body(32,0,69,4,64,65,20,15,11,32,0,65,1,107,18,1),
+      ...body(16,0,32,0,18,1),
+      ...body()])];
+  const chainTableTest=add(`(()=>{
+    let called=0;
+    const {r,t}=new WebAssembly.Instance(${module(chainTable)},{e:{h(){
+      called++; t.set(0,t.get(1));
+    }}}).exports;
+    if(r(4097)!==20 || r(4096)!==42)return false;
+    t.set(0,t.get(2));
+    if(r(4097)!==42 || called!==1 || r(4097)!==42 || called!==1)return false;
+    for(const target of [null,t.get(3)]) {
+      t.set(0,target);
+      try{r(4097);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    }
+    t.set(0,t.get(1));
+    return r(4097)===42 && called===1;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(chainTableTest)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 3000 U< . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 0 0$/, 'native tail chains revalidate replaced, null and mismatched targets after suspension');
   // A host callback replaces the table entry between two calls. The
   // second type is an alias for the first, even at native call sites.
   const liveTable=[0,97,115,109,1,0,0,0,
