@@ -46,14 +46,16 @@ VARIABLE SKIP                      \ cells hidden above the top
 \ Draw the cells that changed, 30 times a second at most
 119000 CONSTANT SHOWN              \ what is on the display, a cell each
 VARIABLE BUSY
+VARIABLE SCANNED                   \ SENT only changes when a cell changed
 : FRAME
-  BUSY @  SENDING? OR  TICKS SENT @ - HZ 1E / U< OR IF EXIT THEN  1 BUSY !
+  BUSY @  SENDING? OR  TICKS SENT @ - HZ 1E / U< OR
+  TICKS SCANNED @ - HZ 1E / U< OR IF EXIT THEN  1 BUSY !
   POS @ 7CF MIN 50 / 1+ 50 * EDGE @ - 0 MAX SKIP !
   0 7D0 FOR
     R@ 1- DUP CELL  OVER 4 * SHOWN + 2DUP @ = IF 2DROP DROP ELSE
       OVER SWAP ! SWAP DRAW DROP 1
     THEN
-  NEXT IF SEND THEN  0 BUSY ! ;
+  NEXT IF SEND THEN  TICKS SCANNED !  0 BUSY ! ;
 : ALL-CHANGED SHOWN 1F40 FOR FF OVER C! 1+ NEXT DROP ;  ALL-CHANGED
 ' ALL-CHANGED THEME-REDRAW !
 

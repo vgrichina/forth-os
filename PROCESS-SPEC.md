@@ -21,6 +21,49 @@ The first milestone is a renderer that can keep running while the viewer
 accepts touch, shows the last completed frame and handles Back. A radio
 playing in another process should continue through a renderer crash.
 
+### Running the stage 1 prototype
+
+[process.fth](forth/process.fth) and [procfd.fth](forth/procfd.fth) run in
+the trusted core 0 supervisor on ARM64. They own fresh copies of the Forth
+mould. Browser boxes keep their existing owner. The process table has 16
+records including zombies, plus an implicit init with PID 1. Live children
+also need one of eight box slots shared with the mould and existing users.
+PIDs increase until exhausted. The supervisor has 16 generation-tagged
+descriptors. This first table belongs to the supervisor. Guest descriptor
+tables, a syscall ABI, code sealing and renderer migration remain future work.
+
+At the supervisor prompt, run each line in order. The two dots after
+P-WAIT print status 2A and reason 1 in hexadecimal.
+
+    HEX VARIABLE CHILD-PID VARIABLE CHILD-FD
+    S" 2A 0 0 ASK" 1 PROC-SPAWN CHILD-FD ! CHILD-PID !
+    .PROCESSES
+    100 CHILD-PID @ P-STEP .
+    CHILD-FD @ P-WAIT SWAP . .
+    CHILD-FD @ PF-CLOSE .
+
+| Word | Current behavior |
+|---|---|
+| PROC-SPAWN ( addr len parent -- pid fd ) | Submit a Forth message to a fresh box. Failure returns two zeros. |
+| P-STEP ( ms pid -- state ) | Run one bounded turn. Returns -1 for invalid, 0 for ready, 1 for waiting and 2 for zombie. |
+| P-SEND ( addr len pid -- flag ) | Deliver another message to a waiting child. |
+| P-LIMIT ( ms pid -- flag ) | Set a cumulative execution limit for a message. Zero removes the limit. Time between turns is excluded. |
+| P-TURN ( -- pid ) | Run one ready child for up to 2 ms in round-robin order. Zero means none ready. |
+| P-START ( -- task ) and P-STOP ( -- ) | Start or stop the optional cooperative driver. It exits when no children are ready. Start it again after sending more work. |
+| PF-DUP ( fd rights -- copy ) | Restrict rights to any subset of observe 1, wait 2 and terminate 4. Zero indicates failure. |
+| PF-STATUS ( fd -- status reason ) | Observe without reaping. The descriptor retains terminal status after a wait. |
+| P-KILL ( fd -- flag ) | Terminate a live child. Its children pass to init. |
+| P-WAIT ( fd -- status reason ) | Nonblocking. Reap a zombie once. Reasons are -1 invalid, 0 live, 1 exit, 2 fault, 3 limit and 4 killed. |
+| P-WAIT-ANY ( parent -- pid status reason ) | Reap one exited child or return three zeros. |
+| PF-CLOSE ( fd -- flag ) | Drop a reference. A child can outlive its last descriptor. |
+
+Use `node test/isolate.js lifecycle` after building both emulator images.
+For the physical phone with this kernel already running, reserve the USB
+prompt with `node tools/phone.js lock WEB`, run
+`PHONE=WEB node test/isolate.js lifecycle device`, then release it with
+`node tools/phone.js unlock WEB`. The test requires empty process and
+descriptor tables. It leaves helper words in the prompt dictionary.
+
 ## 1. Ownership and privilege
 
 ```text

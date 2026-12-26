@@ -50,10 +50,18 @@ CODE OOPS B0FFF7B4 D5385200 D5386001 91442A82 29000440 D5384023 29015443 2902605
   D100C3D9 9143A297 9143E298 18000155 18000143 B8636A84 11000484 B8236A84 7100209F
   54000043 180000B5 D50346FF D61F0320 00000000 00000000 00000000 ;
 
+\ An EL0 slice borrows the virtual timer. Its interrupt may still be
+\ pending when EL1 restores the host timer. Keep those extra interrupts
+\ from polling devices on every slice. Allow a little jitter at 18 Hz.
+VARIABLE LAST-HOST
+: HOST-TICK
+  TICKS LAST-HOST @ - HZ 13 / U< IF EXIT THEN
+  TICKS LAST-HOST ! TICK ;
+
 : INTERRUPTS
   DI  0 IN> ! 0 OUT> ! 0 CTL ! 0 HOLD ! 0 LATE !
   ['] FAULT ['] OOPS 64 + !  FAULTS ['] OOPS 68 + !  ['] BYE ['] OOPS 6C + !
-  ['] TICK ['] DETOUR 14 + !
+  ['] HOST-TICK ['] DETOUR 14 + !
   GICC ORIGIN + ['] TIMER 30 + !  HZ 12 / ['] TIMER 34 + !
   ['] DETOUR 4 + ORIGIN + ['] TIMER 38 + !
   ['] OOPS HANDLE-ALL  ['] TIMER 5 HANDLE     \ interrupt, on the stack in use

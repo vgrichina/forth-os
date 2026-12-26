@@ -90,6 +90,8 @@ VECTORS 600 + CONSTANT GO-AT
 : I-NAME   ( box -- a ) 43C + ;    \ with its length, 1F at most
 : I-WORK   ( box -- a ) 460 + ;    \ ticks we have worked for it since the last message, in 464 how many may be
 : I-SAID   ( box -- a ) 468 + ;    \ bytes it has printed since then, in 46C how many may be; 470 when it came out
+: I-PID    ( box -- a ) 474 + ;    \ zero for unmanaged boxes, cleared by NEW-BOX
+: I-RESULT ( box -- n ) I-EAR @ ;  \ only after exit or fault
 : I-PORTS  ( box -- a ) 480 + ;    \ 20 words
 CREATE BOXES 24 ALLOT  BOXES 24 ERASE        \ by number
 VARIABLE THE-MOULD   0 THE-MOULD !           \ nobody may tell it anything, as the others are its copies
@@ -219,13 +221,15 @@ VARIABLE QUIET                     \ since when no inside runs
 : SPENT    ( box -- )
   DUP I-STATE @ IF DROP EXIT THEN  DUP I-BUSY @ OVER I-LIMIT @ PAST? IF 1 OVER DIES THEN
   DUP I-WORK @ OVER 464 + @ PAST? IF 3 OVER DIES THEN  DUP I-SAID @ OVER 46C + @ PAST? IF 4 OVER DIES THEN DROP ;
-: ONCE     ( box -- )
-  >R  0 STARVED !  TICKS  DUP R@ MAY-RUN R@ RUN  SWAP DROP TICKS DUP QUIET ! R@ 470 + !                          ( when why )
+\ Carry the previous reading across the whole loop. Otherwise a stream of
+\ tiny requests gets all the dispatch and limit checks between calls for free.
+: ONCE     ( when box -- now )
+  >R  0 STARVED !  DUP R@ MAY-RUN R@ RUN  SWAP DROP TICKS DUP QUIET ! R@ 470 + !                          ( when why )
   DUP 0= IF R@ 130 + @ 1A RSHIFT 15 = IF R@ ASKS ELSE R@ I-FAULT 0= IF STARVED @ 6 AND R@ DIES THEN THEN THEN
   DUP 3 = IF 2 R@ DIES THEN  4 = IF S" insides run on core 0 only" ERROR THEN
-  TICKS DUP R@ 470 + @ - R@ I-WORK +!  - DUP R@ I-LEFT +!       \ our answers are part of its turn and its time
+  TICKS DUP R@ 470 + @ - R@ I-WORK +!  SWAP OVER - DUP R@ I-LEFT +!       \ our answers are part of its turn and its time
   R@ I-STATE @ 1 = IF DROP ELSE NEGATE R@ I-BUSY +! THEN  R> SPENT ;
-: GOES     ( box -- ) BEGIN DUP I-STATE @ 0=  OVER I-LEFT @ 0 > AND WHILE DUP ONCE REPEAT DROP ;
+: GOES     ( box -- ) TICKS SWAP BEGIN DUP I-STATE @ 0=  OVER I-LEFT @ 0 > AND WHILE DUP >R ONCE R> REPEAT 2DROP ;
 : MS>      ( ms -- ticks ) HZ 3E8 / 7FFFFFFF OVER / ROT MIN 0 MAX * ;
 : RUN-INSIDE ( ms box -- state )
   DUP BOX? 0= IF 2DROP 4 EXIT THEN  DUP I-IN @ IF 2DROP 0 EXIT THEN        \ another task runs it
@@ -352,7 +356,11 @@ VARIABLE NEW-ONE
 : AWAIT-UNTIL ( ticks box -- state ) \ the same, but at that time at most: then 0, and it is still at work
   BEGIN 4 OVER RUN-INSIDE DUP 0= WHILE DROP OVER TICKS - 0< IF 2DROP 0 EXIT THEN OTHERS REPEAT NIP NIP ;
 : KEEPS    ( box -- ) \ port 0 of PORT hears how it ended: ( state code box -- r )
-  BEGIN 4 OVER RUN-INSIDE DUP 2 U< WHILE DROP OTHERS REPEAT                              ( box state )
+  BEGIN 4 OVER RUN-INSIDE DUP 2 U< WHILE DROP
+    \ Another keeper can consume the entire grace period in one PAUSE.
+    \ Guarantee the console some turns even on a slow core.
+    40 FOR PAUSE NEXT OTHERS
+  REPEAT                              ( box state )
   DUP 4 = IF 2DROP EXIT THEN
   DUP 3 = IF CR ." Inside " OVER ITS-NAME TYPE ." : " OVER .DEATH CR THEN
   OVER I-PORTS @ ?DUP IF >R OVER I-EAR @ ROT R> EXECUTE THEN DROP ;
@@ -384,5 +392,5 @@ VARIABLE NEW-ONE
 : SHOWN    ( from "names ;" -- )
   BEGIN PARSE-NAME 2DUP 1 = SWAP C@ 3B = AND 0= WHILE FIND ?DUP 0= IF ERROR THEN SWAP OVER ! REPEAT 2DROP LATEST !
   S" SEEN" FIND ?DUP IF 4 + @ EXECUTE -1 SWAP ! THEN ;        \ the table of the phone's faster FIND has them all
-SHOWN I-STATE BOX? BOX-AT BOX> >BOX RUN-INSIDE LIMIT-INSIDE BUDGET-INSIDE PORT TELL-INSIDE KILL-INSIDE INSIDE# MOULD LARGER-INSIDE
+SHOWN I-STATE I-PID I-RESULT BOX? BOX-AT BOX> >BOX RUN-INSIDE LIMIT-INSIDE BUDGET-INSIDE PORT TELL-INSIDE KILL-INSIDE INSIDE# MOULD LARGER-INSIDE
   BROWSER-INSIDE COPY-INSIDE AWAIT-INSIDE AWAIT-UNTIL START-INSIDE .INSIDE ;

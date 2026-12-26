@@ -1,12 +1,31 @@
 #!/usr/bin/env node
-// Programs with a wall around them, forth/inside.fth. Run ./build.sh first, for the phone's system phone/build.sh fake, too.
-//   isolate.js [virt|phone ..]     without: both. TCG=1: the phone's on an emulated Cortex-A53 and not on this computer's CPU
+// Process lifecycle and isolation regressions. Run ./build.sh and phone/build.sh fake first.
+//   isolate.js [lifecycle] [virt|phone ..]    lifecycle runs only process checks. Omit targets to run both.
+//   PHONE=NAME node test/isolate.js lifecycle device    idle Forth USB prompt with the supervisor loaded
+//   TCG=1 uses an emulated Cortex-A53.
 const { spawn } = require('child_process'), sleep = ms => new Promise(r => setTimeout(r, ms));
 process.chdir(__dirname + '/..');
 let failed = 0;
 // No emulator stays behind: not after an error while it starts, nor when a time limit ends this program (but for kill -9)
 let ends = []; const endAll = () => { for (const f of ends.splice(0)) try { f(); } catch {} };
 process.on('exit', endAll); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
+async function device() {
+  const port = require('../tools/port.js');
+  ends.push(await port.take());
+  const prompt = port.open();
+  await sleep(300); prompt.heard();
+  return { line: async (s, ms) => {
+    const echo = port.frame(s).slice(1, -1);
+    await prompt.line(s);
+    let out = '';
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(3)) {
+      out += prompt.heard();
+      if (/ (ok|\.\.)\r?\n$/.test(out) && out.includes(echo)) return out.slice(out.indexOf(echo) + echo.length);
+      if (/\?( line \S+)?\s*$/.test(out.trimEnd()) && out.includes(echo + '\r\n')) break;
+    }
+    throw Error('USB prompt failed on ' + s + ': ' + out.slice(-200));
+  } };
+}
 async function virt() {
   const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', '512', '-cpu', 'cortex-a53', '-kernel', 'build/virt.img', '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { timeout: 900000 });
   ends.push(() => q.kill()); let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
@@ -123,13 +142,61 @@ async function system(name, say) {
   await say('ABCDEF1 SEED ! 200 FUZZ', '0', '512 programs of random numbers change nothing of ours', 200000);
   await say('P KILL-INSIDE NEW 1 2 + .', '3');
 }
-async function test(name, m) {
+async function lifecycle(say) {
+  const start = await say('P-COUNT . PF-COUNT .', '0 0', 'the process and descriptor tables start empty apart from init', 4000);
+  if (start !== '0 0') return;
+  await say('CREATE PT-A 8 ALLOT CREATE PT-B 8 ALLOT VARIABLE PT-OLD-FD VARIABLE PT-OBS VARIABLE PT-WAIT', '');
+  await say(': PT-SAVE ( pid fd pair -- ) >R R@ 4 + ! R> ! ; : PT-FD ( pair -- fd ) 4 + @ ;', '');
+  await say(': PT-LIVE ( pair -- f ) DUP @ 2 U< 0= SWAP PT-FD 0= 0= AND ;', '');
+  await say('S" BYE" 0 PROC-SPAWN . . S" BYE" -1 PROC-SPAWN . . P-COUNT . PF-COUNT .', '0 0 0 0 0 0', 'invalid parents allocate neither a process nor a descriptor');
+
+  await say('S" 0 DROP" 1 PROC-SPAWN PT-A PT-SAVE PT-A PT-LIVE . PT-A @ P-PARENT . P-COUNT .', '-1 1 1', 'spawn returns a process and an open descriptor');
+  await say('100 PT-A @ P-STEP . PT-A PT-FD P-WAIT SWAP DROP .', '1 0', 'a waiting process remains live');
+  await say('PT-A PT-FD 1 PF-DUP DUP PT-OBS ! 0= . PT-A PT-FD 2 PF-DUP DUP PT-WAIT ! 0= .', '0 0', 'duplicate descriptors with independent rights');
+  await say('PT-OBS @ 2 PF-DUP . PT-OBS @ P-KILL . PT-OBS @ P-WAIT SWAP DROP . PT-WAIT @ P-KILL . PT-WAIT @ PF-STATUS SWAP DROP .', '0 0 -1 0 -1', 'restricted descriptors cannot gain rights, kill or wait without permission');
+  await say('PT-OBS @ PF-STATUS SWAP . . S" 2A 0 0 ASK" PT-A @ P-SEND . 100 PT-A @ P-STEP .', '0 0 -1 2', 'a message wakes the waiting process and it exits');
+  await say('PT-WAIT @ P-WAIT SWAP . . PT-A PT-FD P-WAIT SWAP DROP . P-COUNT .', '2A 1 -1 0', 'wait returns the exit status once and reaps the zombie');
+  await say('PT-OBS @ PF-STATUS SWAP . . PT-A PT-FD PF-STATUS SWAP . . PF-COUNT .', '2A 1 2A 1 3', 'observation preserves termination status after wait reaps the process');
+  await say('PT-A PT-FD DUP PT-OLD-FD ! PF-CLOSE . PT-WAIT @ PF-CLOSE . PT-OBS @ PF-CLOSE . PF-COUNT .', '-1 -1 -1 0', 'reaping leaves descriptors open until each is closed');
+
+  await say('S" CODE PT-FAULT 00000000 ; PT-FAULT" 1 PROC-SPAWN PT-B PT-SAVE 100 PT-B @ P-STEP .', '2', 'a CPU fault leaves a zombie');
+  await say('PT-B PT-FD P-WAIT SWAP . . PT-B PT-FD PF-CLOSE .', '0 2 -1', 'wait distinguishes a fault from a normal exit');
+  await say('S" : PT-SPIN BEGIN AGAIN ; PT-SPIN" 1 PROC-SPAWN PT-B PT-SAVE', '');
+  await say('PT-B @ PT-A @ = . PT-A @ P-PARENT . 4 PT-A @ P-STEP .', '0 0 -1', 'a reaped PID stays stale after another spawn');
+  await say('PT-OLD-FD @ P-KILL . PT-OLD-FD @ PF-STATUS SWAP DROP . PT-B PT-FD PT-OLD-FD @ = .', '0 -1 0', 'a closed descriptor cannot target a new process');
+  await say('4 PT-B @ P-STEP . 5 PT-B @ P-LIMIT . 100 PT-B @ P-STEP .', '0 -1 2', 'a runnable process reaches its configured time limit');
+  await say('PT-B PT-FD P-WAIT SWAP DROP . PT-B PT-FD PF-CLOSE . P-COUNT .', '3 -1 0', 'wait reports a time limit and reclaims the process');
+
+  await say('S" 0 DROP" 1 PROC-SPAWN PT-A PT-SAVE S" 2B 0 0 ASK" PT-A @ PROC-SPAWN PT-B PT-SAVE', '');
+  await say('PT-B @ P-PARENT PT-A @ = . 1 P-WAIT-ANY . . . P-COUNT .', '-1 0 0 0 2', 'wait-any leaves live children alone');
+  await say('PT-A PT-FD P-KILL . PT-B @ P-PARENT . PT-A PT-FD P-WAIT SWAP . .', '-1 1 0 4', 'termination adopts an orphan into init and records the killed reason');
+  await say('S" BYE" PT-A @ PROC-SPAWN . . PT-A PT-FD PF-CLOSE .', '0 0 -1', 'a stale parent is refused while its descriptor can still be closed');
+  await say('100 PT-B @ P-STEP . 1 P-WAIT-ANY ROT PT-B @ = . SWAP . .', '2 -1 2B 1', 'init can wait for an adopted child by PID');
+  await say('PT-B PT-FD P-WAIT SWAP DROP . PT-B PT-FD PF-CLOSE . 1 P-WAIT-ANY . . . P-COUNT . PF-COUNT .', '-1 -1 0 0 0 0 0', 'wait-any reaps once and leaves no processes behind');
+
+  await say(': PT-CYCLE ( -- f ) S" BYE" 1 PROC-SPAWN PT-B PT-SAVE PT-B PT-LIVE 0= IF 0 EXIT THEN', '');
+  await say('100 PT-B @ P-STEP 2 = PT-B PT-FD P-WAIT NIP 1 = AND PT-B PT-FD PF-CLOSE AND ;', '');
+  await say(': PT-CYCLES ( -- ) -1 20 FOR PT-CYCLE AND NEXT . P-COUNT . PF-COUNT . ; PT-CYCLES', '-1 0 0', 'repeated spawn, wait and close recycle processes and descriptors');
+  await say('S" : L BEGIN AGAIN ; L" 1 PROC-SPAWN PT-A PT-SAVE 20 PT-A @ P-LIMIT . S" 44 0 0 ASK" 1 PROC-SPAWN PT-B PT-SAVE', '-1');
+  await say('P-TURN P-TURN = . PT-A PT-FD PF-STATUS . .', '0 0 0', 'round robin selects both children while a spinner remains live');
+  await say(': PT-DRAIN TICKS BEGIN PAUSE TICKS OVER - HZ 5 * U< 0= P-DRIVER @ TASK? 0= OR UNTIL DROP ;', '');
+  await say('P-START 0= . PT-DRAIN P-DRIVER @ TASK? . PT-B PT-FD P-WAIT SWAP . . PT-A PT-FD P-WAIT NIP .', '0 0 44 1 3', 'the driver runs a peer to completion, bounds a spinner and releases its task slot');
+  await say('PT-B PT-FD PF-CLOSE . PT-A PT-FD PF-CLOSE . P-COUNT . PF-COUNT .', '-1 -1 0 0');
+  await say(': PT-FILL PF-SLOTS FOR 1 PF-OBSERVE PF-NEW NEXT S" BYE" 1 PROC-SPAWN . . PF-SLOTS FOR PF-CLOSE DROP NEXT ; PT-FILL P-COUNT . PF-COUNT .', '0 0 0 0', 'descriptor exhaustion rolls back spawn');
+  await say('S" BYE" 1 PROC-SPAWN PF-CLOSE . 100 SWAP P-STEP . 1 P-WAIT-ANY . . 0= .', '-1 2 1 0 0', 'closing the last descriptor leaves a child for its parent to reap');
+  await say(': PT-ZOMBIES -1 P-SLOTS FOR S" BYE" 1 PROC-SPAWN PF-CLOSE ROT AND SWAP 100 SWAP P-STEP 2 = AND NEXT . ;', '');
+  await say(': PT-REAP -1 P-SLOTS FOR 1 P-WAIT-ANY 1 = SWAP DROP SWAP 0= 0= AND AND NEXT . ;', '');
+  await say('PT-ZOMBIES P-COUNT . PF-COUNT . S" BYE" 1 PROC-SPAWN . . PT-REAP P-COUNT . PF-COUNT .', '-1 10 0 0 0 -1 0 0', 'unreaped children fill the process table even with all descriptors closed, then init frees every slot');
+}
+async function test(name, m, onlyLifecycle) {
   const say = async (line, want, what, ms = 60000) => {
     const r = (await m.line(line, ms)).replace(/\r/g, '').replace(/ (ok|\.\.)\n/, '').trim().replace(/ +\n/g, '\n');
     const ok = want === undefined ? !/\?( line \S+)?$|fault/.test(r) : want instanceof RegExp ? want.test(r) : r === want;
     failed |= !ok; if (what || !ok) console.log(ok ? 'ok  ' : 'FAIL', name + ':', what || line, ok ? '' : `-> ${r} (wanted ${want})`); return r; };
   const time = async (what, line, n = 1) => { const [t, hz] = (await say(`TICKS ${line} TICKS SWAP - U. HZ U.`, undefined)).split(/\s+/).slice(-2).map(x => parseInt(x, 16)); console.log('    ', name, what + ':', (t / hz * 1e6 / n).toFixed(2), 'us'); };
   await say('HEX', '');
+  await lifecycle(say);
+  if (onlyLifecycle) return;
   await time('the mould', 'MOULD DROP');
   await say('MOULD 0= . VARIABLE X 0 X ! : ?? DUP . 3 = IF .INSIDE THEN ; VARIABLE CANARY 5AFE CANARY !', '0');
   await say(': NEW X @ KILL-INSIDE MOULD COPY-INSIDE X ! ; : GO ( a u -- ) X @ TELL-INSIDE 0= IF ." REFUSED " THEN 100 X @ RUN-INSIDE . ;', '');
@@ -255,6 +322,7 @@ async function test(name, m) {
   await time('a page of code written and run', `S" : C1 100 FOR 0 , E NEXT ; C1" X @ TELL-INSIDE DROP 2000 X @ RUN-INSIDE DROP`, 256);
   await time('a message', ': MSG 100 FOR S"  " X @ TELL-INSIDE DROP 100 X @ RUN-INSIDE DROP NEXT ; MSG', 256);
 }
-(async () => { const l = process.argv.slice(2), M = { virt, phone };
-  for (const n of l.length ? l : ['virt', 'phone']) { let m; try { m = await M[n](); await test(n, m); } catch (e) { console.log('FAIL', n, e.stack); failed = 1; } finally { endAll(); } }
+(async () => { const args = process.argv.slice(2), l = args.filter(a => a !== 'lifecycle'), M = { virt, phone };
+  if (args.includes('lifecycle')) M.device = device;
+  for (const n of l.length ? l : ['virt', 'phone']) { let m; try { m = await M[n](); await test(n, m, args.includes('lifecycle')); } catch (e) { console.log('FAIL', n, e.stack); failed = 1; } finally { endAll(); } }
   process.exit(failed); })();
