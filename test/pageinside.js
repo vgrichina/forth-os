@@ -490,6 +490,27 @@ say(`${hex(clearEmpty)} FILE# PB @ SCRIPT> . S" EDITS# @ BEFORE-EMPTY @ = . D-CH
   /^true\s+-1\s+-1 0$/, 'clearing an empty element and repeating an attribute leave the view clean');
 say(`${hex(clearReal)} FILE# PB @ SCRIPT> . S" EDITS# @ BEFORE-EMPTY @ <> ." PB @ GIVE PB @ KILL-INSIDE`,
   /^true\s+-1\s+-1$/, 'clearing real children updates the view and delivers one mutation');
+const replyPage = add(`<!doctype html><body style="margin:0"><div id="status">old</div><script>
+  window.afterClick=0;
+  addEventListener('click', () => {
+    const deadline=performance.now()+80;
+    while(performance.now()<deadline){}
+    document.getElementById('status').textContent='new';
+    setTimeout(()=>afterClick++,20);
+  });
+</script>`);
+const lateState = add('document.getElementById("status").textContent + "," + afterClick');
+say(`PAGE-BOX PB ! ${hex(replyPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . PB @ PAGE-INPUT-ACK`,
+  '-1 -1 -1', 'late reply test starts with an acknowledged paint revision');
+say('1 PAGE-HURRY ! 14 14 5 PB @ INPUT> . PB @ PAGE-INPUT-PENDING? .', '0 -1',
+  'an input reply may arrive after the viewer deadline');
+say('3E8 PB @ PAGE-INPUT-REPLIED? . PB @ PAGE-INPUT-LATE? . 3 PB @ PAGE-WANTS 0= .', '-1 -1 0',
+  'the viewer can harvest edits without sending a second input');
+say(`${hex(lateState)} FILE# PB @ SCRIPT> . PB @ PAGE-INPUT-ACK 10 PB @ PAGE-INPUT-REPLIED? .`,
+  /^new,0\s+-1 0$/, 'reading a late reply keeps the next timer pending');
+say(`1E MS 0 0 0 PB @ INPUT> . ${hex(lateState)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^-1 new,1\s+-1$/, 'the next ordinary turn delivers the remaining timer exactly once');
+
 const PENDING = add('window.taskRan = 0; setTimeout(() => taskRan++, 0); 1');
 const RAN = add('taskRan');
 say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 0 0 9 P1 @ INPUT> . 4 P1 @ PAGE-WANTS 0< . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,
