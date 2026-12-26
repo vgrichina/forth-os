@@ -18,6 +18,31 @@ VARIABLE ARGS-V  0 ,   VARIABLE REST-V  0 ,               \ made before the fram
 : JREST   ( n from -- n )
   2DUP - 0 MAX 0 NEW-ARRAY >R DUP R@ 10 + !
   IF 2DUP R@ TAKE-ARGS THEN DROP R> O>V REST-V V! ;
+\ Reserve two ordinary, GC-traced parameter slots in the compiled frame.
+\ The rest local holds their address as a slot index and a count until read.
+-A CONSTANT %VIRTUAL-REST
+: JREST-SMALL ( n from -- n )
+  2DUP - 0 MAX DUP 2 U> IF DROP JREST EXIT THEN
+  OVER 2 + 2 LSHIFT OR %VIRTUAL-REST REST-V V! DROP ;
+: REST-SLOTS ( encoded -- address n ) DUP 2 RSHIFT 8 * FP@ + SWAP 3 AND ;
+: REST-ARRAY ( encoded -- v )
+  REST-SLOTS DUP NEW-ARRAY >R R@ ELEMS 8 + SWAP VCOPY R> O>V ;
+: JREST-LOCAL@ ( slot -- )
+  8 * FP@ + DUP V@ DUP %VIRTUAL-REST = IF
+    DROP SWAP >R REST-ARRAY 2DUP R> V!
+  ELSE ROT DROP THEN >JS ;
+NAME: $APPLY apply
+ROOT ORIGINAL-APPLY
+: SET-REST-APPLY ( -- )
+  $APPLY @ FUNCTION-PROTO @ OWN IF DROP V@ %OBJ = IF ORIGINAL-APPLY ! ELSE DROP THEN THEN ;
+: ORIGINAL-APPLY? ( -- flag )
+  JSP@ 18 - V@ %OBJ = SWAP ORIGINAL-APPLY @ = AND 2ND V@ FUNC? AND ;
+: REST-ARGUMENTS ( address n -- n )
+  DUP 8 * JSP@ + JCTX 4 + @ U> IF TOO-DEEP THEN DUP >R ARG-VALUES R> ;
+: JREST-APPLY ( slot -- ) \ selected method, function receiver, this -> result
+  DUP 8 * FP@ + V@ %VIRTUAL-REST = IF
+    ORIGINAL-APPLY? IF NIP REST-SLOTS JROT JDROP REST-ARGUMENTS JCALL EXIT THEN
+  THEN DROP JREST-LOCAL@ 2 JCALL ;
 NAME: $INCLUDES includes
 ROOT ARRAY-INCLUDES
 : SET-ARRAY-INCLUDES ( -- )

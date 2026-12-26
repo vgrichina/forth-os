@@ -89,7 +89,11 @@ VARIABLE CHAIN                     \ jumps to the end of a?.b
 : JCELL@  ( a -- ) V@ >JS ;           \ a cell of a module changes: not JCONST, which jsarm.fth reads once when it compiles
 : CELL-VAR? ( var -- f ) C + @ 20 AND ;                      \ a cell of a module, see jsmods.fth: its address is at 10
 : CAPTURED? ( var -- f ) C + @ 21 AND ;
-: VAR@,   ( var -- ) DUP CELL-VAR? IF 10 + @ ~N ~ JCELL@ EXIT THEN  DUP CAPTURED? IF VAR-ADDR ~ JVAR@ ELSE 10 + @ ~N ~ LOCAL@ THEN ;
+: VIRTUAL-REST? ( var -- f ) C + @ 80 AND ;
+: VAR@,   ( var -- )
+  DUP CELL-VAR? IF 10 + @ ~N ~ JCELL@ EXIT THEN
+  DUP CAPTURED? IF VAR-ADDR ~ JVAR@ EXIT THEN
+  DUP 10 + @ ~N VIRTUAL-REST? IF ~ JREST-LOCAL@ ELSE ~ LOCAL@ THEN ;
 : VAR!,   ( var -- ) DUP CELL-VAR? IF ~ JS> 10 + @ ~N ~ V! EXIT THEN  DUP CAPTURED? IF VAR-ADDR ~ JVAR! ELSE 10 + @ ~N ~ LOCAL! THEN ;   \ value ->
 : EARLY-HOLES ( scope -- ) \ those that may be used too early start with a hole
   4 + @ BEGIN DUP WHILE
@@ -241,7 +245,23 @@ NAME: $CALL $call
   BUILD CONST,V V-DEPTH @ 1+ DEEP
   DUP .B @ EXPR ~ JSTRING-LIST-INCLUDES DROPPED
   AHEAD-> R> LANDS R@ DEEP >R G-CALL-NORMAL R> LANDS R> DROP ;
+\ Keep the ordinary property lookup and evaluate thisArg before inspecting
+\ the rest binding. The runtime can forward only an unescaped virtual rest.
+: REST-APPLY-SLOT ( call -- slot|-1 )
+  DUP .E IF DROP -1 EXIT THEN
+  DUP .B DUP LENGTH-OF 2 <> IF 2DROP -1 EXIT THEN
+  DUP @ @ N-SPREAD = IF 2DROP -1 EXIT THEN
+  NEXT-ONE @ DUP @ N-ID <> IF 2DROP -1 EXIT THEN
+  .C DUP 0= IF 2DROP -1 EXIT THEN
+  DUP VIRTUAL-REST? 0= IF 2DROP -1 EXIT THEN
+  10 + @ SWAP .A
+  DUP @ N-GET <> OVER .E OR IF 2DROP -1 EXIT THEN
+  .B $APPLY @ SAME-TEXT? 0= IF DROP -1 THEN ;
+: G-REST-APPLY ( call slot -- )
+  >R V-DEPTH @ >R DUP .A CALLEE R@ 2 + DEEP
+  .B @ EXPR V-DEPTH @ 1+ DEEP R> DROP R> ~N ~ JREST-APPLY ;
 : G-CALL ( call -- )
+  DUP REST-APPLY-SLOT DUP 0< IF DROP ELSE G-REST-APPLY EXIT THEN
   DUP INCLUDES-LITERAL ?DUP IF G-INCLUDES ELSE G-CALL-NORMAL THEN ; N-CALL GEN
 : G-NEW   V-DEPTH @ >R  DUP .A EXPR ~ JUNDEF R@ 2 + DEEP  .B DUP SOLE-SPREAD ?DUP IF NIP .A EXPR ~ JSPREAD-NEW ELSE ARGS, IF ~N ~ JNEW ELSE ~ JNEWA THEN THEN R> DROP ;   N-NEW GEN
 : G-SUPERCALL \ a arguments b this c the constructor and new.target
@@ -530,9 +550,23 @@ VARIABLE WO-T   VARIABLE WO-W
 : USES?   ( name -- f ) FN @ 8 + @ VAR-IN 0<> ;
 : PLAIN-PARAMS ( -- n rest? ) \ how many there are
   0 FN @ 2C + @ BEGIN DUP WHILE EACH @ N-SPREAD = IF DROP -1 EXIT THEN NEXT-ONE SWAP 1+ SWAP REPEAT ;
+\ Only simple synchronous bindings can keep argument slots without a
+\ rest array or interaction with an arguments object or new.target.
+: VIRTUAL-REST-VAR ( -- var|0 )
+  FN-FLAGS %GEN %ASYNC OR %CLASS OR %NEWT OR AND IF 0 EXIT THEN
+  $ARGUMENTS @ USES? IF 0 EXIT THEN
+  FN @ 2C + @ BEGIN DUP WHILE EACH
+    DUP @ N-SPREAD = IF
+      NIP .A DUP @ N-ID <> IF DROP 0 EXIT THEN
+      .C DUP CAPTURED? OVER 8 + @ V-PARAM <> OR IF DROP 0 THEN EXIT
+    THEN
+    @ N-ID <> IF DROP 0 EXIT THEN NEXT-ONE
+  REPEAT ;
 : FUNCTION-CODE ( -- )
   FN-FLAGS %DERIVED AND IF $THIS @ FN @ 8 + @ RESOLVE DROP THEN
-  PLAIN-PARAMS IF DUP ~N ~ JREST THEN  FN-INFO !          \ here how many it got is on Forth's stack
+  PLAIN-PARAMS IF
+    DUP ~N VIRTUAL-REST-VAR ?DUP IF 80 SWAP C + FLAG! ~ JREST-SMALL 2 + ELSE ~ JREST THEN
+  THEN FN-INFO !          \ here how many it got is on Forth's stack
   FN-KIND 5 = FN-FLAGS %DERIVED AND AND IF 0 ~N ~ JREST THEN  $ARGUMENTS @ USES? IF ~ JARGS THEN
   FN-INFO ~N ~ JENTER  FN-PARAMS 3 + DUP SLOT> ! SLOT# !  0 V-DEPTH ! 0 DEPTH# !  -1 CUR-ENV !  FN-INFO 1C + @ CUR-DESC !  0 CTX !  CORO? IF NEW-SLOT DROP THEN
   FN-KIND 5 = FN-FLAGS %DERIVED AND AND IF DERIVED-DEFAULT 0 ~N FN-PARAMS DROP ~ DROP 4 ~N ~ JRET EXIT THEN

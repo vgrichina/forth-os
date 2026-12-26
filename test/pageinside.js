@@ -265,6 +265,52 @@ const literalIncludes = add(`(() => {
 say(`PAGE-BOX PB ! ${hex(literalIncludes)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
   /^true\s+-1$/, 'constant literal includes respects overrides, argument order and fresh fallback receivers');
 
+const virtualApply = add(`(() => {
+  const obj = { marker: 10 };
+  function target(a,b) {
+    return [this.marker,a,b,arguments.length,new.target].join('|');
+  }
+  function f(fn, ...xs) { return fn.apply(obj,xs); }
+  if (f(target)!=='10|||0|' || f(target,3)!=='10|3||1|' ||
+      f(target,3,7)!=='10|3|7|2|' || f(target,3,7,9)!=='10|3|7|3|') return false;
+  let retained, calls=0;
+  Object.defineProperty(target,'apply',{configurable:true,get(){
+    calls++; f((a,b)=>a+b,8,9);
+    return function(self,xs){ if(this!==target || self!==obj) throw 42;
+      retained=xs; return xs[0]*10+xs[1]; };
+  }});
+  if(f(target,3,7)!==37 || calls!==1 || retained.length!==2 || retained[1]!==7)return false;
+  delete target.apply;
+  const fn=(...xs)=>{ const a=xs; xs.push(5); return a===xs&&xs[0]===5; };
+  const replace=(...xs)=>{xs=[11];return target.apply(obj,xs);};
+  const capture=(...xs)=>()=>xs;
+  function withArgs(a,...xs){return xs.length*10+arguments.length;}
+  if(withArgs(1,2,3)!==23)return false;
+  function Construct(...xs){ this.v=target.apply(obj,xs); this.ctor=new.target; }
+  const item=new Construct(3,7);
+  if (!fn() || replace()!=='10|11||1|' || capture(4)()[0]!==4 || item.ctor!==Construct || item.v!=='10|3|7|2|') return false;
+  const g=(a=4,...xs)=>a+xs.length;
+  if(g()!==4 || g(10,1,2)!==12)return false;
+  const proxy=new Proxy(target,{apply(t,self,xs){return self.marker+xs[0];}});
+  if(f(proxy,4)!==14 || f(target.bind({marker:20}),4)!=='20|4||1|')return false;
+  try { f(()=>{ throw 73; },1,2); return false; }
+  catch(e) { if(e!==73)return false; }
+  const order=[];
+  function lookup(fn,...xs){ return fn.apply((order.push('this'),obj),xs); }
+  Object.defineProperty(target,'apply',{configurable:true,get(){
+    order.push('lookup'); return Function.prototype.apply;
+  }});
+  if(lookup(target,3)!=='10|3||1|' || order.join(',')!=='lookup,this')return false;
+  delete target.apply;
+  const opt=(fn,...xs)=>fn?.apply(obj,xs);
+  if(opt(null)!==undefined || opt(target,3)!=='10|3||1|')return false;
+  globalThis.virtualApplyAfterGC=()=>retained.length===2 && f(target,2,5)==='10|2|5|2|';
+  return true;
+})()`);
+const virtualApplyAfterGC=add('virtualApplyAfterGC()');
+say(`PAGE-BOX PB ! ${hex(virtualApply)} FILE# PB @ SCRIPT> . S" COLLECT" PB @ GIVE ${hex(virtualApplyAfterGC)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^true\s+-1 true\s+-1$/, 'small rest forwarding preserves apply lookup, escape, reentry and constructor semantics');
+
 const R = add('console.log(Math.random() + 1); 1 + 1');
 say(`PAGE-BOX PB ! ${hex(PAGES[0])} FILE# 1 168 PB @ SHOW-INSIDE . THEIRS FD200 ERASE 0 0 168 2D0 THEIRS 5A0 PB @ TILE> . THEIRS OURS FD200 MOVE THEIRS FD200 ERASE TILES . DIFF . PB @ KILL-INSIDE`, '-1 -1 -1 0', 'packed full-width copy and subtiles with row stride agree');
 const small = add('21 + 21');
