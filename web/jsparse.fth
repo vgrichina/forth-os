@@ -588,7 +588,11 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
   REPEAT 2DROP @  BEGIN DUP HOW-MANY 40 > WHILE GROUPS REPEAT ;
 : ALL-OF  ( list -- ) CHUNKS FN @ 34 + ! ;
 : ONE     ( node -- ) FN @ 34 + LIST+ ;
-: BLOCK-BODY ( -- ) P" {" MUST DIRECTIVES STATEMENTS ALL-OF P" }" MUST ;
+: BLOCK-BODY ( -- )
+  P" {" MUST DIRECTIVES STATEMENTS ALL-OF P" }" MUST
+  FN-INFO 3C + @ 3 U< FN-FLAGS %GEN %ASYNC OR %CLASS OR AND 0= AND IF
+    FN @ 2C + @ FN @ 34 + @ OR 0= IF %EMPTY-BODY FN-FLAG! THEN
+  THEN ;
 : ARROW-BODY ( -- ) P" {" IS? IF BLOCK-BODY ELSE ASSIGN N-RETURN N1 ONE THEN ;
 : BODY    ( what -- )
   0 FN-INFO 24 + !

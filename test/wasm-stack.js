@@ -27,6 +27,36 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
       new RegExp('^-1 -1\\s+'+expected+'\\s+-1$'), title);
   }
   const module=bytes=>'new WebAssembly.Module(new Uint8Array(['+large(bytes)+']))';
+  const emptyTypes=[3,96,0,0,96,0,1,127,96,1,127,0];
+  const emptyCalls=[0,97,115,109,1,0,0,0,...section(1,emptyTypes),
+    ...section(2,[3,1,101,1,104,0,0,1,101,1,114,0,1,1,101,1,97,0,2]),
+    ...section(3,[4,1,0,1,1]),...section(7,[4,1,110,0,3,1,116,0,4,1,114,0,5,1,98,0,6]),
+    ...section(10,[4,6,0,16,0,65,42,11,4,0,18,0,11,4,0,16,1,11,8,0,65,2,16,2,65,42,11])];
+  const emptyTest=add(`(()=>{
+    const mod=${module(emptyCalls)};
+    let seen=0;
+    const make=(h,r=()=>{},a=()=>{})=>new WebAssembly.Instance(mod,{e:{h,r,a}}).exports;
+    const empty=()=>{/* comment */};
+    const pure=make(empty);
+    if(pure.n()!==42 || pure.t()!==undefined || pure.r()!==0 || pure.b()!==42)return false;
+    const general=make((x=++seen)=>{}, ()=>{seen+=4;return 9;}, x=>{seen+=x;});
+    if(general.n()!==42 || general.t()!==undefined || general.r()!==9 || general.b()!==42 || seen!==8)return false;
+    const p=new Proxy(empty,{apply(){seen+=16;}});
+    if(make(p).n()!==42 || seen!==24)return false;
+    if(make((()=>{seen+=32;}).bind(null)).n()!==42 || seen!==56)return false;
+    if(make(async()=>{seen+=64;}).n()!==42 || seen!==120)return false;
+    if(make(async()=>{}).n()!==42 || make(function*(){}).n()!==42)return false;
+    if(make(empty.bind(null)).n()!==42 || make(function(){}).n()!==42)return false;
+    const marker={};
+    try{make(()=>{throw marker;}).n();return false;}catch(e){if(e!==marker)return false;}
+    try{make(({x})=>{}).n();return false;}catch(e){if(!(e instanceof TypeError))return false;}
+    if(make(()=>{seen+=pure.n();}).n()!==42 || seen!==162)return false;
+    globalThis.emptyWasmAfterGC=()=>pure.n();
+    return pure.n()===42;
+  })()`);
+  const afterGC=add('emptyWasmAfterGC()');
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(emptyTest)} FILE# PB @ SCRIPT> . S" COLLECT" PB @ GIVE ${hex(afterGC)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ U." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 42\s+-1 F$/, 'Wasm skips only proven empty zero-argument void imports and preserves traps and reentry');
   const child=[0,...Array(8300).fill(1),32,0,65,1,106,11];
   const caller=[0,32,0,16,2,16,0,65,1,106,11];
   const nested=[0,97,115,109,1,0,0,0,...section(1,[1,96,1,127,1,127]),

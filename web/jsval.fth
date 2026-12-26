@@ -258,6 +258,7 @@ VARIABLE AP-A
 40 CONSTANT INFO#
 1 CONSTANT %ARROW   2 CONSTANT %STRICT   4 CONSTANT %GEN   8 CONSTANT %ASYNC   10 CONSTANT %CLASS   20 CONSTANT %DERIVED
 40 CONSTANT %METHOD   80 CONSTANT %NATIVE   100 CONSTANT %NEWT   200 CONSTANT %MAKER          \ a built-in for new
+1000 CONSTANT %EMPTY-BODY           \ ordinary call has no parameters and returns undefined
 VARIABLE INFO0   VARIABLE INFO>   VARIABLE INFO-END
 VARIABLE 'FIRST                    \ the word of a function that was not called yet: it compiles
 : NEW-INFO ( -- info )
