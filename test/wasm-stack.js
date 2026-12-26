@@ -115,9 +115,11 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   check(`const {a}=new WebAssembly.Instance(${module(plain)}).exports;
     return a(0)===42 && a(64)===106 && a(65)===107 && a(193)===235 && a(256)===298 && a(1023)===1065;`, 'true',
     'native calls cross the private stack limit with a partial budget');
-  // These tests require an actual call frame. Route the argument through
-  // a block so the straight-line leaf inliner cannot erase the boundary.
-  const framed=(type,...code)=>[...leb(code.length+11),1,1,type,2,64,32,0,33,1,11,...code,11];
+  // These tests require an actual call frame. Pad the body past the
+  // leaf inliner's byte limit while keeping it eligible for AOT.
+  const framePad=Array(64).fill(1);
+  const framed=(type,...code)=>[...leb(code.length+11+framePad.length),
+    1,1,type,...framePad,2,64,32,0,33,1,11,...code,11];
   // Keep a live high half around a compiled callee and an indirect JS
   // import. A duplicate type denotes the same signature. The last body
   // tail-calls the JS import, discarding its own activation.
@@ -204,6 +206,47 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(guardedStoreCall)} FILE# PB @ SCRIPT> . S" WB-LEAVES @ . WB-CHAINS @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 0 0$/, 'leaf guard conditionally stores and preserves native bounds checks');
+
+  // The guard returns the instance's current global. Its cold path still
+  // forwards the other global and literal to the original imported target.
+  const guardedAdapter=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,2,127,127,1,127,96,0,1,127,96,1,127,1,127]),
+    ...section(2,[1,1,101,1,104,0,0]),...section(3,[2,1,2]),
+    ...section(6,[2,127,1,65,0,11,127,0,65,7,11]),
+    ...section(7,[1,1,114,0,2]),...section(10,[2,
+      ...body(35,0,4,64,35,0,15,11,35,1,65,1,16,0),
+      ...body(3,64,11,32,0,36,0,65,5,16,1,106)])];
+  const guardedAdapterCall=add(`(()=>{
+    const mod=${module(guardedAdapter)};
+    let calls=0;
+    const make=()=>new WebAssembly.Instance(mod,{e:{h(a,b){
+      calls++;return a*10+b;
+    }}}).exports.r;
+    const a=make(), b=make();
+    return a(9)===14 && b(0)===76 && a(42)===47 &&
+      b(12)===17 && a(0)===76 && calls===2;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(guardedAdapterCall)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ . WB-HOSTS @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 0 2$/, 'guarded adapters use instance globals and dispatch the original cold call');
+
+  // A typed block and if use identical register slots for both arms.
+  // The then arm contains a memory access and a nested void early return.
+  const typedLeaf=[0,97,115,109,1,0,0,0,
+    ...section(1,[1,96,1,127,1,127]),...section(3,[2,0,0]),
+    ...section(5,[1,1,1,1]),...section(7,[2,1,114,0,1,1,109,2,0]),
+    ...section(10,[2,
+      ...body(2,127,32,0,65,0,0x4E,4,127,
+        32,0,69,4,64,65,7,15,11,32,0,40,2,0,5,65,9,11,11),
+      ...body(3,64,11,65,3,32,0,16,0,106)])];
+  const typedLeafCall=add(`(()=>{
+    const {r,m}=new WebAssembly.Instance(${module(typedLeaf)}).exports;
+    new Uint32Array(m.buffer)[1]=39;
+    if(r(-1)!==12 || r(0)!==10 || r(4)!==42)return false;
+    try{r(65534);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    return r(4)===42;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(typedLeafCall)} FILE# PB @ SCRIPT> . S" WB-LEAVES @ . WB-CHAINS @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 0 0$/, 'typed leaf blocks inline both branches, nested return and bounds traps');
 
   // Both recursive targets compile to chain words. Change the target while
   // the chain is suspended in a host callback, then exercise null and type
