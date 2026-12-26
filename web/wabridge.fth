@@ -210,11 +210,26 @@ WB-VALUE-OFFSET 2 RSHIFT CONSTANT WB-HEADER-WORDS
 : WB-SITE ( -- descriptor )
   WX-PC @ 1- DUP WB-WORD @ 4 + @ U< WX-CHECK
   4 * WB-WORD @ 18 + + @ WB-WORD @ @ + ;
+\ Direct integer imports can read the caller's existing spill. Keep only
+\ its offset until the arguments have been copied onto the rooted JS stack.
+\ The result still uses the ordinary slot so reentry/growth can rebind it.
+VARIABLE WB-PACKED
+: WB-INT-SIG? ( index -- flag )
+  WB-SIG DUP WA-NT @ U< WX-CHECK WF-SIGS @ + C@
+  DUP 7F AND 41 U< SWAP WB-RET @ 7 LSHIFT WB-ARGS @ OR = AND ;
+: WB-PACK-IMPORT? ( descriptor -- flag )
+  DUP @ WF-NF @ U< 0= WB-ARGS @ 0= OR IF DROP 0 EXIT THEN
+  DUP @ WB-INT-SIG? 0= IF DROP 0 EXIT THEN
+  3E WB-ARGS @ + WX-CAP @ WA-U> 0= WX-CHECK
+  8 + @ WB-PACKED ! 1 WX-FP# ! 3E WX-SP !
+  0 WB-RET @ WB-REQUEST WB-TARGET @ WB-EXIT ! 1 WB-HOSTS +! -1 ;
 : WB-DISPATCH ( -- )
   WB-SITE DUP @ DUP 3FFFFFFF AND SWAP 0< IF WX-VAL @ 110 + @ WB-ELEMENT THEN
   WB-PREP 0= IF DROP 2 WX-FP# ! EXIT THEN
+  DUP 4 + @ WB-ARGS @ = WX-CHECK
+  DUP WB-PACK-IMPORT? IF DROP EXIT THEN
   DUP @ 40000000 AND >R
-  DUP 4 + @ WB-ARGS @ = WX-CHECK 8 + @ WX-VAL @ +
+  8 + @ WX-VAL @ +
   3E WX-SP ! WB-ARGS @ FOR DUP WA-V@ WX-PUSH WA-V! 8 + NEXT DROP
   1 WX-FP# ! R> WB-INVOKE ;
 \ An ARM64 run uses exactly the same call frames as the Forth interpreter.
@@ -352,8 +367,7 @@ CODE WB-FLY
 : WB-HOST-BASE ( -- p ) WB-STACK @ DUP 8 + @ 4 * + ;
 : WB-CALLBACK? ( -- flag )
   WB-EXIT @ 0< IF 0 EXIT THEN
-  WB-EXIT @ WB-SIG DUP WA-NT @ U< WX-CHECK WF-SIGS @ + C@
-  DUP 7F AND 41 U< SWAP WB-RET @ 7 LSHIFT WB-ARGS @ OR = AND ;
+  WB-PACKED @ IF -1 EXIT THEN WB-EXIT @ WB-INT-SIG? ;
 : WB-SAME? ( turn gc -- flag )
   GC-ALL @ <> SWAP WM-TURN @ <> OR IF 0 EXIT THEN
   \ The table is updated in place. Memory.grow replaces the byte view
@@ -362,7 +376,9 @@ CODE WB-FLY
 : WB-CALLBACK ( -- )
   1 WB-CALLBACKS +! WB-ARGS @ 3 + JROOM
   WB-EXIT @ E WB-ITEM >JS JUNDEF
-  WB-HOST-BASE WB-ARGS @ FOR DUP @ JINT 10 + NEXT DROP
+  WB-PACKED @ ?DUP IF
+    WX-VAL @ + WB-ARGS @ FOR DUP @ JINT 8 + NEXT DROP
+  ELSE WB-HOST-BASE WB-ARGS @ FOR DUP @ JINT 10 + NEXT DROP THEN
   WM-TURN @ >R GC-ALL @ >R WB-RET @ >R -1 WB-STACK @ 10 + ! WB-ARGS @ JCALL
   R@ IF TOP 4 + @ %INT <> IF 0 JINT J| THEN JS> DROP ELSE JDROP THEN
   R> R> R> SWAP WB-SAME? IF
@@ -372,7 +388,7 @@ CODE WB-FLY
   ELSE WB-REJOIN IF WB-HOST-BASE ! THEN WB-RESUME-STACK THEN ;
 : WB-RUN ( -- )
   WB-BEGIN BEGIN
-    WB-LOOP WB-DEPTH @ DUP WB-STACK @ ! IF WB-SAVE THEN
+    0 WB-PACKED ! WB-LOOP WB-DEPTH @ DUP WB-STACK @ ! IF WB-SAVE THEN
   WB-CALLBACK? WHILE WB-CALLBACK REPEAT ;
 : X-WASM-RUN ( -- v )
   WM-ENTER

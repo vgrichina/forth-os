@@ -154,6 +154,27 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(callback)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . WB-HOSTS @ . WB-ENTRIES @ . WB-KEPT @ 1 4 WITHIN ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 6 6 4 -1$/, 'reuse ordinary import frames, rebind after growth and reentry, and propagate conversion errors');
+  // An i32 spill lives on the caller, even when its import enters a nested
+  // export. Exercise void and value signatures with a live operand below
+  // the arguments, exception unwinding, and a subsequent successful call.
+  const packedImports=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,4,127,127,127,127,1,127,96,1,127,0,96,1,127,1,127]),
+    ...section(2,[2,1,101,1,104,0,0,1,101,1,118,0,1]),
+    ...section(3,[1,2]),...section(7,[1,1,114,0,2]),
+    ...section(10,[1,...body(65,9,32,0,65,2,65,125,65,5,16,0,32,0,16,1,106)])];
+  const packedImportCall=add(`(()=>{
+    const log=[], marker={};
+    const {r}=new WebAssembly.Instance(${module(packedImports)},{e:{
+      h(a,b,c,d){if(b!==2||c!==-3||d!==5)throw Error('arguments');
+        if(a===3)throw marker;return a===0?r(11):a+b+c+d},
+      v(x){log.push(x)}
+    }}).exports;
+    if(r(0)!==33)return false;
+    try{r(3);return false}catch(e){if(e!==marker)return false}
+    return r(-4)===9 && log.join()==="11,0,-4";
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(packedImportCall)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1$/, 'direct imports read packed i32 arguments through reentry, void returns and exceptions');
   // A parameterized adapter builds reordered arguments for its only
   // call. The enclosing expression keeps an operand live across the call.
   const adapter=[0,97,115,109,1,0,0,0,
