@@ -53,13 +53,16 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   const tails=add(`new WebAssembly.Instance(${module(tailBytes)}).exports.run(2000)`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(tails)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ F00 U< . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+42\s+-1 0 0$/, 'native direct and indirect tail calls reuse one frame across safe points');
+  // These tests require an actual call frame. Store the argument in a
+  // typed local so the scalar leaf inliner cannot erase the boundary.
+  const framed=(type,...code)=>[...leb(code.length+8),1,1,type,32,0,33,1,...code,11];
   // Keep a live high half around a compiled callee and an indirect JS
   // import. A duplicate type denotes the same signature. The last body
   // tail-calls the JS import, discarding its own activation.
   const mixed=[0,97,115,109,1,0,0,0,...section(1,[2,96,1,126,1,126,96,1,126,1,126]),
     ...section(2,[1,1,101,1,104,0,0]),...section(3,[3,0,0,0]),...section(4,[1,112,0,1]),
     ...section(7,[2,1,97,0,2,1,98,0,3]),...section(9,[1,0,65,0,11,1,0]),
-    ...section(10,[3,7,0,32,0,66,1,124,11,14,0,32,0,32,0,16,1,65,0,17,1,0,124,11,6,0,32,0,18,0,11])];
+    ...section(10,[3,...framed(126,32,1,66,1,124),14,0,32,0,32,0,16,1,65,0,17,1,0,124,11,6,0,32,0,18,0,11])];
   const wide=add(`(()=>{
     const {a,b}=new WebAssembly.Instance(${module(mixed)},{e:{h:x=>x+2n}}).exports;
     return a(8589934593n)===17179869189n && b(8589934593n)===8589934595n;
@@ -85,8 +88,8 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     try{e.t(-2);return false;}catch(err){if(err!==marker)return false;}
     return e.f(1)===36;
   })()`);
-  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(callback)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . WB-HOSTS @ ." PB @ GIVE PB @ KILL-INSIDE`,
-    /^-1 -1\s+true\s+-1 6 6$/, 'direct integer imports rebind memory, preserve tail results, reenter and propagate conversion errors');
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(callback)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . WB-HOSTS @ . WB-ENTRIES @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 6 6 4$/, 'direct integer imports rebind memory, preserve tail results, reenter and propagate conversion errors');
   // A host callback replaces the table entry between two calls. The
   // second type is an alias for the first, even at native call sites.
   const liveTable=[0,97,115,109,1,0,0,0,
@@ -141,7 +144,7 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     32,0,33,127,32,0,167,33,64,32,0,16,0,32,127,124,32,64,173,124,11];
   const banks=[0,97,115,109,1,0,0,0,...section(1,[1,96,1,126,1,126]),
     ...section(3,[2,0,0]),...section(7,[1,1,97,0,1]),
-    ...section(10,[2,...body(32,0,66,1,124),...leb(manyLocals.length),...manyLocals])];
+    ...section(10,[2,...framed(126,32,1,66,1,124),...leb(manyLocals.length),...manyLocals])];
   const bankTest=add(`(()=>{
     const {a}=new WebAssembly.Instance(${module(banks)}).exports;
     for(const x of [8589934591n,0n,-1n,1234n])
@@ -153,7 +156,7 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   const wideGlobals=[0,97,115,109,1,0,0,0,...section(1,[1,96,1,126,1,126]),
     ...section(3,[2,0,0]),...section(6,[1,126,1,66,0,11]),
     ...section(7,[1,1,97,0,1]),...section(10,[2,
-      ...body(35,0,32,0,124,36,0,35,0),
+      ...framed(126,35,0,32,1,124,36,0,35,0),
       ...body(32,0,16,0)])];
   const twoInstances=add(`(()=>{
     const m=${module(wideGlobals)};
@@ -167,7 +170,7 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   const chain=[0,97,115,109,1,0,0,0,...section(1,[2,96,1,126,1,126,96,1,127,1,127]),
     ...section(2,[1,1,101,1,104,0,0]),...section(3,[5,1,0,0,0,0]),
     ...section(7,[1,1,97,0,5]),...section(10,[5,
-      ...body(32,0,65,1,106),
+      ...framed(127,32,1,65,1,106),
       ...body(32,0,32,0,167,16,1,173,124),
       ...body(32,0,66,7,124,16,0),
       ...body(32,0,16,3,16,2,66,2,126),

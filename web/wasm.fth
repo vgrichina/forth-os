@@ -631,15 +631,52 @@ CREATE WF-OFFSETS WF-SITE-MAX 4 * ALLOT
   ['] NATIVE WF-EMIT 8B160280 WF-EMIT F941A800 WF-SPILL
   IF WF-PUSH DUP A LSHIFT WF-INLINE @ 1 = IF F941A800 ELSE B9410C00 THEN + OR WF-EMIT THEN ;
 : WF-HOST ( index -- ) DUP WF-FUNC DUP @ 41 U< WF-ASSERT WF-YIELD-TO ;
+\ Inline a short straight-line scalar leaf in a separately compiled word.
+\ Its parameters remain in the caller's registers below a temporary floor.
+\ Speculative emission is rolled back if the body or its register use
+\ exceeds the supported subset. Indirect calls always use the live table.
+VARIABLE WF-LEAF-BASE VARIABLE WF-LEAF-PARAMS
+: WF-LEAF-OP ( opcode -- )
+  DUP 20 = IF
+    DROP WF-LEAF-PARAMS @ WF-LIMIT WF-LEAF-BASE @ 1+ +
+    10 LSHIFT AA0003E0 OR WF-PUSH OR WF-EMIT EXIT
+  THEN
+  DUP 23 = OVER 24 = OR OVER 28 3F WITHIN OR
+  OVER 41 43 WITHIN OR OVER 45 8B WITHIN OR OVER 0A7 0AE WITHIN OR
+  WF-ASSERT WF-OP ;
+: WF-LEAF-EMIT ( signature -- )
+  DUP WF-BODY WF-BYTE 0= WF-ASSERT
+  DUP WF-SCALARS DUP WF-LEAF-PARAMS !
+  WF-DEPTH @ WF-FLOOR @ - OVER U< 0= WF-ASSERT
+  NEGATE WF-DEPTH @ + WF-LEAF-BASE ! WF-DEPTH @ WF-FLOOR !
+  4 + @ >R
+  BEGIN WF-BYTE DUP B = 0= WHILE WF-LEAF-OP REPEAT DROP
+  WF-PC @ WF-SIZE @ = WF-ASSERT R@ WF-ARM
+  R@ IF
+    WF-TOP 10 LSHIFT AA0003E0 OR WF-LEAF-BASE @ 1+ OR WF-EMIT
+  THEN WF-LEAF-BASE @ R> + WF-DEPTH ! ;
+: WF-LEAF-TRY ( signature -- inlined? )
+  DUP C + @ 3 21 WITHIN 0= IF DROP 0 EXIT THEN
+  WF-PC @ >R WF-SIZE @ >R WF-SOURCE @ >R WF-FLOOR @ >R
+  WF-WRITE @ >R WF-DEPTH @ >R
+  ['] WF-LEAF-EMIT CATCH ?DUP IF
+    DUP -456 = 0= IF THROW THEN 2DROP
+    R> WF-DEPTH ! R> WF-WRITE ! 0
+  ELSE R> R> 2DROP -1 THEN
+  R> WF-FLOOR ! R> WF-SOURCE ! R> WF-SIZE ! R> WF-PC ! ;
 \ Bit 31 selects the live table and bit 30 marks a tail call. The index
 \ in the guest table stays a function number, including after a JS call.
 : WF-CALL-SITE ( op -- )
-  DUP 2 AND IF 40000000 ELSE 0 THEN >R
+  WF-NOV DUP 2 AND IF 40000000 ELSE 0 THEN >R
   1 AND IF
     WF-U32 DUP WF-SIGNATURE WF-U32 0= WF-ASSERT
     WF-POP B9011000 OR WF-EMIT
     80000000 OR R> OR WF-TEMP
-  ELSE WF-U32 DUP WF-FUNC SWAP R> OR SWAP THEN WF-YIELD-TO ;
+  ELSE
+    WF-U32 DUP WF-FUNC
+    R@ 0= IF DUP WF-LEAF-TRY IF 2DROP R> DROP EXIT THEN THEN
+    SWAP R> OR SWAP
+  THEN WF-YIELD-TO ;
 \ One label per function or control block. Branches into an inlined
 \ caller are forbidden. A forward chain lives in the pending B slots.
 120 CONSTANT WF-NEST-MAX

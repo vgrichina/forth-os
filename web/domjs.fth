@@ -664,18 +664,35 @@ class Instance {
       m.code[0]=first*4;
       m.codeView=[m.code];
     }
+    // Word 5 protects the primary stack while a callback reenters this
+    // instance. Nested calls keep their own reusable stack at each depth.
     function run(i,sig,args){
-      const s=stacks[depth] || (stacks[depth]=new Uint32Array(0x4808+4*32768));
-      for(let j=0;j<sig.args.length;j++)put(s,0x4808+4*j,sig.args[j],args[j]);
+      const primary=!entry[1] || !entry[1][5];
+      let s=primary?entry[1]:stacks[depth];
+      if(!s){
+        s=new Uint32Array(0x4808+4*32768);
+        if(primary)entry[1]=s;else stacks[depth]=s;
+      }
+      s[5]=1;
+      try{
+        for(let j=0;j<sig.args.length;j++)put(s,0x4808+4*j,sig.args[j],args[j]);
+        return drive(i,sig,s);
+      } finally {s[5]=0;}
+    }
+    function resume(i,r){return drive(i,m.types[m.funcs[i]],entry[1],r);}
+    function failed(e){
+      if(e instanceof RangeError)trap(e.message);
+      throw e;
+    }
+    function drive(i,sig,s,r){
       let id=i;
       for(;;){
-        let r;
-        try{
+        if(r===undefined)try{
           r=$.wasmRun(id,s,m.codeView,view,m.funcs,m.bodies,m.slots,flags,indices||noTable,m.ahead,ig,wideGlobals,m.b,m.signatures,host);
         }catch(e){
           // Exceptions raised by an import belong to the caller.
-          if(!s[4] && e instanceof RangeError)trap(e.message);
-          throw e;
+          if(s[4])throw e;
+          failed(e);
         }
         if(r===-1)return sig.result.length?get(s,0x4808,sig.result[0]):undefined;
         if(r===-5){
@@ -683,7 +700,7 @@ class Instance {
           if(size>33554432)trap("WebAssembly code too large");
           const larger=new Uint32Array(size);
           larger.set(m.code);m.codeView[0]=m.code=larger;
-          id=s[0]?-1:i;continue;
+          id=s[0]?-1:i;r=undefined;continue;
         }
         id=-1;
         const p=s[2];
@@ -707,6 +724,7 @@ class Instance {
           if(dest+n>target.length || src+n>(from?from.length:0))trap("Memory access out of bounds");
           if(n)$.wasmCopy(target.subarray(dest,dest+n),from.subarray(src,src+n));
         }
+        r=undefined;
       }
     }
     function invoke(i,args,fromThread) {
@@ -770,6 +788,10 @@ class Instance {
         if(memory)liveViews.set(memory,view);
       }
     }
+    // All native integer exports share the same rooted Wasm runner
+    // arguments. Its first invocation supplies a lazily allocated stack.
+    const entry=raw && [$.wasmRun,null,m.codeView,view,m.funcs,m.bodies,m.slots,flags,
+      indices||noTable,m.ahead,ig,wideGlobals,m.b,m.signatures,host,resume,failed];
     function exported(i) {
       if(fun[i])return fun[i];
       const slow=function(...args) {
@@ -781,7 +803,7 @@ class Instance {
       };
       if(view && $.wasmExport && i>=m.nf){
         const sig=m.signatures[m.funcs[i]];
-        if((sig&127)<=64)return fun[i]=$.wasmExport([slow,m.ahead,ig,view,(i<<1)|(sig>>7),trap]);
+        if((sig&127)<=64)return fun[i]=$.wasmExport([slow,m.ahead,ig,view,(i<<1)|(sig>>7),trap,entry,sig&127]);
       }
       return fun[i]=slow;
     }
