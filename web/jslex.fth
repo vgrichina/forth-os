@@ -15,6 +15,10 @@ VARIABLE ARENA   VARIABLE ARENA>   VARIABLE ARENA-END
 : EACH    ( pair -- pair thing ) DUP @ ;
 : NEXT-ONE ( pair -- pair' ) 4 + @ ;
 
+VARIABLE WARM-TIMER
+: WARM-CHECK ( -- )
+  WARM-TIMER @ ?DUP IF TICKS - 0< IF -461 THROW THEN THEN ;
+
 \ --- the text ---
 VARIABLE SCRIPT                    \ which: the address of a constant
 VARIABLE S-AT   VARIABLE S-WIDE   VARIABLE S-END

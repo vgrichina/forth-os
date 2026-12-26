@@ -956,6 +956,11 @@ const listenerBucket = (me, type) => {
   let lists = me[LIST]; if (!lists) set(me, LIST, lists = O.create(null));
   return lists[type] || (lists[type] = { items: [], handler: null });
 };
+const warmInput = (type, f) => {
+  if (type === "touchstart" || type === "touchend" || type === "pointerdown" || type === "pointerup" ||
+      type === "mousedown" || type === "mouseup" || type === "click" || type === "keydown" || type === "input")
+    $.warmInput(f);
+};
 class EventTarget {
   addEventListener(type, f, o) {
     const me = this || G; if (f == null) return; type = String(type);
@@ -966,6 +971,7 @@ class EventTarget {
     const top = me === G || me === doc || me === doc.body || me === doc.documentElement, quiet = o.passive === undefined ? top && TOUCHY.includes(type) : !!o.passive;
     const l = { f, capture, once: !!o.once, quiet, gone: false };
     list.push(l);
+    warmInput(type, f);
     if (!quiet && HEEDED.includes(type)) $.rapt(++rapt);
     if (o.signal) { l.signal = o.signal; l.abort = () => removeListener(me, type, l); l.signal.addEventListener("abort", l.abort, { once: true }); } }
   removeEventListener(type, f, o) {
@@ -991,6 +997,7 @@ const handlerOf = (o, type) => {
 const on = (o, names, after) => { for (const n of names) get(o, "on" + n, function () { return handlerOf(this || G, n); }, function (f) {
   const me = this || G; if (typeof f !== "function") f = null;
   const bucket = listenerBucket(me, n), l = bucket.handler;
+  if (f) warmInput(n, f);
   if (HEEDED.includes(n) && !!f !== !!l?.f) $.rapt(rapt += f ? 1 : -1);
   if (l) l.f = f; else bucket.items.push(bucket.handler = { f, on: true, capture: false, once: false, quiet: false, gone: false }); if (after) after(me);
 }); };
@@ -1622,6 +1629,7 @@ const pointer = (kind, x, y, id) => { // 1 comes down, 2 moves, 3 goes up, 4 the
     ev.isTrusted = true; if (!dispatch(t.target, ev, t.target, path)) t.kept = true;
   }
   return t.kept || kind < 3 && (t.grab || $.seen(t.target, "touch-action") === "none") ? 1 : 0; };
+$.warmInput(pointer);
 const AROUND = [0, 0, 0, -4, 0, 4, -4, 0, 4, 0, 0, -8, 0, 8, -8, 0, 8, 0, -8, -8, 8, -8, -8, 8, 8, 8];
 const minds = n => { for (; n && n !== doc.body && n !== doc; n = n.parentNode) if (n.nodeType === 1 && (canFocus(n) || n.localName === "label" || n.localName === "summary" || n[LIST]?.click || $.attr(n, "onclick") !== null)) return true; return false; };
 const near = (x, y) => { let first = null; for (let i = 0; i < AROUND.length; i += 2) { const n = $.at(x + AROUND[i], y + AROUND[i + 1]); if (!i) first = n; if (n && minds(n)) return n; } return first; };

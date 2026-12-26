@@ -22,7 +22,7 @@ VARIABLE RELOCS                    \ list: offsets of the cells that are offsets
   HERE LATEST @ , 0 , 0 C, ALIGN HERE OVER 4 + ! LATEST !  HERE W0 !  LIST RELOCS ! ;
 VARIABLE 'TRANSLATE   0 'TRANSLATE !   \ jsarm.fth: makes the code itself
 : END-CELLS ( -- xt )
-  AT-OFF 10 * 400 + CODE-END @ HERE - > IF S" too much code" JS-RANGEERROR THEN
+  WARM-CHECK  AT-OFF 10 * 400 + CODE-END @ HERE - > IF S" too much code" JS-RANGEERROR THEN
   RELOCS @ @ BEGIN DUP WHILE W0 @ OVER @ W0 @ + +! NEXT-ONE REPEAT DROP
   'TRANSLATE @ ?DUP IF EXECUTE ELSE SEMIS EXECUTE THEN  LATEST @ 4 + @  DUP @ 5 = 0= IF S" this function is too long" JS-RANGEERROR THEN ;
 \ --- functions that stop and go on (jscoro.fth): each of their words begins with a look at G-STATE ---
@@ -162,8 +162,49 @@ VARIABLE 'APPENDS   VARIABLE 'PROPS
 : APPENDS ( list -- ) \ array -> array
   BEGIN DUP WHILE  DUP 'APPENDS @ REST? IF EXIT THEN  EACH ?DUP 0= IF ~ JHOLE ~ JAPPEND ELSE
     DUP @ N-SPREAD = IF .A EXPR ~ JSPREAD ELSE EXPR ~ JAPPEND THEN DROPPED THEN NEXT-ONE REPEAT DROP ;   ' APPENDS 'APPENDS !
+\ Candidates have their enclosing environment assigned and already passed
+\ syntax checking. Keep only bounded-size bodies and no heap pointers.
+80 CONSTANT WARM-TOTAL
+2000 CONSTANT %WARM-SEEN
+4000 CONSTANT %WARM-INPUT
+CREATE WARM-PENDING WARM-TOTAL 4 * ALLOT
+CREATE WARM-HANDLERS 40 4 * ALLOT
+VARIABLE WARM-INPUTS
+VARIABLE WARM-COUNT
+VARIABLE WARM-LAST
+VARIABLE WARM-BYTES
+VARIABLE WARM-TURN-AT
+VARIABLE WARM-ENABLED
+VARIABLE WARM-FAILED
+: WARM-BODY-SIZE ( info -- n ) DUP 14 + @ SWAP 10 + @ - ;
+: WARM-LAZY? ( info -- f )
+  DUP 18 + @ 'FIRST @ = SWAP IFLAGS %GEN %ASYNC OR %NATIVE OR AND 0= AND ;
+\ EventTarget can point out a small, hot function that the size heuristic
+\ would miss. As with the general queue, keep its stable code info only.
+: WARM-INPUT ( v -- )
+  2DUP FUNC? 0= IF 2DROP EXIT THEN DROP DUP PROXY? IF DROP EXIT THEN
+  INFO DUP WARM-LAZY? 0= IF DROP EXIT THEN
+  DUP IFLAGS %WARM-INPUT AND WARM-INPUTS @ 40 U< 0= OR IF DROP EXIT THEN
+  DUP WARM-BODY-SIZE 60 10001 WITHIN 0= IF DROP EXIT THEN
+  DUP C + %WARM-INPUT SWAP FLAG!
+  WARM-INPUTS @ 4 * WARM-HANDLERS + ! 1 WARM-INPUTS +! ;
+: WARM-SLOT ( -- a|0 )
+  WARM-COUNT @ DUP WARM-TOTAL U< IF 1 WARM-COUNT +! 4 * WARM-PENDING + EXIT THEN DROP
+  WARM-TOTAL FOR R@ 1- 4 * WARM-PENDING + DUP @ ?DUP IF
+    18 + @ 'FIRST @ <> IF R> DROP EXIT THEN DROP
+  ELSE R> DROP EXIT THEN NEXT 0 ;
+: WARM-QUEUE ( info -- )
+  WARM-TIMER @ IF DROP EXIT THEN
+  DUP WARM-BODY-SIZE 800 10001 WITHIN 0= IF DROP EXIT THEN
+  DUP WARM-LAZY? 0= OVER IFLAGS %WARM-SEEN AND OR IF DROP EXIT THEN
+  WARM-SLOT ?DUP IF
+    OVER C + %WARM-SEEN SWAP FLAG! !
+  ELSE DROP THEN ;
+: RESET-WARM ( -- )
+  0 WARM-COUNT ! 0 WARM-INPUTS ! 0 WARM-BYTES ! 0 WARM-TIMER ! 0 WARM-FAILED !
+  -1 WARM-ENABLED ! TICKS DUP WARM-TURN-AT ! WARM-LAST ! ;
 : FUNC,   ( info -- ) \ the function made from it here
-  CUR-DESC @ OVER 1C + !  ~N ENV-CODE ~ JFUNC ;
+  CUR-DESC @ OVER 1C + !  DUP WARM-QUEUE  ~N ENV-CODE ~ JFUNC ;
 : G-FUNC  .A FUNC, ;   N-FUNC GEN
 : PLAIN-KEY? ( node -- f ) \ a name, and no index
   DUP @ N-STR = IF .A S>KEY INDEX? 0= ELSE DROP 0 THEN ;
@@ -393,7 +434,7 @@ VARIABLE 'TARGET!   : TARGET!, ( node -- ) 'TARGET! @ EXECUTE ;             \ va
 \ --- statements ---
 \ What is around us, the innermost first: 0 the next one, 4 kind: 1 a loop, 2 something with a name, 3 switch, 4 the body of try;
 \ 8 jumps to its end, 10 to where it goes on, both lists; 18 name, 1C a place + 1 with an iterator to close, 20 ways out of a try
-: STAT ( node -- ) DEEPER RAW-EXPR HIGHER ;
+: STAT ( node -- ) WARM-CHECK DEEPER RAW-EXPR HIGHER ;
 : OPEN-CTX ( kind -- ctx ) 28 ROOM  CTX @ OVER !  TUCK 4 + !  DUP CTX ! ;
 : CLOSE-CTX ( -- ) CTX @ @ CTX ! ;
 : SCOPED  ( node scope xt -- ) \ xt with the node, inside of the scope
@@ -573,14 +614,58 @@ VARIABLE WO-T   VARIABLE WO-W
   FN-KIND 4 = IF NEW-SLOT ELSE -1 THEN RESULT !
   FN-FLAGS %STRICT %ARROW OR AND 0= $THIS @ USES? AND IF ~ JTHIS THEN
   PRE-PLACES  FN-FLAGS %GEN %ASYNC OR AND %ASYNC = IF ~ JASYNC STARTS, THEN  0 FN @ 8 + @ ['] INSIDES SCOPED ;
+\ Do not publish code past the speculative quota, even if the last
+\ function emitted more code than its source size suggested.
+: WARM-CODE-LIMIT ( -- )
+  WARM-TIMER @ 0= IF EXIT THEN
+  HERE CODE-END @ 100000 - U> IF -461 THROW THEN
+  HERE CODE> @ - DUP 20000 U> SWAP WARM-BYTES @ + 80000 U> OR IF -461 THROW THEN ;
 : GENERATE ( info -- xt ) \ at HERE
-  READ-FUNCTION 0 NESTING ! 1 STATE> !  BEGIN-CELLS HEAD, >R FUNCTION-CODE R> TABLE, END-CELLS  SLOT# @ FN-PARAMS - 3 - FN-INFO 4 + !  DEPTH# @ 4 + FN-INFO 8 + ! ;
+  READ-FUNCTION 0 NESTING ! 1 STATE> !  BEGIN-CELLS HEAD, >R FUNCTION-CODE R> TABLE, END-CELLS WARM-CODE-LIMIT  SLOT# @ FN-PARAMS - 3 - FN-INFO 4 + !  DEPTH# @ 4 + FN-INFO 8 + ! ;
 VARIABLE CODE-LATEST               \ our words are not among those that Forth finds
 : COMPILE ( info -- ) \ its word is made. If that fails, nothing has changed. NATIVE-ON stays
+  WARM-TIMER @ 0= IF TICKS WARM-LAST ! THEN
   DP @ >R LATEST @ >R STATE @ >R             \ ; ends with STATE 0
   CODE> @ DP ! CODE-LATEST @ LATEST ! NATIVE-ON  CODE0 @ CODE-END @ IN-ROOM  DUP ['] GENERATE CATCH                       ( info xt 0 | info ? n )
   OUT-ROOM  DUP 0= IF HERE CODE> ! LATEST @ CODE-LATEST ! THEN  R> STATE ! R> LATEST ! R> DP !
   THROW  SWAP 18 + ! ;
+\ Compile no more than one queued body on an ordinary idle turn.
+\ Leave the code uncompiled on failure. Reserve room for demand compilation.
+: WARM-ERROR ( a u which -- ) DROP 2DROP -460 THROW ;
+: WARM-OOM ( -- ) 1 WANT-GC ! -460 THROW ;
+: WARM-PICK ( -- info|0 )
+  BEGIN WARM-INPUTS @ WHILE
+    -1 WARM-INPUTS +! WARM-INPUTS @ 4 * WARM-HANDLERS + @
+    DUP WARM-LAZY? IF EXIT THEN DROP
+  REPEAT
+  0 0 WARM-COUNT @ FOR
+    R@ 1- 4 * WARM-PENDING + DUP @ DUP IF
+      DUP 18 + @ 'FIRST @ = IF
+        WARM-BODY-SIZE 2PICK OVER U< IF ROT DROP ROT DROP ELSE 2DROP THEN
+      ELSE DROP 0 SWAP ! THEN
+    ELSE 2DROP THEN
+  NEXT DROP ?DUP IF DUP @ SWAP 0 SWAP ! ELSE 0 THEN ;
+: WARM-ONE ( ticks -- )
+  WARM-ENABLED @ 0= WARM-FAILED @ 8 U< 0= OR IF DROP EXIT THEN
+  WANT-GC @ IF DROP EXIT THEN
+  WARM-BYTES @ 60000 U< 0= CODE-END @ CODE> @ - 100000 U< OR IF DROP EXIT THEN
+  TICKS WARM-LAST @ - HZ 2 / U< IF DROP EXIT THEN
+  TICKS WARM-TURN-AT @ - HZ 3E8 / 10 * U< IF DROP EXIT THEN
+  DUP TICKS - HZ 3E8 / 8 * < IF DROP EXIT THEN
+  TICKS WARM-TURN-AT !
+  WARM-PICK ?DUP 0= IF DROP EXIT THEN
+  \ A large body can take two frames on an A53. Allow one extra
+  \ 24 ms slice after a half-second of quiet, once per idle turn.
+  DUP WARM-BODY-SIZE 4000 U< 0= IF SWAP HZ 3E8 / 18 * + SWAP THEN
+  SWAP 1 OR WARM-TIMER !
+  'JS-ERROR @ >R ['] WARM-ERROR 'JS-ERROR !
+  'NO-MEMORY @ >R ['] WARM-OOM 'NO-MEMORY !
+  CODE> @ >R
+  SP-FROM @ >R RP-FROM @ >R SP@ SP-FROM ! RP@ RP-FROM !
+  ['] COMPILE CATCH IF DROP 1 WARM-FAILED +! THEN
+  R> RP-FROM ! R> SP-FROM !
+  0 WARM-TIMER ! TICKS WARM-TURN-AT !
+  CODE> @ R> - WARM-BYTES +! R> 'NO-MEMORY ! R> 'JS-ERROR ! ;
 \ (its first word is in 'FIRST, see NEW-INFO)
 VARIABLE EXAMPLE   VARIABLE EXAMPLE#   \ the arguments of the first call: jsarm.fth may look at them. EXAMPLE# is 0 but
 \ in that call, also when COMPILE fails, so it never counts arguments of an older stack

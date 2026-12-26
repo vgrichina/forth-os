@@ -517,6 +517,34 @@ say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 0 0 9 P1 @ INPUT> . 4 P1 @ PAGE-WANTS 
   /^1\s+-1 -1 0 0\s+-1 -1 1\s+-1$/, 'a viewer recovering from a missed deadline reads pending work without starting it');
 say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 14 14 1 P1 @ INPUT> . 14 14 3 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,
   /^1\s+-1 -1 -1 0\s+-1 -1 1\s+-1$/, 'down and up precede a pending timer, which runs on the next ordinary turn');
+const coldBody = add('window.warmCalls = 0; window.warmTarget = function(a) { let sum = 0; '
+  + Array.from({ length: 112 }, (_, i) => `if (a > ${i}) sum += ${i};`).join(' ')
+  + 'warmCalls++; return sum; }; 1');
+const warmResult = add('[warmCalls, warmTarget(8), warmCalls, warmTarget(new Uint8Array([8])[0])].join(",")');
+const warmInspector = add(`: WARMED? S" warmTarget" TEXT>KEY GLOBAL @ OWN IF DROP @ INFO 18 + @ 'FIRST @ <> ELSE 0 THEN . ;
+: QUIET-GAP TICKS HZ - DUP WARM-LAST ! WARM-TURN-AT ! ;`);
+say(`S" RESET-WARM" P1 @ GIVE ${hex(warmInspector)} FILE# P1 @ GIVE`, '');
+say(`${hex(coldBody)} FILE# P1 @ SCRIPT> . S" QUIET-GAP TICKS WARM-ONE WARMED?" P1 @ GIVE`,
+  /^1\s+-1 0$/, 'an expired idle budget leaves the target uncompiled');
+say(`S" TICKS HZ 3E8 / 10 * + WARM-ONE WARMED?" P1 @ GIVE`,
+  '-1', 'a resolved large function can compile during an idle turn');
+say(`${hex(warmResult)} FILE# P1 @ SCRIPT> .`, /^0,28,1,28\s+-1$/,
+  'speculative compilation never calls the function or changes its real return value');
+const warmListener = add(`window.warmTarget = function(ev) {
+  const seen = ev.target === this && ev.type === "click";
+  if (seen) warmCalls += 100;
+};
+window.warmCalls = 0;
+window.addEventListener("click", warmTarget);
+window.addEventListener("click", warmTarget, true);
+1`);
+const warmListenerResult = add(`window.removeEventListener("click", warmTarget);
+window.removeEventListener("click", warmTarget, true);
+warmCalls`);
+say(`S" RESET-WARM" P1 @ GIVE ${hex(warmListener)} FILE# P1 @ SCRIPT> . S" WARM-INPUTS @ . WARMED? QUIET-GAP TICKS HZ + WARM-ONE WARMED?" P1 @ GIVE`,
+  /^1\s+-1 1 0 -1$/, 'a small input handler is queued once across registrations and compiled on idle');
+say(`${hex(warmListenerResult)} FILE# P1 @ SCRIPT> .`, /^0\s+-1$/,
+  'preparing an input handler never dispatches an event');
 const PORTS = add(`(() => {
   const c = new MessageChannel(), seen = [];
   for (let i = 1; i <= 4; i++) c.port2.postMessage(i);
