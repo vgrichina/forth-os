@@ -83,6 +83,26 @@ VARIABLE DOM-ONLY#                  \ also invalidate JS collections on a nonvis
 
 \ --- what domjs.fth has as $: the tree ---
 LIB: DOM-LIB
+\ Validate the internal typed-array brand before reading the backing.
+: ATOMIC-ATTACHED ( o -- o )
+  DUP 28 + @ ?DUP IF 14 + @ IF EXIT THEN THEN
+  S" Cannot access a detached typed array" JS-TYPEERROR ;
+: ATOMIC-VIEW ( kinds -- o )
+  >R 0 ARG OBJECT? IF
+    0 ARG DROP DUP C@ %TYPED = IF DUP 18 + @ 1 SWAP LSHIFT R@ AND IF R> DROP ATOMIC-ATTACHED EXIT THEN THEN DROP
+  THEN R> DROP S" Expected an integer typed array" JS-TYPEERROR ;
+: ATOMIC-INDEX ( o -- i o ) \ range against the original length
+  DUP LENGTH >R
+  1 ARG DUP %INT = 0= IF 2DROP 1 ARG>JS POPNUM >INTEGER THEN
+  %INT = IF DUP R@ U< IF R> DROP SWAP EXIT THEN THEN
+  R> DROP S" Invalid atomic index" JS-RANGEERROR ;
+: X-ATOMIC-LOAD 7B ATOMIC-VIEW ATOMIC-INDEX ATOMIC-ATTACHED TYPED@ ;   2 M: load
+: X-ATOMIC-STORE
+  7B ATOMIC-VIEW ATOMIC-INDEX >R >R
+  2 ARG>JS POPNUM >INTEGER 2DUP R> R> ATOMIC-ATTACHED TYPED! ;   3 M: store
+: X-ATOMIC-NOTIFY
+  20 ATOMIC-VIEW ATOMIC-INDEX 2DROP
+  2 ARG 2DUP UNDEF? IF 2DROP ELSE >JS POPNUM 2DROP THEN 0 %INT ;   2 M: notify
 ' WFAST-RESET +LIB
 \ A JS import can compile or run a different module before returning.
 \ Mark each entry that borrows the shared Wasm compiler or runner state.

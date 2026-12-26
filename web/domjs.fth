@@ -19,8 +19,7 @@ const G = globalThis, O = Object, HTMLS = ["HTMLElement", "HTMLUnknownElement"];
   const integer=v=>Math.trunc(+v)||0;
   const modify=fn=>(a,i,v)=>{i=index(a,i);v=integer(v);const old=a[i];a[i]=fn(old,v);return old;};
   const api={
-    load(a,i){return a[index(a,i)];},
-    store(a,i,v){i=index(a,i);v=integer(v);a[i]=v;return v;},
+    load:$.load, store:$.store,
     exchange:modify((x,v)=>v),
     add:modify((x,v)=>x+v), sub:modify((x,v)=>x-v),
     and:modify((x,v)=>x&v), or:modify((x,v)=>x|v), xor:modify((x,v)=>x^v),
@@ -31,7 +30,7 @@ const G = globalThis, O = Object, HTMLS = ["HTMLElement", "HTMLUnknownElement"];
       replacement=integer(replacement);
       const old=a[i];if(old===match)a[i]=replacement;return old;
     },
-    notify(a,i){if(!(a instanceof Int32Array))throw new TypeError("Expected Int32Array");index(a,i);return 0;},
+    notify:$.notify,
     isLockFree(n){return n===1 || n===2 || n===4;}
   };
   O.defineProperty(G,"Atomics",{value:api,writable:true,configurable:true});

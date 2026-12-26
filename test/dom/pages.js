@@ -8,6 +8,39 @@ const sent = (name, form, s, more = {}) => p(name, form + js(`const L = console.
 let fd = 0; f.addEventListener("formdata", e => { if (!fd++) L("formdata", e instanceof FormDataEvent, [...e.formData.keys()].join()); });   // Chrome fires it twice when there is no submitter
 ${s}`), { ms: 2500, files: { 'echo.js': ECHO }, ...more });
 module.exports = [
+p('atomics-integer-views', js(`
+  const A = Atomics;
+  for (const T of [Int8Array, Uint8Array, Int16Array, Uint16Array, Int32Array, Uint32Array]) {
+    const a = new T(2), value = T.BYTES_PER_ELEMENT === 1 ? 2 : 258;
+    if (A.store(a, 1.9, 258.9) !== 258 || A.load(a, 1) !== value) throw Error("integer conversion");
+    if (A.load(a, NaN) !== 0 || A.store(a, -0.5, NaN) !== 0) throw Error("zero conversion");
+  }
+  const a = new Int32Array(new ArrayBuffer(16), 8, 2);
+  let order = "";
+  A.store(a, { valueOf() { order += "i"; return 0; } }, { valueOf() { order += "v"; return -4.9; } });
+  if (order !== "iv" || A.load(a, 0) !== -4 || A.notify(a, 0) !== 0) throw Error("offset view");
+  A.notify(a, { valueOf() { order += "i"; return 0; } }, { valueOf() { order += "c"; return 1; } });
+  if (order !== "ivic") throw Error("notify conversion order");
+  Object.setPrototypeOf(a, null);
+  if (A.load(a, 0) !== -4) throw Error("typed array brand");
+  const throws = (call, name) => { try { call(); } catch (e) { if (e.name === name) return; } throw Error(name); };
+  let traps = 0;
+  const proxy = new Proxy(new Int32Array(2), {
+    get() { traps++; return 2; },
+    getPrototypeOf() { traps++; return Int32Array.prototype; }
+  });
+  throws(() => A.load(proxy, 0), "TypeError");
+  throws(() => A.store(proxy, { valueOf() { traps++; return 0; } }, 1), "TypeError");
+  throws(() => A.notify(proxy, 0), "TypeError");
+  if (traps) throw Error("atomic proxy traps");
+  throws(() => A.load(new Float32Array(1), 0), "TypeError");
+  throws(() => A.load(new Uint8ClampedArray(1), 0), "TypeError");
+  throws(() => A.notify(new Uint32Array(1), 0), "TypeError");
+  throws(() => A.load(a, 2), "RangeError");
+  throws(() => A.load(a, Infinity), "RangeError");
+  throws(() => A.store(a, -1, { valueOf() { throw Error("called"); } }), "RangeError");
+  console.log("atomic integer views");
+`), { want: ['atomic integer views'] }),
 p('script-utf8', '<script src="latin.js"></script><script src="mixed.js"></script>' + js(`
   for (const text of ['éA'.repeat(350), 'aé€🍷'.repeat(150)]) {
     const node = document.createTextNode(text);
