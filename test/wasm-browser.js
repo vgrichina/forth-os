@@ -34,6 +34,18 @@ async function probe(bytes, report) {
   if (!w) throw new Error('WebAssembly runtime unavailable');
   report(w.validate(wasm) && !w.validate(broken), 'validates complete binaries and rejects truncation');
 
+  // Two mutually recursive i32 functions call directly and through
+  // table slot zero. The nested caller has live work after the call.
+  const tail = new Uint8Array([0,97,115,109,1,0,0,0,1,9,2,96,1,127,1,127,96,0,0,3,6,5,0,0,1,0,0,4,4,1,112,0,3,5,3,1,0,1,7,35,4,5,116,97,98,108,101,1,0,5,97,103,97,105,110,0,1,6,110,101,115,116,101,100,0,3,6,115,101,108,101,99,116,0,4,9,8,1,0,65,0,11,2,0,2,10,53,5,18,0,32,0,69,4,64,65,42,15,11,32,0,65,1,107,18,1,11,9,0,32,0,65,0,19,0,0,11,2,0,11,9,0,32,0,16,1,65,1,106,11,9,0,65,0,32,0,19,0,0,11]);
+  const t = new w.Instance(new w.Module(tail)).exports;
+  let traps=0;
+  for (const i of [1,2,3]) { try { t.select(i); } catch (_) { traps++; } }
+  report(w.validate(tail) && t.again(1000)===42 && t.nested(500)===43 && traps===3,
+    'direct and indirect tail calls reuse frames and check targets');
+  const mixed = new Uint8Array([0,97,115,109,1,0,0,0,1,6,1,96,1,127,1,126,3,2,1,0,7,8,1,4,100,111,119,110,0,0,10,21,1,19,0,32,0,69,4,64,66,251,0,15,11,32,0,65,1,107,18,0,11]);
+  report(new w.Instance(new w.Module(mixed)).exports.down(250)===123n,
+    'mixed tail calls do not grow the host stack');
+
   const lock = new Int32Array(1), small = new Uint8Array([255]);
   report(Atomics.compareExchange(lock,0,0,7)===0 && Atomics.compareExchange(lock,0,0,8)===7 &&
     Atomics.add(lock,0,2)===7 && Atomics.load(lock,0)===9 && Atomics.store(lock,0,0)===0 &&
@@ -71,6 +83,8 @@ async function probe(bytes, report) {
 
 const expected = [
   'validates complete binaries and rejects truncation',
+  'direct and indirect tail calls reuse frames and check targets',
+  'mixed tail calls do not grow the host stack',
   'single-agent atomic operations and integer conversion',
   'reuses an i32 word with wrapping arithmetic',
   'nested calls, loops, mutable globals and unaligned memory',

@@ -94,6 +94,13 @@ inner(`3100000 ${hostLen} 0 0 WASM-OPEN : TWICE 2DROP NIP DUP @ 2* SWAP ! ; ' TW
 // then add memory.size. The second call traps on the dropped data segment.
 const growLen=upload(Buffer.from([0,97,115,109,1,0,0,0,1,10,2,96,1,127,1,127,96,0,1,127,3,3,2,0,1,4,4,1,112,0,1,5,3,1,0,1,7,7,1,3,114,117,110,0,1,9,7,1,0,65,0,11,1,0,12,1,1,10,47,2,7,0,32,0,65,2,108,11,37,0,65,1,64,0,26,65,128,128,4,65,0,65,1,252,8,0,0,252,9,0,65,128,128,4,45,0,0,65,0,17,0,0,63,0,106,11,11,4,1,1,1,65]),'3200000');
 inner(`3200000 ${growLen} D000000 20000000 WASM-OPEN WASM: run run WASM-RESULT . ' run CATCH .`,'84 -457','named Forth word grows memory and calls through the Wasm table');
+// Alternate direct and indirect tail calls for twice the spill stack depth.
+const recur=[0,32,0,69,4,64,65,42,15,11,32,0,65,1,107,18,1,11];
+const bounce=[0,32,0,65,0,19,0,0,11];
+const tailLen=upload(Buffer.from([0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),
+  ...sec(3,2,0,0),...sec(4,1,112,0,1),...sec(7,1,3,114,117,110,0,1),
+  ...sec(9,1,0,65,0,11,1,0),...sec(10,2,recur.length,...recur,bounce.length,...bounce)]),'3300000');
+inner(`3300000 ${tailLen} 0 0 WASM-OPEN 200 WASM-ARG CALL-RUN`,'2A','standalone direct and indirect tail calls reuse frames');
 say('WBX @ KILL-INSIDE','');
 if(process.env.WINE_WASM && process.env.WINE_EXE){
   say('2D000000 BROWSER-INSIDE WBX ! S" HEX" W>', '');

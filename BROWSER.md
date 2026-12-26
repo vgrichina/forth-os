@@ -536,8 +536,12 @@ gives the callee its own control stack. `WX-UNLINK` returns the raw
 result to the caller. This keeps i64 and floating-point values in
 Wasm slots across calls, including calls made inside loops.
 
-JS still dispatches unlinked calls, including imports, indirect calls
-and recursion. It also manages memory growth and data segments.
+The i32 register machine resolves indirect calls against the current
+table and checks the target signature. Direct and indirect tail calls
+reuse the current frame in both the register machine and standalone
+Forth. Mixed-type and unresolved tail calls use a JS trampoline to
+keep call depth constant. JS also dispatches unlinked mixed-type calls
+and imports and manages memory growth and data segments.
 
 This is an experimental subset. Validation
 is incomplete. Shared memory supports a single execution thread. The page

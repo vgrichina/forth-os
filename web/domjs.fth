@@ -64,11 +64,12 @@ class Memory {
     next.set(new Uint8Array(this.buffer)); this._buffer = next.buffer; return old;
   }
 }
+const tableIndices=new WeakMap();
 class Table {
-  constructor(d) { this.entries = new Array(uint(d.initial)).fill(null); this.maximum = d.maximum; }
+  constructor(d) { this.entries = new Array(uint(d.initial)).fill(null); tableIndices.set(this,new Uint32Array(this.entries.length).fill(0xffffffff)); this.maximum = d.maximum; }
   get length() { return this.entries.length; }
   get(i) { if ((i>>>0) >= this.length) throw new RangeError("Table index"); return this.entries[i]; }
-  set(i,v) { this.get(i); this.entries[i] = v; }
+  set(i,v) { this.get(i); this.entries[i] = v; tableIndices.get(this)[i]=Number.isInteger(v)&&v>=0&&v<0xffffffff?v:0xffffffff; }
 }
 class Global { constructor(d,v=0) { this.value = v; } valueOf() { return this.value; } }
 class Reader {
@@ -151,7 +152,16 @@ function parse(source) {
     check(r.p===r.end); r.end=b.length;
   }
   check(m.bodies.length===(m.funcs.length-m.nf)*2);
-  for(let i=0;i<m.funcs.length;i++) check(m.funcs[i]<m.types.length);
+  // Two type indices can describe the same signature.
+  const sigIds=new Map();
+  m.canonical=m.types.map((t,i)=>{
+    const key=Array.from(t.args).join(',')+'>'+Array.from(t.result).join(',');
+    if(!sigIds.has(key))sigIds.set(key,i);
+    return sigIds.get(key);
+  });
+  for(let i=0;i<m.funcs.length;i++){
+    check(m.funcs[i]<m.types.length); m.funcs[i]=m.canonical[m.funcs[i]];
+  }
   return m;
 }
 const kinds=["function","table","memory","global"];
@@ -176,7 +186,8 @@ function decode(m,index) {
     else if(op===11){ if(blocks.length) blocks.pop().end=ops.length; else check(r.p===r.end); }
     else if(op===12 || op===13 || op===16 || op>=32 && op<=38 || op===63 || op===64)a=r.u();
     else if(op===14){a=[]; for(let n=r.u()+1;n;n--)a.push(r.u());}
-    else if(op===17){a=r.u();b=r.u();}
+    else if(op===17||op===19){a=m.canonical[r.u()];b=r.u(); check(a!==undefined && b===0);}
+    else if(op===18){a=r.u();check(a<m.funcs.length);}
     else if(op>=40 && op<=62){r.u();a=r.u();}
     else if(op===65)a=r.i();
     else if(op===66)a=r.long();
@@ -191,6 +202,10 @@ function decode(m,index) {
         else if(sub>=21&&sub<=34)a=r.byte();
       }
     } else check(op<=1 || op===15 || op===26 || op===27 || op>=69 && op<=196);
+    if(op===18||op===19) {
+      const src=m.types[m.funcs[index]].result, dst=m.types[op===18?m.funcs[a]:a].result;
+      check(src.length===dst.length && Array.from(src).every((x,i)=>x===dst[i]));
+    }
     inst.a=a; inst.b=b;
   }
   check(!blocks.length && ops.length && ops[ops.length-1].op===11);
@@ -252,6 +267,7 @@ class Instance {
       $.wasmAhead(m.b,handles,memory?1:0,flags,m.funcs,m.bodies,m.signatures);
       m.ahead=handles;
     }
+    const indices=tableIndices.get(table);
     let program, next=m.funcs.length, registers=[];
     function lower(word,sig) {
       const ops=word.ops, base=sig.args.length+word.locals.length, entry=next;
@@ -310,10 +326,14 @@ class Instance {
             program[tables++]=entry+2+2*target.exit;
           }
           n=f.base+f.results;
-        } else if(op===16){
-          const t=m.types[m.funcs[a]]; if(!ints(t))return 0;
-          if(words[a]?.native!==undefined)program[a]=0x80000000|words[a].native;
-          n-=t.args.length;dest=n;x=t.args.length;n+=t.result.length;
+        } else if(op>=16 && op<=19){
+          const indirect=op&1, t=m.types[indirect?a:m.funcs[a]];
+          if(!ints(t) || (indirect && !indices))return 0;
+          if(!indirect && words[a]?.native!==undefined)program[a]=0x80000000|words[a].native;
+          n-=t.args.length+indirect;
+          if(n<base)return 0;
+          dest=n;x=t.args.length;
+          n=op>=18?f.base+f.results:n+t.result.length;
         } else if(op===26){n--;code=1;}
         else if(op===27){dest=n-3;n-=2;}
         else if(op>=32 && op<=34){
@@ -386,7 +406,7 @@ class Instance {
         if(room<0||sig.args.length+child.locals.length>64)return null;
         let height=1;
         for(const ins of body){
-          if(ins.op===17||ins.op===64||ins.op===0xfc08||ins.op===0xfc09)return null;
+          if((ins.op>=17 && ins.op<=19)||ins.op===64||ins.op===0xfc08||ins.op===0xfc09)return null;
           if(ins.op===16){
             const callee=link(ins.a,depth+1);
             if(!callee)return null;
@@ -469,14 +489,17 @@ class Instance {
         }
         const a=code[(v[0]-1)*8+1];
         let sp=v[1];
-        if(request===16||request===17){
-          if(request===17&&sp<=count)trap("Missing indirect index");
-          const id=request===16?a:table.get(v[sp--*4]);
-          if(id===null || request===17 && m.funcs[id]!==a)trap("Indirect call type mismatch");
+        if(request>=16 && request<=19){
+          if((request&1)&&sp<=count)trap("Missing indirect index");
+          const slot=(request&1)?v[sp--*4]:0;
+          if((request&1) && (!table||slot>=table.length))trap("Indirect call index out of bounds");
+          const id=(request&1)?table.get(slot):a;
+          if(id===null || (request&1) && m.funcs[id]!==a)trap("Indirect call type mismatch");
           const type=m.types[m.funcs[id]],input=[];
           sp-=type.args.length;
           if(sp<count)trap("Missing argument");
           for(let j=0;j<type.args.length;j++)input.push(get(v,(sp+1+j)*4,type.args[j]));
+          if(request>=18)return tail(id,input);
           const result=call(id,input);
           if(type.result.length)put(v,++sp*4,type.result[0],result);
         } else if(request===64){
@@ -498,17 +521,35 @@ class Instance {
       for(let j=0;j<args.length;j++)r[2+j]=args[j];
       r.fill(0,2+args.length,2+args.length+program[entry+1]);
       for(;;){
-        const id=$.wasmThread(program,r,ig,u8,m.funcs,m.bodies,m.signatures,m.b,flags);
+        const id=$.wasmThread(program,r,ig,u8,m.funcs,m.bodies,m.signatures,m.b,flags,indices);
         if(id<0)return r[2];
         const t=m.types[m.funcs[id]], start=2+r[1]*258+(program[r[0]-2]>>>8&255);
         const input=[];
         for(let j=0;j<t.args.length;j++)input.push(r[start+j]);
+        let dest=start;
+        if(program[r[0]-2]&2){
+          if(!r[1])return tail(id,input);
+          // Drop this frame before a host or mixed-type call returns.
+          const parent=2+(--r[1])*258;
+          r[0]=r[parent+256];dest=parent+r[parent+257];
+        }
         const result=call(id,input,true);
-        if(t.result.length)r[start]=result;
+        if(t.result.length)r[dest]=result;
       }
     }
     function imported(i,...args) { return call(i,args)|0; }
+    // A mixed or unresolved target can leave the Forth loop. Trampoline
+    // at the current call depth so tail recursion never consumes JS frames.
+    const TAIL={};
+    function tail(id,input){ TAIL.id=id; TAIL.input=input; return TAIL; }
     function call(i,args,fromThread=false) {
+      for(;;) {
+        const result=invoke(i,args,fromThread);
+        if(result!==TAIL)return result;
+        i=TAIL.id;args=TAIL.input;TAIL.input=null;fromThread=false;
+      }
+    }
+    function invoke(i,args,fromThread) {
       const sig=m.types[m.funcs[i]];
       if(!sig)trap("Invalid function");
       if(i<m.nf) {
@@ -548,7 +589,7 @@ class Instance {
       try {
         if(word.entry){
           const result=threaded(word.entry,args);
-          return sig.result.length?result:undefined;
+          return result===TAIL||sig.result.length?result:undefined;
         }
         return wide(word,sig,args);
       } finally { depth--; }
