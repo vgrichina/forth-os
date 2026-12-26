@@ -29,6 +29,8 @@ const PAGES = {
     say(await word('POLL-STRIPS') === '2', 'app checks fingers between three paint strips');
     say(await word('-1 BOX-PAINTING ! 1 2 1 BOX-TOUCH 1 2 3 BOX-TOUCH 0 BOX-PAINTING ! TOUCH-TAIL @ TOUCH-HEAD @ - . CLEAR-PAGE-TOUCHES') === '2',
       'a down and up during paint wait together for the next turn');
+    say(await word('-1 BOX-PAINTING ! 1 2 1 BOX-TOUCH BOX-RESAMPLE? . CLEAR-PAGE-TOUCHES 1 2 1 BOX-TOUCH CLEAR-PAGE-TOUCHES BOX-RESAMPLE? . BOX-RESAMPLE? . 0 BOX-PAINTING !') === '0 -1 0',
+      'an unsent press runs immediately and a submitted press defers timers for just one poll');
     await line('1234 SAVED-PIXEL ! SAVED-PIXEL B-A ! 4 B-LINE ! 1 B-W ! 0 B-Y !');
     say(await word('-1 BOX-LATE ! SAVED-PIXEL OLD-TILE-AT ! 1 BOX-STRIP SAVED-PIXEL @ U. 0 OLD-TILE-AT ! 1 BOX-STRIP SAVED-PIXEL @ . 0 BOX-LATE !') === '1234 -1',
       'late paint retains a matching tile and clears a reused destination');
