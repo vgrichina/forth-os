@@ -46,6 +46,19 @@ async function part(n) {                    // phone.js gives an emulator 90 sec
     check(all[0].code === 1 && /used by ANN/.test(all[0].s), 'reserved: others hear by whom', all[0]); check(/10Quit/.test(all[1].s) && /10Quit/.test(all[2].s), 'her own look.js passes', all);
     check(!all[3].code && /\n42  ok/.test(all[3].s), 'and phone.js run', all[3]);
     await run(w.name, '', 'tools/phone.js', 'unlock', 'ANN');
+    // Return prompt and asynchronous output together in a single write.
+    let sent = '', replies = '';
+    w2 = await wire({
+      heard: () => replies,
+      feed(data) {
+        sent += data.toString('latin1');
+        for (const c of data) if (c === 13) replies += '\r\n ok\r\n[run] slice=1\r\n';
+      },
+    });
+    await run(w2.name, '', 'tools/phone.js', 'lock', 'ANN');
+    r = await run(w2.name, '', 'tools/phone.js', 'run', 'ANN', '-t', '2', 'FIRST', 'SECOND');
+    check(!r.code && /FIRST.*SECOND/s.test(sent), 'a page log following the prompt does not stall the next command', r);
+    await run(w2.name, '', 'tools/phone.js', 'unlock', 'ANN');
     }
     if (n === 2) {
     const q = spawn('node', ['-e', "require('./tools/port.js').take().then(() => console.log('has it')); setInterval(() => 0, 9)"], { env: { ...process.env, PHONE_PORT: w.name } });

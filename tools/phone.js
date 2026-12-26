@@ -39,7 +39,9 @@ async function talk(lines, limit) {
     for (;;) {
       const s = read();
       if (s) { got += s; last = Date.now(); process.stdout.write(s); }
-      if (/( ok| \.\.)\r?\n$/.test(got)) break;
+      // A viewer may resume and print a page log in the same USB read
+      // as its prompt. Further logging would otherwise keep it busy forever.
+      if (/( ok| \.\.)\r?\n$/.test(got) || /(?:^|\n) ok\r?\n\[(?:run|input)\] /.test(got)) break;
       if (/\?( .*)?\r?\n$/.test(got) && Date.now() - last > 400) die(1, '\nstopped after: ' + line);
       if (Date.now() - last > limit * 1000) die(2, `\nno answer for ${limit} s after: ` + line);
       if (!s) await sleep(2);
