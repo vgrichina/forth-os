@@ -458,6 +458,25 @@ const chainResult=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array
 const deepWide=add(`new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${chain}]))).exports.f(41n)===${chainResult}n`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(deepWide)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 8$/, 'eight nested Wasm calls remain in Forth');
+// The cold branch reaches two large helpers. Link the hot sibling first
+// so the grandchild cannot exhaust the 1024-instruction budget.
+const siblings = (() => {
+  const sized = b => b.length < 128 ? [b.length,...b] :
+    [128 | (b.length & 127),b.length >> 7,...b];
+  const cold = Array(506).fill(1);
+  const bodies = [
+    [0,...cold,32,0,11],                         // identity
+    [0,...cold,32,0,16,0,11],                    // cold chain
+    [0,...Array(16).fill(1),32,0,66,1,124,11],   // x + 1
+    [0,32,0,80,4,64,32,0,16,1,15,11,32,0,16,2,11]
+  ];
+  return [0,97,115,109,1,0,0,0,...sec(1,1,96,1,126,1,126),
+    ...sec(3,4,0,0,0,0),...sec(7,1,1,102,0,3),10,...sized([4,...bodies.flatMap(sized)])];
+})();
+const sibRef=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(siblings))).exports;
+const sibTest=add(`new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${siblings}]))).exports.f(41n)===${sibRef.f(41n)}n`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(sibTest)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1$/, 'native mixed direct sibling stays linked before cold grandchildren');
 // A hot i64 helper takes its host branch only on the first iteration.
 // Pad that branch with 260 nops to exceed the former 256-byte link limit.
 const rareBytes=[0,97,115,109,1,0,0,0,1,11,2,96,1,126,1,126,96,1,127,1,126,2,9,1,1,104,3,105,110,99,0,0,3,3,2,0,1,7,5,1,1,102,0,2,10,178,2,2,150,2,0,32,0,80,4,64,...Array(260).fill(1),32,0,16,0,15,11,32,0,66,1,124,11,24,1,1,126,3,64,32,1,16,1,33,1,32,0,65,1,107,34,0,13,0,11,32,1,11];

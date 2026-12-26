@@ -545,7 +545,9 @@ dispatches one instruction and checks the watchdog after at most
 source is in `tools/wasm-wide-step.s`.
 
 The packer can link up to eight levels of direct calls into a mixed
-body, with a budget of 1,024 additional instructions. Each linked helper
+body, with a budget of 1,024 additional instructions. It visits direct
+callees before their children so one chain cannot use up the budget
+before its siblings are considered. Each linked helper
 has at most 768 bytes of source and 64 parameters and locals combined.
 `WX-LINK` reuses argument slots as locals, clears scratch locals and
 gives the callee its own control stack. `WX-UNLINK` returns the raw

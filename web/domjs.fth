@@ -394,53 +394,43 @@ class Instance {
       root.levels=0;
       if(!ops.some(ins=>ins.op===16))return ops;
       const linked=new Map();
-      // Include helper chains within a bounded decoded code
-      // budget. The Forth side reserves eight parent frames (WX-PARENTS).
-      const maxLinks=8;
-      let room=1024;
-      function link(id,depth){
-        if(m.ahead?.[id]||depth===maxLinks||id<m.nf||id>=m.funcs.length)return null;
-        if(linked.has(id)){
-          const entry=linked.get(id);
-          return entry && depth+entry.height<=maxLinks?entry:null;
-        }
-        const k=(id-m.nf)*2, sig=m.types[m.funcs[id]];
-        if(m.bodies[k+1]-m.bodies[k]>768||room<=0||sig.result.length>1)return null;
-        linked.set(id,null);
-        const child=decode(m,id), body=child.ops;
-        if(body.length>room||sig.args.length+child.locals.length>64)return null;
-        for(const ins of body)
-          if((ins.op>=17 && ins.op<=19)||ins.op===64||ins.op===0xfc08||ins.op===0xfc09)return null;
-        // Rejected helpers must not consume the budget of their siblings.
-        room-=body.length;
-        let height=1;
-        for(const ins of body){
-          if(ins.op===16){
-            const callee=link(ins.a,depth+1);
-            if(!callee)continue;
-            ins.link=callee;
-            height=Math.max(height,1+callee.height);
+      // Pack one level at a time so a cold chain cannot consume the
+      // entire budget before the root's other direct calls are visited.
+      // Edges always go one level deeper, including reused targets.
+      let room=1024, begin=0;
+      for(let level=1;level<=8 && begin<ops.length;level++){
+        const end=ops.length;
+        for(let j=begin;j<end;j++){
+          if(ops[j].op!==16)continue;
+          const id=ops[j].a;
+          if(id<m.nf||id>=m.funcs.length||m.ahead?.[id])continue;
+          if(linked.has(id)){
+            const target=linked.get(id);
+            if(target && target.level===level)ops[j]=target;
+            continue;
           }
-        }
-        const at=ops.length, target={op:65536,a:at,b:sig.args.length,
-          c:child.locals.length,results:sig.result.length,height};
-        for(const ins of body){
-          if(ins.end!==undefined)ins.end+=at;
-          if(ins.alt!==undefined)ins.alt+=at;
-          ops.push(ins.link||ins);
-        }
-        linked.set(id,target);
-        return target;
-      }
-      for(let j=0;j<start&&room>0;j++){
-        if(ops[j].op!==16)continue;
-        const target=link(ops[j].a,0);
-        if(target){
+          const k=(id-m.nf)*2, sig=m.types[m.funcs[id]];
+          if(!room||m.bodies[k+1]-m.bodies[k]>768||sig.result.length>1)continue;
+          linked.set(id,null);
+          const child=decode(m,id), body=child.ops;
+          if(body.length>room||sig.args.length+child.locals.length>64)continue;
+          if(body.some(ins=>(ins.op>=18 && ins.op<=19)||ins.op===64||
+              ins.op===0xfc08||ins.op===0xfc09))continue;
+          room-=body.length;
+          const at=ops.length;
+          const target={op:65536,a:at,b:sig.args.length,c:child.locals.length,
+            results:sig.result.length,level};
+          for(const ins of body){
+            if(ins.end!==undefined)ins.end+=at;
+            if(ins.alt!==undefined)ins.alt+=at;
+            ops.push(ins);
+          }
+          linked.set(id,target);
           ops[j]=target;
-          root.levels=Math.max(root.levels,target.height);
+          root.levels=level;
         }
+        begin=end;
       }
-      if(!root.levels)ops.length=start;
       root.extra=ops.length-start+64*root.levels;
       return ops;
     }
