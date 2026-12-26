@@ -4,9 +4,11 @@
 // from x20. Only compiler-owned descriptors supply machine code addresses.
 // x19 context, x21 current word header, x25 root frame, x26 current frame,
 // x27 activation, w28 remaining calls, x29 caller's private descriptor.
-// x18 marks the private Forth return stack after the fixed saves. Each
-// nested native call saves a validated (header, descriptor) pair there.
-// The existing call budget bounds the stack used in one native run.
+// x18 and w23 hold the validated linear memory base and length, and
+// x29 holds the i32 global base on entry to a separate word. Outside
+// that call x29 is available for the private return descriptor. Each
+// nested native call saves a validated (header, descriptor) pair on
+// the private return stack, with depth given by x26 relative to x25.
 // A 32-byte saved frame has the same representation as WB-SAVE. No pointer
 // to code or native return address is placed on a page-controlled stack.
 .text
@@ -15,9 +17,11 @@ stp x21,x25,[x24,#-16]!
 stp x26,x27,[x24,#-16]!
 stp x28,x29,[x24,#-16]!
 str x30,[x24,#-8]!
-mov x18,x24
 ldp w16,w19,[x23],#8
+str x23,[x24,#-8]!
 add x19,x20,x19
+ldp w18,w23,[x19,#0x30]
+add x18,x20,x18
 add x27,x20,x22
 ldr w21,[x19,#0x50]
 add x21,x20,x21
@@ -45,6 +49,7 @@ ldr w5,[x19,#0x60]                  // instance's wide global slots
 str x3,[x27,#0x100]
 str w4,[x27,#0x150]
 str w5,[x27,#0x118]
+add x29,x20,x4
 mov w3,#-1
 mov w4,#1024
 str w3,[x27,#0x108]
@@ -413,7 +418,8 @@ str w1,[x19,#0x40]
 ldr w2,[x26]                         // a tail call can change ID at equal depth
 str w2,[x19,#0x4c]
 str w17,[x19,#0x54]
-mov x24,x18
+add x24,x24,x0,lsr #1
+ldr x23,[x24],#8
 ldr x30,[x24],#8
 ldp x28,x29,[x24],#16
 ldp x26,x27,[x24],#16

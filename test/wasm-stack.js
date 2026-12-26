@@ -252,4 +252,25 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     try{a.a(131072);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
     return a.a(0)===42 && calls===3;`, 'true',
     'a native ancestor resumes with live operands and new memory, traps, and recovers');
+  // A loop keeps the body in the native call runner, whose pinned
+  // registers must survive the atomic retry sequence and the cold trap.
+  const hot=[1,1,127,3,64,11,32,0,32,1,0xfe,0x1e,2,0,33,2,
+    32,2,32,0,40,2,0,106,36,...leb(4096),
+    35,...leb(4096),65,0,71,4,64,35,...leb(4096),15,11,65,0,11];
+  const coreMemory=[0,97,115,109,1,0,0,0,...section(1,[1,96,2,127,127,1,127]),
+    ...section(3,[1,0]),...section(5,[1,3,1,1]),
+    ...section(6,[...leb(4097),...Array(4097).fill([127,1,65,0,11]).flat()]),
+    ...section(7,[2,1,97,0,0,1,109,2,0]),...section(10,[1,...leb(hot.length),...hot])];
+  const coreTest=add(`(()=>{
+    const {a,m}=new WebAssembly.Instance(${module(coreMemory)}).exports;
+    const data=new Int32Array(m.buffer);
+    data[16383]=14;
+    if(a(65532,7)!==35 || data[16383]!==21 || a(0,0)!==0)return false;
+    for(const bad of [-4,2,65536]){
+      try{a(bad,17);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    }
+    return a(65532,3)===45 && data[16383]===24;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(coreTest)} FILE# PB @ SCRIPT> . S" WB-RUNS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 0$/, 'native address, global and operand registers survive atomic RMW and traps');
 };
