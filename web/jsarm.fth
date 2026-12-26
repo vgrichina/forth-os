@@ -79,19 +79,15 @@ CODE RSET B94013A9 35000389 D360FC02 8B204283 8B11028B 2940A969 3100085F 540002C
 \ W17: where a value is that a store overwrites while the collector greys. GREY-AT (slow word 38) gets it; RSLOW keeps the
 \   pools, X0-X3 and X9-X11 X16 X17 are lost: SLOWI(38,40)
 CODE RGREY 5284C510 B940BBA9 8B090289 D61F0120 ;
-\ X0 object, X1 key -> X0. A double that is an integer becomes one: lsr x2,x1,#32; cmn w2,#1; b.eq 1f; cmn w2,#16; b.hs 9f;
-\   fmov d0,x1; fcvtzs w2,d0; scvtf d1,w2; fcmp d0,d1; b.ne 9f; orr x1,x2,#0xffffffff00000000; 1: lsr x2,x0,#32; cmn w2,#2;
-\   b.ne 9f; add x3,x20,w0,uxtw; ldr w9,[x3,#12]; add x9,x20,x9; ldr w10,[x9,#4]; cmp w1,w10; b.hs 5f; add x9,x9,w1,uxtw #3;
-\   ldr x2,[x9,#8]; lsr x9,x2,#32; cmn w9,#9; b.eq 9f; mov x0,x2; ret; 5: ldrb w2,[x3]; cmp w2,#30; b.ne 9f; ldp
-\   w9,w10,[x3,#16]; cmp w1,w9; b.hs 9f; add x10,x20,x10; ldr w2,[x3,#24]; cmp w2,#7; b.eq 2f; b.hi 3f; cmp w2,#5; b.eq 6f;
-\   b.hi 9f; cmp w2,#3; b.hs 9f; ldrb w3,[x10,w1,uxtw]; cbnz w2,8f; sxtb w3,w3; 8: orr x0,x3,#0xffffffff00000000; ret; 6: ldr
-\   w3,[x10,w1,uxtw #2]; b 8b; 2: ldr s0,[x10,w1,uxtw #2]; fcvt d0,s0; b 4f; 3: ldr d0,[x10,w1,uxtw #3]; 4: fcmp d0,d0; b.vs
-\   9f; fmov x0,d0; ret; 9: SLOW(24,2)
-CODE RAT D360FC22 3100045F 54000120 3100405F 540006C2 9E670020 1E780002 1E620041 1E612000 54000621 B2607C41 D360FC02 3100085F
-  540005A1 8B204283 B9400C69 8B090289 B940052A 6B0A003F 54000102 8B214D29 F9400522 D360FC49 3100253F 54000440 AA0203E0
-  D65F03C0 39400062 7100785F 540003A1 29422869 6B09003F 54000342 8B0A028A B9401862 71001C5F 540001C0 54000208 7100145F
-  54000120 54000248 71000C5F 54000202 38614943 35000042 13001C63 B2607C60 D65F03C0 B8615943 17FFFFFD BC615940 1E22C000
-  14000002 FC615940 1E602000 54000066 9E660000 D65F03C0 52830050 B940BBB1 8B110291 D61F0220 ;
+\ X0 object, X1 index -> X0 value. Integer typed-array loads handle every size. Uint32 values with bit 31 set
+\   are represented exactly as doubles. Keep both operands until the fast path succeeds so misses use SLOW(24,2).
+CODE RAT D360FC22 3100045F 54000120 3100405F 540007E2 9E670020 1E780002 1E620041 1E612000 54000741 B2607C41
+  D360FC02 3100085F 540006C1 8B204283 B9400C69 8B090289 B940052A 6B0A003F 54000102 8B214D29 F9400522
+  D360FC49 3100253F 54000560 AA0203E0 D65F03C0 39400062 7100785F 540004C1 29422869 6B09003F 54000462
+  8B0A028A B9401862 7100145F 540001A2 71000C5F 540000C2 38614943 35000042 13001C63 B2607C60 D65F03C0
+  78615943 71000C5F 54FFFF81 13003C63 17FFFFFA 71001C5F 54000102 B8615943 7100185F 54FFFEA1 36FFFE83
+  1E630060 9E660000 D65F03C0 54000088 BC615940 1E22C000 14000002 FC615940 1E602000 54000066 9E660000
+  D65F03C0 52830050 B940BBB1 8B110291 D61F0220 ;
 \ X0 -> flag in W0: is it true?: lsr x9,x0,#32; add w9,w9,#9; cmp w9,#7; b.hs 1f; cbz w9,9f; cmp w9,#2; b.ls 2f; cmp w9,#3;
 \   b.eq 3f; cmp w9,#7; b.eq 4f; b 9f; 1: b.eq 9f; cmp w9,#8; b.eq 3f; fmov d0,x0; fabs d0,d0; fcmp d0,#0.0; csetm w0,gt; ret;
 \   2: mov w0,#0; ret; 3: cmp w0,#0; csetm w0,ne; ret; 4: mov w0,#-1; ret; 9: SLOW(19,17)

@@ -25,7 +25,7 @@ ROOT ARRAY-VALUES                  \ the built-in function that makes an array's
 : JARGSV  ( -- ) ARGS-V V@ >JS ;   : JRESTV ( -- ) REST-V V@ >JS ;
 : ARGS-OF ( -- n ) \ array -> its elements, as arguments
   JS> DROP DUP LENGTH OVER ELEMS 4 + @ UMIN  DUP 8 * JSP@ + JCTX 4 + @ > IF S" Too many arguments" JS-RANGEERROR THEN
-  >R ELEMS 8 + JSP@ R@ VCOPY  R@ FOR JSP@ R@ 8 * + 8 - DUP 4 + @ %HOLE = IF UNDEF ROT V! ELSE DROP THEN NEXT  R@ 8 * JSP+ R> ;
+  DUP >R SWAP ELEMS 8 + SWAP ARG-VALUES R> ;
 : JAPPLY  ( -- ) ARGS-OF JCALL ;                           \ function this array -> result
 : JNEWA   ( -- ) ARGS-OF JNEW ;                            \ function hole array -> object
 

@@ -53,6 +53,7 @@ CODE FMOD 585350DD042483C4 085A585250DD0424 D9F8DFE09E7AF9DD D9DD1C24585B50 ;
 \ ( from to n -- ) n values, upwards: pop edx; pop eax; push esi; push ecx; lea ecx,[ebx+ebx]; push edi; lea
 \   esi,[edi+eax]; add edi,edx; rep movsd; pop edi; pop ecx; pop esi; pop ebx
 CODE VCOPY 5A5856518D0C1B57 8D340701D7F3A55F 595E5B ;
+: ARG-VALUES ( source n -- ) FOR DUP V@ DUP -9 = IF 2DROP 0 -8 THEN >JS 8 + NEXT DROP ;
 \ ( v a n -- ) n values v: push esi; push ecx; mov ecx,ebx; mov edx,[esp+8]; add edx,edi; mov eax,[esp+16]; mov
 \   esi,[esp+12]; test ecx,ecx; jz 2f; 1: mov [edx],eax; mov [edx+4],esi; add edx,8; dec ecx; jnz 1b; 2: pop ecx; pop
 \   esi; add esp,12; pop ebx

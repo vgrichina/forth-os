@@ -466,7 +466,9 @@ VARIABLE RX   VARIABLE RD
   DUP %BOOL = OVER %INT = OR IF DROP 0<> EXIT THEN  DUP DOUBLE? IF 2DUP F0= ROT ROT NAN? OR 0= EXIT THEN
   DUP %STR = IF DROP LEN 0<> EXIT THEN  2DUP BIG? IF DROP 10 + @ FLAT 0 CHAR@ 30 = 0= EXIT THEN  NIP %SYM 1- > ;   \ object, symbol: true; 0n not
 : TOP>KEY ( -- key )
-  TOP V@ %INT = IF DUP 7FFFFFFF U< IF JDROP 2* 1+ EXIT THEN THEN DROP
+  \ Compiled arithmetic can leave an exact array index as a double.
+  TOP V@ DUP DOUBLE? IF F>V THEN
+  %INT = IF DUP 7FFFFFFF U< IF JDROP 2* 1+ EXIT THEN THEN DROP
   2 TOPRIM  JS> DUP %SYM = IF DROP ELSE PRIM>S S>KEY THEN ;
 : >OBJECT ( v -- o ) \ undefined and null are errors
   DUP %OBJ = IF DROP EXIT THEN  2DUP NULLISH? IF S" Cannot convert undefined or null to object" JS-TYPEERROR THEN
@@ -492,6 +494,14 @@ VARIABLE RX   VARIABLE RD
   %INT R> 10 + V! ;
 : PUT-TYPED ( i -- ) \ object value -> value
   JDUP TONUM JS> ROT 2ND @ 2DUP 10 + @ U< IF TYPED! ELSE 2DROP 2DROP THEN JNIP ;
+: INVALID-TYPED-INDEX? ( atom | symbol -- f )
+  \ Non-index atoms that are canonical numbers still use integer-indexed
+  \ assignment. Coerce the RHS, then ignore the out-of-range write.
+  DUP C@ DUP %SYMBOL = SWAP %WIDE = OR IF DROP 0 EXIT THEN
+  DUP LEN 1 1B WITHIN 0= IF DROP 0 EXIT THEN
+  DUP C + C@ DUP 30 3A WITHIN OVER 2D = OR OVER 49 = OR SWAP 4E = OR 0= IF DROP 0 EXIT THEN
+  DUP LEN 2 = IF DUP C + 2 S" -0" BYTES= IF DROP -1 EXIT THEN THEN
+  DUP TEXT>D V>DIGITS ROT DUP C + SWAP LEN BYTES= ;
 : STORE   ( key o a -- ) \ object value -> value, into a property that is there
   OVER C@ DUP %ARRAY = IF DROP 2PICK $LENGTH @ = IF DROP NIP JDUP TONUM JS> ROT SET-LENGTH JNIP EXIT THEN
   ELSE DROP THEN  NIP NIP TOP V@ ROT V! JNIP ;
@@ -509,7 +519,9 @@ VARIABLE RX   VARIABLE RD
 : SETV    ( key -- ) \ object value -> value
   2ND V@ %OBJ = 0= IF DROP                                ( key )
     2ND V@ NULLISH? IF 2ND V@ -1 NO-PROPERTIES THEN  S" Cannot create property '" CANNOT JNIP EXIT THEN
-  OVER INDEX? OVER C@ %TYPED = AND IF DROP KEY>I PUT-TYPED EXIT THEN        ( key o )
+  DUP C@ %TYPED = IF
+    OVER INDEX? IF DROP KEY>I PUT-TYPED EXIT THEN
+    OVER INVALID-TYPED-INDEX? IF 2DROP -1 PUT-TYPED EXIT THEN THEN           ( key o )
   DUP ASKS? IF 2DUP 'HOST-SET @ EXECUTE IF 2DROP JNIP EXIT THEN THEN
   DUP PROXY? IF OVER PRIVATE? IF NOT-DECLARED THEN PROXY-SET EXIT THEN
   2DUP OWN IF

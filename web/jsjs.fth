@@ -36,6 +36,7 @@ CODE F>L a b -- J.i[0] J.i[1] { let x=Math.trunc(J.d(a,b)); if(x!==x)x=0;
 CODE F>32 a b -- J.i[0] { new Float32Array(J.f.buffer)[0]=J.d(a,b); } ;
 CODE 32>F n -- J.i[0] J.i[1] { J.i[0]=n; J.is(new Float32Array(J.f.buffer)[0]); } ;
 CODE VCOPY a b n -- { M.copyWithin(b>>2,a>>2,(a>>2)+2*n); } ;
+CODE ARG-VALUES a n -- { for(let i=a>>2,e=i+2*n;i<e;i+=2){let tag=M[i+1]|0;M[J.sp>>2]=tag===-9?0:M[i];M[(J.sp>>2)+1]=tag===-9?-8:tag;J.sp+=8;} } ;
 CODE VFILL lo hi a n -- { for(let i=a>>2,e=i+2*n;i<e;i+=2){M[i]=lo;M[i+1]=hi;} } ;
 CODE U>F n -- J.i[0] J.i[1] { J.is(n>>>0); } ;
 CODE F>U a b -- J.d(a,b)>>>0 ;

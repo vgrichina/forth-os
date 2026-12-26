@@ -1,6 +1,13 @@
 // Scripts for test/js262.js. What is right is what node says
 module.exports = [
   // expressions
+  'function f(...v){return [this.x,v.length,v[0],v[1]===undefined,v[2]].join()}f.apply({x:"receiver"},[1,,3])',
+  'function f(...v){return [v.length,typeof v[0],v[1],v[2]===undefined].join()}let log="";const a={get length(){log+="l";return 3},get 0(){log+="0";return Symbol()},get 1(){log+="1";return 8}};f.apply(null,a)+":"+log',
+  'function f(...v){return v.length}let a=Array.from({length:257},(_,i)=>i);[f.apply(null,[]),f.apply(null,a),f.apply(null,null)].join()',
+  '[Math.max(-2147483648,-1),Math.min(-2147483648,-1),Math.max(2147483647,1),Math.min(2147483647,1)].join()',
+  '[1/Math.min(+0,-0),1/Math.max(-0,+0),Math.min(1.25,2),Math.max(-2.5,-3),Math.min(),Math.max(),Math.max(1,2,3)].join()',
+  'let log="";const a={valueOf(){log+="a";return NaN}},b={valueOf(){log+="b";return 4}};[Math.max(a,b),log].join()',
+  '[0,-0,1,-2147483648,1.25,Number.MIN_VALUE,Number.MAX_VALUE,NaN,Infinity,-Infinity,"1",null,undefined,1n,Symbol(),new Number(1)].map(Number.isFinite).join()',
   '1+2*3', '(1+2)*3-4/8%3', '2**10', '-7%3', '7.5%2', '1/3', '0.1+0.2', '1e21+1', '5/0', '-5/0', '0/0', '-0', '1/-0', '0xff+0b11+0o17', '.5+5.', '1_000',
   '2147483647+1', '-2147483648-1', '65536*65536', '123456789*987654321', '1<<31', '1<<32', '-1>>>0', '-1>>>28', '-8>>1', '~5', '5&3|8^1', '3.7|0', '-3.7|0', '4294967297|0',
   '1<2', '"a"<"b"', '"10"<"9"', '10<"9"', 'null>=0', 'undefined==null', 'null==0', 'NaN==NaN', '"1"==1', 'true==1', '"x"==="x"', '1!=="1"', '({})=="[object Object]"', '[1]==1',
@@ -129,4 +136,12 @@ module.exports = [
   '"use strict";if(0)async function f(){}',
   'function f(){var eval=function(){"use strict";return 1};return eval()}f()',
   'function f(){var arguments=function(){"use strict";return 2};return arguments()}f()',
+  // indexed integer typed-array reads and packed pixel writes
+  'function f(T,w){let a=new T(6),r=[];for(let j=0;j<2;j++)for(let i=0;i<3;i++)r.push(a[j*w+i]=i?65537:-300);return [Array.from(a),r]}[Int8Array,Uint8Array,Uint8ClampedArray,Int16Array,Uint16Array,Int32Array,Uint32Array,Float32Array,Float64Array].map(t=>f(t,3)).join(";")',
+  'function put(a,k,v){return a[k]=v}const a=new Uint32Array(3);const v=[put(a, -0,9),put(a,1.5,4),put(a,1,4294967295),put(a,2.0,-8),put(a,-1,42),put(a,Infinity,3),put(a,NaN,7)];[Array.from(a),Object.keys(a),v].join(";")',
+  'const a=new Uint8Array(2);let n=0;const v={valueOf(){return ++n}};for(const k of ["-0","-3.5","1.5","NaN","-Infinity","2147483647","1e+21","01","1.0","-0.0","1e21"])a[k]=v;[Object.keys(a),n,a[0],a[1],a["01"]===v].join(";")',
+  'function put(a,k,v){a[k]=v}const a=[],k={toString(){return "x"}};put(a,2,3);put(a,2.5,4);put(a,-0,5);put(a,k,6);put(a,"-0",7);[a,a[2.5],a.x,a["-0"],Object.keys(a)].join(";")',
+  'function sample(a,i){return a[i]}const a=new Uint32Array([0,2147483647,2147483648,4294967295]);[sample(a,0),sample(a,1),sample(a,2),sample(a,3),sample(a,-1),sample(a,4),sample(a,0.5),sample(a,"2")].join()',
+  'function sample(a,i){return a[i]}const kinds=[Int8Array,Uint8Array,Uint8ClampedArray,Int16Array,Uint16Array,Int32Array,Uint32Array,Float32Array,Float64Array];kinds.map(K=>sample(new K([-1]),0)).join()',
+  'function pack(a,b){for(let i=0;i<a.length;i++){const v=a[i];b[i]=0xff000000|(v&0xff00)|((v&0xff)<<16)|((v>>>16)&0xff)}return Array.from(b).join()}pack(new Uint32Array([0xff0021f0,0x80564321,0x7fabcdef,0x0080ff01]),new Uint32Array(4))',
 ];
