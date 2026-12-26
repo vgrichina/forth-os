@@ -12,10 +12,48 @@ CODE PIXELS>PANEL
 NATIVE-OFF
 VARIABLE SENT-IN                   \ ticks it took
 : ROWS>     ( row n -- ) OVER ROW-AT ROT STRIDE @ * FB @ + ROT PIXELS>PANEL ;
+: PANEL-RANGE ( row end -- )
+  2DUP < 0= IF 2DROP EXIT THEN
+  R-H @ VIEW-Y @ OVER MOD - >R
+  OVER R@ < OVER R@ > AND IF OVER R@ OVER - ROWS> NIP R@ SWAP THEN
+  R> DROP OVER - ROWS> ;
+\ A stationary viewport can reuse the packed RGB rows from its previous
+\ submission. Track small strips so distant damage stays separate.
+GLASS-H F + 4 RSHIFT CONSTANT PANEL-TILE#
+CREATE PANEL-TILES PANEL-TILE# ALLOT
+VARIABLE PANEL-VALID VARIABLE PANEL-Y VARIABLE PANEL-H VARIABLE PANEL-BAR
+VARIABLE PANEL-FB VARIABLE PANEL-LINE VARIABLE PANEL-SENT
+: PANEL-CACHED? ( -- f )
+  PANEL-VALID @ PANEL-Y @ VIEW-Y @ = AND PANEL-H @ R-H @ = AND
+  PANEL-FB @ FB @ = AND PANEL-LINE @ STRIDE @ = AND PANEL-SENT @ PANEL-LAST-SENT = AND ;
+: PANEL-WROTE ( y h -- )
+  PANEL-CACHED? 0= IF 2DROP 0 PANEL-VALID ! EXIT THEN
+  OVER + VIEW-Y @ - R-H @ MIN SWAP VIEW-Y @ - 0 MAX
+  2DUP > IF
+    4 RSHIFT SWAP F + 4 RSHIFT OVER - SWAP PANEL-TILES + SWAP
+    FOR -1 OVER C! 1+ NEXT DROP
+  ELSE 2DROP THEN ;
+' PANEL-WROTE 'RING-WRITTEN !
+: PANEL-TILE? ( i -- f )
+  DUP R-H @ F + 4 RSHIFT U< IF PANEL-TILES + C@ ELSE DROP 0 THEN ;
+: PANEL-SPANS ( -- )
+  0 BEGIN DUP R-H @ F + 4 RSHIFT U< WHILE
+    DUP PANEL-TILE? IF
+      DUP BEGIN DUP PANEL-TILE? WHILE 1+ REPEAT
+      2DUP 4 LSHIFT R-H @ MIN SWAP 4 LSHIFT SWAP PANEL-RANGE NIP
+    ELSE 1+ THEN
+  REPEAT DROP ;
+: PANEL-UPDATE ( -- )
+  PANEL-CACHED? IF
+    PANEL-SPANS PANEL-BAR @ R-BAR @ = IF EXIT THEN
+  ELSE 0 R-H @ PANEL-RANGE THEN
+  R-H @ BAR-H ROWS> ;
 : TO-PANEL  ( -- )
   BEGIN SENDING? WHILE PET REPEAT  TICKS
-  R-H @ VIEW-Y @ OVER MOD -                                     ( ticks rows to the end of the ring )
-  0 OVER ROWS>  DUP R-H @ OVER - ROWS> DROP  R-H @ BAR-H ROWS>  SEND  TICKS SWAP - SENT-IN ! ;
+  PANEL-UPDATE SEND
+  VIEW-Y @ PANEL-Y ! R-H @ PANEL-H ! R-BAR @ PANEL-BAR !
+  FB @ PANEL-FB ! STRIDE @ PANEL-LINE ! PANEL-LAST-SENT PANEL-SENT ! -1 PANEL-VALID !
+  PANEL-TILES PANEL-TILE# RAM-ERASE TICKS SWAP - SENT-IN ! ;
 ' TO-PANEL 'TO-GLASS !
 
 VARIABLE #DOWN                     \ fingers
@@ -37,7 +75,7 @@ VARIABLE VOLUME                    \ its buttons turn pages
 ' DOWN# 'TOUCH !   ' PANEL-IDLE 'IDLE !   ' HANDS-ON 'HANDS !
 
 : BY-CPU    ( -- ) ['] SHOW-CANVAS VIEWER ;
-: BROWSE-FB ( -- ) 1 BUSY !  ['] BY-CPU CATCH  ALL-CHANGED 0 BUSY !  THROW ;
+: BROWSE-FB ( -- ) 0 PANEL-VALID ! 1 BUSY !  ['] BY-CPU CATCH  ALL-CHANGED 0 BUSY !  THROW ;
 
 \ --- fonts of Android, which are only read; without them the letters are those of the text screen ---
 VARIABLE FONT>                     \ where the next one goes

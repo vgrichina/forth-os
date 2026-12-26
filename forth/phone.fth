@@ -59,6 +59,7 @@ VARIABLE FLUSH   40022048 FLUSH !  \ what to tell it has changed
 : PIPES   7 40022041 5000 PIPE  E00 40022048 15000 PIPE  1C0000 40022840 25000 PIPE ;
 PIPES
 VARIABLE SENT                      \ when the last picture was
+: PANEL-LAST-SENT ( -- ticks ) SENT @ ;
 \ The panel has its own memory, so a change shows only once it is sent. That waits for
 \ the panel's own refresh and takes 15 to 30 ms. Starting another one before it is
 \ done shifts the picture, so nobody sends or draws while SENDING?. 1014 and 1018 are

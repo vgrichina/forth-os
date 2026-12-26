@@ -194,6 +194,7 @@ VARIABLE 'SITE-MENU  VARIABLE 'SITE-TAP  0 'SITE-MENU ! 0 'SITE-TAP !
 2000000 CONSTANT RING   GLASS-W 4 * CONSTANT RING-LINE
 VARIABLE R-TOP   VARIABLE R-END    \ what of the page is in it
 VARIABLE R-PAGE  VARIABLE R-ZOOM   VARIABLE R-X0   VARIABLE R-H   VARIABLE R-BAR            \ and of which
+VARIABLE 'RING-WRITTEN ' 2DROP 'RING-WRITTEN !     \ ( y h -- ) records rows produced by the painter
 VARIABLE 'TO-GLASS                 \ ( -- ) shows all of ROW-AT
 ' NOTHING 'TO-GLASS !
 VARIABLE PAINTED                   \ ticks it took to paint
@@ -211,7 +212,7 @@ CREATE PAINT-ARGS 18 ALLOT
   #HITS @ 0= IF 'PAINT-TO @ EXECUTE EXIT THEN
   6 FOR R@ 1- 4 * PAINT-ARGS + ! NEXT  6 FOR 6 R@ - 4 * PAINT-ARGS + @ NEXT  'PAINT-TO @ EXECUTE  HITS-ON ;
 : ROWS-ON   ( y h -- ) \ not across the end of the ring
-  OVER RING-AT ROT ROT >R >R  RING-LINE GLASS-W R> R> SWAP VIEW-X @ SWAP DOWN-BY @ - PAINT-PAGE ;
+  2DUP 'RING-WRITTEN @ EXECUTE  OVER RING-AT ROT ROT >R >R  RING-LINE GLASS-W R> R> SWAP VIEW-X @ SWAP DOWN-BY @ - PAINT-PAGE ;
 : STRIP-ON  ( y h -- )
   OVER R-H @ MOD R-H @ SWAP - 2DUP > IF                           ( y h first )
     >R OVER R@ ROWS-ON  R@ - SWAP R> + SWAP ELSE DROP THEN  ?DUP IF ROWS-ON ELSE DROP THEN ;

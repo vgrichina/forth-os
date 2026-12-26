@@ -14,7 +14,7 @@ const PAGES = {
   box2: page('document.body.style.background = "#ff0000"; setTimeout(() => { for (;;); }, 1000)'),
   none: page('').replace('<script></script>', '') };
 (async () => { for (const [n, s] of Object.entries(PAGES)) fs.writeFileSync(`${D}/${n}.htm`, s);
-  await phone(Object.keys(PAGES).map(n => `web/=${D}/${n}.htm`), async ({ line, word, still, tap, down, shot, px, to }) => {
+  await phone(Object.keys(PAGES).map(n => `web/=${D}/${n}.htm`), async ({ line, word, still, tap, down, shot, px, to, glass }) => {
     await line('HEX DISK 48 + @ LATEST ! -1 SEEN !');
     const glCalls = fs.readFileSync('web/glcalls.fth','utf8').split('\n').filter(l => / BG[CQW] WG-/.test(l)).length;
     say(await word('BG-COUNT @ U. 0 0 0 BG-PORT .') === glCalls.toString(16).toUpperCase() + ' 0',
@@ -77,11 +77,26 @@ const PAGES = {
     const has = await boxed(); say(has, 'box: with 2 SCRIPTS ! it has one, after', Date.now() - t, 'ms'); if (!has) console.log(await line('BOX-FOR @ . MAKER# @ . NO-MOULD @ . THE-PAGE-MOULD @ . BOX-DOC @ . DOC# @ . NEW-BOX @ . HAS-SCRIPTS? . SCRIPTS @ . JS-ROOM @ . .INSIDE')); if (!has) for (const s of (process.env.DIAG || "' PAGE-MOULD CATCH . . .INSIDE").split('|')) console.log(await line(s, 120000)); let c = await color(); shot('box-red', await still());
     say(c === '255,0,0' && await word('AWAKE @ U.') === '0', 'box: its script ran there, not here, and the box paints the page', c);
     say(await word('BOXED? .  VIEW-BOX @ ZOOM @ 1+ BOX-ON BOXED? .  VIEW-BOX @ ZOOM @ BOX-ON BOXED? .') === '-1 0 -1', 'box: one made at another zoom does not paint the page');
+    await line(': PANEL-INK VIEW-Y @ + DUP 1 PANEL-WROTE RING-AT ! ;');
+    const matchesFullPanel = async () => {
+      const retained = Buffer.from(glass());
+      await line('0 PANEL-VALID ! TO-PANEL');
+      return retained.equals(glass());
+    };
+    await line('TO-PANEL FF332211 12 PANEL-INK FF665544 91 PANEL-INK TO-PANEL');
+    say(px(glass(), 0, 0x12) === '17,34,51' && px(glass(), 0, 0x91) === '68,85,102' && await matchesFullPanel(),
+      'stationary panel presents two separated row updates byte-for-byte');
+    await line('FFFF00FF FB @ ! SEND TO-PANEL');
+    say(px(glass(), 0, 0) !== '255,0,255' && await matchesFullPanel(),
+      'an external panel submission forces a full refresh');
     await tap(500, 1000); c = await color(); say(c === '0,0,255', 'box: a tap goes in', c);
     await line('78 DO-KEY'); c = await color(); say(c === '0,255,0', 'box: a key goes in', c);
     for (let y = 1300; y >= 500; y -= 100) { down(500, y); await sleep(30); } await sleep(100); down(); await still(); await sleep(300);
     const y = parseInt(await word('VIEW-Y @ U.'), 16), said = await line('S" console.log(document.title, scrollY)" VIEW-BOX @ SCRIPT> .'), at = said.match(/at (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)/) || [];
     const went = y > 0 && Math.abs(at[2] - y / 3) < 1; say(went, 'box: scrolling goes in', y, at[0]); if (!went) console.log(said, await line('BOX-TOLD-Y @ . BOX-WANT# @ . ZOOM @ . VIEW-Y @ .')); c = await color(); say(c === '0,255,0', 'box: and the box paints it there', c);
+    await line(': PANEL-WRAP R-H @ VIEW-Y @ OVER MOD - ;');
+    await line('TO-PANEL FF332211 PANEL-WRAP 1- PANEL-INK FF665544 PANEL-WRAP PANEL-INK TO-PANEL');
+    say(await matchesFullPanel(), 'retained panel rows match a full refresh across the scrolling ring boundary');
     await to('http://qnet.test/web/picbox.htm');
     say(await boxed(), 'picture: isolated renderer active');
     const painted = await until(async () => { await sleep(180); return px(await still(), 500, 500) === '24,150,91'; }, 12000);
