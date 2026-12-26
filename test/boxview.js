@@ -16,6 +16,9 @@ const PAGES = {
 (async () => { for (const [n, s] of Object.entries(PAGES)) fs.writeFileSync(`${D}/${n}.htm`, s);
   await phone(Object.keys(PAGES).map(n => `web/=${D}/${n}.htm`), async ({ line, word, still, tap, down, shot, px, to }) => {
     await line('HEX DISK 48 + @ LATEST ! -1 SEEN !');
+    const glCalls = fs.readFileSync('web/glcalls.fth','utf8').split('\n').filter(l=>l.includes(' BGC WG-')).length;
+    say(await word('BG-COUNT @ U. 0 0 0 BG-PORT .') === glCalls.toString(16).toUpperCase() + ' 0',
+      'WebGL driver table loads and rejects requests without an app');
     await line('VARIABLE SAVED-PIXEL 1234 SAVED-PIXEL ! SAVED-PIXEL B-A ! 4 B-LINE ! 1 B-W ! 0 B-Y !');
     say(await word('-1 BOX-LATE ! SAVED-PIXEL OLD-TILE-AT ! 1 BOX-STRIP SAVED-PIXEL @ U. 0 OLD-TILE-AT ! 1 BOX-STRIP SAVED-PIXEL @ . 0 BOX-LATE !') === '1234 -1',
       'late paint retains a matching tile and clears a reused destination');
@@ -33,9 +36,19 @@ const PAGES = {
     await line(": TEST-ADDRESS DUP 6 PAGE'S ! 7 PAGE'S SWAP MOVE ;");
     await line('S" https://qnet.test/web/box1.htm" TEST-ADDRESS MENU 3A0 0 MENU-DOES'); await still();
     say(await word('SITE-DOC @ DOC# @ = . SITE-READY? .') === '-1 -1', 'box: site login confirmation names the current HTTPS page');
+    // The emulator has no GPU. Load the real client and leave port 7 closed.
+    // Capture the values before the viewer starts sending input to the box.
+    await line('CREATE APP-CHECK 10 ALLOT : CHECK-APP DUP BG-CLIENT >R S" HEX SPENT @ 6B00040 ! BG-COUNT @ 6B00044 ! ERRS @ 6B00048 ! 0 0 WG-OPEN 6B0004C !" R@ GIVE 6B00040 APP-CHECK 10 R> BOX> DROP ;');
+    await line("' CHECK-APP 'APP-DRAWERS !");
     say(await word('180 4 SITE-TAP LOGIN-LEN @ . SCRIPTS @ . BOX-WANTED? .') === '0 1 -1', 'Run app selects one HTTPS document without enabling login');
     say(await boxed(), 'Run app creates an isolated page');
-    say((await line('S" HEX SPENT @ ." VIEW-BOX @ GIVE')).includes('15F90'), 'app script budget is 90 seconds');
+    await line("' BG-APP 'APP-DRAWERS !");
+    say(await word('APP-CHECK @ U.') === '15F90', 'app script budget is 90 seconds');
+    say(await word('APP-CHECK 4 + @ U. APP-CHECK 8 + @ . APP-CHECK C + @ .') === glCalls.toString(16).toUpperCase() + ' 0 0',
+      'isolated WebGL words load and require a driver reply');
+    say(await word('BOX-PERIOD HZ 20 / = .') === '-1', 'idle pages retain the normal polling interval');
+    await line('S" requestAnimationFrame(function tick(){requestAnimationFrame(tick)})" VIEW-BOX @ SCRIPT> DROP');
+    say(await until(async () => await word('BOX-PERIOD HZ 3C / = .') === '-1', 5000), 'a page requesting frames gets a 60 Hz polling interval');
     await to('http://qnet.test/web/box1.htm');
     say(await word('BOX-WANTED? .') === '0', 'Run app ends on navigation');
     await line('S" https://qnet.test/web/box1.htm" TEST-ADDRESS MENU 3A0 0 MENU-DOES'); await still();
@@ -80,6 +93,7 @@ const PAGES = {
       'box: late strips retry the union of missed rows');
     await to('http://qnet.test/web/picbox.htm');
     say(await boxed() && await until(async () => { await sleep(180); return px(await still(), 500, 500) === '24,150,91'; }, 12000), 'box: picture page paints again after leaving a stalled script');
-    await line('3 SCRIPTS !'); await to('http://qnet.test/web/box1.htm'); c = await color();
-    say(c === '255,0,0' && await word('VIEW-BOX @ U.') === '0' && await word('AWAKE @ U.') !== '0', 'box: 3 SCRIPTS ! runs it here, as 2 did before', c); await line('1 SCRIPTS !');
+    await line('3 SCRIPTS !'); await to('http://qnet.test/web/box1.htm');
+    say(await until(async () => (c = await color()) === '255,0,0' && await word('VIEW-BOX @ U. AWAKE @ 0= .') === '0 0', 12000),
+      'box: 3 SCRIPTS ! runs it here, as 2 did before', c); await line('1 SCRIPTS !');
   }).catch(e => say(false, 'phone', e.stack)); process.exit(failed()); })();

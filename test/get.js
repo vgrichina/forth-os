@@ -31,7 +31,7 @@ const browse = text('phone/sys/browse.fth'), names = s => browse.match(new RegEx
 w('own.fth', 'HEX : WORDS-OF-FILE 41 PARSE ;   WORDS-OF-FILE  of a file A TYPE DECIMAL\n');
 w('eaten.fth', 'HEX 4000000 800000 ERASE DECIMAL\n');                     // as another program does that takes the house
 execFileSync('node', ['tools/ramfat.js', D + '/rd', 'build/nc/forth.bin', 'sys/=build/nc/write.fth', ...sys, ...names('wifi').map(n => 'wifi/=' + find(n, 'phone/wifi', 'forth', 'web')),
-  ...names('web').map(n => 'web/=' + find(n, 'web', 'phone/web')), `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/web.fth', 'phone/pixels.fth', `${D}/own.fth`, `${D}/eaten.fth`], { stdio: 'ignore' });
+  'web/=web/glclient.fth', ...names('web').map(n => 'web/=' + find(n, 'web', 'phone/web')), `web/=${D}/roots.bin`, 'web/=web/start.htm', 'phone/web.fth', 'phone/pixels.fth', `${D}/own.fth`, `${D}/eaten.fth`], { stdio: 'ignore' });
 
 if (!alone) module.exports = { D, text, phone, computer, sleep, until };
 else (async () => {

@@ -94,6 +94,10 @@ const ASKS = [ // [Forth, what it prints]
   [`S" div" 0 D-NEW DUP CV ! D-BODY 0 D-PUT . S" width:300px;padding:0 10px;border:2px solid;line-height:1.5;margin:-3px auto 7px" CV @ S" style" D-ATTR! . S" p" 0 D-NEW DUP CV @ 0 D-PUT . CV ! S" 25%" CV @ S" margin-left" D-STYLE! . S" 10%" CV @ S" padding-top" D-STYLE! . S" -4" CV @ S" z-index" D-STYLE! . S" left" CV @ S" float" D-STYLE! . S" capitalize" CV @ S" text-transform" D-STYLE! . CV @ S" style" D-ATTR@ . TYPE`, '-1 -1 -1 -1 -1 -1 -1 -1 -1 margin-left: 25%; padding-top: 10%; z-index: -4; float: left; text-transform: capitalize;'],
   [`: SEE CV @ ROT ROT D-SEEN IF TYPE ELSE ." ?" THEN SPACE ; S" margin-left" SEE S" padding-top" SEE S" z-index" SEE S" float" SEE S" text-transform" SEE S" line-height" SEE S" border-top-width" SEE S" margin-color" SEE CV @ D-UP CV ! S" margin-top" SEE S" margin-bottom" SEE S" padding-right" SEE S" border-left-width" SEE S" line-height" SEE S" z-index" SEE S" float" SEE`, '75px 30px -4 left capitalize 24px 0px ? -3px 7px 10px 2px 24px auto none'],
   [`S" " CV @ S" border" D-STYLE! DROP CV @ S" style" D-ATTR@ . TYPE`, /^-1 width: 300px; padding: 0 10px; line-height: 1\.5; margin: -3px auto 7px;$/],
+  [`S" div" 0 D-NEW DUP CV ! D-BODY 0 D-PUT . S" none" CV @ S" display" D-STYLE! . D-UPDATE S" first" D-TEXT CV @ 0 D-PUT . D-CHANGED? . D-UPDATE`, '-1 -1 -1 -1'],
+  [`S" second" D-TEXT CV @ 0 D-PUT . D-CHANGED? . CV @ ' TYPE D-TEXTS`, '-1 0 firstsecond'],
+  [`S" block" CV @ S" display" D-STYLE! . D-UPDATE CV @ D-BOX . 2DROP 2DROP CV @ ' TYPE D-TEXTS`, '-1 -1 firstsecond'],
+  [`S" third" D-TEXT CV @ 0 D-PUT . D-CHANGED? .`, '-1 -1'],
   [`D-OFF 1 D-KIND . D-ON? .`, '0 0'],
 ];
 async function one(cpu) {

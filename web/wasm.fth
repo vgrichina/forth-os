@@ -1,11 +1,11 @@
 \ AArch64 fast path for bounded i32 Wasm functions. Code is
 \ emitted into a scratch buffer and published only after the body validates.
 HEX NATIVE-OFF
-200 CONSTANT WF-CODE-MAX
+800 CONSTANT WF-CODE-MAX
 40 CONSTANT WF-LOCAL-MAX
 F CONSTANT WF-STACK-MAX
-200 CONSTANT WF-HANDLE-MAX
-40000 CONSTANT WF-ARENA-MAX
+2000 CONSTANT WF-HANDLE-MAX
+400000 CONSTANT WF-ARENA-MAX
 WF-CODE-MAX C * 8 + CONSTANT WF-DRAFT-MAX
 CREATE WF-DRAFT WF-DRAFT-MAX ALLOT
 CREATE WF-LOCALS 154 ALLOT
@@ -165,7 +165,9 @@ CREATE WF-CONDITIONS 0 C, 1 C, B C, 3 C, C C, 8 C, D C, 9 C, A C, 2 C, ALIGN
 \ success flag. A trap returns immediately, preserving any earlier stores.
 : WF-MEM ( instruction log2-width -- )
   WF-INLINE @ IF WF-HAS-MEM @ WF-ASSERT THEN
-  WF-U32 OVER SWAP < 0= WF-ASSERT
+  \ Bit 4 marks i32.atomic.load/store. Their declared alignment is exact.
+  DUP 10 AND DUP >R IF DROP 2 WF-U32 2 = WF-ASSERT
+  ELSE WF-U32 OVER SWAP < 0= WF-ASSERT THEN
   1 SWAP LSHIFT WF-U32 DUP 7FFFFFFF U< WF-ASSERT + 11 WF-MOV
   \ w17 = offset + width. subs w16,length,w17; ccmp addr,w16,#2,hs
   \ b.ls ok; str wzr,[x0,#264]; ret
@@ -173,7 +175,12 @@ CREATE WF-CONDITIONS 0 C, 1 C, B C, 3 C, C C, 8 C, D C, 9 C, A C, 2 C, ALIGN
   WF-TOP 5 LSHIFT 7A502002 OR WF-EMIT 54000069 WF-EMIT B901081F WF-EMIT D65F03C0 WF-EMIT
   \ Form the end address, then access [x16,#-width] without alignment assumptions.
   WF-TOP 5 LSHIFT 0B110010 OR WF-EMIT B9410011 WF-EMIT 0B110210 WF-EMIT 8B304290 WF-EMIT
-  WF-EMIT ;
+  R> IF
+    \ The end address has the same alignment as the start. A misaligned
+    \ access traps before LDAR/STLR. The memory base is page aligned.
+    7200061F WF-EMIT 54000080 WF-EMIT 12800070 WF-EMIT
+    B9010810 WF-EMIT D65F03C0 WF-EMIT D1001210 WF-EMIT
+  THEN WF-EMIT ;
 : WF-LOAD ( instruction log2-width -- ) SWAP WF-TOP OR SWAP WF-MEM ;
 : WF-STORE ( instruction log2-width -- ) SWAP WF-POP OR SWAP WF-MEM WF-POP DROP ;
 \ The browser and threaded VM share the same packed i32 global slots.
@@ -214,6 +221,8 @@ CREATE WF-CONDITIONS 0 C, 1 C, B C, 3 C, C C, 8 C, D C, 9 C, A C, 2 C, ALIGN
   DUP 41 = IF DROP WF-S32 WF-PUSH WF-MOV EXIT THEN
   DUP 23 = IF DROP 0 WF-GLOBAL EXIT THEN
   DUP 24 = IF DROP -1 WF-GLOBAL EXIT THEN
+  DUP FE = IF DROP WF-U32 DUP 10 = IF DROP 88DFFE00 12 WF-LOAD EXIT THEN
+    17 = WF-ASSERT 889FFE00 12 WF-STORE EXIT THEN
   DUP 28 = IF DROP B85FC200 2 WF-LOAD EXIT THEN
   DUP 2C = IF DROP 38DFF200 0 WF-LOAD EXIT THEN
   DUP 2D = IF DROP 385FF200 0 WF-LOAD EXIT THEN

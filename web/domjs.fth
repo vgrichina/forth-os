@@ -245,6 +245,13 @@ class Instance {
       m.bodies=new Uint32Array(m.bodies);
     }
     for(let j=0;j<g.length;j++)if(m.globalTypes[j]===127)ig[j]=g[j];
+    // Keep code handles on the module. Mutable globals, memory and the
+    // register program belong to each instance. Imports are bound separately.
+    if($.wasmAhead && !m.ahead) {
+      const handles=new Uint32Array(m.funcs.length);
+      $.wasmAhead(m.b,handles,memory?1:0,flags,m.funcs,m.bodies,m.signatures);
+      m.ahead=handles;
+    }
     let program, next=m.funcs.length, registers=[];
     function lower(word,sig) {
       const ops=word.ops, base=sig.args.length+word.locals.length, entry=next;
@@ -252,6 +259,7 @@ class Instance {
         entry+2+ops.length*2>262144)return 0;
       if(!program){
         program=new Uint32Array(262144);
+        if(m.ahead)program.set(m.ahead);
         program.fill(0xffffffff,0,m.nf); // imports always return to the host
       }
       let n=base, pc=entry+2, tables=pc+2*ops.length;
@@ -360,12 +368,15 @@ class Instance {
       root.levels=0;
       if(!ops.some(ins=>ins.op===16))return ops;
       const linked=new Map();
+      // Include deeper helper chains without increasing the decoded code
+      // budget. The Forth side reserves eight parent frames (WX-PARENTS).
+      const maxLinks=8;
       let room=512;
       function link(id,depth){
-        if(depth===4||id<m.nf||id>=m.funcs.length)return null;
+        if(depth===maxLinks||id<m.nf||id>=m.funcs.length)return null;
         if(linked.has(id)){
           const entry=linked.get(id);
-          return entry && depth+entry.height<=4?entry:null;
+          return entry && depth+entry.height<=maxLinks?entry:null;
         }
         const k=(id-m.nf)*2, sig=m.types[m.funcs[id]];
         if(m.bodies[k+1]-m.bodies[k]>256||room<=0||sig.result.length>1)return null;
@@ -508,9 +519,9 @@ class Instance {
       if(!word) {
         const k=(i-m.nf)*2;
         word=words[i]={};
-        const cached=program && program[i];
+        const cached=program ? program[i] : m.ahead && m.ahead[i];
         if(cached>=0x80000000 && cached!==0xffffffff)word.native=cached&0x7fffffff;
-        else if(!fromThread && $.wasmCompile && ints(sig) && m.bodies[k+1]-m.bodies[k]<=512) {
+        else if(!fromThread && $.wasmCompile && ints(sig) && m.bodies[k+1]-m.bodies[k]<=2048) {
           if((!m.nf || !memory) && m.funcs.length<=256)
             word.native=$.wasmCompile(m.b,i,-1,flags);
           if(word.native===undefined)

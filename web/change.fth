@@ -269,6 +269,16 @@ VARIABLE C-NEW   VARIABLE C-TOP   VARIABLE C-ALL
       >UP @ SWAP >NEXT @ SWAP THEN                                                 ( next where )
     OVER COPIED DUP 0= IF 2DROP DROP C-ALL @ ALL-BACK 0 EXIT THEN  DUP ROT APPEND AGAIN ;
 VARIABLE PUT-N   VARIABLE PUT-UP   VARIABLE PUT-AT
+\ Appending more text to an already nonempty display:none div changes
+\ neither :empty nor the boxes. Keep the live DOM, invalidate the selector
+\ copy and force a full rebuild on the next layout (e.g. when shown).
+: HIDDEN-APPEND? ( -- f )
+  PUT-AT @ D-DIRTY @ OR PAINT-END @ 0= OR LAYOUTS @ D-LAYS @ = 0= OR IF 0 EXIT THEN
+  PUT-N @ DUP >UP @ SWAP C@ T #text = 0= OR IF 0 EXIT THEN
+  PUT-UP @ DUP C@ T div = 0= IF DROP 0 EXIT THEN
+  DUP >LAID @ DUP 0 > 0= IF 2DROP 0 EXIT THEN
+  DISPLAY-OF IF DROP 0 EXIT THEN
+  >FIRST @ DUP IF DUP C@ T #text = IF TEXT@ NIP 0= 0= ELSE DROP 0 THEN THEN ;
 : D-PUT    ( node parent before -- f )
   DUP IF HAND DUP 0= IF DROP 2DROP 0 EXIT THEN THEN PUT-AT !  HAND PUT-UP !  HAND PUT-N !
   PUT-N @ DUP IF C@ THEN 0=  PUT-UP @ 0= OR IF 0 EXIT THEN                          \ nobody, or the page
@@ -276,6 +286,9 @@ VARIABLE PUT-N   VARIABLE PUT-UP   VARIABLE PUT-AT
   PUT-AT @ ?DUP IF >UP @ PUT-UP @ = 0= IF 0 EXIT THEN THEN  PUT-UP @ PUT-N @ IN-IT? IF 0 EXIT THEN
   PUT-AT @ PUT-N @ = IF PUT-N @ >NEXT @ PUT-AT ! THEN
   PUT-N @ >UP @ PUT-UP @ =  PUT-N @ >NEXT @ PUT-AT @ = AND IF -1 EXIT THEN          \ there it is
+  HIDDEN-APPEND? IF
+    0 D-SEEK !  0 D-TOP !  -1 D-JOINED !  PUT-N @ PUT-UP @ APPEND -1 EXIT
+  THEN
   PUT-N @ 3 TOUCH  PUT-UP @ 3 TOUCH  PUT-N @ TAKE-OUT  PUT-N @ PUT-AT @ ?DUP IF PUT-BEFORE ELSE PUT-UP @ APPEND THEN  -1 ;
 : D-OUT    ( node -- ) HAND DUP IF DUP >UP @ IF DUP 3 TOUCH DUP TAKE-OUT THEN THEN DROP ;
 : D-EMPTY  ( node -- ) HAND ?DUP 0= IF EXIT THEN  DUP >FIRST @ IF DUP 3 TOUCH THEN  BEGIN DUP >FIRST @ ?DUP WHILE TAKE-OUT REPEAT DROP ;

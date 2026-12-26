@@ -67,7 +67,8 @@ CREATE TAG-CLASSES 800 ALLOT   VARIABLE TAG-CLASSES#       \ class, length, name
 : I-ARG    ( i -- n ) ARG V>INT ;
 : F-ARG    ( i -- f ) ARG TRUTH ;
 : ?TEXT    ( a u -1 | 0 -- v ) IF TEXT>V ELSE NULL THEN ;
-VARIABLE EDITS#                     \ one more with each change of the tree
+VARIABLE EDITS#                     \ changes reported to the viewer
+VARIABLE DOM-ONLY#                  \ also invalidate JS collections on a nonvisual insert
 : TOUCHED  ( -- ) 1 EDITS# +! ;
 : THIS-NODE ( -- node ) C-NODE CLASS-AT THIS-HOST ;
 : G-UP     THIS-NODE D-UP NODE>V ;       : G-FIRST  THIS-NODE D-FIRST NODE>V ;   : G-LAST THIS-NODE D-LAST NODE>V ;
@@ -85,13 +86,14 @@ LIB: DOM-LIB
 ' WFAST-RESET +LIB
 : WF-INTEGER ( argument -- n )
   ARG DUP %INT = WF-ASSERT DROP ;
-: WF-INDEX ( module n index -- )
-  >R WF-MOD# ! WF-MOD !
+: WF-TABLES ( module n -- )
+  WF-MOD# ! WF-MOD !
   4 ARG BYTES-OF 7 = WF-ASSERT 2 RSHIFT WF-FUNC# ! WF-TYPEIDS !
   5 ARG BYTES-OF 7 = WF-ASSERT DUP 7 AND 0= WF-ASSERT 3 RSHIFT
   WF-FUNC# @ OVER U< 0= WF-ASSERT WF-FUNC# @ SWAP - WF-NF ! WF-RANGES !
   6 ARG BYTES-OF 2 = WF-ASSERT WF-TYPE# ! WF-SIGS !
-  0 WF-IMPORTS ! -1 WF-INDEXED ! -1 WF-HAS-MEM ! R> WF-COMPILE ;
+  0 WF-IMPORTS ! -1 WF-INDEXED ! -1 WF-HAS-MEM ! ;
+: WF-INDEX ( module n index -- ) >R WF-TABLES R> WF-COMPILE ;
 : WF-INSTALL ( -- handle )
   WF-COUNT @ WF-HANDLE-MAX U< WF-ASSERT
   WF-BYTES WF-USED @ + WF-ARENA-MAX U< WF-ASSERT
@@ -100,6 +102,26 @@ LIB: DOM-LIB
   WF-COUNT @ 10 * WF-HANDLES + 2DUP ! NIP
   WF-G# @ OVER C + ! WF-PARAMS @ OVER 4 + ! WF-SLOTS @ SWAP 8 + !
   WF-COUNT @ 1 WF-COUNT +! ;
+VARIABLE WF-BUSY  0 WF-BUSY !
+\ Compile the indexed bodies before a module starts. No instance addresses
+\ are baked into a word. A failed body consumes no handle or code space.
+VARIABLE WF-AOT# VARIABLE WF-SCANNED
+: WF-AOT-RESET 0 WF-AOT# ! 0 WF-SCANNED ! ;
+' WF-AOT-RESET +LIB
+: WF-ONE ( i -- handle ) WF-COMPILE WF-INSTALL 80000000 OR ;
+: WF-AHEAD ( -- )
+  ARCH @ 2 = WF-ASSERT WF-BUSY @ 0= WF-ASSERT
+  3 ARG BYTES-OF 2 = WF-ASSERT WF-G# ! WF-GT !
+  0 ARG BYTES-OF 2 = WF-ASSERT WF-TABLES 2 WF-INTEGER WF-HAS-MEM !
+  1 ARG BYTES-OF 7 = WF-ASSERT 2 RSHIFT WF-FUNC# @ = WF-ASSERT
+  WF-NF @ BEGIN DUP WF-FUNC# @ U< WHILE
+    DUP 3F AND 0= IF WATCH THEN
+    WF-COUNT @ WF-HANDLE-MAX U< CODE-END @ CODE> @ - 100000 U< 0= AND 0= IF 2DROP EXIT THEN
+    1 WF-SCANNED +! DUP ['] WF-ONE CATCH IF DROP ELSE
+      >R 2DUP 4 * + R> SWAP ! 1 WF-AOT# +!
+    THEN 1+
+  REPEAT 2DROP ;
+: X-WASM-AHEAD ( -- v ) ['] WF-AHEAD CATCH ?DUP IF DUP -456 = IF DROP ELSE THROW THEN THEN UNDEF ; 7 M: wasmAhead
 : WF-NEW ( -- handle )
   WF-COUNT @ WF-HANDLE-MAX U< WF-ASSERT
   0 ARG BYTES-OF 2 = WF-ASSERT 1 WF-INTEGER 2 WF-INTEGER
@@ -115,7 +137,6 @@ LIB: DOM-LIB
   NEXT DROP ;
 \ A callback can reenter the browser. Keep this frame intact until it
 \ returns. A nested export can still use the threaded runtime.
-VARIABLE WF-BUSY  0 WF-BUSY !
 : WF-JS-HOST ( argv argc import-index -- i32 )
   3 ARG >JS JUNDEF INT>V >JS
   DUP >R FOR DUP @ INT>V >JS 4 + NEXT DROP R> 1+
@@ -123,7 +144,7 @@ VARIABLE WF-BUSY  0 WF-BUSY !
 : WF-PREPARE ( -- xt )
   WF-BUSY @ 0= WF-ASSERT
   0 WF-INTEGER DUP WF-COUNT @ U< WF-ASSERT 10 * WF-HANDLES + WF-ENTRY !
-  WF-LOCALS WF-ENTRY @ 8 + @ 4 * ERASE
+  0 WF-LOCALS WF-ENTRY @ 8 + @ 4 * WM-FILL
   1 ARG DUP %OBJ = WF-ASSERT DROP DUP ARRAY? WF-ASSERT WF-FILL
   2 ARG BYTES-OF ?DUP IF 2 = WF-ASSERT ELSE 0 0 THEN WF-MEMORY
   4 ARG BYTES-OF 6 = WF-ASSERT 2 RSHIFT WF-ENTRY @ C + @ = WF-ASSERT
@@ -133,7 +154,8 @@ VARIABLE WF-BUSY  0 WF-BUSY !
   -1 WF-BUSY ! ['] WATCH CATCH 0 WF-BUSY ! THROW ;
 : WF-RESULT? ( -- f )
   WF-OK? DUP -2 = IF S" integer divide by zero" JS-RANGEERROR THEN
-  DUP -3 = IF S" integer overflow" JS-RANGEERROR THEN ;
+  DUP -3 = IF S" integer overflow" JS-RANGEERROR THEN
+  DUP -4 = IF S" Unaligned WebAssembly atomic access" JS-RANGEERROR THEN ;
 : X-WASM-FAST ( -- v )
   ['] WF-PREPARE CATCH IF UNDEF EXIT THEN
   ['] WF-WATCH SWAP ['] WF-JS-HOST SWAP WF-APPLY
@@ -172,8 +194,8 @@ VARIABLE WM-REGS VARIABLE WM-FRAME VARIABLE WM-PC VARIABLE WM-INST VARIABLE WM-I
   WF-ENTRY @ C + @ WM-G# @ = WM-CHECK
   WF-ENTRY @ 4 + @ DUP WM-INST @ 10 RSHIFT 0FF AND = WM-CHECK
   DUP WM-INST @ 8 RSHIFT 0FF AND + 101 U< WM-CHECK
-  WF-LOCALS WF-ENTRY @ 8 + @ 4 * ERASE
-  4 * WM-DST WF-LOCALS ROT MOVE
+  0 WF-LOCALS WF-ENTRY @ 8 + @ 4 * WM-FILL
+  4 * WM-DST WF-LOCALS ROT WA-BYTES
   WM-BASE @ WM-SIZE @ WF-MEMORY WM-G @ WF-LOCALS 150 + !
   ['] WF-WATCH ['] WM-NO-HOST WF-ENTRY @ @ WF-APPLY
   WF-RESULT? 0= IF WM-ACCESS-BOUNDS THEN WM-DST ! -1 ;
@@ -191,8 +213,8 @@ VARIABLE WM-REGS VARIABLE WM-FRAME VARIABLE WM-PC VARIABLE WM-INST VARIABLE WM-I
   ROT 2 + WM-PC @ WM-FRAME @ 400 + ! WM-PC !
   WM-INST @ 8 RSHIFT 0FF AND WM-FRAME @ 404 + !
   WM-DST WM-INDEX 1+ WM-SETFRAME
-  2PICK 4 * WM-FRAME @ SWAP MOVE
-  SWAP 4 * WM-FRAME @ + SWAP 4 * ERASE -1 ;
+  2PICK 4 * WM-FRAME @ SWAP WA-BYTES
+  SWAP 4 * WM-FRAME @ + SWAP 4 * 0 ROT ROT WM-FILL -1 ;
 : WM-RETURN ( n -- done? )
   WM-INDEX DUP 0= IF DROP WM-FRAME @ ! -1 EXIT THEN
   1- WM-SETFRAME WM-FRAME @ 400 + @ WM-PC !
@@ -236,6 +258,13 @@ VARIABLE WM-REGS VARIABLE WM-FRAME VARIABLE WM-PC VARIABLE WM-INST VARIABLE WM-I
     WM-X WM-Y ROT WM-IMM @ WM-ACCESS R> IF DROP ELSE WM-DST ! THEN -1 EXIT
   THEN
   WM-Y SWAP WM-UNARY WM-DST ! -1 ;
+\ At most 31 simple instructions, then one ordinary dispatch. Keep calls,
+\ atomics, traps and the watchdog on the common Forth path.
+: WM-ACCELERATOR
+  S" WM-BURST" FIND IF
+    S" : WM-ADVANCE WM-PROG @ WM-LEN @ WM-FRAME @ WM-BASE @ WM-SIZE @ WM-G @ WM-G# @ WM-PC @ WM-BURST WM-PC ! ; 40 CONSTANT WM-QUOTA"
+  ELSE S" : WM-ADVANCE ; 400 CONSTANT WM-QUOTA" THEN EVALUATE ;
+WM-ACCELERATOR
 : X-WASM-THREAD ( -- v )
   0 WM-WORDS WM-LEN ! WM-PROG !
   1 WM-WORDS 102 0C1 * 2 + U< 0= WM-CHECK WM-REGS !
@@ -243,7 +272,7 @@ VARIABLE WM-REGS VARIABLE WM-FRAME VARIABLE WM-PC VARIABLE WM-INST VARIABLE WM-I
   3 WM-VIEW WM-SIZE ! WM-BASE !
   WM-REGS @ @ WM-PC ! WM-REGS @ 4 + @ WM-SETFRAME
   BEGIN
-    400 FOR
+    WM-QUOTA FOR WM-ADVANCE
       WM-PC @ DUP WM-CELL @ WM-INST ! 1+ WM-CELL @ WM-IMM ! 2 WM-PC +!
       WM-INST @ 0FF AND WM-STEP 0= IF
         WM-PC @ WM-REGS @ ! WM-INDEX WM-REGS @ 4 + !
@@ -400,11 +429,11 @@ CREATE WX-XTS 100 4 * ALLOT
 
 \ Linked calls use the argument slots as the child's first locals. Each
 \ callee sees only its suffix of the value and control stacks.
-CREATE WX-PARENTS 80 ALLOT
+CREATE WX-PARENTS 100 ALLOT
 VARIABLE WX-DEPTH
 : WX-PARENT ( -- p ) WX-DEPTH @ 5 LSHIFT WX-PARENTS + ;
 : WX-LINK ( -- )
-  WX-DEPTH @ 4 U< WX-CHECK
+  WX-DEPTH @ 8 U< WX-CHECK
   WX-SP @ WX-LOC @ - WX-B @ U< 0= WX-CHECK
   WX-INS @ 10 + @ 2 U< WX-CHECK
   WX-PARENT >R
@@ -417,9 +446,9 @@ VARIABLE WX-DEPTH
   WX-C @ WX-CAP @ WX-B @ - WA-U> 0= WX-CHECK
   WX-INS @ 10 + @ WX-CAP @ WA-U> 0= WX-CHECK
   WX-B @ WX-C @ + DUP WX-SP ! WX-LOC !
-  WX-VAL @ WX-B @ 4 LSHIFT + WX-C @ 4 LSHIFT ERASE
+  0 0 WX-VAL @ WX-B @ 4 LSHIFT + WX-C @ 1 LSHIFT VFILL
   WX-FP# @ WX-FRAME WX-CTRL ! WX-FP# @ NEGATE WX-MAX +!
-  0 WX-FRAME DUP 10 ERASE DUP WX-LOC @ SWAP ! 8 + WX-INS @ 10 + @ 10 LSHIFT SWAP !
+  0 WX-FRAME DUP >R 0 0 R> 2 VFILL DUP WX-LOC @ SWAP ! 8 + WX-INS @ 10 + @ 10 LSHIFT SWAP !
   1 WX-FP# ! WX-A @ WX-PC ! 1 WX-DEPTH +! 1 WX-LINKS +! ;
 : WX-UNLINK ( -- )
   -1 WX-DEPTH +! WX-PARENT >R
@@ -471,7 +500,8 @@ NATIVE-OFF
 : X-COMMENT 0 T-ARG D-COMMENT MADE-NODE ;   1 M: comment
 : X-FRAGMENT S" template" 0 D-NEW DUP IF DUP C-FRAGMENT IS-A THEN MADE-NODE ;   0 M: fragment      \ so <tr> may be in it
 : X-COPY   0 N-ARG 1 F-ARG D-COPY  DUP IF 0 N-ARG ITS-CLASS C-FRAGMENT = IF DUP C-FRAGMENT IS-A THEN THEN MADE-NODE ;   2 M: copy
-: X-PUT    0 N-ARG 1 N-ARG 2 N0-ARG D-PUT TOUCHED BOOL>V ;   3 M: put
+: X-PUT    0 N-ARG 1 N-ARG 2 N0-ARG D-PUT
+  D-CHANGED? IF TOUCHED ELSE 1 DOM-ONLY# +! THEN BOOL>V ;   3 M: put
 : X-OUT    0 N-ARG D-OUT TOUCHED UNDEF ;   1 M: out
 : NEXT-IN  ( node root -- node' | 0 ) \ all that is in there, from top to bottom
   OVER D-FIRST ?DUP IF NIP NIP EXIT THEN
@@ -496,7 +526,7 @@ ROOT GOT                           \ text that comes in pieces
 VARIABLE NAMES                         \ a class with one object, which has the elements that have an id under their names
 : BY-NAME  ( n key -- v -1 | 0 ) NIP DUP 0< 0= IF DROP 0 EXIT THEN  KEY-TEXT DUP IF OVER C@ 3 < ELSE -1 THEN 0= IF D-BY-ID ELSE 2DROP 0 THEN  DUP IF NODE>V -1 THEN ;
 : X-NAMES  1 NAMES @ HOST ;   0 M: names
-: X-VERSION EDITS# @ INT>V ;   0 M: version
+: X-VERSION EDITS# @ DOM-ONLY# @ + INT>V ;   0 M: version
 
 \ --- the layout, and what of it is on the glass ---
 : TO-DATE  ( -- ) D-CHANGED? IF ['] D-UPDATE CATCH ?DUP IF DUP CANNOT-GO = IF DROP JS-STOP ELSE THROW THEN THEN THEN ;
@@ -665,11 +695,13 @@ VARIABLE 'DRAWN     ' NO-DRAWER 'DRAWN !                       \ ( -- ) after th
   RUNS @ IF EXIT THEN  REQ-TEXT# @ 10000 U< IF EXIT THEN
   REQ-TEXT# @ C + FFF + C RSHIFT FIND-RUN IF DROP EXIT THEN
   1 WANT-GC !  COLLECT  SWEEP-ALL ;
+ROOT REQ-LARGE                     \ an isolated fetch filled its final string directly
 : ANSWER-ARGS ( -- )
-  7 PAGE[ REQ-CODE @ ARG,  NET-AT REQ-HEADS# @ TEXT>V >JS  REQ-END REQ-END# @ TEXT>V >JS  REQ-TEXT @ REQ-TEXT# @ A>S S>V >JS
+  7 PAGE[ REQ-CODE @ ARG,  NET-AT REQ-HEADS# @ TEXT>V >JS  REQ-END REQ-END# @ TEXT>V >JS
+  REQ-LARGE @ ?DUP 0= IF REQ-TEXT @ REQ-TEXT# @ A>S THEN S>V >JS
   REQ-W @ ARG, REQ-H @ ARG, ;
 : ANSWERED ( -- )
-  0 REQ !  ANSWER-ROOM  JSP@ >R  ['] ANSWER-ARGS CATCH ?DUP IF
+  0 REQ !  REQ-LARGE @ 0= IF ANSWER-ROOM THEN JSP@ >R  ['] ANSWER-ARGS CATCH 0 REQ-LARGE ! ?DUP IF
     R@ JSP!  DUP JS-THROWS <> IF R> DROP THROW THEN DROP
     UNDEF THROWN V!  7 PAGE[ 0 ARG,  3 FOR $EMPTY @ S>V >JS NEXT  0 ARG, 0 ARG,
   THEN R> DROP  7 ]PAGE DROP ;

@@ -80,8 +80,8 @@ VARIABLE 'NO-MEMORY                        \ throws
 \ Keep large source strings and buffers at the high end so that small, long-lived
 \ objects do not split the holes left behind when a script finishes loading.
 10 CONSTANT HIGH-RUN
-: LOOK-HIGH ( k -- p -1 | 0 )
-  HEAP# @ 0 >R
+: LOOK-DOWN ( k end -- p -1 | 0 )
+  0 >R
   BEGIN DUP WHILE
     1- DUP PT @ ?DUP IF
       DUP 20000000 AND IF FFFFFFF AND - ELSE DROP THEN R> DROP 0 >R
@@ -89,6 +89,12 @@ VARIABLE 'NO-MEMORY                        \ throws
       R> 1+ DUP >R 2PICK = IF R> DROP NIP -1 EXIT THEN
     THEN
   REPEAT R> DROP NIP ;
+\ In a large heap keep a contiguous upper half for multi-MiB buffers.
+\ Fall back to the whole heap if the lower region fills.
+: LOOK-HIGH ( k -- p -1 | 0 )
+  HEAP# @ 9000 U< 0= OVER 400 U< AND IF
+    DUP HEAP# @ 1 RSHIFT LOOK-DOWN IF NIP -1 EXIT THEN
+  THEN HEAP# @ LOOK-DOWN ;
 VARIABLE PAGE-LOW                       \ no page below it is free
 : FIND-RUN ( k -- p -1 | 0 )
   DUP 1 = IF PAGE-LOW @ HEAP# @ LOOK DUP IF OVER 1+ PAGE-LOW ! THEN EXIT THEN
@@ -216,7 +222,9 @@ VARIABLE RS-AT   -1 RS-AT !         \ the next page of a search in steps for wha
   'FORGET-DEAD @ EXECUTE  0 LG-AT !  0 PAGE-LOW !  0 MARKING !  0 GREYING !
   #SIZES FOR R@ 1- 4 * DUP DONE + DUP @ SWAP 0 SWAP !  OVER TODO + !  FREES + 0 SWAP ! NEXT
   0 SINCE !  1 #GCS +!
-  HEAP# @ C LSHIFT ALIVE @ - 1 RSHIFT  ALIVE @ 100000 MAX UMIN 10000 MAX ENOUGH ! ;
+  HEAP# @ C LSHIFT ALIVE @ - 1 RSHIFT  ALIVE @ 100000 MAX UMIN 10000 MAX
+  \ A sparse heap can have much more address space than physical RAM.
+  HEAP# @ 9000 U< 0= IF 800000 UMIN THEN ENOUGH ! ;
 : GC-FINISH  ( -- ) MARKING @ 0= IF GC-START THEN DRAIN GC-END  GC-STEPS @ 0= IF SWEEP-LARGE THEN ;
 : SOON    ( -- t ) GC-STEPS @ 0< IF HZ 3E8 / ELSE -1 THEN TICKS + ;   \ when a step ends: in 1 ms; for tests in steps of n, after one page
 : A-WHILE ( -- ) SOON BEGIN 80 DRAIN-SOME  MS> @ MS0 @ = OVER TICKS - 0< OR UNTIL DROP ;

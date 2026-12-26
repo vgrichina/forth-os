@@ -103,7 +103,10 @@ VARIABLE SEND-RECORD   VARIABLE SEND-BOX   VARIABLE SENT-SIZE
 VARIABLE BOX-FOCUS-DUE
 : BOX-FOCUS? ( -- f ) 1 VIEW-BOX @ PAGE-WANTS 0= 0= ;
 : BOX-KEYS-OFF ( -- ) CLEAR-PAGE-KEYS 0 BOX-FOCUS-DUE ! TYPING @ 2 = IF 0 TYPED-N ! 0 TYPING ! CHANGED-BAR KEEP-IN THEN ;
+VARIABLE 'APP-DRAWERS  0 'APP-DRAWERS !    \ ( box -- ) optionally install the isolated GPU client
+VARIABLE 'APP-CLOSE    0 'APP-CLOSE !      \ release host graphics before the script arena is reused
 : BOX-OFF   ( -- ) \ its page is gone, or the viewer
+  'APP-CLOSE @ ?DUP IF EXECUTE THEN
   -1 BOX-FOR !  NEW-BOX @ ?DUP IF 0 NEW-BOX ! KILL-INSIDE THEN
   VIEW-BOX @ ?DUP IF BOX-KEYS-OFF 0 VIEW-BOX !  KILL-INSIDE  ['] PAINT-TO 'PAINT-TO ! THEN ;
 : BOX-GONE  ( -- ) \ it died, or hangs for good: we paint the page we laid out
@@ -116,6 +119,7 @@ VARIABLE M-DOC   VARIABLE M-ZOOM   VARIABLE M-BOX   VARIABLE NO-MOULD   0 NO-MOU
   0 M-BOX !  BOX-FOR @ M-DOC !  NO-MOULD @ IF 0 ELSE PAGE-MOULD DUP 0= NO-MOULD ! THEN  IF PAGE-BOX ELSE 0 THEN  DUP M-BOX !  DUP IF DROP
     M-DOC @ APP-DOC @ = IF
       186A0 M-BOX @ LIMIT-INSIDE  S" HEX 15F90 SPENT !" M-BOX @ GIVE
+      STILL? IF 'APP-DRAWERS @ ?DUP IF M-BOX @ SWAP EXECUTE THEN THEN
     THEN
     STILL? IF PAGE-ADDRESS M-BOX @ PAGE-ADDRESS! ELSE 0 THEN
     STILL? AND IF 3 PAGE'S @ 4 PAGE'S @ ZOOM @ DUP M-ZOOM ! GLASS-W USUAL / M-BOX @ SHOW-INSIDE ELSE 0 THEN
@@ -186,6 +190,11 @@ VARIABLE SITE-DOC  -1 SITE-DOC !
 VARIABLE GETTER
 : BOX-NET-GET ( url u -- a u code end u )
   GET-HOME @ JS-AT @ 0= JS-ROOM @ NET-ROOM U< OR IF OUT-GET EXIT THEN
+  \ Only the isolated app uses the loader here. The host JS arena is
+  \ dormant and ends before persistent storage and the network scratch.
+  GET-HOW @ 1 = APP-DOC @ DOC# @ = AND AWAKE @ 0= AND
+  JS-ROOM @ NET-ROOM STORE-ROOM + STORE-LIMIT + FETCH-LIMIT + U< 0= AND IF
+    JS-AT @ FETCH-LIMIT OUT-GET-IN EXIT THEN
   REQ-TEXT-AT ANSWER-LIMIT OUT-GET-IN ;           \ reserved host network scratch, as much as the box can receive
 ' BOX-NET-GET 'BOX-GET !
 : BOX-GETS  ( -- ) GETTER @ GET> DROP ;
@@ -200,7 +209,9 @@ VARIABLE GETTER
   3 VIEW-BOX @ PAGE-WANTS BOX-EDITS SAME! 0= IF 0 BOX-LATE ! ALL-ANEW ELSE
     BOX-LATE @ IF 0 BOX-LATE ! LATE-TOP @ LATE-END @ OVER - 'REDRAW @ EXECUTE -1 MORE ! THEN THEN
   5 VIEW-BOX @ PAGE-WANTS 0< 0= IF BOX-GO EXIT THEN  ?BOX-GET ;
-: BOX-TURN  ( -- ) \ when we scrolled, or 32 ms went by
+: BOX-PERIOD ( -- ticks ) \ 60 Hz for requested animation frames, 32 Hz otherwise
+  7 VIEW-BOX @ PAGE-WANTS IF HZ 3C / ELSE HZ 20 / THEN ;
+: BOX-TURN  ( -- )
   VIEW-BOX @ I-STATE @ 1 > IF BOX-GONE EXIT THEN
   PAGE-TOUCH? IF
     QUICK VIEW-BOX @ PAGE-TOUCH> IF 1 BOX-WANT# +! BOX-WANTS-DO THEN EXIT
@@ -210,7 +221,7 @@ VARIABLE GETTER
       1 BOX-WANT# +! BOX-FOCUS? 0= IF BOX-KEYS-OFF THEN BOX-WANTS-DO
     THEN EXIT THEN CLEAR-PAGE-KEYS
   THEN
-  VIEW-Y @ BOX-TOLD-Y @ = IF  TICKS BOX-TURN-AT @ - HZ 20 / U< IF EXIT THEN  0 0 0
+  VIEW-Y @ BOX-TOLD-Y @ = IF  TICKS BOX-TURN-AT @ - BOX-PERIOD U< IF EXIT THEN  0 0 0
   \ After a timeout the last turn may already have finished. Read its edits
   \ before starting more script work, even if every turn exceeds FRAME-MS.
   ELSE 0 VIEW-Y @ BOX-TOLD-Y @ -2 = IF 9 ELSE 7 THEN VIEW-Y @ BOX-TOLD-Y ! THEN

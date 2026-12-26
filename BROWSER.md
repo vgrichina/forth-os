@@ -356,6 +356,23 @@ Large programs can still take several minutes to load and many seconds to repain
 For Run app, the viewer allows up to 64 ms for a strip of pixels. It keeps
 the last image of a matching GPU tile when a repaint is late and updates
 the oldest visible tiles first. Input retains its usual 16 ms deadline.
+The viewer checks for requested animation frames at 60 Hz and polls idle
+pages at 32 Hz. The observed frame rate depends on how much work each turn
+does. Appending text to an already populated hidden log can skip layout
+until the log is shown.
+
+On phones with the GPU viewer active, Run app can use WebGL 1 on HTML
+canvases. The isolated page sends commands to the phone's GPU driver.
+The viewer copies rendered pixels back into the canvas for composition
+and drawImage. This path has no WebGL 2 or direct display of GPU buffers.
+A single upload or readback through the page port can carry up to 8 MiB.
+
+Run app accepts same-origin fetch responses of up to 12 MiB when the host
+JavaScript arena is idle and large enough. Above the usual 4 MiB buffer
+minus 8 KiB, the isolated page reserves the final byte string in its heap.
+The host checks the origin, page generation and destination bounds before
+copying. Script downloads still use the smaller limit. Each response must
+fit in available memory, including any ArrayBuffer the application creates.
 
 Isolated pages have a 32 MiB pool for 2D canvases, backed by physical pages on demand. OffscreenCanvas uses
 the same pool for detached 2D drawing surfaces. Transfer to workers is
@@ -475,12 +492,19 @@ compiler follow direct calls without decoding unrelated functions.
 The ARM64 compiler handles signed and unsigned i32 division and remainder.
 It checks for zero divisors and signed division overflow before executing
 the hardware divide. The remainder of INT_MIN divided by -1 is zero.
-Limits include 512 bytes per body, 64 live local slots, 15 operand
+Aligned i32 atomic loads and stores use LDAR and STLR after bounds and
+alignment checks. Limits include 2,048 bytes per body, 64 live local slots, 15 operand
 registers and 32 nested control frames. Branches with unsupported dead
 tails, recursive calls and indirect calls still need another execution path.
 
-The browser uses JS for the WebAssembly API and tries the native compiler
-before decoding a function in JS. For modules with function imports and no
+On ARM64 the first instance of a module runs a Forth compilation pass
+over its defined functions. Each supported body gets an ARM64 word.
+The module retains handles to those words. A second instance supplies
+its own globals, memory and imports. The pass shares a per-page limit
+of 8,192 words and 4 MiB of Wasm machine code and leaves room for JS.
+Compiling one function can fail independently of the others. Functions
+that remain unresolved can still compile on demand.
+The browser uses JS for the WebAssembly API. For modules with function imports and no
 linear memory, compiled code can invoke a JS import and resume in ARM64.
 The compiler and the Forth register machine share i32 global storage.
 For other functions the browser can lower i32
@@ -490,7 +514,9 @@ tries to compile the helper directly from the module bytes. It caches a
 native handle in the instance's function table. These calls pass raw i32
 arguments, linear memory and globals between Forth and ARM64 without a
 JS call. Imports and unsupported helpers return to the browser for dispatch.
-The register machine checks the script watchdog every 1024 instructions.
+On ARM64, WM-BURST executes up to 31 simple operations between Forth
+dispatches. The register machine checks the watchdog at least every
+2,048 instructions on ARM64 and every 1,024 on other targets.
 
 For mixed types, JS decodes bodies and packs their instructions
 into fixed-size records. The Forth words in `web/waops.fth` execute them
@@ -502,7 +528,7 @@ The page caches up to 256 such words. Longer bodies, branches and other
 operations use the same Forth primitives through `WX-STEP`, which checks
 the watchdog every 1024 instructions.
 
-The packer can link up to four levels of direct calls into a mixed
+The packer can link up to eight levels of direct calls into a mixed
 body, with a budget of 512 additional instructions. Each linked helper
 has at most 256 bytes of source and 64 parameters and locals combined.
 `WX-LINK` reuses argument slots as locals, clears scratch locals and
@@ -609,7 +635,15 @@ the original archive header, directory and default.cfg at their file
 offsets, with room for buffered reads. A read outside the staged ranges
 fails with ERROR_READ_FAULT. The archive is about 48 MiB, too large to
 include whole in the boot payload. This test exercises startup only.
-The host still lacks the remaining game data and renderer DLL loading.
+The offline fixture lacks the remaining game data and renderer DLL loading.
+
+For the live browser test, open `https://berrry.wine/?app=quake2_demo`
+on the phone and select **Run app**. The live page requests the executable,
+gamex86.dll, ref_soft.dll and ref_gl.dll itself. A 404 on the unsplit
+`pak0.pak` is expected when the server stores parts. Check for successful
+reads of `.part000` and `.part004` before diagnosing the archive as missing.
+The Wine log reports scheduler slices and a window count. Measuring game
+FPS requires counting presented frames after a window opens.
 
 For the ARM emulator, set `WINE_GL=1` alongside `WINE_WASM` and `WINE_EXE`
 when running `ONE=responsive node test/pageinside.js`. This checks Wine's

@@ -197,6 +197,12 @@ say(`: SPARSE PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-
   /^-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1\s+-1 -1\s+true 536870912 536870912 true 71 305419896 true true true\s+-1$/,
   'a sparse 512 MiB ArrayBuffer reads zero across distinct boxes and supports views across pages');
 say(`PAGE-BOX P1 !  ${hex(DPAGE)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . ${hex(DQ)} FILE# P1 @ SCRIPT> .`, /^-1\s+-1\s+script Boxed\s+later\s+-1\s+two 1 360\s*-1$/, 'the DOM inside: the script of the page runs, changes its tree, and says so');
+const logPage = add('<!doctype html><body><div id="log" style="display:none">old</div><script>window.pane=document.getElementById("log")</script>');
+const appendLog = add('pane.appendChild(document.createTextNode("new")); [pane.scrollHeight,pane.childNodes.length,pane.textContent].join()');
+const showLog = add('pane.style.display="block"; pane.scrollHeight>0 && pane.textContent==="oldnew"');
+say(`PAGE-BOX PB ! ${hex(logPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . S" D-UPDATE VARIABLE PREVIOUS EDITS# @ PREVIOUS !" PB @ GIVE`, '-1 -1 -1');
+say(`${hex(appendLog)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHANGED? ." PB @ GIVE ${hex(showLog)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^0,2,oldnew\s+-1\s+-1 0\s+true\s+-1$/, 'hidden log updates the DOM without repainting, then lays out when shown');
 const PENDING = add('window.taskRan = 0; setTimeout(() => taskRan++, 0); 1');
 const RAN = add('taskRan');
 say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 0 0 9 P1 @ INPUT> . 4 P1 @ PAGE-WANTS 0< . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,
@@ -247,6 +253,12 @@ const MENUOPEN = add('!document.getElementById("mobile-menu").classList.contains
 say(': MENU-TURNS 8 FOR 0 0 0 P1 @ INPUT> DROP NEXT ;', '');
 say(`PAGE-BOX P1 !  ${hex(MENU)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . ${hex(TAPMENU)} FILE# P1 @ SCRIPT> . 20 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . `, /^-1\s+-1\s+false\s+-1\s+0\s+-1\s+true\s+-1$/, 'native utility styles let a mobile menu initialize and open');
 say(`${hex(TAPMENU)} FILE# P1 @ SCRIPT> . MENU-TURNS 190 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`, /^0\s+-1\s+false\s+-1$/, 'the mobile menu closes on a second tap');
+const ahead=add(`globalThis.am=new WebAssembly.Module(new Uint8Array([${linkedBytes}]));globalThis.ai=new WebAssembly.Instance(am);0`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(ahead)} FILE# P1 @ SCRIPT> . S" WF-SCANNED @ . WF-AOT# @ ." P1 @ GIVE`,
+  /^-1 -1\s+0\s+-1 2 2$/, 'both functions compiled ahead of time before the first call');
+const reuse=add('ai.exports.run(1,0,20)===42 && new WebAssembly.Instance(am).exports.mem.buffer!==ai.exports.mem.buffer');
+say(`${hex(reuse)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WF-SCANNED @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^true\s+-1 2 2$/, 'ahead of time code is shared across instances with separate memory');
 const linked=add(`(() => {
   const {run,mem}=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${linkedBytes}]))).exports;
   if(run(1,65531,20)!==42 || run(0,-1,1)!==7)return false;
@@ -258,7 +270,7 @@ const linked=add(`(() => {
   return new DataView(mem.buffer).getInt32(65532,true)===42 && run(1,2,-4)===-6;
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(linked)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
-  /^-1 -1\s+true\s+-1 1 0$/, 'one ARM64 word handles nested call, if/else, unaligned memory and bounds traps');
+  /^-1 -1\s+true\s+-1 2 0$/, 'one ARM64 word handles nested call, if/else, unaligned memory and bounds traps');
 const hostWord=add(`(() => {
   const mod=new WebAssembly.Module(new Uint8Array([${hostBytes}]));
   let hits=0;
@@ -273,7 +285,7 @@ const nativeSwitch=add(`(() => {
   return choose(0)===2 && choose(1)===1 && choose(-1)===-1;
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(nativeSwitch)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
-  /^-1 -1\s+true\s+-1 1 0$/, 'native browser switch dispatch');
+  /^-1 -1\s+true\s+-1 2 0$/, 'native browser switch dispatch');
 const nativeLoops=add(`(() => {
   const w=WebAssembly, loop=new w.Instance(new w.Module(new Uint8Array([${loopBytes}]))).exports.run;
   const mod=new w.Module(new Uint8Array([${globalBytes}]));
@@ -301,7 +313,7 @@ const indexedWord=add(`(() => {
   return run()===3 && run()===5;
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(indexedWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
-  /^-1 -1\s+true\s+-1 1 0$/, 'native indexed call and large global offset');
+  /^-1 -1\s+true\s+-1 101 0$/, 'native indexed call and large global offset');
 const leafWord = add(`(() => {
   const w = WebAssembly;
   const leaf = new Uint8Array([0,97,115,109,1,0,0,0,
@@ -324,8 +336,8 @@ const divideWord=add(`(() => {
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(divideWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 4$/, 'browser traps and recovers on all four compiled i32 division and remainder operations');
 // Popcount keeps the caller in the threaded VM. The unexported helper
-// updates a global, then reads memory. The first call must compile it in
-// Forth, and a later bounds trap must leave the global increment intact.
+// updates a global and reads memory. A later bounds trap must leave
+// the global increment intact when the threaded caller uses its native word.
 const helper=[0,35,0,65,1,106,36,0,32,0,40,2,0,35,0,106,11];
 const caller=[0,32,0,105,26,32,0,65,2,110,16,0,11];
 const bridgeBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),
@@ -341,7 +353,18 @@ const bridgeWord=add(`(() => {
   return run(8)===44;
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(bridgeWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ 0= 0= . WF-LOCALS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
-  /^-1 -1\s+true\s+-1 1 -1 4$/, 'threaded caller compiles and reuses a native helper with shared globals and memory');
+  /^-1 -1\s+true\s+-1 1 -1 4$/, 'threaded caller reuses a native helper with shared globals and memory');
+const atomicBody=[0,32,0,32,1,254,23,2,4,32,0,254,16,2,4,11];
+const atomicPair=[0,97,115,109,1,0,0,0,...sec(1,1,96,2,127,127,1,127),
+  ...sec(3,1,0),...sec(5,1,3,1,1),...sec(7,1,1,102,0,0),...sec(10,1,atomicBody.length,...atomicBody)];
+new WebAssembly.Module(new Uint8Array(atomicPair));
+const pair=add(`(() => {
+  const {f}=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${atomicPair}]))).exports;
+  for(const i of [1,65532,-4]) { try { f(i,12); return false; } catch(e) {} }
+  return f(65528,42)===42 && f(0,-2)===-2;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(pair)} FILE# P1 @ SCRIPT> . S" WF-AOT# @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 0$/, 'ahead of time atomic load/store checks alignment, offset and bounds');
 // The table selects add, compare-exchange, or (by default) exchange.
 const atomWord=add(`(() => {
   const b=new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 3, 2, 1, 0, 5, 4, 1, 3, 1, 1, 7, 14, 2, 3, 109, 101, 109, 2, 0, 4, 116, 101, 115, 116, 0, 0, 10, 48, 1, 46, 0, 2, 64, 2, 64, 2, 64, 32, 0, 14, 2, 0, 1, 2, 11, 65, 0, 65, 9, 254, 30, 2, 0, 15, 11, 65, 0, 65, 9, 65, 2, 254, 72, 2, 0, 15, 11, 65, 0, 65, 17, 254, 65, 2, 0, 11]);
@@ -384,6 +407,14 @@ const linkedWide=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(linkedWide)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+nested-ms \d+\s+true\s+-1 3EA$/, '1002 raw linked calls including trap recovery');
+// A chain of eight i64 helpers should stay in the Forth dispatch loop.
+const chain=[0,97,115,109,1,0,0,0,1,6,1,96,1,126,1,126,3,10,9,...Array(9).fill(0),
+  7,5,1,1,102,0,8,10,65,9,7,0,32,0,66,1,124,11,
+  ...Array.from({length:8},(_,i)=>[6,0,32,0,16,i,11]).flat()];
+const chainResult=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(chain))).exports.f(41n);
+const deepWide=add(`new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${chain}]))).exports.f(41n)===${chainResult}n`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(deepWide)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 8$/, 'eight nested Wasm calls remain in Forth');
 const atomicWide=add(`(() => {
   const b=new Uint8Array([0,97,115,109,1,0,0,0,1,9,2,96,0,1,126,96,0,1,127,3,3,2,0,1,5,4,1,3,1,1,7,19,2,6,98,111,114,114,111,119,0,0,6,110,97,114,114,111,119,0,1,10,52,2,29,0,65,0,66,128,128,128,128,16,254,24,3,0,65,0,66,1,254,38,3,0,26,65,0,254,17,3,0,11,20,0,65,0,65,255,3,65,7,254,74,0,0,26,65,0,254,18,0,0,11]);
   const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;
@@ -426,7 +457,7 @@ if (process.env.WINE_WASM) {
   }
   for(const [step,id,re] of [['compile',compile,/^2\d{3}\s+-1$/],['memory',prepare,/^536870912\s+-1$/],['link',link,/^2\d{3}\s+-1$/],['run',run,/^-?\d+\s+-1$/]])
     say(`${hex(id)} FILE# P1 @ SCRIPT> .`,re,'Wine runtime '+step);
-  say('S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE', '1 0', 'Wine runtime observer and helper execute as one ARM64 word');
+  say('S" WF-AOT# @ 0 > . WF-COUNT @ WF-AOT# @ = . WM-PC @ ." P1 @ GIVE', '-1 -1 0', 'Wine observer uses code compiled ahead of time');
   if(process.env.WINE_EXE) {
     const bytes=fs.readFileSync(process.env.WINE_EXE), exe=add(bytes);
     const optional=bytes.readUInt32LE(60)+24;
@@ -531,6 +562,20 @@ say(`64 64 3 P3 @ INPUT> .  ${hex(A['next.html'])} FILE# P3 @ SCRIPT> . P3 @ GO>
 say(': END ( a u -- ) DUP GET-END# ! GET-END SWAP MOVE  P3 @ MAY-READ? . ;', '');
 say(`1 GET-HOW !  S" https://EXAMPLE.org/x" END  S" example.org:443" END  S" http://example.org/" END  S" https://example.org:444/" END  S" https://example.org.evil/" END  2 GET-HOW !  S" https://other.example/" END`, '-1 0 0 0 0 -1', 'a fetch may read only what ends at its own origin; a script runs from anywhere');
 say(`${hex(A.get)} FILE# P3 @ SCRIPT> . P3 @ GET> .`, /^0\s+-1 asked https:\/\/example\.org\/a\/data\.txt\s+got hello\s*-1$/, 'GET: a fetch of its own origin goes out with the address we made, and comes back');
+say('VARIABLE TRIMMER PAGE-BOX TRIMMER ! S" HEX 55 11FFF000 ! 11FFF000 1 6 ASK . 11FFF000 @ . 7FFF000 1 6 ASK . 11FFF000 2 6 ASK . 8000001 1 6 ASK . 8000000 -1 6 ASK ." TRIMMER @ GIVE TRIMMER @ KILL-INSIDE',
+  '-1 0 0 0 0 0', 'a returned heap page faults back as zero and only aligned in-heap ranges are accepted');
+const largeFetch = add("fetch('large').then(r=>r.arrayBuffer()).then(b=>{let v=new Uint8Array(b); console.log(b.byteLength,v[0],v[v.length-1])});0");
+say(`: BIG-GET 2DROP 3000000 A00000 2DUP ERASE 41 3000000 C! 42 39FFFFF C! C8 S" https://example.org/large" ; ' BIG-GET 'BOX-GET ! ${hex(largeFetch)} FILE# P3 @ SCRIPT> . P3 @ GET> .`,
+  /^0\s+-1\s+10485760 65 66\s+-1$/, 'GET: a 10 MiB same-origin file reaches an ArrayBuffer intact');
+const keepPart = add("fetch('large').then(r=>r.arrayBuffer()).then(b=>{let a=globalThis.parts||(globalThis.parts=[]);let v=new Uint8Array(b);v[0]=a.length+1;a.push(v);console.log(a.length,a[0][0],v[0],v[v.length-1])});0");
+for (let i=1; i<=5; i++) {
+  say(`${hex(keepPart)} FILE# P3 @ SCRIPT> . P3 @ GET> .`, new RegExp(`^0\\s+-1\\s+${i} 1 ${i} 66\\s+-1$`),
+    'GET: retain ' + i + ' independent 10 MiB buffers across collections');
+}
+for (const [length, site, reason] of [['C00001', 'example.org', 'too large'], ['A00000', 'other.example', 'another origin']]) {
+  say(`: REFUSED-GET 2DROP 3000000 ${length} C8 S" https://${site}/large" ; ' REFUSED-GET 'BOX-GET ! ${hex(A.get)} FILE# P3 @ SCRIPT> . P3 @ GET> .`,
+    /^0\s+-1\s+no TypeError\s*-1$/, 'GET: refuse a large response from ' + reason);
+}
 say(`: HOMEWARD ( url u -- a u code end u ) 2DROP S" secret" C8 S" http://192.168.1.1/admin" ;  ' HOMEWARD 'BOX-GET !  ${hex(A.get)} FILE# P3 @ SCRIPT> . P3 @ GET> .  ' FAKE-GET 'BOX-GET !`, /^0\s+-1\s+no TypeError\s*-1$/, 'GET: what a redirect into the home answers does not go in');
 say(`${hex(A['home-get'])} FILE# P3 @ SCRIPT> . P3 @ GET> .  ${hex(A['other-get'])} FILE# P3 @ SCRIPT> . P3 @ GET> .  P3 @ GET> .  P3 @ KILL-INSIDE`, /^0\s+-1\s+refused TypeError\s*-1 0\s+-1 asked https:\/\/other\.example\/x\s+unread TypeError\s*-1 -1$/, 'GET: into the home nothing goes out; what another origin answers a fetch does not go in');
 say(`VARIABLE P6  VARIABLE OLD6  PAGE-BOX P6 !  S" https://example.org/a/" P6 @ PAGE-ADDRESS! .  ${hex(NETPAGE)} FILE# 1 168 P6 @ SHOW-INSIDE . P6 @ WAKE-PAGE . 0 0 0 P6 @ INPUT> .`, /^-1 -1 -1\s+awake\s+-1$/, 'GET: a box for the next test');

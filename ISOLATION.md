@@ -250,7 +250,7 @@ at first, but the reason to move them is the same: their HTML, CSS and pictures 
     ' PAINTS 4 box PORT                     then  a n 4 ASK  inside calls PAINTS ( a n box -- r ) here
     box S" page" START-INSIDE               the task. ' GONE 0 box PORT: GONE ( state code box -- r ) hears of its end
 
-The phone shares 160 MiB at physical 20000000 to 2A000000 among all boxes. The emulated phone keeps the pool at 22000000 to 2A000000 because its framebuffer begins at offset 20000000. The virtual board uses the last 128 MiB of its RAM, limited to memory above the browser at
+The Nexus 5X shares 512 MiB among all boxes, from physical 40000000 to 60000000. A host translation table at 1E000000 maps the lower half of the second GiB. Its page reference counts start at 1E001000. The watchdog, store and GPU buffers remain in the first GiB. The emulated phone keeps the pool at 22000000 to 2A000000 because its framebuffer begins at offset 20000000. The virtual board uses the last 128 MiB of its RAM, limited to memory above the browser at
 4000000: with -m 512 all of it, with the 128 MB it has without -m the mould and 3 copies. At most 8 with the mould; a page of the pool is taken only when a box writes to it, so a copy costs 8 KB and its tables at first.
 
 Tested on the board of the emulator (Cortex-A53) and with the phone's system there, on an emulated A53 and on a Mac's CPU:
@@ -286,7 +286,17 @@ code that changes itself, endless requests; each ends in its box, and a sum over
 
 Inside is as fast as outside; its code takes 40 KB more, the room of its own pages for code.
 
-Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 2000000. The isolated 2D canvas pool occupies 2D000000 to 2F000000. An isolated browser page has a 752 MiB address space. The 80 MiB region from 8000000 to D000000 holds the JavaScript object heap and its page table, separate from compiler scratch space and network buffers. D000000 to 2D000000 is reserved for one fixed WebAssembly linear memory of up to 512 MiB. These regions draw from the same physical pool on demand. Committing the whole virtual memory would exceed that pool.
+Browser pages now run inside via `web/pageinside.fth`. Their JavaScript compiler can use 7C0000 to 2000000. The isolated 2D canvas pool occupies 32000000 to 34000000. An isolated browser page has an 832 MiB address space. The 160 MiB region from 8000000 to 12000000 holds the JavaScript object heap and its page table, separate from compiler scratch space and network buffers. 12000000 to 32000000 is reserved for one fixed WebAssembly linear memory of up to 512 MiB. These regions draw from the same physical pool on demand. Committing the whole virtual memory would exceed that pool.
+
+The GPU viewer grants port 7 to the selected Run app page. Each call
+checks the box, generation and document and requires the host script
+engine to be idle. Both sides use web/glcalls.fth for operation numbers
+and argument counts. The host selects the driver word and copies data
+through checked box offsets. The first 12 MiB of the idle script arena
+remain available for downloads, followed by 4 MiB for driver state and
+8 MiB for one transfer. Closing the page revokes the port's owner.
+
+Before a large fetch the browser collects dead objects and returns free runs of at least 16 pages through port 6. The host checks the offset and page count against the JavaScript heap. `DISCARD-INSIDE` drops only whole data pages, up to 16 MiB per call, and invalidates cached translations. Other copies keep their references. A later access gets a fresh page of zeros.
 
 A second core remains to be done. The original phone pool at physical 22000000 to 2A000000 was tested separately. The bootloader's map
 has one piece of memory, 0 to 80000000, without reservations; all 128 MB held two patterns. Not tested there: all 262144 system instructions, random

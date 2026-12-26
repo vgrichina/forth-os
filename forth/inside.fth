@@ -99,8 +99,12 @@ VARIABLE POOL0   0 POOL0 !   VARIABLE POOL1       \ from and to; the first page 
 : BOX?     ( box -- f ) 0 8 FOR OVER R@ 4 * BOXES + @ = OR NEXT  SWAP 0= 0= AND ;
 
 \ --- the pool's pages: how many boxes have each, 0 free. A copy shares all pages, each writes only into its own ---
-A000000 CONSTANT POOL-MAX
-CREATE USERS POOL-MAX C RSHIFT ALLOT   \ a byte for each 4 KiB page
+20000000 CONSTANT POOL-MAX
+\ Only the physical phone maps a second bank. Its reference counts sit
+\ after that bank's translation table. Other boards use 128 MiB at most.
+VARIABLE COUNTS
+CREATE LOW-COUNTS 8000 ALLOT  LOW-COUNTS COUNTS !
+: USERS COUNTS @ ;   \ a byte for each 4 KiB page
 VARIABLE WANT   VARIABLE RUN#   VARIABLE HINT   VARIABLE STARVED
 : #POOL    ( -- n ) POOL1 @ POOL0 @ - C RSHIFT ;
 : POOL?    ( a -- f ) POOL0 @ 1000 + POOL1 @ WITHIN ;
@@ -170,6 +174,16 @@ VARIABLE CA   VARIABLE CB   VARIABLE CN   VARIABLE CBOX
 : BOX-AT   ( a n box -- a' | 0 )
   >R  2DUP R@ DATA? 0= IF R> DROP 2DROP 0 EXIT THEN  OVER FFF AND OVER + 1000 > IF R> DROP 2DROP 0 EXIT THEN
   OVER SWAP R@ ALL-HAS? IF DUP R@ OWN IF R> WHERE EXIT THEN THEN R> 2DROP 0 ;
+\ Return whole data pages. The next access faults in zeros, even for a
+\ formerly shared page. Bound the work of one request to 16 MiB.
+: DISCARD-INSIDE ( offset pages box -- ok? )
+  DUP BOX? 0= IF DROP 2DROP 0 EXIT THEN
+  >R OVER FFF AND OVER 1 1001 WITHIN 0= OR IF R> DROP 2DROP 0 EXIT THEN
+  OVER R@ I-DICT @ R@ I-END @ WITHIN 0= IF R> DROP 2DROP 0 EXIT THEN
+  2DUP C LSHIFT + R@ I-END @ SWAP U< IF R> DROP 2DROP 0 EXIT THEN
+  SWAP R@ ENTRY 0 SWAP ROT FOR                         ( -count entry )
+    DUP @ ?DUP IF -1000 AND PHYS FREE  0 OVER ! 0 OVER 4 + !  SWAP 1- SWAP THEN  8 +
+  NEXT DROP DUP IF R@ 434 + +!  R@ I# @ NEW-PAGES ELSE DROP THEN R> DROP -1 ;
 : BOX>     ( a to n box -- f ) CBOX ! CN ! CB ! CA !  CA @ CN @ CBOX @ ALL-HAS? DUP IF OUT-OF THEN ;
 : >BOX     ( from a n box -- f )
   CBOX ! CN ! CA ! CB !  CA @ CN @ CBOX @ DATA? IF CA @ CN @ CBOX @ ALL-HAS? IF IN-TO EXIT THEN THEN 0 ;
@@ -181,7 +195,7 @@ VARIABLE NEW                       \ the new one
 : TABLES   ( end -- n ) ORIGIN + 1- 15 RSHIFT  FIRST-VA 15 RSHIFT -  1+ ;     \ one for 2 MB
 : TABLE!   ( table entry -- ) SWAP ORIGIN + 3 OR SWAP ! ;
 : NEW-BOX  ( end -- box | 0 ) \ with nothing in its table
-  DUP C10000 2F000001 WITHIN 0= IF DROP 0 EXIT THEN  FFF + -1000 AND
+  DUP C10000 34000001 WITHIN 0= IF DROP 0 EXIT THEN  FFF + -1000 AND
   DUP ORIGIN + 1- 1E RSHIFT ORIGIN 1E RSHIFT = 0=  A-NUMBER 0= OR IF DROP 0 EXIT THEN
   DUP TABLES C LSHIFT 2000 +                                                            ( end size )
   DUP C RSHIFT TAKE DUP NEW ! 0= IF 2DROP 0 EXIT THEN
@@ -375,11 +389,27 @@ VARIABLE NEW-ONE
     3 = IF ." died: " DUP .DEATH THEN  ." , pages " DUP 434 + @ U. ." , turned " I-TURNS @ U. CR THEN NEXT ;
 
 \ --- where the pool is ---
-: POOL     ( a n -- ) POOL-MAX MIN OVER + POOL1 ! POOL0 !  USERS POOL-MAX C RSHIFT ERASE  1 HINT ! ;
-: PHONE-POOL ( -- n ) ORIGIN 40000000 U< IF POOL-MAX ELSE 8000000 THEN ;
-: PHONE'S  ( blocks -- ) \ Pool ends at 2A000000, just before GPU textures. The emulated phone uses 20000000 for its screen.
-  >R 2A000000 PHONE-POOL - ORIGIN -200000 AND +  705 OVER PHONE-POOL 15 RSHIFT R> EXECUTE
-  PHONE-POOL 15 RSHIFT FOR 600000 OVER 15 RSHIFT R@ 1- + 1FF AND 8 * 1FF004 + ! NEXT  0 NEW-PAGES  PHYS PHONE-POOL POOL ;
+: POOL     ( a n -- ) POOL-MAX MIN OVER + POOL1 ! POOL0 !  USERS #POOL ERASE  1 HINT ! ;
+: MAP-POOL ( physical blocks xt -- )
+  >R SWAP ORIGIN -200000 AND + SWAP 2DUP 705 ROT ROT R> EXECUTE
+  FOR 600000 OVER 15 RSHIFT R@ 1- + 1FF AND 8 * 1FF004 + ! NEXT DROP ;
+: PHONE'S ( blocks -- )
+  >R ORIGIN 40000000 U< IF
+    \ Nexus 5X has 2 GiB. Map only the lower half of the second GiB,
+    \ cached, non-global, EL1 only and non-executable in the host.
+    \ Build the new second-level table before publishing its descriptor.
+    1E000000 1 R@ MAP-POOL  0 NEW-PAGES
+    1E000000 PHYS DUP 1000 ZEROS
+    100 FOR
+      DUP R@ 1- 8 * +  R@ 1- 15 LSHIFT 40000F05 OR 600000 ROT ENTRY!
+    NEXT
+    1000 + COUNTS !
+    1E000003 0 1FE008 ENTRY!  0 NEW-PAGES
+    40000000 PHYS 20000000 POOL
+  ELSE
+    \ The emulated phone has its screen at 20000000.
+    22000000 40 R@ MAP-POOL  22000000 ORIGIN -200000 AND + PHYS 8000000 POOL
+  THEN R> DROP 0 NEW-PAGES ;
 \ The board of the emulator: its last 128 MB, but only what is behind the browser's house, see ROOMS. If it has 256 or more,
 \ its device tree is at 48000000, with a node memory@40000000 that has a cell 40000000 and, 8 bytes on, the size: high byte first
 : RAM#     ( -- n )
@@ -392,5 +422,5 @@ VARIABLE NEW-ONE
 : SHOWN    ( from "names ;" -- )
   BEGIN PARSE-NAME 2DUP 1 = SWAP C@ 3B = AND 0= WHILE FIND ?DUP 0= IF ERROR THEN SWAP OVER ! REPEAT 2DROP LATEST !
   S" SEEN" FIND ?DUP IF 4 + @ EXECUTE -1 SWAP ! THEN ;        \ the table of the phone's faster FIND has them all
-SHOWN I-STATE I-PID I-RESULT BOX? BOX-AT BOX> >BOX RUN-INSIDE LIMIT-INSIDE BUDGET-INSIDE PORT TELL-INSIDE KILL-INSIDE INSIDE# MOULD LARGER-INSIDE
+SHOWN I-STATE I-PID I-RESULT BOX? BOX-AT DISCARD-INSIDE BOX> >BOX RUN-INSIDE LIMIT-INSIDE BUDGET-INSIDE PORT TELL-INSIDE KILL-INSIDE INSIDE# MOULD LARGER-INSIDE
   BROWSER-INSIDE COPY-INSIDE AWAIT-INSIDE AWAIT-UNTIL START-INSIDE .INSIDE ;
