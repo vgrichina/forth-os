@@ -738,6 +738,14 @@ The default fixture is `build/wine-quake2.json`. Replay is offline and uses
 a test-only copy of the virtual boot image with a 512 MiB box pool in a
 1 GiB emulator. Set `VIRT_IMG` to select another virtual boot image.
 
+Add `--play` to select **Game → Easy** with two Enter events and check
+for changing textured level frames. The demo's mip-filtered gameplay
+shaders use `OES_standard_derivatives` and `EXT_shader_texture_lod`.
+The boxed page presents Wine's detached WebGL canvas through a pixel
+snapshot. That copy waits for drawing to finish before the 2D compositor
+can use the pixels. `readPixels` also waits for rendering.
+The emulator check does not measure physical Adreno frame rate.
+
 For the ARM emulator, set `WINE_GL=1` alongside `WINE_WASM` and `WINE_EXE`
 when running `ONE=responsive node test/pageinside.js`. This checks Wine's
 software pixels and the packed vertex data. GPU readback requires the phone.

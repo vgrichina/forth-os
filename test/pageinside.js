@@ -146,6 +146,8 @@ say(`: WEB> ( box -- ) WEB1> ${INWEB.slice(6).map(i => `${hex(i)} T X @ GIVE`).j
 say(`: CANVAS> ( box -- ) X ! ${hex(file('domcanvas'))} T X @ GIVE ; ' CANVAS> 'CANVAS-TEXT !`, '');
 say(`: DOM> ( box -- ) X ! ${DOM.map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' DOM> 'DOM-TEXT !`, '');
 if (quake) {
+  // The WebGL driver and its host compiler tables occupy the larger room.
+  say('2D00000 DP !', '');
   require('./wine-quake.js')({ add, say, hex, file });
   require('./wine-home.js')({ add, say, hex });
 } else {
@@ -938,7 +940,7 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
     }
     const s = got.replace(l.split('\n').pop(), '').replace(/\r/g, '').replace(/ ok\n$/, '').trim();
     // Only repeat explicit observation steps. Never replay user input.
-    if (poll && poll.pending.test(s) && (!also || also(s)) && poll.remaining > 0) {
+    if (poll && poll.pending.test(s) && (!also || also(s)) && (!poll.ready || !poll.ready(s)) && poll.remaining > 0) {
       poll.remaining--;
       i--;
       continue;

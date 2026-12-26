@@ -2,6 +2,7 @@
 // Run the public page and all its versioned desktop scripts in an isolated ARM page.
 // node test/wine-home.js --capture  downloads public assets into build/wine-home.json.
 // Add --notepad, --minesweeper or --quake2 to both commands for a full app launch.
+// Add --play to the Quake II replay to enter the first level.
 // node test/wine-home.js            repeats the test offline.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,6 +11,8 @@ const root = path.resolve(__dirname, '..');
 const notepad = process.argv.includes('--notepad');
 const mines = process.argv.includes('--minesweeper');
 const quake = process.argv.includes('--quake2');
+const play = process.argv.includes('--play');
+if (play && !quake) throw new Error('Use --play with --quake2');
 if ([mines, notepad, quake].filter(Boolean).length > 1) throw new Error('Choose one Wine app per run');
 const app = quake ? 'quake2_demo' : mines ? 'winmine_wep' : notepad ? 'notepad' : '';
 const file = path.resolve(process.env.WINE_FIXTURE || path.join(root,
@@ -79,7 +82,8 @@ if (require.main === module) {
   if (process.argv.includes('--capture')) capture();
   if (!fs.existsSync(file)) throw new Error('Run node test/wine-home.js --capture first');
   execFileSync(process.execPath, ['test/pageinside.js'], { cwd: root, stdio: 'inherit',
-    env: { ...process.env, ONE: 'responsive', WINE_FIXTURE: file, WINE_QUAKE2: quake ? '1' : '0' } });
+    env: { ...process.env, ONE: 'responsive', WINE_FIXTURE: file, WINE_QUAKE2: quake ? '1' : '0',
+      WINE_QUAKE_PLAY: play ? '1' : '0' } });
 }
 module.exports = ({ add, say, hex }) => {
   const { html, files, assets, app: fixtureApp } = JSON.parse(fs.readFileSync(process.env.WINE_FIXTURE, 'utf8'));
@@ -178,6 +182,7 @@ function checkMinesweeper({ add, say, hex }) {
 }
 
 function checkQuake({ add, say, hex }) {
+  const play = process.env.WINE_QUAKE_PLAY === '1';
   // Compare sparse RGB samples on the site's visible compositor canvas. A
   // driver copy alone could be an empty buffer or an unchanged frame.
   const pixels = hex(add(`(() => {
@@ -196,25 +201,50 @@ function checkQuake({ add, say, hex }) {
     }
     return ['quake-pixels', canvas.width, canvas.height, colors.size, hash >>> 0].join(' ');
   })()`));
-  say('VARIABLE WINE-LAST 0 WINE-LAST !', '');
+  say('VARIABLE WINE-LAST 0 WINE-LAST ! VARIABLE WINE-KEYS 0 WINE-KEYS !', '');
+  if (play) {
+    // Ordinary Enter presses select Game and then Easy in the original menu.
+    // Wait for an idle input port and submit each press once.
+    say(`: WINE-ENTER
+      WINE-KEYS @ 2 U< IF WINE-KEYS @ 1+ 3 * WINE-SWAPS @ SWAP U< 0= IF
+        P1 @ BOX-SETTLED? IF D 0 6 P1 @ INPUT> DROP 1 WINE-KEYS +! THEN THEN THEN ;`, '');
+  }
   say(`: WINE-SAMPLE WINE-SWAPS @ DUP WINE-LAST @ = IF DROP EXIT THEN WINE-LAST ! ${pixels} FILE# P1 @ SCRIPT> DROP ;`, '');
   say(`: WINE-TURN MENU-TURNS P1 @ GET> 0= IF .INSIDE ." quake-stopped" EXIT THEN WINE-SAMPLE
-    WINE-SWAPS @ 18 U< IF ." quake-pending " ELSE ." quake-swaps " THEN WINE-SWAPS @ U. ." draws " WINE-DRAWS @ U. ;`, '');
+    ${play ? 'WINE-ENTER ' : ''}WINE-SWAPS @ 18 U< IF ." quake-pending " ELSE ." quake-swaps " THEN
+    WINE-SWAPS @ U. ." draws " WINE-DRAWS @ U. ." keys " WINE-KEYS @ U. ;`, '');
   const hashes = new Set();
-  let samples = 0;
+  const levelHashes = new Set();
+  const totals = /quake-(?:pending|swaps) ([0-9A-F]+) draws ([0-9A-F]+) keys ([0-9A-F]+)$/;
+  let samples = 0, lastSample = '';
   const inspect = s => {
-    if (/Uncaught|CPU fault|dictionary is full|launchApp\] failed|quake-stopped/.test(s)) return false;
+    if (/Uncaught|CPU fault|dictionary is full|launchApp\] failed|GpsError|WASM crash|quake-stopped/.test(s)) return false;
     const pixel = /quake-pixels 640 480 (\d+) (\d+)/.exec(s);
-    if (pixel && Number(pixel[1]) > 2) {
+    const swap = totals.exec(s)?.[1];
+    if (pixel && Number(pixel[1]) > 2 && swap && swap !== lastSample) {
+      lastSample = swap;
+      if (samples === 0) console.log('Quake II presented its first multicolor WebGL frame');
       samples++;
       hashes.add(pixel[2]);
+      // The demo menu's palette is much smaller than the textured level.
+      if (play && Number(pixel[1]) >= 60 && /keys 2$/.test(s)) {
+        if (levelHashes.size === 0) console.log('Quake II presented a textured frame after Game → Easy');
+        levelHashes.add(pixel[2]);
+      }
     }
-    const done = /quake-swaps ([0-9A-F]+) draws ([0-9A-F]+)$/.exec(s);
-    if (!done) return true;
-    console.log(`Quake II observed ${samples} multicolor 640×480 samples and ${hashes.size} different pixel hashes`);
-    return parseInt(done[1], 16) >= 24 && parseInt(done[2], 16) >= 24 && hashes.size >= 2;
+    return true;
   };
-  say('WINE-TURN', /quake-swaps [0-9A-F]+ draws [0-9A-F]+$/, 'Quake II WebGL swaps and changing visible pixels', inspect,
-    { pending: /quake-pending [0-9A-F]+ draws [0-9A-F]+$/, remaining: 4199 });
+  const ready = s => {
+    const done = totals.exec(s);
+    return done && parseInt(done[1], 16) >= 24 && parseInt(done[2], 16) >= 24 && hashes.size >= 2 &&
+      (!play || (done[3] === '2' && levelHashes.size >= 2));
+  };
+  const passed = { test(s) {
+    console.log(`Quake II observed ${samples} multicolor 640×480 samples and ${hashes.size} different pixel hashes`);
+    if (play) console.log(`Quake II observed ${levelHashes.size} distinct textured level samples after both Enter events`);
+    return ready(s);
+  } };
+  say('WINE-TURN', passed, 'Quake II WebGL swaps and changing visible pixels', inspect,
+    { pending: totals, ready, remaining: play ? 6999 : 4199 });
   say('P1 @ KILL-INSIDE BG-CLOSE', '');
 }
