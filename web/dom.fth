@@ -157,6 +157,7 @@ VARIABLE WF-AOT# VARIABLE WF-SCANNED
   DUP -2 = IF DROP S" integer divide by zero" EXIT THEN
   DUP -3 = IF DROP S" integer overflow" EXIT THEN
   DUP -4 = IF DROP S" Unaligned WebAssembly atomic access" EXIT THEN
+  DUP -6 = IF DROP S" invalid conversion to integer" EXIT THEN
   0= IF S" WebAssembly memory access out of bounds" ELSE S" unreachable" THEN ;
 : WF-RESULT? ( -- f )
   WF-OK? DUP -1 < IF WF-ERROR-TEXT JS-RANGEERROR THEN ;

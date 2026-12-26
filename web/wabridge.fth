@@ -266,10 +266,7 @@ CODE WB-FLY
   DUP -1 = IF 2DROP WB-POP EXIT THEN
   DUP 1 = IF DROP WX-PC ! 3E WX-SP ! WB-DISPATCH EXIT THEN
   DUP 0= IF WM-ACCESS-BOUNDS THEN
-  DUP -2 = IF S" integer divide by zero" WASM-TRAP THEN
-  DUP -3 = IF S" integer overflow" WASM-TRAP THEN
-  -4 = IF S" Unaligned WebAssembly atomic access" WASM-TRAP THEN
-  S" unreachable" WASM-TRAP ;
+  WF-ERROR-TEXT WASM-TRAP ;
 : WB-STEP ( -- )
   WB-WORD @ IF WB-EXECUTE EXIT THEN
   WX-ADVANCE WX-NEXT
