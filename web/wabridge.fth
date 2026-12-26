@@ -37,7 +37,7 @@ CREATE WB-WORDLIST 1000 4 * ALLOT
     THEN 20 +
   NEXT DROP ;
 \ Compile a whole caller even if its callees are too large to inline.
-\ A private header records the validated entry, local count, signature,
+\ A private header records the validated entry, narrow local count, signature,
 \ global count and descriptor offsets. Only a handle reaches the cache.
 : WB-BUILD ( index -- handle )
   WB-WORDS @ 1000 U< WF-ASSERT
@@ -46,7 +46,7 @@ CREATE WB-WORDLIST 1000 4 * ALLOT
   DUP WF-BYTES + DUP 200000 + CODE-END @ WA-U> 0= WF-ASSERT
   DUP R@ - WB-USED @ + DUP 400000 U< WF-ASSERT WB-USED ! CODE> !
   DUP R@ ! WF-PUBLISH WF-SITES @ R@ 4 + !
-  WF-SLOTS @ R@ 8 + ! WF-PARAMS @ R@ C + !
+  WF-NARROW# @ R@ 8 + ! WF-PARAMS @ R@ C + !
   WF-RESULTS @ R@ 10 + ! WF-G# @ R@ 14 + !
   WF-OFFSETS R@ 18 + WF-SITES @ 4 * WA-BYTES
   R> WB-WORDS @ 4 * WB-WORDLIST + !

@@ -448,11 +448,11 @@ const divideWord=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(divideWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 4$/, 'browser traps and recovers on all four compiled i32 division and remainder operations');
-// Popcount keeps the caller in the threaded VM. The unexported helper
+// Extra narrow locals keep the caller in the threaded VM. The unexported helper
 // updates a global and reads memory. A later bounds trap must leave
 // the global increment intact when the threaded caller uses its native word.
 const helper=[0,35,0,65,1,106,36,0,32,0,40,2,0,35,0,106,11];
-const caller=[0,32,0,105,26,32,0,65,2,110,16,0,11];
+const caller=[1,64,127,32,0,105,26,32,0,65,2,110,16,0,11];
 const bridgeBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),
   ...sec(3,2,0,0),...sec(5,1,0,1),...sec(6,1,127,1,65,0,11),
   ...sec(7,2,3,114,117,110,0,1,3,109,101,109,2,0),
@@ -522,7 +522,8 @@ say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${
   /^-1 -1\s+true\s+-1 3 5$/, 'compiled mixed words');
 // The caller and both signatures are i32. Only the helper's private
 // scratch value needs i64, so a register loop would cross JS every trip.
-const inc64=[1,1,126,32,0,173,66,1,124,34,1,123,26,32,1,167,11];
+// A dead nop after return leaves this helper to the mixed Forth loop.
+const inc64=[1,1,126,32,0,173,66,1,124,34,1,123,26,32,1,167,15,1,11];
 const repeat32=[1,1,127,3,64,32,1,16,0,34,1,32,0,73,13,0,11,32,1,11];
 const mixedLoopBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),...sec(3,2,0,0),
   ...sec(5,1,0,1),...sec(7,1,1,102,0,1),...sec(10,2,inc64.length,...inc64,repeat32.length,...repeat32)];
@@ -549,7 +550,7 @@ const largeSwitch=add(`(() => {
     5,3,1,0,1,7,5,1,1,102,0,0];
   const labels=new Array(300).fill(0);
   labels[256]=1;
-  const body=[0,2,64,2,64,32,0,14,172,2,...labels,1,11,65,7,15,11,65,9,15,65,127,11];
+  const body=[1,64,127,2,64,2,64,32,0,14,172,2,...labels,1,11,65,7,15,11,65,9,15,65,127,11];
   const size=n=>[128|(n&127),n>>7];
   b.push(10,...size(body.length+3),1,...size(body.length),...body);
   const f=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(b))).exports.f;
@@ -557,9 +558,9 @@ const largeSwitch=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(largeSwitch)} FILE# P1 @ SCRIPT> . S" WM-PC @ 0<> . WX-CALLS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 -1 0$/, 'threaded caller keeps large branch tables in Forth');
-// The switch keeps these functions off the native compiler path. Compare
+// Extra locals keep these functions off the native compiler path. Compare
 // unaligned loads with different offsets and exercise trap recovery.
-const pairBody=op=>[0,2,64,65,0,14,172,2,...Array(301).fill(0),11,32,0,41,0,1,32,1,65,1,106,41,0,2,op,11];
+const pairBody=op=>[1,64,127,2,64,65,0,14,172,2,...Array(301).fill(0),11,32,0,41,0,1,32,1,65,1,106,41,0,2,op,11];
 const pairEq=pairBody(81),pairNe=pairBody(82);
 const pairSized=b=>[128|(b.length&127),b.length>>7,...b];
 const pairModule=[0,97,115,109,1,0,0,0,...sec(1,1,96,2,127,127,1,127),...sec(3,2,0,0),

@@ -26,6 +26,15 @@ for (let i = 0; i <= 257; i++) table.push(...uleb(i % 257));
 for (let i = 0; i < 257; i++) table.push(0x0b, 0x41, ...sleb(i), 0x0f);
 
 body('DISPATCH', [...Array(4200).fill(1), ...table], 1);
+// More targets than fit a CMP immediate. The default after the final
+// return is unreachable, but still has a signed immediate to decode.
+body('BIG-TABLE', [2,64,2,64,32,0,14,...uleb(5093),
+  ...Array(5093).fill(0),1,11,65,7,15,11,65,9,15,65,127], 1);
+// At 15 live operands an additional local and its comparison can still
+// feed an ALU instruction. Fold ADD and SUB at the end as well.
+body('DEEP-CMP', [...Array(15).fill([65,0]).flat(),
+  32,0,65,...sleb(95),70,114,...Array(14).fill(114),
+  65,...sleb(4095),106,65,...sleb(4094),107], 1);
 body('I32-BITS', [0x20, 0, 0x69], 1);
 body('I64-BITS', [0x20, 0, 0x7b, 0xa7], 1);
 body('GET-I64', [0x23, 0]);
@@ -54,6 +63,11 @@ DISPATCH 80 0 RUN-FUNCTION 0= SWAP 80 = AND CHECK
 DISPATCH 100 0 RUN-FUNCTION 0= SWAP 100 = AND CHECK
 DISPATCH 101 0 RUN-FUNCTION OR 0= CHECK
 DISPATCH -1 0 RUN-FUNCTION OR 0= CHECK
+BIG-TABLE 13E4 0 RUN-FUNCTION 0= SWAP 7 = AND CHECK
+BIG-TABLE 13E5 0 RUN-FUNCTION 0= SWAP 9 = AND CHECK
+BIG-TABLE -1 0 RUN-FUNCTION 0= SWAP 9 = AND CHECK
+DEEP-CMP 5F 0 RUN-FUNCTION 0= SWAP 2 = AND CHECK
+DEEP-CMP 60 0 RUN-FUNCTION 0= SWAP 1 = AND CHECK
 
 I32-BITS -1 -1 RUN-FUNCTION 0= SWAP 20 = AND CHECK
 I32-BITS 0 -1 RUN-FUNCTION OR 0= CHECK

@@ -66,6 +66,21 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wide)} FILE# PB @ SCRIPT> . S" WB-RUNS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
   const body=(...code)=>[...leb(code.length+2),0,...code,11];
+  // One parameter, 64 narrow locals and 63 wide locals. Keep the last
+  // slots of both banks live across a child call and reuse the frame.
+  const manyLocals=[2,64,127,63,126,
+    32,0,33,127,32,0,167,33,64,32,0,16,0,32,127,124,32,64,173,124,11];
+  const banks=[0,97,115,109,1,0,0,0,...section(1,[1,96,1,126,1,126]),
+    ...section(3,[2,0,0]),...section(7,[1,1,97,0,1]),
+    ...section(10,[2,...body(32,0,66,1,124),...leb(manyLocals.length),...manyLocals])];
+  const bankTest=add(`(()=>{
+    const {a}=new WebAssembly.Instance(${module(banks)}).exports;
+    for(const x of [8589934591n,0n,-1n,1234n])
+      if(a(x)!==2n*x+BigInt.asUintN(32,x)+1n)return false;
+    return true;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(bankTest)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 0$/, 'separate words pack 64 narrow and 64 wide locals without overlapping');
   const wideGlobals=[0,97,115,109,1,0,0,0,...section(1,[1,96,1,126,1,126]),
     ...section(3,[2,0,0]),...section(6,[1,126,1,66,0,11]),
     ...section(7,[1,1,97,0,1]),...section(10,[2,
