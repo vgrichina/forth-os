@@ -103,7 +103,7 @@ Ltarget:
 cmp w0,w2
 b.hs Lstop
 cmp w0,w3
-b.lo Lstop
+b.lo Lempty_import
 ldr w2,[x19,#0xc]
 add x2,x20,x2
 ldr w3,[x2,x0,lsl #2]
@@ -197,6 +197,51 @@ Lchild:
 ldr w16,[x21]
 add x16,x20,x16
 b Lenter
+// The context contains the actual dense JS import array as checked at
+// entry. There is no JS execution, heap move or metadata change until
+// WB-FLY returns. Verify both the live JS function and the Wasm signature.
+Lempty_import:
+cbnz w1,Lstop
+ldp w4,w5,[x19,#0x78]
+cmp w0,w5
+b.hs Lstop
+add x4,x20,x4
+add x4,x4,x0,lsl #3
+ldp w4,w5,[x4]
+cmn w5,#2                           // %OBJ
+b.ne Lstop
+add x4,x20,x4
+ldrb w5,[x4]
+cmp w5,#0x12                        // %FUNC
+b.ne Lstop
+ldr w6,[x4,#0x14]                   // INFO
+add x6,x20,x6
+ldr w5,[x6,#0xc]
+tbz w5,#12,Lstop                    // %EMPTY-BODY
+ldr w5,[x4,#4]
+add x5,x20,x5
+ldr w5,[x5,#0x1c]                   // SFLAGS
+tbnz w5,#5,Lstop                    // PROXY?
+ldp w5,w6,[x19,#0x6c]
+add x5,x20,x5
+ldr w5,[x5,x0,lsl #2]
+ldr w7,[x19,#0x74]
+cmp w5,w7
+b.hs Lstop
+add x6,x20,x6
+// The canonical type entry has 32-bit argument and result counts.
+add x6,x6,x5,lsl #4
+ldr x6,[x6]
+cbnz x6,Lstop
+tbnz w8,#30,Lempty_tail
+add x16,x29,#12
+b Lenter
+Lempty_tail:
+ldr w4,[x26,#28]
+cbnz w4,Lstop
+mov w22,wzr
+mov w17,#-1
+b Ldone
 // Only a bounded AOT leaf can use the scratch activation. Words with
 // loop/bulk safe points and all host calls stay with the Forth driver.
 Lleaf:
@@ -276,7 +321,7 @@ str x15,[x27]
 // code. The pair saved on entry remains valid until we leave WB-FLY.
 Ldone:
 cmp x26,x25
-b.eq Lstop
+b.eq Lparent
 ldr x15,[x27]
 sub x27,x27,#0x3e0
 sub x26,x26,#32
@@ -286,6 +331,80 @@ ldr w2,[x29,#8]
 str x15,[x27,x2]
 add x16,x29,#12
 b Lenter
+// A cold call or JS import can end one native run while leaving compiled
+// callers on the ordinary Wasm stack. Recover their validated continuations
+// as the completed frames unwind, without going through the Forth driver.
+Lparent:
+cbz w28,Lstop
+ldr w10,[x19,#0x40]
+cmp w10,#1
+b.ls Lstop
+sub x11,x26,#32
+ldp w0,w1,[x11]                      // caller index and one-based call site
+ldp w2,w3,[x11,#8]                  // caller base and local count
+ldp w4,w5,[x11,#16]                 // caller SP and control base
+ldr w6,[x11,#24]
+cmp w3,#62
+b.ne Lstop
+cmp w6,#1
+b.ne Lstop
+ldp w6,w7,[x26,#8]
+add w2,w2,#62
+cmp w2,w6
+b.ne Lstop
+ldr w7,[x26,#20]
+add w5,w5,#1
+cmp w5,w7
+b.ne Lstop
+ldr w6,[x21,#16]
+add w6,w6,#62
+cmp w4,w6
+b.ne Lstop
+ldp w2,w3,[x19,#0x10]
+cmp w0,w2
+b.hs Lstop
+cmp w0,w3
+b.lo Lstop
+ldr w2,[x19,#8]
+add x2,x20,x2
+add w3,w0,w0,lsl #1
+add x2,x2,x3,lsl #2
+ldr w3,[x2,#4]
+tbz w3,#31,Lstop
+and w3,w3,#0x7fffffff
+ldp w4,w5,[x19,#0x18]
+cmp w3,w5
+b.hs Lstop
+add x4,x20,x4
+ldr w3,[x4,x3,lsl #2]
+add x3,x20,x3
+ldr w4,[x3,#20]
+ldr w5,[x19,#0x2c]
+cmp w4,w5
+b.ne Lstop
+sub w1,w1,#1
+ldr w2,[x3,#4]
+cmp w1,w2
+b.hs Lstop
+add x1,x3,x1,lsl #2
+ldr w1,[x1,#24]
+ldr w2,[x3]
+add x2,x20,x2
+add x2,x2,x1
+ldr w1,[x2]
+tbnz w1,#30,Lstop
+// Commit only after all checks. Lstop uses the new root depth after
+// this point, even if the restored parent immediately traps or calls out.
+sub w28,w28,#1
+sub w10,w10,#1
+str w10,[x19,#0x40]
+ldr x15,[x27]
+sub x27,x27,#0x3e0
+mov x26,x11
+mov x25,x11
+mov x21,x3
+mov x29,x2
+b Lreturn
 Lstop:
 sub x0,x26,x25
 ldr w1,[x19,#0x40]

@@ -57,6 +57,19 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   const afterGC=add('emptyWasmAfterGC()');
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(emptyTest)} FILE# PB @ SCRIPT> . S" COLLECT" PB @ GIVE ${hex(afterGC)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ U." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 42\s+-1 F$/, 'Wasm skips only proven empty zero-argument void imports and preserves traps and reentry');
+  const indirectEmpty=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,0,0,96,1,127,1,127,96,1,127,0]),
+    ...section(2,[2,1,101,1,104,0,0,1,101,1,106,0,0]),...section(3,[2,1,2]),
+    ...section(4,[1,112,0,2]),...section(7,[2,1,105,0,2,1,116,0,3]),
+    ...section(9,[1,0,65,0,11,2,0,1]),
+    ...section(10,[2,9,0,32,0,17,0,0,65,42,11,7,0,32,0,19,0,0,11])];
+  check(`
+    let calls=0;
+    const {i,t}=new WebAssembly.Instance(${module(indirectEmpty)},{e:{h:()=>{},j:()=>{calls++;}}}).exports;
+    if(i(0)!==42 || i(1)!==42 || t(0)!==undefined || t(1)!==undefined || calls!==2)return false;
+    try{t(2);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    return i(0)===42 && calls===2;`, 'true',
+    'compiled indirect calls to empty imports preserve lookup, tail returns and traps');
   const child=[0,...Array(8300).fill(1),32,0,65,1,106,11];
   const caller=[0,32,0,16,2,16,0,65,1,106,11];
   const nested=[0,97,115,109,1,0,0,0,...section(1,[1,96,1,127,1,127]),
@@ -221,4 +234,22 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(chainTest)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 0 > . WB-LEAVES @ 0 > . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 -1 -1 6 0$/, 'ARM64 call chains resume after a nested import, exception and reentry');
+  const parentBody=[0,32,0,65,4,106,32,0,16,2,106,32,0,40,2,0,106,11];
+  const growChild=[0,32,0,16,0,65,1,106,11];
+  const parentModule=[0,97,115,109,1,0,0,0,...section(1,[1,96,1,127,1,127]),
+    ...section(2,[1,1,101,1,104,0,0]),...section(3,[2,0,0]),...section(5,[1,1,1,2]),
+    ...section(7,[2,1,97,0,1,1,109,2,0]),
+    ...section(10,[2,...leb(parentBody.length),...parentBody,...leb(growChild.length),...growChild])];
+  check(`
+    let calls=0;
+    const a=new WebAssembly.Instance(${module(parentModule)},{e:{h(x){
+      calls++;
+      if(x===65536){a.m.grow(1);new Uint32Array(a.m.buffer)[16384]=20;}
+      return 7;
+    }}}).exports;
+    new Uint32Array(a.m.buffer)[0]=30;
+    if(a.a(65536)!==65568)return false;
+    try{a.a(131072);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    return a.a(0)===42 && calls===3;`, 'true',
+    'a native ancestor resumes with live operands and new memory, traps, and recovers');
 };
