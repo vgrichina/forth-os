@@ -895,3 +895,19 @@ Done so far, on the emulators: gzip, URLs, HTTP and 6 TCP connections (`web/gzip
   into the page.
 - **Where does the date come from?** Open.
 - **Are pages kept on the phone's disk in memory?** Proposal: no, only in the page's region.
+
+### Timing a Minesweeper tap on the phone
+
+With the phone reserved as WEB and the winmine_wep sample running in
+the REPL's NEW-BOX, run `node tools/mine-tap.js WEB 54 272 202 272`.
+Each pair is a tap in CSS pixels and plays the current game. The example
+coordinates are for the 360 by 592 portrait page on the Nexus 5X.
+
+The probe maps the tap through Wine's presentation transform and checks
+the corresponding 16 by 16 cell on the logical canvas after release and
+up to eight more page turns. The first sample runs on one REPL line.
+Later samples include USB round trips. This measures the first observed
+pixel change and excludes display scanout. An unchanged cell gives a
+nonzero exit status, including when the cell was already open. The
+quantum is Wine's block budget at the start of each tap. The probe
+leaves that setting alone.
