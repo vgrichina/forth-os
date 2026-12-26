@@ -3,7 +3,7 @@
 // CODE supplies the final ret. All addresses in the Forth context are offsets
 // from x20. Only compiler-owned descriptors supply machine code addresses.
 // x19 context, x21 current word header, x25 root frame, x26 current frame,
-// x27 activation, w28 remaining calls, x29 caller's private descriptor.
+// x27 activation, w28 remaining calls and loop entries, x29 caller's private descriptor.
 // x18 and w23 hold the validated linear memory base and length, and
 // x29 holds the i32 global base on entry to a separate word. Outside
 // that call x29 is available for the private return descriptor. Each
@@ -38,7 +38,9 @@ stp w3,wzr,[x26]
 stp w1,w4,[x26,#8]
 stp w4,w2,[x26,#16]
 stp w5,w6,[x26,#24]
-mov w28,#64
+// Share a single watchdog interval across the chain. Previously every
+// call reset the loop counter and we went to Forth after just 64 calls.
+mov w28,#1024
 add x16,x20,x16
 // x16 points at the validated CODE header. Skip its NATIVE cell.
 Lenter:
@@ -49,19 +51,20 @@ add x16,x16,#4
 ldr w4,[x19,#0x38]
 add x29,x20,x4
 mov w3,#-1
-movk x3,#1024,lsl #32              // status -1, 1024 loop entries
+bfi x3,x28,#32,#32                 // status -1, remaining loop allowance
 str x3,[x27,#0x108]
 sub x22,x27,x20
 blr x16
-ldr w17,[x27,#0x108]
+ldr x17,[x27,#0x108]
+lsr x28,x17,#32
 cmn w17,#1
 b.eq Ldone
 cmp w17,#1
 b.ne Lstop
 // A call yields a one-based site. Imports, cold targets, invalid table
 // entries and an exhausted work budget return to WB-DISPATCH.
-cbz w28,Lstop
-sub w28,w28,#1
+subs w28,w28,#1
+b.eq Lstop                         // never enter a word with a zero budget
 sub w1,w22,#1
 ldr w2,[x21,#4]
 cmp w1,w2
@@ -139,6 +142,9 @@ b.hi Lstop
 cmp w5,#4095
 b.hs Lstop
 sub x6,x26,x25
+// Bound the private return stack independently of the work counter.
+cmp x6,#2048                       // 64 private pairs of 16 bytes each
+b.hs Lstop
 ldr w7,[x19,#0x40]
 add w6,w7,w6,lsr #5
 cmp w6,#256
@@ -334,7 +340,8 @@ b Lenter
 // callers on the ordinary Wasm stack. Recover their validated continuations
 // as the completed frames unwind, without going through the Forth driver.
 Lparent:
-cbz w28,Lstop
+cmp w28,#1
+b.ls Lstop
 ldr w10,[x19,#0x40]
 cmp w10,#1
 b.ls Lstop

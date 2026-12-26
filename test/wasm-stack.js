@@ -94,8 +94,27 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     const n=a.run();try{a.run();return false;}catch(e){return n===132 && e instanceof WebAssembly.RuntimeError;}`,
     'true','Forth stack grows memory, initializes and drops data, and calls through a table');
   const tails=add(`new WebAssembly.Instance(${module(tailBytes)}).exports.run(2000)`);
-  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(tails)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ F00 U< . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(tails)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ F90 U< . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+42\s+-1 0 0$/, 'native direct and indirect tail calls reuse one frame across safe points');
+  // Consume most of a shared interval in a loop, then recurse past the
+  // private 64-call limit. A child can suspend at its own loop header.
+  const nestedLoop=[1,1,127,65,...leb(271),33,1,3,64,
+    32,1,65,1,107,34,1,13,0,11,32,0,69,4,64,65,42,15,11,
+    32,0,65,1,107,16,0,65,1,106,11];
+  const deep=[0,97,115,109,1,0,0,0,...section(1,[1,96,1,127,1,127]),
+    ...section(3,[1,0]),...section(7,[1,1,97,0,0]),
+    ...section(10,[1,...leb(nestedLoop.length),...nestedLoop])];
+  check(`const {a}=new WebAssembly.Instance(${module(deep)}).exports;
+    if(a(193)!==235 || a(0)!==42)return false;
+    try{a(300);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    return a(65)===107;`, 'true',
+    'loop allowance spans calls, deep recursion traps and the next export recovers');
+  const plain=deep.slice();
+  const at=plain.length-nestedLoop.length;
+  plain[at+4]=0x81; plain[at+5]=0; // one iteration per child, same LEB size
+  check(`const {a}=new WebAssembly.Instance(${module(plain)}).exports;
+    return a(0)===42 && a(64)===106 && a(65)===107 && a(193)===235;`, 'true',
+    'native calls cross the private stack limit with a partial budget');
   // These tests require an actual call frame. Route the argument through
   // a block so the straight-line leaf inliner cannot erase the boundary.
   const framed=(type,...code)=>[...leb(code.length+11),1,1,type,2,64,32,0,33,1,11,...code,11];
