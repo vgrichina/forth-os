@@ -337,6 +337,41 @@ say(`${hex(damageScale)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 0 0 1 1 THEIRS
   /^128px\s+-1 -1 -1$/, 'canvas damage: settle the stretched picture and its new position');
 say(`${hex(damageOne)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE P1 @ KILL-INSIDE`,
   /^undefined\s+-1 -1 1E 2D$/, 'canvas damage: map scaled rows and include neighboring samples');
+const translated = add(`<!doctype html><body style="margin:0">
+  <div id=base style="height:100px"></div>
+  <canvas id=sprite width=16 height=16 style="position:fixed;left:0;top:0;z-index:2147483000;transform:translate(5px,7px)"></canvas>
+  <script>const pen=document.getElementById('sprite').getContext('2d');pen.fillStyle='#ff0000';pen.fillRect(0,0,16,16);</script>`);
+const moveSprite = add(`(() => {
+  const sprite = document.getElementById('sprite');
+  const xy = () => { const b=sprite.getBoundingClientRect(); return [b.left,b.top].join(':'); };
+  const result=[xy(),document.elementFromPoint(8,8).id];
+  sprite.style.transform='translate(24px, 30px)';
+  result.push(xy(),document.elementFromPoint(8,8).id,document.elementFromPoint(25,31).id);
+  sprite.style.transform='translate(40px, 50px)';
+  result.push(xy(),document.elementFromPoint(41,51).id,sprite.style.transform);
+  return result.join('|');
+})()`);
+const moveFallback = add(`(() => {
+  const sprite=document.getElementById('sprite');
+  sprite.style.transform='translate(10%, 15px)';
+  const b=sprite.getBoundingClientRect(); return b.top===15;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(translated)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . S" D-UPDATE VARIABLE BEFORE-SHIFT LAYOUTS @ BEFORE-SHIFT ! VARIABLE BEFORE-MOVE-EDIT EDITS# @ BEFORE-MOVE-EDIT !" P1 @ GIVE`,
+  '-1 -1 -1', 'fixed canvas translation: settle initial layout');
+say(`${hex(moveSprite)} FILE# P1 @ SCRIPT> . S" LAYOUTS @ BEFORE-SHIFT @ = . EDITS# @ BEFORE-MOVE-EDIT @ - . 1 OVER# !" P1 @ GIVE 29 33 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U.`,
+  /^5:7\|sprite\|24:30\|base\|sprite\|40:50\|sprite\|translate\(40px, 50px\)\s+-1 -1 2 -1 FF0000FF$/, 'fixed canvas translation updates paint and hit testing without reflow');
+say(`${hex(moveFallback)} FILE# P1 @ SCRIPT> . S" LAYOUTS @ BEFORE-SHIFT @ = ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^true\s+-1 0$/, 'fixed canvas translation: percentages still reflow');
+const shiftPriority = add('<!doctype html><style>canvas{transform:translate(11px,13px)!important}</style><canvas id=sprite width=16 height=16 style="position:fixed;left:0;top:0;z-index:1"></canvas>');
+const shiftOverride = add(`(() => {
+  const sprite=document.getElementById('sprite');
+  sprite.style.transform='translate(24px, 30px)';
+  const b=sprite.getBoundingClientRect(); return b.left===11 && b.top===13;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(shiftPriority)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . S" D-UPDATE VARIABLE BEFORE-SHIFT LAYOUTS @ BEFORE-SHIFT !" P1 @ GIVE`,
+  '-1 -1', 'fixed canvas translation: settle an important stylesheet transform');
+say(`${hex(shiftOverride)} FILE# P1 @ SCRIPT> . S" LAYOUTS @ BEFORE-SHIFT @ = ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^true\s+-1 0$/, 'fixed canvas translation: preserve important stylesheet precedence');
 // A compiler in front of a parser script must not block the menu on small screens.
 const MENU = add(process.env.MENU_HTML ? fs.readFileSync(process.env.MENU_HTML, 'utf8').replace(/<script[^>]+src="https:\/\/app\.rybbit\.io[^>]*><\/script>/g, '') :
   `<!doctype html><script src="https://cdn.tailwindcss.com?plugins=typography"></script>

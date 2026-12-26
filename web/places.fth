@@ -171,6 +171,44 @@ VARIABLE TOPMOST   VARIABLE LOWEST
 : LAY-OUT  ( -- ) -1 LAST-NODE !  SORT? @ IF SORTED THEN INDEX ;
 VARIABLE LAYOUTS                   \ goes up with each
 VARIABLE PASS-ONE   -1 PASS-ONE !  \ a leaf with a temporary inline pointer-events:none
+VARIABLE SHIFT-ONE  -1 SHIFT-ONE !
+VARIABLE SHIFT-X   VARIABLE SHIFT-Y
+VARIABLE SHIFT-CHUNK   VARIABLE SHIFT-STUCK
+VARIABLE SHIFT-DX   VARIABLE SHIFT-DY   VARIABLE SHIFT-NODE
+: SHIFT-RANGE ( -- first end ) SHIFT-CHUNK @ DUP @ SWAP 4 + @ ;
+: SHIFT-BOX? ( n -- f ) \ admit one fixed, unclipped picture and its paint records
+  SHIFT-NODE !  0 SHIFT-CHUNK !  0 SHIFT-STUCK !
+  #CHUNKS @ CHUNKS @ SWAP FOR
+    DUP 10 + @ DUP 3FF AND 0= IF A RSHIFT 7F AND ?DUP IF
+      OVER @ NODE-AT SHIFT-NODE @ = IF
+        SHIFT-CHUNK @ 0= IF
+          STUCK SHIFT-STUCK !  DUP SHIFT-CHUNK !
+        ELSE 2DROP R> DROP 0 EXIT THEN
+      ELSE DROP THEN
+    THEN ELSE DROP THEN 14 + NEXT DROP
+  SHIFT-CHUNK @ 0= IF 0 EXIT THEN  SHIFT-RANGE OVER KIND-OF 2 = 0= IF 2DROP 0 EXIT THEN
+  BEGIN 2DUP U< WHILE
+    OVER NODE-AT SHIFT-NODE @ = 0= IF 2DROP 0 EXIT THEN
+    SWAP 14 + SWAP
+  REPEAT 2DROP -1 ;
+: SHIFT-X-OK? ( rec -- f )
+  X-OF DUP -8000 > OVER 7FFF < AND
+  SWAP SHIFT-DX @ + DUP -8000 > SWAP 7FFF < AND AND ;
+: SHIFT-TO? ( x y n -- f ) \ prepare without modifying anything
+  DUP SHIFT-ONE @ = IF DROP SHIFT-X @ SHIFT-Y @ ELSE
+    SHIFT-ONE @ -1 = 0= IF DROP 2DROP 0 EXIT THEN
+    STYLE-AT .MOVE SW@ .MOVE 2 + SW@
+    2DUP MAX C000 U< 0= IF 2DROP 2DROP 0 EXIT THEN
+    4000 - SWAP 4000 - SWAP
+  THEN
+  ROT SWAP - SHIFT-DY !  - SHIFT-DX !
+  SHIFT-RANGE BEGIN 2DUP U< WHILE OVER SHIFT-X-OK? 0= IF 2DROP 0 EXIT THEN SWAP 14 + SWAP REPEAT 2DROP -1 ;
+: SHIFT-APPLY ( x y n -- )
+  SHIFT-ONE ! SHIFT-Y ! SHIFT-X !
+  SHIFT-RANGE SHIFT-DX @ SHIFT-DY @ MOVED
+  SHIFT-CHUNK @ 8 + SHIFT-DY @ OVER +! 4 + SHIFT-DY @ SWAP +!
+  SHIFT-STUCK @ 4 + SHIFT-DY @ OVER +! 4 + SHIFT-DY @ SWAP +!
+  SHIFT-STUCK @ 14 + DUP @ IF DUP W@ 8000 XOR 8000 - SHIFT-DX @ + SWAP W! ELSE DROP THEN ;
 0 OF-PAGE !   VARIABLE STYLED   0 STYLED !   VARIABLE ALL-NODES   0 ALL-NODES !   -1 OF-PAGE !       \ for change.fth: the styles are there, before
                                    \ BOXES; LINK-AT-XY gives any node that lies there
 : LAY-ALL  ( -- )
@@ -185,7 +223,7 @@ VARIABLE PAPER                     \ the node whose background is that of the wh
   -1 PAPER !  0 BEGIN 1+ DUP #NODES @ < WHILE
     DUP TAG-OF IN{ html body } IF DUP STYLE-OF DUP .BACK + @ FE000000 U< SWAP .IMAGE + W@ OR IF PAPER ! EXIT THEN  DUP TAG-OF T body = IF DROP EXIT THEN THEN REPEAT DROP ;
 : LAYOUT   ( css-width -- )
-  OVER-NOW  -1 PASS-ONE !  1 LAYOUTS +!  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH ?FULL          \ no more room: the page ends there
+  OVER-NOW  -1 PASS-ONE !  -1 SHIFT-ONE !  1 LAYOUTS +!  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH ?FULL          \ no more room: the page ends there
   Y @ FLOW-H @ ?DUP IF NIP THEN PAGE-END !  0 #STUCK !  0 NOTES !
   BOXES @ ?DUP IF LAID> @ SWAP - 14 / 14 * BOXES @ + LAID> !
     BOXES @ BEGIN DUP LAID> @ < WHILE DUP KIND-OF 4 = IF 1 OVER 3 + C! THEN 14 + REPEAT DROP
