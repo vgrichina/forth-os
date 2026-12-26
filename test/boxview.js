@@ -19,6 +19,8 @@ const PAGES = {
     const glCalls = fs.readFileSync('web/glcalls.fth','utf8').split('\n').filter(l=>l.includes(' BGC WG-')).length;
     say(await word('BG-COUNT @ U. 0 0 0 BG-PORT .') === glCalls.toString(16).toUpperCase() + ' 0',
       'WebGL driver table loads and rejects requests without an app');
+    await line(': APP-STRIPS APP-DOC @ >R DOC# @ APP-DOC ! 438 STRIP-ROWS . STRIP-TIME PAGE-HURRY @ . QUICK PAGE-HURRY @ . 0 PAGE-HURRY ! R> APP-DOC ! ;');
+    say(await word('APP-STRIPS') === '1E 80 10', 'full-width app strips fit the paint budget and input keeps its own deadline');
     await line('VARIABLE SAVED-PIXEL 1234 SAVED-PIXEL ! SAVED-PIXEL B-A ! 4 B-LINE ! 1 B-W ! 0 B-Y !');
     say(await word('-1 BOX-LATE ! SAVED-PIXEL OLD-TILE-AT ! 1 BOX-STRIP SAVED-PIXEL @ U. 0 OLD-TILE-AT ! 1 BOX-STRIP SAVED-PIXEL @ . 0 BOX-LATE !') === '1234 -1',
       'late paint retains a matching tile and clears a reused destination');

@@ -48,7 +48,10 @@ VARIABLE LATE-TOP   VARIABLE LATE-END
   OVER + BOX-LATE @ IF LATE-END @ MAX SWAP LATE-TOP @ MIN SWAP THEN
   LATE-END ! LATE-TOP ! -1 BOX-LATE ! ;
 : STRIP-TIME ( -- ) \ A Run app canvas blit may need several frames. Keep input on the usual deadline.
-  QUICK APP-DOC @ DOC# @ = IF PAGE-HURRY @ 40 MAX PAGE-HURRY ! THEN ;
+  QUICK APP-DOC @ DOC# @ = IF PAGE-HURRY @ 80 MAX PAGE-HURRY ! THEN ;
+: STRIP-ROWS ( width -- rows )
+  \ Bound the pixel count for scaled app canvases.
+  4 * APP-DOC @ DOC# @ = IF 20000 ELSE TILE# THEN SWAP / 1 MAX ;
 : BOX-STRIP ( n -- ) \ n lines of the page at B-X B-Y, to B-A
   BOX-LATE @ 0= IF DUP >R B-X @ B-Y @ B-W @ R> B-A @ B-LINE @ STRIP-TIME VIEW-BOX @ TILE> IF DROP EXIT THEN THEN
   B-Y @ OVER MISSED-ROWS
@@ -56,7 +59,7 @@ VARIABLE LATE-TOP   VARIABLE LATE-END
   >R B-A @ B-LINE @ B-W @ R> WHITE ;
 : (BOX-PAINT) ( a line w h x y -- )
   B-Y ! B-X ! >R B-W ! B-LINE ! B-A ! R>
-  BEGIN DUP 0 > WHILE  TILE# B-W @ 4 * / 1 MAX OVER MIN  DUP BOX-STRIP  DUP B-Y +!  DUP B-LINE @ * B-A +!  - REPEAT DROP ;
+  BEGIN DUP 0 > WHILE  B-W @ STRIP-ROWS OVER MIN  DUP BOX-STRIP  DUP B-Y +!  DUP B-LINE @ * B-A +!  - REPEAT DROP ;
 : BOX-PAINT ( a line w h x y -- ) \ in 'PAINT-TO while a box paints. One at a time: another, in a PAUSE of it, is white
   BOXED? 0= IF PAINT-TO EXIT THEN
   BOX-PAINTING @ IF NIP OVER MISSED-ROWS WHITE EXIT THEN
