@@ -149,6 +149,19 @@ ${arm ? `: RAMP ( to -- ) 101 FOR R@ 100 FOR R@ OVER + FF AND 1010101 * ROT DUP 
   20 FOR ALPHA-SAMPLE R@ 4 * + 1- >R FE R@ C!
     ALPHA-SAMPLE 20 OPAQUE-16 IF 1 BAD +! THEN FF R> C! NEXT ;
 0 BAD ! CHECK-ALPHA ." ALPHA-CHECK " BAD @ . CR
+: COVER-TEST ( corners radius border alpha -- )
+  ALPHA# ! >R SWAP 10 LSHIFT OR R> SHAPE!
+  -3 P-X ! R-W @ 6 + BOX-W !
+  R-H @ 4 + FOR R@ 3 - P-Y ! COV-PLAIN COV PART BOX-W @ MOVE
+    5A COV BOX-W @ + C! COV-FAST
+    COV BOX-W @ + C@ 5A = 0= IF 1 BAD +! THEN
+    BOX-W @ FOR R@ 1- DUP COV + C@ SWAP PART + C@ = 0= IF 1 BAD +! THEN NEXT
+  NEXT ;
+0 BAD ! 0 R-X ! 0 R-Y ! 78 R-W ! 78 R-H !
+F 3C 0 45 COVER-TEST F 3C 3 FF COVER-TEST
+19 R-W ! 13 R-H !
+: COVER-MASKS 10 FOR R@ 1- 8 2 7F COVER-TEST NEXT ;
+COVER-MASKS F 0 3 FF COVER-TEST F 6 6 0 COVER-TEST ." COVER-CHECK " BAD @ . CR
 : SMOOTH-SPEED ( xt -- ticks ) TICKS >R  400 FOR FULL OVER EXECUTE NEXT DROP TICKS R> - ;
 PIC1 S-H ! DUP S-WIDE ! S-W ! S-FROM ! 0 S-X ! 0 S-Y !
 5 SOURCE-ROW ROW1 ! 6 SOURCE-ROW ROW2 ! 81 DEEPER ! 168 BOX-W ! 0 X-AT ! 1C71 X-STEP !
@@ -186,6 +199,7 @@ BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b), EMOJIS]), 180000);   // b
   if (arm) {
     say('arm opacity detects a translucent pixel in every lane', /ALPHA-CHECK 0 /.test(out), out.match(/ALPHA-CHECK.*/)?.[0]);
     say('arm fast blending is the plain one', /MIXED 0 /.test(out), out.match(/MIXED.*/)?.[0]);
+    say('arm rounded fills, borders and all corner masks match Forth', /COVER-CHECK 0 /.test(out), out.match(/COVER-CHECK.*/)?.[0]);
     for (const name of ['SMOOTH', 'NEAREST']) {
       const timing = new RegExp(`${name}-TICKS ([0-9A-F]+) ([0-9A-F]+)`).exec(out);
       if (timing) console.log(`arm ${name.toLowerCase()} row benchmark (plain/native):`, timing.slice(1).map(s => parseInt(s, 16)).join(' / '), 'ticks');

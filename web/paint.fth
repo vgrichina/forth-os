@@ -46,8 +46,8 @@ VARIABLE ALPHA#    FF ALPHA# !     \ of FILL-AREA
 : FILL-AREA ( x y w h -- )
   AREA IF ALPHA# @ FF = IF BOX 'FILL @ EXECUTE ELSE ALPHA# @ BOX-W @ SAME-INK  BOX-H @ COV-ROWS THEN THEN ;
 
-\ --- round corners. OUTER is the box, INNER what a border leaves of it: w, h, radius ---
-CREATE OUTER C ALLOT   CREATE INNER C ALLOT   VARIABLE CORNERS   \ 1 top left, 2 top right, 4 bottom right, 8 bottom left
+\ --- round corners. OUTER is the box, SH-INNER what a border leaves of it: w, h, radius ---
+CREATE OUTER C ALLOT   CREATE SH-INNER C ALLOT   VARIABLE CORNERS   \ 1 top left, 2 top right, 4 bottom right, 8 bottom left
 VARIABLE SH-X   VARIABLE SH-Y   VARIABLE RING                    \ where that box is; how thick the border is, 0: it is full
 : OFF-MID   ( at size r -- d side ) \ twice how far a pixel's middle is outside the middle of the circle; 0: not there. side 0: the first
   >R  OVER R@ < IF DROP R> SWAP - 2* 1- 0 EXIT THEN  R> - - 2* 1+ 0 MAX 1 ;
@@ -59,15 +59,17 @@ VARIABLE SH-X   VARIABLE SH-Y   VARIABLE RING                    \ where that bo
   R> 8 + @ >R  R@ 2* 1+ DUP * SWAP - FF * R> 3 LSHIFT / 0 MAX FF MIN ;
 : COV-AT    ( x y -- c ) \ of the page
   SH-Y @ - SWAP SH-X @ - SWAP  2DUP OUTER COVER
-  RING @ ?DUP IF >R ROT R@ - ROT R> - INNER COVER - 0 MAX ELSE NIP NIP THEN  ALPHA# @ DUP FF = IF DROP ELSE * FF / THEN ;
+  RING @ ?DUP IF >R ROT R@ - ROT R> - SH-INNER COVER - 0 MAX ELSE NIP NIP THEN  ALPHA# @ DUP FF = IF DROP ELSE * FF / THEN ;
 : SHAPE!    ( radius ring -- ) \ for R-X R-Y R-W R-H; the corners are in the bits from 10000
   RING !  DUP 10 RSHIFT CORNERS !  FFFF AND 3FF MIN R-W @ R-H @ MIN 2 / MIN 0 MAX OUTER 8 + !  R-X @ SH-X !  R-Y @ SH-Y !
-  R-W @ DUP OUTER ! RING @ 2* - 0 MAX INNER !  R-H @ DUP OUTER 4 + ! RING @ 2* - 0 MAX INNER 4 + !  OUTER 8 + @ RING @ - 0 MAX INNER 8 + ! ;
+  R-W @ DUP OUTER ! RING @ 2* - 0 MAX SH-INNER !  R-H @ DUP OUTER 4 + ! RING @ 2* - 0 MAX SH-INNER 4 + !  OUTER 8 + @ RING @ - 0 MAX SH-INNER 8 + ! ;
 VARIABLE EDGE                      \ so large are the four parts with the corners
 VARIABLE P-X   VARIABLE P-Y        \ the first pixel of a row, on the page
 : ROW-AT    ( -- ) CUT-X @ P-X +!  CUT-Y @ P-Y +! ;
-: COV-ROW   ( -- ) \ to COV for the BOX-W pixels from P-X P-Y
+: COV-PLAIN ( -- ) \ to COV for the BOX-W pixels from P-X P-Y
   COV P-X @ BOX-W @ COV# MIN FOR 2DUP P-Y @ COV-AT SWAP C! 1+ SWAP 1+ SWAP NEXT 2DROP ;
+VARIABLE 'COV-ROW  ' COV-PLAIN 'COV-ROW !
+: COV-ROW ( -- ) 'COV-ROW @ EXECUTE ;
 : CORNER    ( x y -- )
   2DUP P-Y ! P-X !  EDGE @ DUP AREA IF ROW-AT
     BOX-H @ FOR COV-ROW 1 COV-ROWS  BOX-LINE @ BOX +!  1 P-Y +! NEXT THEN ;
@@ -172,7 +174,8 @@ VARIABLE 'SMOOTH-ROW  ' SMOOTH-PLAIN 'SMOOTH-ROW !
     1 P-Y +!  Y-STEP @ Y-AT +!  BOX-LINE @ + NEXT 2DROP ;
 : AN-EMOJI  ( a -- ) \ an em on a side, in the middle of its 1.25 em, and of the letters' height
   R-X @ >R R-Y @ >R R-W @ >R R-H @ >R  R-SIZE @ DUP R-W ! R-H !  R-SIZE @ 8 / R-X +!  R-FACE @ R-SIZE @ TALL-AS R-SIZE @ - 2 / R-Y +!
-  EMOJI-S DUP 0 PIXELS-ON  R> R-H ! R> R-W ! R> R-Y ! R> R-X ! ;   ' AN-EMOJI 'AN-EMOJI !
+  \ A preceding rounded background does not clip the glyph itself.
+  0 0 SHAPE! EMOJI-S DUP 0 PIXELS-ON  R> R-H ! R> R-W ! R> R-Y ! R> R-X ! ;   ' AN-EMOJI 'AN-EMOJI !
 : ITS-SHAPE ( record -- ) DUP 14 + @ 8 RSHIFT FF AND FF XOR ALPHA# !  1C + @ 0 SHAPE! ;
 : PICTURE   ( record -- ) \ or its gray place
   DUP ITS-SHAPE  R-W @ 1- FFFF U< R-H @ 1- FFFF U< AND IF DUP 18 + @ 'PIXELS @ EXECUTE ?DUP IF >R ROT 14 + @ 3 AND R> SWAP PIXELS-ON EXIT THEN THEN
