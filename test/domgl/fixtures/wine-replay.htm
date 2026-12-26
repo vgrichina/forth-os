@@ -29,6 +29,7 @@
   }
   if (offset !== contents.byteLength) throw new Error('Truncated replay');
   console.log('ok loaded ' + offset + ' bytes');
+  console.log('@bench-start');
   let name, seq;
   try {
     for (const record of new GpuStream.DumpReader(contents).records()) {
@@ -36,6 +37,7 @@
       executor.execute(record);
     }
   } catch(e) { throw new Error(name + '/' + seq + ': ' + e.message); }
+  console.log('@bench-end');
   const colors = new Set();
   for (let row = 0; row < 20; row++) for (let col = 0; col < 20; col++) {
     const x = Math.floor((col + .5) * visible.width / 20);

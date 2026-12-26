@@ -1,0 +1,47 @@
+<!doctype html>
+<canvas id="a" width="32" height="32"></canvas><canvas id="b" width="32" height="32"></canvas>
+<script>
+const gl = document.getElementById('a').getContext('webgl', {preserveDrawingBuffer:true});
+const other = document.getElementById('b').getContext('webgl', {preserveDrawingBuffer:true});
+function check(value, name) { console.log((value ? 'ok ' : 'FAIL ') + name); }
+const buffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+gl.bufferData(gl.ARRAY_BUFFER, 16, gl.DYNAMIC_DRAW);
+check(gl.isBuffer(buffer) && !gl.isBuffer(null), 'object results');
+let order = '';
+const arg = (tag, value) => ({valueOf() { order += tag; return value; }});
+gl.viewport(arg('x',1), arg('y',2), {valueOf() {
+  order += 'w';
+  other.clearColor(1,0,0,1);
+  other.clear(other.COLOR_BUFFER_BIT);
+  return 3;
+}}, arg('h',4));
+let vp = gl.getParameter(gl.VIEWPORT);
+check(order === 'xywh' && vp[0] === 1 && vp[3] === 4, 'coercion order and reentrant context');
+let color = gl.getParameter(gl.COLOR_CLEAR_VALUE);
+check(color[0] === 0 && other.getParameter(other.COLOR_CLEAR_VALUE)[0] === 1, 'context and vector results');
+gl.clearColor('0.25', true, 0.5, 0);
+color = gl.getParameter(gl.COLOR_CLEAR_VALUE);
+check(color[0] === .25 && color[1] === 1 && color[2] === .5 && color[3] === 0, 'float coercion');
+gl.viewport(4294967297, NaN, 16.5, 8);
+vp = gl.getParameter(gl.VIEWPORT);
+check(vp[0] === 1 && vp[1] === 0 && vp[2] === 16, 'integer coercion');
+let threw = false;
+try { gl.viewport(arg('!',1), 2, 3); } catch (_) { threw = true; }
+check(threw && order === 'xywh', 'missing argument validation precedes coercion');
+console.log('@bench-start');
+for (let i = 0; i < bindingIterations; i++) {
+  gl.viewport(0, 0, 16, 16);
+  gl.scissor(0, 0, 16, 16);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.clearColor(.25, .5, .75, 1);
+  gl.colorMask(true, true, true, true);
+  gl.blendFunc(gl.ONE, gl.ZERO);
+  gl.depthMask(false);
+}
+console.log('@bench-end');
+check(gl.getError() === 0 && gl.getParameter(gl.COLOR_CLEAR_VALUE)[2] === .75, 'state commands');
+gl.clear(gl.COLOR_BUFFER_BIT);
+console.log('done');
+</script>

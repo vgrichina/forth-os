@@ -38,10 +38,10 @@ CREATE LATE-K MOST-GL 4 * ALLOT   LATE-K MOST-GL 4 * ERASE     \ for each: the c
 : K-AGAIN   ( e -- ) DUP 4 + @ WG-ON  C + @ ?DUP IF >R WG-SIZE? R> K-SIZE DROP THEN ;       \ its pixels: empty, as large
 
 \ --- what the script gives: argument i ---
-: W>N       ( v -- n ) >JS POPNUM DUP %INT = IF DROP ELSE F>BITS THEN ;      \ GLenum, GLint: modulo 2^32
+: W>N       ( v -- n ) DUP NUMBER? 0= IF >JS POPNUM THEN DUP %INT = IF DROP ELSE F>BITS THEN ;      \ GLenum, GLint: modulo 2^32
 : W-ARG     ( i -- n ) ARG W>N ;
 : W-ARGS    ( from n -- .. ) OVER + SWAP BEGIN 2DUP > WHILE DUP >R W-ARG SWAP R> 1+ REPEAT 2DROP ;
-: Z-ARG     ( i -- n ) ARG V>INT ;                                           \ sizes and offsets: at most what fits
+: Z-ARG     ( i -- n ) ARG DUP %INT = IF DROP ELSE V>INT THEN ;                                           \ sizes and offsets: at most what fits
 : SIDE-ARG  ( i -- n ) Z-ARG 1 MAX 1000 MIN ;
 : WRONG     ( -- ) S" parameter is not of the type that WebGL wants" JS-TYPEERROR ;
 : H-ARG     ( i kind -- h ) >R ARG 2DUP NULLISH? IF 2DROP R> DROP 0 EXIT THEN  R> CLASS# HOST? 0= IF WRONG THEN ;
@@ -50,10 +50,7 @@ CREATE LATE-K MOST-GL 4 * ALLOT   LATE-K MOST-GL 4 * ERASE     \ for each: the c
 : LOC-AT    ( n -- a ) 8 * LOCS + ;
 : L-ARG     ( i -- program l ) \ null: nothing happens
   ARG 2DUP NULLISH? IF 2DROP 0 -1 EXIT THEN  C-LOC @ HOST? 0= IF WRONG THEN  LOC-AT DUP @ SWAP 4 + @ ;
-: ONE-ARG   ( i c -- .. ) \ i W>N, ~ float, ? boolean, z size, x text, l place of a uniform, p program, s shader, . none,
-  DUP 69 = IF DROP W-ARG EXIT THEN  DUP 7E = IF DROP ~ARG EXIT THEN  DUP 3F = IF DROP F-ARG EXIT THEN     \ 1 to 8 objects
-  DUP 7A = IF DROP Z-ARG EXIT THEN  DUP 78 = IF DROP T-ARG EXIT THEN  DUP 6C = IF DROP L-ARG EXIT THEN    \ or null
-  DUP 70 = IF DROP 4 O-ARG EXIT THEN  DUP 73 = IF DROP 3 O-ARG EXIT THEN  DUP 2E = IF 2DROP EXIT THEN  30 - H-ARG ;
+: GL-FLOAT-ARG  ( i -- f ) ARG DUP NUMBER? 0= IF >JS POPNUM THEN V>F F>32 ;
 
 \ --- lists and bytes: a Float32Array or Int32Array is read where it is; a plain array of numbers is copied ---
 1000 CONSTANT MOST-U   CREATE UB MOST-U 4 * ALLOT                          \ numbers for uniforms
@@ -80,28 +77,43 @@ VARIABLE L-INT
   TYPED? IF TYPED @ KEPT >JS JUNDEF ANS-K @ INT>V >JS THEN
   0 BEGIN DUP ANS-N @ < WHILE DUP 4 * ANS + @ ANS-K @ ONE>V >JS 1+ REPEAT DROP  ANS-N @ JARRAY
   TYPED? IF 2 JS-CALL 0= IF JTHROW THEN THEN JS> ;
-: RESULT    ( .. c -- v ) \ - nothing, n whole, ? boolean, k answer, s text, 1 to 8 a new object
-  DUP 2D = IF DROP UNDEF EXIT THEN  DUP 6E = IF DROP INT>V EXIT THEN  DUP 3F = IF DROP BOOL>V EXIT THEN
-  DUP 6B = IF DROP ANSWER>V EXIT THEN  DUP 73 = IF DROP TEXT>V EXIT THEN
-  30 - CLASS# OVER WG-LOST? 0= AND IF HOST ELSE 2DROP NULL THEN ;                \ none from a lost context
+: GL-OBJECT ( h kind -- v )
+  CLASS# OVER WG-LOST? 0= AND IF HOST ELSE 2DROP NULL THEN ;                \ none from a lost context
 CREATE ORPHANS 100 8 * ALLOT   VARIABLE #ORPHANS                            \ those that were bound when they were let go
 : LET-GO    ( h kind -- ) 2DUP WG-LET-GO IF 2DROP EXIT THEN  #ORPHANS @ 100 = IF 2DROP EXIT THEN  #ORPHANS @ 8 * ORPHANS + TUCK 4 + ! !  1 #ORPHANS +! ;
 : RETRY     ( -- ) \ unless a script has got it back
   #ORPHANS @ 0 #ORPHANS !  0 BEGIN 2DUP > WHILE DUP 8 * ORPHANS + DUP @ SWAP 4 + @ 2DUP CLASS# HOST-AT IF 2DROP ELSE LET-GO THEN 1+ REPEAT 2DROP ;
 
-\ --- most calls are in a list: GL: name, the letters of its arguments and of what it gives (see ONE-ARG, RESULT), the word ---
-100 CONSTANT MOST-CALLS   CREATE CALLS MOST-CALLS 10 * ALLOT   VARIABLE #CALLS   0 #CALLS !     \ xt, n, result, letters
-: CALL-AT   ( i -- a ) 4 LSHIFT CALLS + ;
-VARIABLE GL-E
-: GL-DO     ( i -- v )
-  CALL-AT DUP GL-E ! 4 + C@ DUP NEEDS
-  ?DUP IF FOR GL-E @ DUP 4 + C@ R@ - TUCK + 6 + C@ GL-E @ >R ONE-ARG R> GL-E ! NEXT THEN
-  GL-E @ >R THIS-GL R@ @ EXECUTE R> 5 + C@ RESULT ;
+\ --- compile each fixed WebGL signature into a JS host method ---
+: GL-LIT,   ( n -- ) ['] LIT , , ;
+: GL-ARG,   ( i c -- )
+  DUP 2E = IF 2DROP EXIT THEN                              \ .: count but ignore the argument
+  SWAP GL-LIT,
+  DUP 69 = IF DROP ['] W-ARG , EXIT THEN                   \ i: number modulo 2^32
+  DUP 7E = IF DROP ['] GL-FLOAT-ARG , EXIT THEN                \ ~: single precision
+  DUP 3F = IF DROP ['] F-ARG , EXIT THEN                   \ ?: boolean
+  DUP 7A = IF DROP ['] Z-ARG , EXIT THEN                   \ z: size or offset
+  DUP 78 = IF DROP ['] T-ARG , EXIT THEN                   \ x: text
+  DUP 6C = IF DROP ['] L-ARG , EXIT THEN                   \ l: uniform location
+  DUP 70 = IF DROP 4 GL-LIT, ['] O-ARG , EXIT THEN         \ p: program
+  DUP 73 = IF DROP 3 GL-LIT, ['] O-ARG , EXIT THEN          \ s: shader
+  30 - GL-LIT, ['] H-ARG , ;                               \ digit: nullable object of the given kind
+: GL-RESULT, ( c -- )
+  DUP 2D = IF DROP ['] UNDEF , EXIT THEN
+  DUP 6E = IF DROP ['] INT>V , EXIT THEN
+  DUP 3F = IF DROP ['] BOOL>V , EXIT THEN
+  DUP 6B = IF DROP ['] ANSWER>V , EXIT THEN
+  DUP 73 = IF DROP ['] TEXT>V , EXIT THEN
+  30 - GL-LIT, ['] GL-OBJECT , ;
+: GL-ARGS,  ( a n -- )
+  DUP IF DUP GL-LIT, ['] NEEDS , THEN
+  0 BEGIN 2DUP > WHILE DUP >R 2PICK OVER + C@ GL-ARG, R> 1+ REPEAT 2DROP DROP ;
 : GL-ENTRY  ( a u n -- ) HERE LIB @ @ ,  LATEST @ 4 + @ ,  SWAP , 0 ,  LIB @ !  DUP C, S, ALIGN ;     \ see ENTRY of jslib.fth
 : GL:       ( "name letters result word" -- )
-  PARSE-NAME PARSE-NAME PARSE-NAME PARSE-NAME FIND DUP 0= IF S" GL: no such word" ERROR THEN 4 + @
-  #CALLS @ CALL-AT >R  R@ !  DROP C@ R@ 5 + C!  OVER C@ 2D = IF 2DROP 0 0 THEN  DUP R@ 4 + C!  R> 6 + SWAP MOVE
-  #CALLS @ S" : GL. LITERAL GL-DO ;" EVALUATE  #CALLS @ CALL-AT 4 + C@ GL-ENTRY  1 #CALLS +! ;
+  PARSE-NAME PARSE-NAME PARSE-NAME PARSE-NAME FIND DUP 0= IF S" GL: no such word" ERROR THEN 4 + @ >R
+  DROP C@ >R  OVER C@ 2D = IF DROP 0 THEN
+  S" : GL." EVALUATE  2DUP GL-ARGS, ['] THIS-GL , R> R> , GL-RESULT, S" ;" EVALUATE
+  NIP GL-ENTRY ;
 : UN        ( p l x1 .. xn n kind -- ) >R DUP >R FOR R@ 1- 4 * UB + ! NEXT UB R> R> WG-UNIFORM ;
 : U1F 1 1 UN ;   : U2F 2 2 UN ;   : U3F 3 3 UN ;   : U4F 4 4 UN ;   : U1I 1 11 UN ;   : U2I 2 12 UN ;   : U3I 3 13 UN ;   : U4I 4 14 UN ;
 : VA1 0 0 3F800000 WG-VERTEXATTRIB ;   : VA2 0 3F800000 WG-VERTEXATTRIB ;   : VA3 3F800000 WG-VERTEXATTRIB ;

@@ -3,6 +3,7 @@
 // web-os/sys/webgl.fth over Chrome's WebGL. Pages: web/cube.htm .. and the checks in test/domgl/*.htm, which say themselves
 // in the title what came out. Screenshots: build/shots/domgl-*.png
 //   ARM_ONLY=1 WINE_GPS_DUMP=/path/to/capture.gps node test/domgl.js arm wine-replay
+//   GL_BINDING_BENCH=1 times the ARM bindings and Wine replay fixtures.
 //   Wine capture uses its matching source tree at WINE_ROOT (default ../wine-assembly).
 //   test/domgl.js [page ..]          test/domgl.js arm [cube|plasma|small ..]: on the emulated ARM, see arm()
 require('./ends');
@@ -156,7 +157,8 @@ async function arm() {
       h => cdn(h).replace('<script src="webgl-demo.js" type="module">', '<script src="demo.js" defer>')],
     ['mdn-modules', M + 'index.html', 60, '', { 'webgl-demo.js': src(M + 'webgl-demo.js'), 'init-buffers.js': src(M + 'init-buffers.js'), 'draw-scene.js': src(M + 'draw-scene.js'), ...mdn }, cdn],
     ['toy', 'test/domgl/classic-toy.htm', 4, small], ['crate', 'test/domgl/classic-textured.htm', 8, ''], ['sparks', 'web/sparks.htm', 12, ''],
-    ['detached', 'test/domgl/detached.htm', 0, ''], ['lod', 'test/domgl/fixtures/lod.htm', 0, ''], ['blend-state', 'test/domgl/fixtures/blend-state.htm', 0, ''], ['vao', 'test/domgl/vao.htm', 2, ''], ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
+    ['detached', 'test/domgl/detached.htm', 0, ''], ['bindings', 'test/domgl/fixtures/bindings.htm', process.env.ARM_ONLY ? 0 : 1, '<script>const bindingIterations = ' +
+      (process.env.GL_BINDING_BENCH ? 300 : 2) + ';</script>'], ['lod', 'test/domgl/fixtures/lod.htm', 0, ''], ['blend-state', 'test/domgl/fixtures/blend-state.htm', 0, ''], ['vao', 'test/domgl/vao.htm', 2, ''], ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
     .filter(p => only.length ? only.includes(p[0]) : !['mdn', 'mdn-modules'].includes(p[0])).map(([name, f, k, more, files, fix = h => h]) => ({ name, files, selfCheck: !k, html: tries(fix(src(f))).replace(/<script\b/, more + look(k) + '$&') }));
   // the image: as test/dom.js makes it for arm, and the WebGL of the phone with glslcpu.fth for the GPU, first, as gl.fth on the phone (html.fth
   // has another PARSE); names of its own it hides
@@ -179,7 +181,11 @@ VARIABLE T0  VARIABLE ENDS  VARIABLE UP  VARIABLE DONE  VARIABLE DONE-AT
 : FINISHED? ( a u -- f )
   ${process.env.ARM_ONLY ? 'DUP 4 = IF OVER S" done" SAME? IF 2DROP -1 EXIT THEN THEN' : ''}
   2 < IF DROP 0 ELSE S" @p" SAME? THEN ;
-: SAID ( a u -- ) 2DUP FINISHED? IF -1 DONE ! TICKS DONE-AT ! THEN 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !
+${process.env.GL_BINDING_BENCH ? `VARIABLE BENCH-AT
+: BENCH-TAG? ( a u a u -- f ) ROT OVER = IF SAME? ELSE DROP 2DROP 0 THEN ;
+: BENCH-SAMPLE ( a u -- ) 2DUP S" @bench-start" BENCH-TAG? IF TICKS BENCH-AT ! THEN
+  S" @bench-end" BENCH-TAG? IF ." benchmark " DECIMAL BENCH-AT @ MS-SINCE . HEX ." ms" CR THEN ;
+: SAID ( a u -- ) 2DUP BENCH-SAMPLE` : ': SAID ( a u -- )'} 2DUP FINISHED? IF -1 DONE ! TICKS DONE-AT ! THEN 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !
 VARIABLE DRAWERS0 'DRAWERS @ DRAWERS0 !   : IS-UP ( -- ) ." up after " T0 @ MS-SINCE . CR  TICKS T0 !  -1 UP !  EA60 SPENT !  DRAWERS0 @ EXECUTE ;   ' IS-UP 'DRAWERS !
 : MY-IDLE ( -- ) NATIVE-OFF  DONE @ IF DONE-AT @ MS-SINCE 100 > ELSE 0 THEN T0 @ MS-SINCE ENDS @ > OR IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
 : AT-END ( -- ) SLEEPS ;   ' AT-END 'DOM-END !
@@ -208,7 +214,7 @@ CR ." END " .S CR 4 EMIT BYE
       const emulatorErrors = said[i].t.match(/^GPUSOFT:.*$/gm) || [];
       say(page.selfCheck && done >= 0 && checks.some(line => line.startsWith('ok ')) && !emulatorErrors.length &&
         !checks.some(line => /^(FAIL|Uncaught)/.test(line)), 'arm ' + page.name,
-        [...lines.filter(line => !line.startsWith('@')), ...emulatorErrors].join(' | ') || said[i].t.slice(-800));
+        [...lines.filter(line => !line.startsWith('@')), ...emulatorErrors, ...(said[i].t.match(/^benchmark .*$/gm) || [])].join(' | ') || said[i].t.slice(-800));
     }
     return;
   }
