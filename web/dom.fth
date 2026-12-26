@@ -444,17 +444,19 @@ CREATE WX-XTS 100 4 * ALLOT
 
 \ Linked calls use the argument slots as the child's first locals. Each
 \ callee sees only its suffix of the value and control stacks.
-CREATE WX-PARENTS 100 ALLOT
+\ The continuation belongs to this invocation. Keep only slot counts and
+\ instruction indices in it so a JS callback can reenter or move the buffers.
+VARIABLE WX-PARENTS VARIABLE WX-ROOT VARIABLE WX-ROOT# VARIABLE WX-FROOT VARIABLE WX-FROOT#
 VARIABLE WX-DEPTH
-: WX-PARENT ( -- p ) WX-DEPTH @ 5 LSHIFT WX-PARENTS + ;
+: WX-PARENT ( -- p ) WX-DEPTH @ 5 LSHIFT WX-PARENTS @ + ;
 : WX-LINK ( -- )
   WX-DEPTH @ 8 U< WX-CHECK
   WX-SP @ WX-LOC @ - WX-B @ U< 0= WX-CHECK
   WX-INS @ 10 + @ 2 U< WX-CHECK
   WX-PARENT >R
   WX-PC @ R@ ! WX-LOC @ R@ 4 + ! WX-FP# @ R@ 8 + !
-  WX-VAL @ R@ 10 + ! WX-CAP @ R@ 14 + !
-  WX-CTRL @ R@ 18 + ! WX-MAX @ R@ 1C + !
+  WX-CAP @ R@ 14 + !
+  WX-MAX @ R@ 1C + !
   WX-SP @ WX-B @ - DUP WX-INS @ 10 + @ + R> 0C + !
   DUP NEGATE WX-CAP +! 4 LSHIFT WX-VAL +!
   WX-B @ WX-CAP @ WA-U> 0= WX-CHECK
@@ -465,23 +467,43 @@ VARIABLE WX-DEPTH
   WX-FP# @ WX-FRAME WX-CTRL ! WX-FP# @ NEGATE WX-MAX +!
   0 WX-FRAME DUP >R 0 0 R> 2 VFILL DUP WX-LOC @ SWAP ! 8 + WX-INS @ 10 + @ 10 LSHIFT SWAP !
   1 WX-FP# ! WX-A @ WX-PC ! 1 WX-DEPTH +! 1 WX-LINKS +! ;
+: WX-OFFSET ( -- slots ) WX-ROOT# @ WX-CAP @ - ;
+: WX-REBASE ( -- )
+  WX-CAP @ WX-ROOT# @ WA-U> 0= WX-CHECK
+  WX-MAX @ WX-FROOT# @ WA-U> 0= WX-CHECK
+  WX-OFFSET 4 LSHIFT WX-ROOT @ + WX-VAL !
+  WX-FROOT# @ WX-MAX @ - 4 LSHIFT WX-FROOT @ + WX-CTRL !
+  WX-LOC @ WX-SP @ WA-U> 0= WX-CHECK WX-SP @ WX-CAP @ WA-U> 0= WX-CHECK
+  WX-FP# @ WX-MAX @ WA-U> 0= WX-CHECK ;
+: WX-CONTINUE ( -- )
+  7 WM-WORDS 43 U< 0= WX-CHECK 0C + WX-PARENTS !
+  WX-VAL @ WX-ROOT ! WX-CAP @ WX-ROOT# ! WX-CTRL @ WX-FROOT ! WX-MAX @ WX-FROOT# !
+  WX-PARENTS @ 0C - DUP @ DUP 9 U< WX-CHECK DUP WX-DEPTH ! IF
+    DUP 4 + @ WX-CAP ! 8 + @ WX-MAX !
+    WX-OFFSET NEGATE DUP WX-SP +! WX-LOC +! WX-REBASE
+  ELSE DROP THEN ;
+: WX-SUSPEND ( -- )
+  WX-DEPTH @ WX-PARENTS @ 0C - !
+  WX-DEPTH @ IF
+    WX-CAP @ WX-PARENTS @ 8 - ! WX-MAX @ WX-PARENTS @ 4 - !
+    WX-OFFSET DUP WX-SP +! WX-LOC +! WX-ROOT @ WX-VAL !
+  THEN WX-LOC @ WX-STATE 0C + ! WX-SAVE ;
 : WX-UNLINK ( -- )
   -1 WX-DEPTH +! WX-PARENT >R
   R@ 0C + @ R@ 14 + @ WX-CAP @ - > IF WX-PEEK WX-VAL @ 10 WA-BYTES THEN
   R@ @ WX-PC ! R@ 4 + @ WX-LOC ! R@ 8 + @ WX-FP# ! R@ 0C + @ WX-SP !
-  R@ 10 + @ WX-VAL ! R@ 14 + @ WX-CAP !
-  R@ 18 + @ WX-CTRL ! R> 1C + @ WX-MAX ! ;
+  R@ 14 + @ WX-CAP ! R> 1C + @ WX-MAX ! WX-REBASE ;
 : X-WASM-WIDE ( -- v )
-  WX-START 0 WX-DEPTH ! 6 WF-INTEGER ?DUP IF WX-RUN 0 INT>V EXIT THEN BEGIN 400 FOR
+  WX-START 6 WF-INTEGER ?DUP IF WX-RUN 0 INT>V EXIT THEN WX-CONTINUE BEGIN 400 FOR
     WX-NEXT
     DUP 10 14 WITHIN OVER 40 = OR OVER 0FC08 0FC0A WITHIN OR IF
-      WX-DEPTH @ 0= WX-CHECK WX-SAVE INT>V R> DROP EXIT THEN
+      WX-SUSPEND INT>V R> DROP EXIT THEN
     DUP 10000 = IF DROP WX-LINK ELSE
       WX-STEP WX-FP# @ 0= IF
         WX-DEPTH @ IF WX-UNLINK ELSE WX-SAVE 0 INT>V R> DROP EXIT THEN
       THEN
     THEN
-  NEXT WATCH AGAIN ; 7 M: wasmWide
+  NEXT WATCH AGAIN ; 8 M: wasmWide
 NATIVE-OFF
 
 \ Shared by the threaded loop and the generic interpreter.

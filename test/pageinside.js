@@ -422,6 +422,19 @@ const chainResult=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array
 const deepWide=add(`new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${chain}]))).exports.f(41n)===${chainResult}n`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(deepWide)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 8$/, 'eight nested Wasm calls remain in Forth');
+// A hot i64 helper takes its host branch only on the first iteration.
+const rareBytes=[0,97,115,109,1,0,0,0,1,11,2,96,1,126,1,126,96,1,127,1,126,2,9,1,1,104,3,105,110,99,0,0,3,3,2,0,1,7,5,1,1,102,0,2,10,45,2,18,0,32,0,80,4,64,32,0,16,0,15,11,32,0,66,1,124,11,24,1,1,126,3,64,32,1,16,1,33,1,32,0,65,1,107,34,0,13,0,11,32,1,11];
+const rareWide=add(`(() => {
+  let calls=0;
+  const e=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${rareBytes}])),
+    {h:{inc(x){calls++;return x+1n;}}}).exports;
+  e.f(2); calls=0;
+  const start=performance.now(), result=e.f(1000);
+  console.log('rare-ms',Math.round(performance.now()-start));
+  return result===1000n && calls===1;
+})()`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(rareWide)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+rare-ms \d+\s+true\s+-1 3EA$/, 'linked helper resumes after a rare host call');
 const atomicWide=add(`(() => {
   const b=new Uint8Array([0,97,115,109,1,0,0,0,1,9,2,96,0,1,126,96,0,1,127,3,3,2,0,1,5,4,1,3,1,1,7,19,2,6,98,111,114,114,111,119,0,0,6,110,97,114,114,111,119,0,1,10,52,2,29,0,65,0,66,128,128,128,128,16,254,24,3,0,65,0,66,1,254,38,3,0,26,65,0,254,17,3,0,11,20,0,65,0,65,255,3,65,7,254,74,0,0,26,65,0,254,18,0,0,11]);
   const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;

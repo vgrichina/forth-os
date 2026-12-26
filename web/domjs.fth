@@ -380,7 +380,7 @@ class Instance {
       return t===125?dv.getFloat32(i*4,true):dv.getFloat64(i*4,true);
     }
     for(let j=0;j<g.length;j++)if(m.globalTypes[j]!==127)put(wideGlobals,4*j,m.globalTypes[j],g[j]);
-    // Link bounded, self-contained call trees into the same slot program.
+    // Link bounded call trees into the same slot program.
     // Leave imports, recursion, indirect calls and memory changes at the
     // outer boundary, where a suspended caller can refresh its memory view.
     function linkedOps(root){
@@ -409,7 +409,8 @@ class Instance {
           if((ins.op>=17 && ins.op<=19)||ins.op===64||ins.op===0xfc08||ins.op===0xfc09)return null;
           if(ins.op===16){
             const callee=link(ins.a,depth+1);
-            if(!callee)return null;
+            if(!callee)continue;
+            ins.link=callee;
             height=Math.max(height,1+callee.height);
           }
         }
@@ -418,7 +419,7 @@ class Instance {
         for(const ins of body){
           if(ins.end!==undefined)ins.end+=at;
           if(ins.alt!==undefined)ins.alt+=at;
-          ops.push(ins.op===16?linked.get(ins.a):ins);
+          ops.push(ins.link||ins);
         }
         linked.set(id,target);
         return target;
@@ -474,40 +475,41 @@ class Instance {
       const capacity=count+512+(word.extra||0);
       let state=wideFrames[depth];
       if(!state||state.v.length<4*(capacity+1)||state.f.length<word.frames*4)
-        state=wideFrames[depth]={v:new Uint32Array(4*(capacity+1)),f:new Uint32Array(word.frames*4)};
-      const v=state.v,f=state.f;
+        state=wideFrames[depth]={parents:new Uint32Array(67),v:new Uint32Array(4*(capacity+1)),f:new Uint32Array(word.frames*4)};
+      const v=state.v,f=state.f,parents=state.parents; parents[0]=0;
       v[0]=0;v[1]=count;v[2]=1;v[3]=count;
       f[0]=count;f[1]=0;f[2]=sig.result.length<<16;f[3]=0;
       v.fill(0,4+args.length*4,4+count*4);
       for(let j=0;j<args.length;j++)put(v,4+j*4,sig.args[j],args[j]);
       for(;;){
-        const request=$.wasmWide(code,v,f,wideGlobals,ig,u8||empty,word.xt);
+        const request=$.wasmWide(code,v,f,wideGlobals,ig,u8||empty,word.xt,parents);
         if(!request){
           if(!sig.result.length)return;
           if(v[1]<=count)trap("Missing result");
           return get(v,v[1]*4,sig.result[0]);
         }
         const a=code[(v[0]-1)*8+1];
+        const floor=v[3];
         let sp=v[1];
         if(request>=16 && request<=19){
-          if((request&1)&&sp<=count)trap("Missing indirect index");
+          if((request&1)&&sp<=floor)trap("Missing indirect index");
           const slot=(request&1)?v[sp--*4]:0;
           if((request&1) && (!table||slot>=table.length))trap("Indirect call index out of bounds");
           const id=(request&1)?table.get(slot):a;
           if(id===null || (request&1) && m.funcs[id]!==a)trap("Indirect call type mismatch");
           const type=m.types[m.funcs[id]],input=[];
           sp-=type.args.length;
-          if(sp<count)trap("Missing argument");
+          if(sp<floor)trap("Missing argument");
           for(let j=0;j<type.args.length;j++)input.push(get(v,(sp+1+j)*4,type.args[j]));
           if(request>=18)return tail(id,input);
           const result=call(id,input);
           if(type.result.length)put(v,++sp*4,type.result[0],result);
         } else if(request===64){
-          if(sp<=count)trap("Missing growth amount");
+          if(sp<=floor)trap("Missing growth amount");
           try{v[sp*4]=memory.grow(v[sp*4]);refresh();}catch(e){v[sp*4]=-1;}
         } else if(request===0xfc09)data[a]=null;
         else {
-          if(sp<count+3)trap("Missing segment range");
+          if(sp<floor+3)trap("Missing segment range");
           const n=v[sp--*4],src=v[sp--*4],dest=v[sp--*4],from=data[a];
           if(dest+n>u8.length || src+n>(from?from.length:0))trap("Memory access out of bounds");
           if(n)$.wasmCopy(u8.subarray(dest,dest+n),from.subarray(src,src+n));

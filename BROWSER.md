@@ -536,6 +536,14 @@ gives the callee its own control stack. `WX-UNLINK` returns the raw
 result to the caller. This keeps i64 and floating-point values in
 Wasm slots across calls, including calls made inside loops.
 
+A linked helper can call an import or a function outside the linked
+tree. Only that call leaves the Forth loop. Each active invocation
+stores its own parent frames as slot counts and program indices.
+`WX-SUSPEND` exposes the current stack position to the browser and
+`WX-CONTINUE` rebuilds the frame addresses from the current buffers.
+An import can therefore reenter the instance without overwriting the
+suspended caller's frames.
+
 The i32 register machine resolves indirect calls against the current
 table and checks the target signature. Direct and indirect tail calls
 reuse the current frame in both the register machine and standalone

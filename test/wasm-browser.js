@@ -46,6 +46,18 @@ async function probe(bytes, report) {
   report(new w.Instance(new w.Module(mixed)).exports.down(250)===123n,
     'mixed tail calls do not grow the host stack');
 
+  // Two linked i64 frames hold live operands across consecutive imports.
+  // Reenter the same instance, then throw and retry on the same frame pool.
+  const resume = new Uint8Array([0,97,115,109,1,0,0,0,1,6,1,96,1,126,1,126,2,9,1,1,104,3,105,110,99,0,0,3,4,3,0,0,0,7,5,1,1,102,0,3,10,32,3,8,0,32,0,16,0,16,0,11,9,0,66,5,32,0,16,1,124,11,11,0,66,2,32,0,16,2,124,16,0,11]);
+  const nested = new w.Instance(new w.Module(resume), {h:{inc(x){
+    if(x===-1n)throw new Error('stop');
+    return x===99n?nested.f(0n):x+1n;
+  }}}).exports;
+  let stopped=false;
+  try { nested.f(-1n); } catch (_) { stopped=true; }
+  report(stopped && nested.f(99n)===19n && nested.f(32n)===42n,
+    'linked helpers resume across imports, reentry and throws');
+
   const lock = new Int32Array(1), small = new Uint8Array([255]);
   report(Atomics.compareExchange(lock,0,0,7)===0 && Atomics.compareExchange(lock,0,0,8)===7 &&
     Atomics.add(lock,0,2)===7 && Atomics.load(lock,0)===9 && Atomics.store(lock,0,0)===0 &&
@@ -85,6 +97,7 @@ const expected = [
   'validates complete binaries and rejects truncation',
   'direct and indirect tail calls reuse frames and check targets',
   'mixed tail calls do not grow the host stack',
+  'linked helpers resume across imports, reentry and throws',
   'single-agent atomic operations and integer conversion',
   'reuses an i32 word with wrapping arithmetic',
   'nested calls, loops, mutable globals and unaligned memory',
