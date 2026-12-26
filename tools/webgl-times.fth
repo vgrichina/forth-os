@@ -4,7 +4,7 @@
 \ panel updates per second x 1000 and rejected calls. The panel count is
 \ an upper bound on distinct game frames, not a measure of their content.
 \ HEX 10 WPLIST prints the last 16 readbacks. Columns in decimal:
-\ number, interval ms, draws, GL calls, GL ms, draw ms, readback ms,
+\ number, interval ms, draws, GL port trips, GL ms, draw ms, readback ms,
 \ cumulative rejected calls, ms until a panel update (-1 if none yet), opaque source wait ms,
 \ opaque copy ms (0 if it used the fallback).
 HEX
@@ -34,7 +34,7 @@ CREATE WPM 1000 ALLOT  CREATE WPRM 400 ALLOT  0 WPBOX !
 : WPORT ( context op box -- ok? )
   OVER >R TICKS WP0 ! WPGL EXECUTE
   DUP IF TICKS WP0 @ - WPG +! 1 WPN +!
-    R@ 1- WPC U< IF R@ 1- 10 * WPT + @
+    R@ FF AND 1- WPC U< IF R@ FF AND 1- 10 * WPT + @
       DUP WPAR = OVER WPEL = OR IF 1 WPD +! TICKS WP0 @ - WPS +! THEN
       WPPIX = IF WPSWAP THEN
     THEN

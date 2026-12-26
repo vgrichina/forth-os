@@ -23,6 +23,7 @@ const host = [
   CREATE GL-RESULT 0 ,
   7000000 MOULD LARGER-INSIDE GL-BOX ! GL-BOX @ BG-ADMIT ' COUNT-PORT 7 GL-BOX @ PORT`,
 ];
+const operations = readWeb('glcalls').split('\n').map(line => / BG[CQ] (WG-\S+)$/.exec(line)?.[1]).filter(Boolean);
 const scripts = [
   [`HEX : WX-LITERAL ['] LIT , , ;  ' ; CONSTANT WA-SEMIS
      : JS-RANGEERROR 2DROP -55 THROW ; : REQUIRE 0= IF -56 THROW THEN ;`],
@@ -42,6 +43,15 @@ const scripts = [
     FIRST-CTX WG-ON WG-SIZE? OR 0= REQUIRE
     THIRD-CTX WG-ON WG-SIZE? 7 = SWAP 6 = AND REQUIRE
     SECOND-CTX WG-ON SECOND-SIZE`, 17, '0 WG-ON'],
+  [`: MANY-STATES 41 FOR C11 WG-ENABLE NEXT ;
+    MANY-STATES C11 WG-ENABLED? REQUIRE
+    DEAD WG-ENABLE 0 0 -1 10 WG-SCISSOR WG-GETERROR 500 = REQUIRE WG-GETERROR 0= REQUIRE
+    C11 WG-DISABLE THIRD-CTX WG-ON C11 WG-ENABLED? 0= REQUIRE
+    C11 WG-ENABLE SECOND-CTX WG-ON C11 WG-ENABLED? 0= REQUIRE
+    THIRD-CTX WG-ON C11 WG-ENABLED? REQUIRE`, 27],
+  [`${(operations.indexOf('WG-DISABLE') + 1).toString(16)} BG-QUEUE ! C11 BG-QUEUE 4 + !
+    1 BG-QUEUE 20 + !
+    THIRD-CTX 200 7 ASK 0= REQUIRE C11 WG-ENABLED? REQUIRE`, 29],
 ];
 const hex = n => '0' + n.toString(16).toUpperCase();
 const index = Buffer.alloc((host.length + scripts.length) * 8);

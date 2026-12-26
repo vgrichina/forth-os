@@ -57,22 +57,38 @@ CREATE BG-TABLE 800 ALLOT
   BG-COUNT @ 10 * BG-TABLE + >R
   PARSE-NAME FIND DUP BG-NEED 4 + @ R@ !
   R@ 4 + ! R@ 8 + ! R> C + ! 1 BG-COUNT +! ;
+\ The low byte is the ordinary operation. Upper bits count queued scalar
+\ state changes, for the same context. The queue occupies its own mailbox
+\ below the tile, outside argument, answer, and browser-request cells.
+CREATE BG-ROWS 400 ALLOT
+VARIABLE BG-IN
+: BG-ENTRY ( op -- spec ) 1- DUP BG-COUNT @ U< BG-NEED 10 * BG-TABLE + ;
+: BG-VALUES ( args spec -- ... )
+  C + @ SWAP BG-IN ! ?DUP IF DUP FOR DUP R@ - 4 * BG-IN @ + @ SWAP NEXT DROP THEN ;
+: BG-ROW ( i -- a ) 5 LSHIFT BG-ROWS + ;
+: BG-REPLAY ( count -- )
+  DUP 5 LSHIFT 6B00500 BG-ROWS ROT BG-GET
+  \ Check every operation before applying any. These descriptors have no
+  \ host addresses, spans, outputs, context changes, or GPU submissions.
+  DUP FOR R@ 1- BG-ROW DUP @ BG-ENTRY DUP 4 + @ 100 = BG-NEED SWAP ! NEXT
+  DUP FOR DUP R@ - BG-ROW DUP @ >R 4 + R@ BG-VALUES R> @ EXECUTE NEXT DROP ;
 : BG-CALL ( context op -- ok? )
   DUP 0= IF 2DROP
     BG-OPENED @ OPENED# @ = IF -1 EXIT THEN
     JS-AT @ C00000 + 400000 WG-OPEN DUP IF OPENED# @ BG-OPENED ! THEN EXIT
   THEN
   BG-OPENED @ OPENED# @ = BG-NEED
-  1- DUP BG-COUNT @ U< BG-NEED 10 * BG-TABLE + BG-SPEC !
-  WG-ON
-  6B00040 BG-ARGS 28 BG-GET
-  BG-SPEC @ 4 + @ DUP F = IF BG-OPAQUE IF DROP -1 EXIT THEN THEN BG-PREP
-  BG-SPEC @ C + @ ?DUP IF DUP FOR DUP R@ - BG-ARG @ SWAP NEXT DROP THEN
-  BG-SPEC @ @ EXECUTE
+  DUP 8 RSHIFT DUP 21 U< BG-NEED SWAP FF AND
+  ?DUP IF BG-ENTRY ELSE 0 THEN BG-SPEC !
+  SWAP WG-ON ?DUP IF BG-REPLAY THEN
+  BG-SPEC @ ?DUP 0= IF -1 EXIT THEN
+  C + @ 4 * 6B00040 BG-ARGS ROT BG-GET
+  BG-SPEC @ 4 + @ FF AND DUP F = IF BG-OPAQUE IF DROP -1 EXIT THEN THEN BG-PREP
+  BG-ARGS BG-SPEC @ BG-VALUES BG-SPEC @ @ EXECUTE
   BG-SPEC @ 8 + @ ?DUP IF
-    FOR R@ 1- BG-ARG ! NEXT BG-SPEC @ 4 + @ BG-AFTER
+    FOR R@ 1- BG-ARG ! NEXT BG-SPEC @ 4 + @ FF AND BG-AFTER
     BG-ARGS 6B00040 BG-SPEC @ 8 + @ 4 * BG-PUT
-  ELSE BG-SPEC @ 4 + @ BG-AFTER THEN -1 ;
+  ELSE BG-SPEC @ 4 + @ FF AND BG-AFTER THEN -1 ;
 : BG-PORT ( context op box -- ok? )
   DUP BOX? 0= IF DROP 2DROP 0 EXIT THEN
   DUP BG-OWNER @ = SWAP BOX-GEN BOX'S @ BG-GEN @ = AND

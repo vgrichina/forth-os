@@ -16,7 +16,7 @@ const PAGES = {
 (async () => { for (const [n, s] of Object.entries(PAGES)) fs.writeFileSync(`${D}/${n}.htm`, s);
   await phone(Object.keys(PAGES).map(n => `web/=${D}/${n}.htm`), async ({ line, word, still, tap, down, shot, px, to }) => {
     await line('HEX DISK 48 + @ LATEST ! -1 SEEN !');
-    const glCalls = fs.readFileSync('web/glcalls.fth','utf8').split('\n').filter(l=>l.includes(' BGC WG-')).length;
+    const glCalls = fs.readFileSync('web/glcalls.fth','utf8').split('\n').filter(l => / BG[CQ] WG-/.test(l)).length;
     say(await word('BG-COUNT @ U. 0 0 0 BG-PORT .') === glCalls.toString(16).toUpperCase() + ' 0',
       'WebGL driver table loads and rejects requests without an app');
     await line(': REPORT-ROWS SWAP . . ;');
