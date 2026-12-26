@@ -570,18 +570,20 @@ NATIVE-OFF
 : X-SPACE  0 N-ARG D-SPACE INT>V ;   1 M: space
 : X-ATTR   0 N-ARG 1 T-ARG D-ATTR@ ?TEXT ;   2 M: attr
 : X-ATTRAT 0 N-ARG 1 I-ARG D-ATTR# IF 2DROP TEXT>V ELSE NULL THEN ;   2 M: attrAt
-: X-SETATTR 2 T-ARG 0 N-ARG 1 T-ARG D-ATTR! TOUCHED BOOL>V ;   3 M: setAttr
-: X-NOATTR 0 N-ARG 1 T-ARG D-ATTR- TOUCHED UNDEF ;   2 M: noAttr
+\ Revisions used by live collections include detached and invisible edits.
+\ The viewer needs a new frame only when change.fth dirtied the page.
+: DOM-TOUCHED D-CHANGED? IF TOUCHED ELSE 1 DOM-ONLY# +! THEN ;
+: X-SETATTR 2 T-ARG 0 N-ARG 1 T-ARG D-ATTR! DOM-TOUCHED BOOL>V ;   3 M: setAttr
+: X-NOATTR 0 N-ARG 1 T-ARG D-ATTR- DOM-TOUCHED UNDEF ;   2 M: noAttr
 : X-STY    0 N-ARG 1 T-ARG D-STYLE@ ?TEXT ;   2 M: sty
-: X-SETSTY 2 T-ARG 0 N-ARG 1 T-ARG D-STYLE! TOUCHED BOOL>V ;   3 M: setSty
+: X-SETSTY 2 T-ARG 0 N-ARG 1 T-ARG D-STYLE! DOM-TOUCHED BOOL>V ;   3 M: setSty
 : MADE-NODE ( node -- v ) DUP 0= IF S" this page has too many nodes" JS-RANGEERROR THEN NODE>V ;
 : X-MAKE   0 T-ARG 1 I-ARG D-NEW NODE>V ;   2 M: make
 : X-TEXT   0 T-ARG D-TEXT MADE-NODE ;   1 M: text
 : X-COMMENT 0 T-ARG D-COMMENT MADE-NODE ;   1 M: comment
 : X-FRAGMENT S" template" 0 D-NEW DUP IF DUP C-FRAGMENT IS-A THEN MADE-NODE ;   0 M: fragment      \ so <tr> may be in it
 : X-COPY   0 N-ARG 1 F-ARG D-COPY  DUP IF 0 N-ARG ITS-CLASS C-FRAGMENT = IF DUP C-FRAGMENT IS-A THEN THEN MADE-NODE ;   2 M: copy
-: X-PUT    0 N-ARG 1 N-ARG 2 N0-ARG D-PUT
-  D-CHANGED? IF TOUCHED ELSE 1 DOM-ONLY# +! THEN BOOL>V ;   3 M: put
+: X-PUT    0 N-ARG 1 N-ARG 2 N0-ARG D-PUT DOM-TOUCHED BOOL>V ;   3 M: put
 : X-OUT    0 N-ARG D-OUT TOUCHED UNDEF ;   1 M: out
 : NEXT-IN  ( node root -- node' | 0 ) \ all that is in there, from top to bottom
   OVER D-FIRST ?DUP IF NIP NIP EXIT THEN

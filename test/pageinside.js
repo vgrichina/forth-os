@@ -213,6 +213,31 @@ const showLog = add('pane.style.display="block"; pane.scrollHeight>0 && pane.tex
 say(`PAGE-BOX PB ! ${hex(logPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . S" D-UPDATE VARIABLE PREVIOUS EDITS# @ PREVIOUS !" PB @ GIVE`, '-1 -1 -1');
 say(`${hex(appendLog)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHANGED? ." PB @ GIVE ${hex(showLog)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
   /^0,2,oldnew\s+-1\s+-1 0\s+true\s+-1$/, 'hidden log updates the DOM without repainting, then lays out when shown');
+const emptyPane = add('<!doctype html><body><div id="pane" style="color: red;"></div>');
+const clearEmpty = add(`(() => {
+  const el = document.getElementById("pane");
+  const obs = new MutationObserver(() => {});
+  obs.observe(el, {childList:true});
+  el.innerHTML = "";
+  el.textContent = null;
+  el.removeAttribute("missing");
+  el.style.color = "red";
+  return obs.takeRecords().length === 0 && !el.firstChild;
+})()`);
+const clearReal = add(`(() => {
+  const el = document.getElementById("pane");
+  el.innerHTML = "<b>item</b>";
+  const old = el.firstChild, obs = new MutationObserver(() => {});
+  obs.observe(el, {childList:true});
+  el.innerHTML = "";
+  const list = obs.takeRecords();
+  return list.length === 1 && list[0].removedNodes[0] === old && !el.firstChild && !old.parentNode;
+})()`);
+say(`PAGE-BOX PB ! ${hex(emptyPane)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . S" D-UPDATE VARIABLE BEFORE-EMPTY EDITS# @ BEFORE-EMPTY !" PB @ GIVE`, '-1 -1 -1');
+say(`${hex(clearEmpty)} FILE# PB @ SCRIPT> . S" EDITS# @ BEFORE-EMPTY @ = . D-CHANGED? ." PB @ GIVE`,
+  /^true\s+-1\s+-1 0$/, 'clearing an empty element and repeating an attribute leave the view clean');
+say(`${hex(clearReal)} FILE# PB @ SCRIPT> . S" EDITS# @ BEFORE-EMPTY @ <> ." PB @ GIVE PB @ KILL-INSIDE`,
+  /^true\s+-1\s+-1$/, 'clearing real children updates the view and delivers one mutation');
 const PENDING = add('window.taskRan = 0; setTimeout(() => taskRan++, 0); 1');
 const RAN = add('taskRan');
 say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 0 0 9 P1 @ INPUT> . 4 P1 @ PAGE-WANTS 0< . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,

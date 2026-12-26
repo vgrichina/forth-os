@@ -1006,6 +1006,8 @@ const out = n => { const p = n.parentNode; if (!p) return; if (observers.length)
   const there = customs.size && n.isConnected; if (focused && n.contains(focused)) focused = null; $.out(n); if (there) lost(n); };
 const many = list => { if (list.length === 1 && list[0] instanceof Node) return list[0]; const f = $.fragment(); for (const n of list) put(f, n instanceof Node ? n : $.text(String(n))); return f; };
 const fill = (n, s) => { // innerHTML = s
+  // Replacing zero children by zero children has no mutation to report.
+  if (!s && !n.firstChild) return;
   const old = observers.length || customs.size ? kids(n) : NONE; if (focused && focused !== n && n.contains(focused)) focused = null;
   if (customs.size && n.isConnected) old.forEach(lost); $.setHtml(n, s); if (observers.length) tell(n, "childList", { removedNodes: old, addedNodes: kids(n) }); if (customs.size) kids(n).forEach(came); };
 const copied = (n, deep) => { const c = whole(n, () => $.copy(n, deep)); if (n[VAL] !== undefined) set(c, VAL, n[VAL]); if (n[CHECK] !== undefined) set(c, CHECK, n[CHECK]); if (n[RAN]) set(c, RAN, true); else if (n.nodeType === 1 && n.localName === "script") fresh.add(c); if (customs.size) upgradeAll(c); return c; };
@@ -1017,7 +1019,8 @@ gets(P("Node"), { // parentNode firstChild lastChild nextSibling previousSibling
   get nodeValue() { return null; }, set nodeValue(v) {},
   get textContent() { return this === doc || this.nodeType === 10 ? null : $.all(this); },
   set textContent(s) { s = s === null ? "" : String(s); if (this === doc) return; const old = observers.length || customs.size ? kids(this) : NONE; if (customs.size) old.forEach(lost); if (focused && focused !== this && this.contains(focused)) focused = null;
-    const only = this.firstChild; if (s && only && only.nodeType === 3 && !only.nextSibling && !observers.length && !this[KIDS]) { $.setData(only, s); return; }
+    const only = this.firstChild; if (!s && !only) return;
+    if (s && only && only.nodeType === 3 && !only.nextSibling && !observers.length && !this[KIDS]) { $.setData(only, s); return; }
     $.empty(this); if (s) $.put($.text(s), this, null); if (observers.length) tell(this, "childList", { removedNodes: old, addedNodes: kids(this) }); },
   hasChildNodes() { return !!this.firstChild; }, appendChild(n) { return put(this, n); }, insertBefore(n, before) { return put(this, n, before === undefined ? null : before); },
   removeChild(n) { if (!(n instanceof Node)) throw new TypeError("Failed to execute 'removeChild' on 'Node': parameter 1 is not of type 'Node'."); if (n.parentNode !== this) fail("NotFoundError", "Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node."); out(n); return n; },
