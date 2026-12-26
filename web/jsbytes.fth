@@ -19,7 +19,8 @@ VARIABLE NT-B   VARIABLE NT-AT   VARIABLE NT-N   VARIABLE NT-K
   >R 2DUP NT-K ! NT-N !  OVER MOST U> IF S" Invalid typed array length" JS-RANGEERROR THEN
   KIND-SIZE BUFFER-PROTO @ NEW-BUFFER NT-B !  0 NT-AT !  R> %TYPED ON-BUFFER ;
 : >INDEX  ( i -- n ) \ argument i as a place: 0 to the most there can be
-  ARG>JS POPNUM >INTEGER %INT = OVER 0< 0= AND 0= IF S" Invalid index or length" JS-RANGEERROR THEN ;
+  ARG DUP %INT = IF OVER 0< 0= IF DROP EXIT THEN THEN
+  >JS POPNUM >INTEGER %INT = OVER 0< 0= AND 0= IF S" Invalid index or length" JS-RANGEERROR THEN ;
 : NEED-NEW ( -- ) \ leaves new.target on the JS stack
   JNEWT TOP 4 + @ %UNDEF = IF S" Constructor requires 'new'" JS-TYPEERROR THEN ;
 : BYTES-PROTO ( intrinsic -- proto ) \ the active constructor owns an immutable prototype
@@ -97,11 +98,19 @@ LIB: TYPED-FUNCTIONS
 \ --- DataView: bytes in either order ---
 8 BUFFER V-T
 : BACKWARDS ( from to n -- ) TUCK + SWAP FOR 1- OVER C@ OVER C! SWAP 1+ SWAP NEXT 2DROP ;
-: BYTES-IN ( from to kind little? -- ) >R 1 SWAP KIND-SIZE R> IF BYTES ELSE BACKWARDS THEN ;
 : VIEW-PLACE ( o at kind -- a )
   1 SWAP KIND-SIZE OVER + 2PICK LENGTH U> IF S" Offset is outside the bounds of the DataView" JS-RANGEERROR THEN  SWAP 14 + @ + ;
-: V-GET   ( kind -- v ) >R %VIEW IS-A 0 >INDEX R@ VIEW-PLACE  V-T R@ 1 ARG TRUTH BYTES-IN  V-T R> GET-BITS ;
-: V-SET   ( kind -- v ) >R %VIEW IS-A 0 >INDEX 1 ARG>JS POPNUM V-T R@ PUT-BITS  R@ VIEW-PLACE  V-T SWAP R> 2 ARG TRUTH BYTES-IN  UNDEF ;
+\ The native numeric loads and stores accept unaligned little-endian
+\ addresses. Keep the scratch buffer only for reversed byte order.
+: V-GET ( kind -- v )
+  >R %VIEW IS-A 0 >INDEX R@ VIEW-PLACE
+  R@ 3 < 1 ARG TRUTH OR IF R> GET-BITS EXIT THEN
+  V-T 1 R@ KIND-SIZE BACKWARDS V-T R> GET-BITS ;
+: V-SET ( kind -- v )
+  >R %VIEW IS-A 0 >INDEX 1 ARG>JS POPNUM
+  2SWAP R@ VIEW-PLACE
+  R@ 3 < 2 ARG TRUTH OR IF R> PUT-BITS UNDEF EXIT THEN
+  -ROT V-T R@ PUT-BITS  V-T SWAP 1 R> KIND-SIZE BACKWARDS UNDEF ;
 LIB: VIEW-LIB
 : V-LENGTH %VIEW IS-A LENGTH %INT ;   G: byteLength
 : V-OFFSET %VIEW IS-A 20 + @ %INT ;   G: byteOffset
