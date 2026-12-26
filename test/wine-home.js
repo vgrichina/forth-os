@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run the public page and all its versioned desktop scripts in an isolated ARM page.
 // node test/wine-home.js --capture  downloads public assets into build/wine-home.json.
-// Add --notepad or --minesweeper to both commands for a full app launch.
+// Add --notepad, --minesweeper or --quake2 to both commands for a full app launch.
 // node test/wine-home.js            repeats the test offline.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,9 +9,11 @@ const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const notepad = process.argv.includes('--notepad');
 const mines = process.argv.includes('--minesweeper');
-if (mines && notepad) throw new Error('Choose one Wine app per run');
-const app = mines ? 'winmine_wep' : notepad ? 'notepad' : '';
-const file = path.join(root, 'build/wine-' + (mines ? 'minesweeper' : app || 'home') + '.json');
+const quake = process.argv.includes('--quake2');
+if ([mines, notepad, quake].filter(Boolean).length > 1) throw new Error('Choose one Wine app per run');
+const app = quake ? 'quake2_demo' : mines ? 'winmine_wep' : notepad ? 'notepad' : '';
+const file = path.resolve(process.env.WINE_FIXTURE || path.join(root,
+  'build/wine-' + (quake ? 'quake2' : mines ? 'minesweeper' : app || 'home') + '.json'));
 const origin = 'https://berrry.wine/';
 function sources(html) {
   const list = /const WINE_RUNTIME_SCRIPTS\s*=\s*Object\.freeze\(\[([\s\S]*?)\]\)/.exec(html);
@@ -21,6 +23,7 @@ function sources(html) {
   return ['build-info.js', ...scripts];
 }
 function capture() {
+  if (quake && !process.env.QUAKE2_DATA) throw new Error('Set QUAKE2_DATA to the locally installed Quake II demo data directory');
   const get = (name, encoding = 'utf8') => execFileSync('curl', ['-fsSL', '--proto', '=https', '--max-time', '60', origin + name],
     { encoding, maxBuffer: 8 << 20 });
   const html = get(app ? '?app=' + app : ''), files = { 'build-info.js': get('build-info.js') };
@@ -29,7 +32,8 @@ function capture() {
   for (const name of sources(html).slice(1)) files[name] = get(name + '?v=' + encodeURIComponent(version[1]));
   const assets = {};
   if (app) {
-    const binaries = mines ? ['binaries/entertainment-pack/winmine.exe', 'binaries/dlls/msvcrt.dll']
+    const binaries = quake ? ['lib/quake2-demo-source.txt', 'lib/quake2-modern-controls.ini']
+      : mines ? ['binaries/entertainment-pack/winmine.exe', 'binaries/dlls/msvcrt.dll']
       : ['binaries/notepad.exe', 'binaries/help/notepad.hlp', 'binaries/help/notepad.cnt'];
     const versioned = name => name + '?v=' + encodeURIComponent(version[1]);
     const fonts = ['tahoma', 'tahomabd', 'marlett', 'symbol', 'wingding', 'webdings',
@@ -44,24 +48,50 @@ function capture() {
       versioned('fonts/substitutions.json'), ...binaries, ...fonts.map(f => 'fonts/subset/' + f + '.ttf'),
       ...['System', 'MSSansSerif', 'Fixedsys', 'Courier', 'Terminal'].map(f => 'fonts/' + f + '.fon')])
       assets[name] = get(name, null).toString('base64');
+    if (quake) captureQuake(assets, path.resolve(process.env.QUAKE2_DATA));
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ html, files, assets, app }));
+}
+
+function captureQuake(assets, directory) {
+  const prefix = 'test/binaries/candidates/quake-2-demo-installer/installed-extracted/Install/Data/';
+  const read = name => fs.readFileSync(path.join(directory, name));
+  const put = (name, bytes) => { assets[prefix + name] = bytes.toString('base64'); };
+  function addTree(relative) {
+    for (const entry of fs.readdirSync(path.join(directory, relative), { withFileTypes: true })) {
+      const name = relative + '/' + entry.name;
+      if (entry.isDirectory()) addTree(name);
+      else if (entry.isFile()) put(name, read(name));
+    }
+  }
+  for (const name of ['quake2.exe', 'baseq2/gamex86.dll', 'ref_gl.dll', 'ref_soft.dll'])
+    put(name, read(name));
+  for (const name of ['3dfxgl.dll', 'pvrgl.dll'])
+    if (fs.existsSync(path.join(directory, name))) put(name, read(name));
+  for (const subtree of ['baseq2/players', 'DOCS'])
+    if (fs.existsSync(path.join(directory, subtree))) addTree(subtree);
+  const pak = 'baseq2/pak0.pak', bytes = read(pak), partBytes = 10 * 1024 * 1024;
+  for (let at = 0, part = 0; at < bytes.length; at += partBytes, part++)
+    put(pak + '.part' + String(part).padStart(3, '0'), bytes.subarray(at, at + partBytes));
 }
 if (require.main === module) {
   if (process.argv.includes('--capture')) capture();
   if (!fs.existsSync(file)) throw new Error('Run node test/wine-home.js --capture first');
   execFileSync(process.execPath, ['test/pageinside.js'], { cwd: root, stdio: 'inherit',
-    env: { ...process.env, ONE: 'responsive', WINE_FIXTURE: file } });
+    env: { ...process.env, ONE: 'responsive', WINE_FIXTURE: file, WINE_QUAKE2: quake ? '1' : '0' } });
 }
 module.exports = ({ add, say, hex }) => {
   const { html, files, assets, app: fixtureApp } = JSON.parse(fs.readFileSync(process.env.WINE_FIXTURE, 'utf8'));
   const launch = assets && Object.keys(assets).length;
   const id = fixtureApp || (launch ? 'notepad' : '');
+  const gl = process.env.WINE_QUAKE2 === '1';
+  if (gl !== (id === 'quake2_demo') || (gl && !launch))
+    throw new Error('Use --quake2 with a populated quake2_demo fixture');
   const page = add(html), names = sources(html);
   const entries = names.map(name => [add(origin + name), add(files[name])]);
   say(`VARIABLE WX ${hex(entries[0][0])} WX ! : W-GET ( a n -- a n code a n ) 2DUP WX @ FILE# ROT OVER < IF DROP 2DROP 2DROP 0 0 0 0 0 EXIT THEN ROT SWAP SAME? 0= IF 2DROP 0 0 0 0 0 EXIT THEN >R >R WX @ 1+ FILE# 2 WX +! C8 R> R> ; ' W-GET 'BOX-GET !`, '');
-  say(`PAGE-BOX P1 ! ${launch ? '186A0 P1 @ LIMIT-INSIDE S" 15F90 SPENT !" P1 @ GIVE' : ''} S" ${origin}${launch ? '?app=' + id : ''}" P1 @ PAGE-ADDRESS! . ${hex(page)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 168 250 8 P1 @ INPUT> . MENU-TURNS`, '-1 -1 -1 -1', 'Wine document loads');
+  say(`PAGE-BOX P1 ! ${gl ? 'P1 @ WINE-GL-IN ' : ''}${launch ? '186A0 P1 @ LIMIT-INSIDE S" 15F90 SPENT !" P1 @ GIVE' : ''} S" ${origin}${launch ? '?app=' + id : ''}" P1 @ PAGE-ADDRESS! . ${hex(page)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 168 250 8 P1 @ INPUT> . MENU-TURNS`, '-1 -1 -1 -1', 'Wine document loads');
   for (const name of names)
     say('P1 @ GET> . GET-CODE @ . 0 0 0 P1 @ INPUT> .', /^-1 C8 [\s\S]*-1$/, 'Wine ' + name,
       s => !/Uncaught|dictionary is full|too much code|CPU fault/.test(s));
@@ -96,6 +126,7 @@ function launchApp({ id, assets, add, say, hex }) {
     [add(origin + name), add(Buffer.from(data, 'base64'))]);
   say(': W-MATCH ( a u i -- a u f ) >R 2DUP R> FILE# ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;', '');
   say(`: W-ASSET ${hex(entries[0][0])} ${hex(entries.length)} FOR DUP >R W-MATCH IF R> 1+ R> DROP ROT ROT >R >R FILE# C8 R> R> EXIT THEN R> 2 + NEXT DROP >R >R 0 0 194 R> R> ; ' W-ASSET 'BOX-GET !`, '');
+  if (id === 'quake2_demo') return checkQuake({ add, say, hex });
   for (let i = 0; i < (id === 'winmine_wep' ? 140 : 80); i++)
     say('MENU-TURNS P1 @ GET> .', /-1$/, null, s => !/Uncaught|CPU fault|dictionary is full|launchApp\] failed/.test(s));
   if (id === 'winmine_wep') return checkMinesweeper({ add, say, hex });
@@ -144,4 +175,46 @@ function checkMinesweeper({ add, say, hex }) {
   say(observe, /\b([1-9]|[1-5]\d|6[0-3])\s+-1$/, 'touch reveals cells and leaves the board visible', healthy,
     { pending: /\b64\s+-1$/, remaining: 30 });
   say('P1 @ KILL-INSIDE', '');
+}
+
+function checkQuake({ add, say, hex }) {
+  // Compare sparse RGB samples on the site's visible compositor canvas. A
+  // driver copy alone could be an empty buffer or an unchanged frame.
+  const pixels = hex(add(`(() => {
+    const renderer = wineShell.renderer;
+    const win = Object.values(renderer.windows).find(
+      w => w.visible && /Quake/i.test(w.title) && w._gpuFrameLayer?.api === 'gl-gps');
+    if (!win) return 'waiting for the GL window';
+    const { canvas, ctx } = renderer, colors = new Set();
+    let hash = 0;
+    for (let y = 1; y < 10; y++) for (let x = 1; x < 12; x++) {
+      const p = ctx.getImageData((x * canvas.width / 12) | 0,
+        (y * canvas.height / 10) | 0, 1, 1).data;
+      const rgb = (p[0] << 16) | (p[1] << 8) | p[2];
+      colors.add(rgb);
+      hash = (hash * 31 + rgb) | 0;
+    }
+    return ['quake-pixels', canvas.width, canvas.height, colors.size, hash >>> 0].join(' ');
+  })()`));
+  say('VARIABLE WINE-LAST 0 WINE-LAST !', '');
+  say(`: WINE-SAMPLE WINE-SWAPS @ DUP WINE-LAST @ = IF DROP EXIT THEN WINE-LAST ! ${pixels} FILE# P1 @ SCRIPT> DROP ;`, '');
+  say(`: WINE-TURN MENU-TURNS P1 @ GET> 0= IF .INSIDE ." quake-stopped" EXIT THEN WINE-SAMPLE
+    WINE-SWAPS @ 18 U< IF ." quake-pending " ELSE ." quake-swaps " THEN WINE-SWAPS @ U. ." draws " WINE-DRAWS @ U. ;`, '');
+  const hashes = new Set();
+  let samples = 0;
+  const inspect = s => {
+    if (/Uncaught|CPU fault|dictionary is full|launchApp\] failed|quake-stopped/.test(s)) return false;
+    const pixel = /quake-pixels 640 480 (\d+) (\d+)/.exec(s);
+    if (pixel && Number(pixel[1]) > 2) {
+      samples++;
+      hashes.add(pixel[2]);
+    }
+    const done = /quake-swaps ([0-9A-F]+) draws ([0-9A-F]+)$/.exec(s);
+    if (!done) return true;
+    console.log(`Quake II observed ${samples} multicolor 640×480 samples and ${hashes.size} different pixel hashes`);
+    return parseInt(done[1], 16) >= 24 && parseInt(done[2], 16) >= 24 && hashes.size >= 2;
+  };
+  say('WINE-TURN', /quake-swaps [0-9A-F]+ draws [0-9A-F]+$/, 'Quake II WebGL swaps and changing visible pixels', inspect,
+    { pending: /quake-pending [0-9A-F]+ draws [0-9A-F]+$/, remaining: 4199 });
+  say('P1 @ KILL-INSIDE BG-CLOSE', '');
 }

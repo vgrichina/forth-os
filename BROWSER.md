@@ -711,6 +711,33 @@ reads of `.part000` and `.part004` before diagnosing the archive as missing.
 The Wine log reports scheduler slices and a window count. Measuring game
 FPS requires counting presented frames after a window opens.
 
+The optional ARM browser integration test loads the unmodified
+`?app=quake2_demo` page and waits for at least 24 native WebGL snapshots.
+It also checks that Quake II publishes a WebGL layer and that the site's
+visible 640×480 canvas contains multiple distinct color samples over time.
+The emulator uses the Forth WebGL driver with simulated Adreno hardware.
+
+Build the virtual board image with `./build.sh`. To create a local fixture,
+point `QUAKE2_DATA` at an installed copy of the Quake II demo containing
+`quake2.exe`, the renderer DLLs, and `baseq2/pak0.pak`. The capture downloads
+the site's HTML, versioned scripts, Wine runtimes, and support files.
+It reads the game files from that local directory and stages the archive
+using the site's 10 MiB part layout.
+
+```sh
+QUAKE2_DATA=/path/to/Install/Data node test/wine-home.js --quake2 --capture
+node test/wine-home.js --quake2
+```
+
+The first command also runs the test. To use an existing fixture, run
+`WINE_FIXTURE=/path/to/wine-quake2.json node test/wine-home.js --quake2`.
+The JSON contains `app: "quake2_demo"`, the page `html`, a `files` map of
+script names to source, and an `assets` map of request paths to base64
+responses. Keep the fixture and generated inputs out of version control.
+The default fixture is `build/wine-quake2.json`. Replay is offline and uses
+a test-only copy of the virtual boot image with a 512 MiB box pool in a
+1 GiB emulator. Set `VIRT_IMG` to select another virtual boot image.
+
 For the ARM emulator, set `WINE_GL=1` alongside `WINE_WASM` and `WINE_EXE`
 when running `ONE=responsive node test/pageinside.js`. This checks Wine's
 software pixels and the packed vertex data. GPU readback requires the phone.

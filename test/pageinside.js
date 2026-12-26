@@ -4,6 +4,7 @@
 // the size and every pixel of 360 x 720 have to be the same.
 const fs = require('fs'), { spawn } = require('child_process'); process.chdir(__dirname + '/..');
 const { font } = require('./layout.js'), sleep = ms => new Promise(r => setTimeout(r, ms));
+const quake = process.env.WINE_QUAKE2 === '1';
 const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t)) - 1, hex = n => '0' + (n >>> 0).toString(16).toUpperCase();
 const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
 const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
@@ -17,6 +18,7 @@ const names = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!
 const PAGES = names.map(f => add(fs.readFileSync('test/layout/' + f)));
 const lines = [], say = (...args) => lines.push(args);
 say(': T ( i -- a u ) 8 * AT.. + DUP @ AT.. + SWAP 4 + @ ;  : FILE# T ;  : RESOLVE ;  : FETCH ;', '');
+const standaloneAt = lines.length;
 const sec=(id,...data)=>[id,data.length,...data];
 const first=[1,1,127,32,0,65,1,106,34,1,32,1,106,11]; // (x+1)*2
 const second=[0,32,0,4,127,32,1,32,2,16,0,54,2,1,32,1,40,2,1,5,65,7,11,11];
@@ -129,6 +131,10 @@ if(process.env.WINE_WASM && process.env.WINE_EXE){
   }
   say('WBX @ KILL-INSIDE','');
 }
+if (quake) {
+  lines.length = standaloneAt;
+  say('2D00000 DP !', '');
+}
 say(`VARIABLE X ${hex(STUB)} T EVALUATE HEX ${hex(URL)} T EVALUATE HEX ${hex(JSIN)} T EVALUATE`, '');
 say(`${hex(NETSTUB)} T EVALUATE ${hex(OWNNET)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
 say(`: TEXT1> ( box -- ) X ! ${ENGINE.slice(0, 12).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
@@ -138,6 +144,10 @@ say(`: WEB1> ( box -- ) DUP X ! NO-DISK ${hex(URL)} T X @ GIVE ${hex(HTML)} T X 
 say(`: WEB> ( box -- ) WEB1> ${INWEB.slice(6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' WEB> 'PAGE-TEXT !`, '');
 say(`: CANVAS> ( box -- ) X ! ${hex(file('domcanvas'))} T X @ GIVE ; ' CANVAS> 'CANVAS-TEXT !`, '');
 say(`: DOM> ( box -- ) X ! ${DOM.map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' DOM> 'DOM-TEXT !`, '');
+if (quake) {
+  require('./wine-quake.js')({ add, say, hex, file });
+  require('./wine-home.js')({ add, say, hex });
+} else {
 say(': TIMED ( xt -- ) TICKS >R EXECUTE TICKS R> - HZ F4240 / / DECIMAL . HEX ." us" ;', '');
 say(": MADE PAGE-MOULD BOX? . ; ' MADE TIMED", /^-1 \d+ us$/, 'the page mould: html .. paint64 and the engine, loaded and opened inside');
 say(`${hex(FONT)} T 0 FONT-INSIDE . ${hex(MONO)} T 2 FONT-INSIDE .`, '-1 -1', 'two fonts go into the mould');
@@ -898,14 +908,21 @@ say('0 0 0 10 THEIRS 40 P1 @ TILE> . 0 0 4001 1 THEIRS 40 P1 @ TILE> . 0 0 400 4
 say('S" : TILE-IN BEGIN AGAIN ;" P1 @ GIVE  3E8 P1 @ LIMIT-INSIDE  0 0 10 10 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 3', 'a box that does not answer dies, and the prompt is ours');
 say('P1 @ KILL-INSIDE', '');
 say('THE-PAGE-MOULD @ KILL-INSIDE .INSIDE', /^1  mould/, 'all boxes are gone but the mould of all');
+}
 
 let failed = 0, good = 0;
 const head = Buffer.alloc(8 * texts.length); let at = head.length;
 const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt32LE(t.length, 8 * i + 4); const b = Buffer.concat([t, Buffer.alloc(4 + (-t.length & 3))]); at += b.length; return b; });
 (async () => {
-  fs.writeFileSync('build/pageinside.bin', Buffer.concat([head, ...body]));
+  const input = quake ? 'build/wine-quake2-input.bin' : 'build/pageinside.bin';
+  if (quake && at >= 0x10000000) throw new Error('Quake II fixture overlaps the test page pool');
+  fs.writeFileSync(input, Buffer.concat([head, ...body]));
+  const virt = process.env.VIRT_IMG || 'build/virt.img';
+  const kernel = quake ? require('./wine-quake.js').largePoolImage(virt) : virt;
   const cpu = process.env.TCG || process.platform !== 'darwin' || process.arch !== 'arm64' ? ['-cpu', 'cortex-a53'] : ['-cpu', 'host', '-accel', 'hvf'];
-  const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', '512', ...cpu, '-kernel', 'build/virt.img', '-device', 'loader,file=build/pageinside.bin,addr=0x50000000,force-raw=on', '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
+  const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', quake ? '1024' : '512', ...cpu,
+    '-kernel', kernel, '-device', `loader,file=${input},addr=0x50000000,force-raw=on`,
+    '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
   q.on('exit', (c, sig) => { console.log('FAIL the emulator ended:', c, sig); process.exit(1); });
   process.on('exit', () => q.kill('SIGKILL')); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
   let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
@@ -928,7 +945,7 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
     if (want === undefined) { console.log('    ', what + ':', s); continue; }
     const ok = (typeof want === 'string' ? s === want : want.test(s)) && (!also || also(s));
     if (!ok || what) { console.log(ok ? 'ok  ' : 'FAIL', what || l.slice(0, 100), ok ? s.replace(/^-1 /, '').replace(/^shown -1 /, '') : '-> ' + JSON.stringify(s.slice(-400))); failed += !ok; good += ok; }
-    if (!ok && !what) process.exit(1);
+    if (!ok && (quake || !what)) process.exit(1);
   }
   console.log(good, 'good,', failed ? failed + ' failed' : 'none failed'); process.exit(failed ? 1 : 0);
 })();
