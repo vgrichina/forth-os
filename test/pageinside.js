@@ -575,6 +575,37 @@ say(`${hex(damageScale)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 0 0 1 1 THEIRS
   /^128px\s+-1 -1 -1$/, 'canvas damage: settle the stretched picture and its new position');
 say(`${hex(damageOne)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE P1 @ KILL-INSIDE`,
   /^undefined\s+-1 -1 1E 2D$/, 'canvas damage: map scaled rows and include neighboring samples');
+const blankCanvasPage = add('<!doctype html><title>scale</title>');
+const scaleRuns = add(`(() => {
+  const canvas=(w,h)=>{const c=document.createElement('canvas'); c.width=w; c.height=h; return c.getContext('2d');};
+  const src=canvas(32,24), saved=canvas(360,320), reference=canvas(360,320);
+  src.fillStyle='#acb1cf'; src.fillRect(0,0,32,24);
+  for(let y=0;y<24;y+=2) { src.fillStyle='#432367'; src.fillRect(0,y,32,1); }
+  const render=(ctx,direction,useCache)=>{
+    ctx.resetTransform();
+    ctx.fillStyle='#4a621b'; ctx.fillRect(0,0,360,320);
+    if(!useCache) ctx.getImageData(0,0,1,1);
+    ctx.imageSmoothingEnabled=false;
+    if(direction<0) ctx.setTransform(1,0,0,-1,0,320);
+    ctx.drawImage(src.canvas,2,3,28,18,11,17,322,286);
+  };
+  for (const direction of [1,-1]) {
+    for(let frame=0;frame<4;frame++) {
+      src.fillStyle=frame%2 ? '#e1234c' : 'rgba(23,120,40,0.6)';
+      src.clearRect(4+frame,3+frame*2,8,4);
+      src.fillRect(4+frame,3+frame*2,8,4);
+      render(saved,direction,true);
+      render(reference,direction,false);
+      const a=new Uint32Array(saved.getImageData(0,0,360,320).data.buffer);
+      const b=new Uint32Array(reference.getImageData(0,0,360,320).data.buffer);
+      for(let i=0;i<a.length;i++) if(a[i]!==b[i]) return [direction,frame,i,a[i],b[i]].join(',');
+    }
+  }
+  return true;
+})()`);
+say(`PAGE-BOX PB ! ${hex(blankCanvasPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(scaleRuns)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1$/, 'cached nearest-neighbor runs match decoded pixels after source edits and a flipped transform');
+
 const comparePage = add(`<!doctype html><style>body{margin:0}canvas{display:block}#board{width:126px;height:140px;object-fit:contain}</style>
 <canvas id=board width=63 height=64></canvas>
 <canvas id=guide width=63 height=64 style="opacity:0"></canvas>
