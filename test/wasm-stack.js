@@ -53,9 +53,9 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   const tails=add(`new WebAssembly.Instance(${module(tailBytes)}).exports.run(2000)`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(tails)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ F00 U< . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+42\s+-1 0 0$/, 'native direct and indirect tail calls reuse one frame across safe points');
-  // These tests require an actual call frame. Store the argument in a
-  // typed local so the scalar leaf inliner cannot erase the boundary.
-  const framed=(type,...code)=>[...leb(code.length+8),1,1,type,32,0,33,1,...code,11];
+  // These tests require an actual call frame. Route the argument through
+  // a block so the straight-line leaf inliner cannot erase the boundary.
+  const framed=(type,...code)=>[...leb(code.length+11),1,1,type,2,64,32,0,33,1,11,...code,11];
   // Keep a live high half around a compiled callee and an indirect JS
   // import. A duplicate type denotes the same signature. The last body
   // tail-calls the JS import, discarding its own activation.

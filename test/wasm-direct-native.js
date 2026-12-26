@@ -26,10 +26,13 @@ const bodies = [
   [0, 0x20, 0, 0x24, 0, 0x03, 0x40, 0x0b, 0x41, 42, 0x0b],
   [0, 0x20, 0, 0x10, 4, 0x0b],
   [0, 1, 0x0b], saved(4), saved(5), saved(15),
+  [1, 2, 0x7f, 0x20, 1, 0x20, 0, 0x6a, 0x21, 1,
+    0x20, 1, 0x41, 2, 0x6a, 0x22, 2, 0x20, 0, 0x20, 1, 0x1b, 0x0b],
+  [0, 0x41, 5, 0x20, 0, 0x10, 10, 0x6a, 0x0b],
 ];
 let start = 0;
 const descriptors = bodies.map((body, i) => {
-  const line = `0${start.toString(16)} 0${body.length.toString(16)} ${i > 0 && i < 6 ? 1 : 0} ${i === 6 ? 0 : 1} ${i.toString(16)} DESCRIBE`;
+  const line = `0${start.toString(16)} 0${body.length.toString(16)} ${i > 0 && i < 6 || i >= 10 ? 1 : 0} ${i === 6 ? 0 : 1} ${i.toString(16)} DESCRIBE`;
   start += body.length;
   return line;
 });
@@ -53,7 +56,7 @@ VARIABLE RUNS#
   0 SETUP WF-LOCALS OVER EXECUTE 1 = CHECK WF-OK? 1 = CHECK
   0 SETUP WF-LOCALS SWAP WF-OFFSETS @ + C + EXECUTE DROP
   WF-OK? -1 = CHECK WF-LOCALS @ R> = CHECK WF-LOCALS 4 + @ R> = CHECK ;
-A WF-FUNC# ! 0 WF-INDEXED ! 0 WF-IMPORTS ! -1 WF-HAS-MEM !
+C WF-FUNC# ! 0 WF-INDEXED ! 0 WF-IMPORTS ! -1 WF-HAS-MEM !
 1 WF-G# ! TEST-FLAGS WF-GT !
 ${descriptors.join('\n')}
 1 0 MAKE-IT CONSTANT ADD-GLOBAL
@@ -69,8 +72,12 @@ ${[4, 5, 15].map((n, i) => {
   const xor = values(n).reduce((a, b) => a ^ b);
   return `${7 + i} 0${(xor & 0xffffffffn).toString(16)} 0${(xor >> 32n).toString(16)} CHECK-SPILLS`;
 }).join('\n')}
+B 0 MAKE-IT CONSTANT LOCALS-CALL
+0 SETUP WF-LOCALS LOCALS-CALL EXECUTE 5 = CHECK
+5 SETUP WF-LOCALS LOCALS-CALL EXECUTE C = CHECK
+-1 SETUP WF-LOCALS LOCALS-CALL EXECUTE 6 = CHECK
 DECIMAL ." PASS " RUNS# @ . CR BYE`;
 run('arm', 'wasm-direct-native', [compiler], forth, Buffer.from(bodies.flat()), 20000).then(out => {
   console.log(out.trim());
-  assert.match(out, /PASS 28\b/);
+  assert.match(out, /PASS 32\b/);
 }).catch(error => { console.error(error); process.exitCode = 1; });
