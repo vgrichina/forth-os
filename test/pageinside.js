@@ -250,6 +250,22 @@ const showLog = add('pane.style.display="block"; pane.scrollHeight>0 && pane.tex
 say(`PAGE-BOX PB ! ${hex(logPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . S" D-UPDATE VARIABLE PREVIOUS EDITS# @ PREVIOUS !" PB @ GIVE`, '-1 -1 -1');
 say(`${hex(appendLog)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHANGED? ." PB @ GIVE ${hex(showLog)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
   /^0,2,oldnew\s+-1\s+-1 0\s+true\s+-1$/, 'hidden log updates the DOM without repainting, then lays out when shown');
+const rollLog = add(`(() => {
+  const live = pane.childNodes, first = pane.firstChild;
+  for (let i=0;i<8;i++) {
+    pane.appendChild(document.createTextNode("line" + i));
+    pane.removeChild(pane.firstChild);
+  }
+  return [pane.scrollHeight,live.length,first.parentNode === null,pane.textContent].join();
+})()`);
+const revealLog = add('pane.style.display="block"; pane.scrollHeight>0 && pane.textContent==="line7"');
+say(`PAGE-BOX PB ! ${hex(logPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . S" D-UPDATE VARIABLE PREVIOUS EDITS# @ PREVIOUS !" PB @ GIVE`, '-1 -1 -1');
+say(`${hex(rollLog)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHANGED? ." PB @ GIVE ${hex(revealLog)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^0,1,true,line7\s+-1\s+-1 0\s+true\s+-1$/, 'trimming hidden text keeps live children current and defers layout until reveal');
+const lastText = add('pane.removeChild(pane.firstChild); pane.childNodes.length');
+say(`PAGE-BOX PB ! ${hex(logPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . S" D-UPDATE VARIABLE PREVIOUS EDITS# @ PREVIOUS !" PB @ GIVE`, '-1 -1 -1');
+say(`${hex(lastText)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHANGED? ." PB @ GIVE PB @ KILL-INSIDE`,
+  /^0\s+-1\s+0 -1$/, 'removing the last hidden text still invalidates :empty styles');
 const emptyPane = add('<!doctype html><body><div id="pane" style="color: red;"></div>');
 const clearEmpty = add(`(() => {
   const el = document.getElementById("pane");

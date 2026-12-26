@@ -83,6 +83,8 @@ NATIVE-ON
 : D-RECS   ( -- a ) HANDLES @ 1E0000 + ;                   \ for RECORDS, and 18000 behind it for classes
 : D-IDS    ( -- a ) HANDLES @ 1FC000 + ;                   \ 100 times the sum of an id and who had it
 : D-SELS   ( -- a ) HANDLES @ 1FC800 + ;                   \ 20 cells: the selectors of D-SELECT, 0 the end; then these
+: D-MISSES ( -- a ) HANDLES @ 1FF000 + ;                   \ after the selector arena, 40 counted id strings
+: FORGET-MISSES ( -- ) D-MISSES 1000 ERASE ;
 : D-PAD    ( i -- a ) 10000 * HANDLES @ + 200000 + ;       \ 0 what we give back, 1 a tag that is made, 2 a style=".."
 : D-TEXTS0 ( -- a ) HANDLES @ 230000 + ;
 : D-END    ( -- a ) HANDLES @ 3FFFF0 + ;
@@ -203,7 +205,7 @@ VARIABLE G-AT   VARIABLE G-OWN     \ what we are in; its >FLAT is where that end
   PAINT-END @ IF LISTS @ ELSE TREE-END THEN 580000 + WEB-END U< 0= IF 0 EXIT THEN
   TXT-END @ >R  NODES @ >R  PAINT-END @ IF R@ TWIN-AT !  R@ 400000 + TWIN-TO !  2 TWIN !  SETTLED ELSE R@ DUP 400000 + #NODES @ C * UP-THERE THEN
   R@ 400000 + DUP NODES !  WEB> !  R> HANDLES !  R> TXT-END !     \ the text stays: its end is where the tree was, not moved with it
-  0 D# !  0 D-SPARE !  0 D-FOCUSED !  D-TEXTS0 D-TEXT> !  0 D-TOP !  0 D-JOINED !  0 D-DIRTY !  0 D-FLAT# !  0 D-SEEK !  LAYOUTS @ D-LAYS !  D-IDS 800 ERASE  0 D-SELS !
+  0 D# !  0 D-SPARE !  0 D-FOCUSED !  D-TEXTS0 D-TEXT> !  0 D-TOP !  0 D-JOINED !  0 D-DIRTY !  0 D-FLAT# !  0 D-SEEK !  LAYOUTS @ D-LAYS !  D-IDS 800 ERASE  FORGET-MISSES  0 D-SELS !
   0 0 0 NEW-HAND 0 OVER >LAID !  1 SWAP 0 GRAFTED 0= IF 0 HANDLES ! 0 EXIT THEN
   D-END TXT-END !  PAINT-END @ 0= IF 3 D-DIRTY ! THEN  -1 ;
 : D-OFF    ( -- ) 0 HANDLES ! ;
@@ -269,16 +271,20 @@ VARIABLE C-NEW   VARIABLE C-TOP   VARIABLE C-ALL
       >UP @ SWAP >NEXT @ SWAP THEN                                                 ( next where )
     OVER COPIED DUP 0= IF 2DROP DROP C-ALL @ ALL-BACK 0 EXIT THEN  DUP ROT APPEND AGAIN ;
 VARIABLE PUT-N   VARIABLE PUT-UP   VARIABLE PUT-AT
-\ Appending more text to an already nonempty display:none div changes
-\ neither :empty nor the boxes. Keep the live DOM, invalidate the selector
-\ copy and force a full rebuild on the next layout (e.g. when shown).
+\ A rolling log can append text and remove its oldest text without
+\ changing element positions or :empty. Require another nonempty text
+\ node and a known display:none parent. Rebuild before the next layout.
+: HIDDEN-TEXT? ( parent changed -- f )
+  D-DIRTY @ PAINT-END @ 0= OR LAYOUTS @ D-LAYS @ = 0= OR IF 2DROP 0 EXIT THEN
+  DUP C@ T #text = 0= IF 2DROP 0 EXIT THEN
+  OVER C@ T div = 0= IF 2DROP 0 EXIT THEN
+  OVER >LAID @ DUP 0 > 0= IF DROP 2DROP 0 EXIT THEN
+  DISPLAY-OF IF 2DROP 0 EXIT THEN
+  SWAP >FIRST @ 2DUP = IF >NEXT @ THEN NIP
+  DUP IF DUP C@ T #text = IF TEXT@ NIP 0= 0= ELSE DROP 0 THEN THEN ;
 : HIDDEN-APPEND? ( -- f )
-  PUT-AT @ D-DIRTY @ OR PAINT-END @ 0= OR LAYOUTS @ D-LAYS @ = 0= OR IF 0 EXIT THEN
-  PUT-N @ DUP >UP @ SWAP C@ T #text = 0= OR IF 0 EXIT THEN
-  PUT-UP @ DUP C@ T div = 0= IF DROP 0 EXIT THEN
-  DUP >LAID @ DUP 0 > 0= IF 2DROP 0 EXIT THEN
-  DISPLAY-OF IF DROP 0 EXIT THEN
-  >FIRST @ DUP IF DUP C@ T #text = IF TEXT@ NIP 0= 0= ELSE DROP 0 THEN THEN ;
+  PUT-AT @ PUT-N @ >UP @ OR IF 0 EXIT THEN PUT-UP @ PUT-N @ HIDDEN-TEXT? ;
+: TEXT-JOINED 0 D-SEEK ! 0 D-TOP ! -1 D-JOINED ! ;
 : D-PUT    ( node parent before -- f )
   DUP IF HAND DUP 0= IF DROP 2DROP 0 EXIT THEN THEN PUT-AT !  HAND PUT-UP !  HAND PUT-N !
   PUT-N @ DUP IF C@ THEN 0=  PUT-UP @ 0= OR IF 0 EXIT THEN                          \ nobody, or the page
@@ -287,10 +293,14 @@ VARIABLE PUT-N   VARIABLE PUT-UP   VARIABLE PUT-AT
   PUT-AT @ PUT-N @ = IF PUT-N @ >NEXT @ PUT-AT ! THEN
   PUT-N @ >UP @ PUT-UP @ =  PUT-N @ >NEXT @ PUT-AT @ = AND IF -1 EXIT THEN          \ there it is
   HIDDEN-APPEND? IF
-    0 D-SEEK !  0 D-TOP !  -1 D-JOINED !  PUT-N @ PUT-UP @ APPEND -1 EXIT
+    TEXT-JOINED PUT-N @ PUT-UP @ APPEND -1 EXIT
   THEN
+  PUT-N @ ELEMENT? IF FORGET-MISSES THEN
   PUT-N @ 3 TOUCH  PUT-UP @ 3 TOUCH  PUT-N @ TAKE-OUT  PUT-N @ PUT-AT @ ?DUP IF PUT-BEFORE ELSE PUT-UP @ APPEND THEN  -1 ;
-: D-OUT    ( node -- ) HAND DUP IF DUP >UP @ IF DUP 3 TOUCH DUP TAKE-OUT THEN THEN DROP ;
+: D-OUT ( node -- )
+  HAND ?DUP IF DUP >UP @ ?DUP IF
+    OVER HIDDEN-TEXT? IF TEXT-JOINED -1 OVER >LAID ! ELSE DUP 3 TOUCH THEN
+    TAKE-OUT ELSE DROP THEN THEN ;
 : D-EMPTY  ( node -- ) HAND ?DUP 0= IF EXIT THEN  DUP >FIRST @ IF DUP 3 TOUCH THEN  BEGIN DUP >FIRST @ ?DUP WHILE TAKE-OUT REPEAT DROP ;
 
 \ --- texts and attributes ---
@@ -343,7 +353,7 @@ VARIABLE Q-ALL
 : ATTR-SET ( a u node name u -- f )
   FOR-ATTR 0= IF 2DROP 0 EXIT THEN  T-VAL# ! T-VAL !
   T-H @ T-NM @ T-NM# @ VALUE-OF IF T-VAL @ T-VAL# @ EXACTLY? IF -1 EXIT THEN THEN
-  T-NM @ T-NM# @ S" id" IS? IF D-IDS 800 ERASE THEN  -1 T-SET !  TAGGED ;
+  T-NM @ T-NM# @ S" id" IS? IF D-IDS 800 ERASE FORGET-MISSES THEN  -1 T-SET !  TAGGED ;
 : D-ATTR!  ( a u node name u -- f )
   2DUP NAME-FITS? 0= IF 2DROP DROP 2DROP 0 EXIT THEN  ATTR-SET ;
 
@@ -460,7 +470,7 @@ VARIABLE H-AT   VARIABLE H-FROM    \ whose HTML it is, and where there is room f
   D-SURE  H-AT @ 3 TOUCH  NODES @ >R #NODES @ >R TXT-END @ >R
   H-AT @ C@  H-AT @ 1+ C@ 18 AND  H-FROM @  WEB-END 80000 -  ['] FRAGMENT CATCH IF 2DROP 2DROP 2DROP  R> TXT-END ! R> #NODES ! R> NODES ! 0 EXIT THEN
   BEGIN H-AT @ >FIRST @ ?DUP WHILE DUP TAKE-OUT  DUP HELD? IF DROP ELSE ALL-BACK THEN REPEAT
-  H-AT @ -1 GRAFTED  R> TXT-END ! R> #NODES ! R> NODES ! ;
+  FORGET-MISSES  H-AT @ -1 GRAFTED  R> TXT-END ! R> #NODES ! R> NODES ! ;
 VARIABLE H-XT   VARIABLE H-SELF    \ where the letters go; is the node itself wanted?
 VARIABLE E-FROM   VARIABLE E-ATTR
 : PIECE,   ( a u -- ) DUP IF H-XT @ EXECUTE ELSE 2DROP THEN ;
@@ -527,10 +537,17 @@ VARIABLE F-FOUND
 : SHOWN-IN? ( a -- f ) \ is it in the page, and in no <template>?
   BEGIN >UP @ DUP 0= IF EXIT THEN  DUP C@ T template = IF DROP 0 EXIT THEN  DUP C@ 0= UNTIL DROP -1 ;
 : HAS-ID?  ( a -- f ) S" id" VALUE-OF IF T-VAL @ T-VAL# @ EXACTLY? ELSE 0 THEN ;
+: MISS-SLOT ( hash -- a ) 3F AND 40 * D-MISSES + ;
+: ID-MISSED ( hash -- )
+  T-VAL# @ 40 < IF MISS-SLOT T-VAL# @ OVER C! 1+ T-VAL @ SWAP T-VAL# @ MOVE ELSE DROP THEN ;
 : D-BY-ID  ( a u -- node | 0 ) \ of two that have it, the one we found once stays the one
   LIVE? 0= OVER 0= OR IF 2DROP 0 EXIT THEN  2DUP T-VAL# ! T-VAL !  NAME-HASH DUP FF AND 8 * D-IDS + >R     ( sum ; its place )
   DUP R@ @ = IF R@ 4 + @ HAND DUP IF DUP HAS-ID? IF DUP SHOWN-IN? ELSE 0 THEN IF R> DROP NIP NUM EXIT THEN THEN DROP THEN
-  1 HAND# BEGIN 1 HAND# OVER C@ T template = IF PAST-IT ELSE AFTER-IT THEN DUP WHILE DUP HAS-ID? IF NUM DUP R@ 4 + ! SWAP R> ! EXIT THEN REPEAT  R> DROP NIP ;
+  \ Window property probes often repeat the same absent name. Compare
+  \ all bytes since even unrelated names can share the same NAME-HASH.
+  DUP MISS-SLOT COUNT T-VAL @ T-VAL# @ EXACTLY? IF R> 2DROP 0 EXIT THEN
+  1 HAND# BEGIN 1 HAND# OVER C@ T template = IF PAST-IT ELSE AFTER-IT THEN DUP WHILE DUP HAS-ID? IF NUM DUP R@ 4 + ! SWAP R> ! EXIT THEN REPEAT
+  R> DROP SWAP ID-MISSED ;
 
 \ --- the layout after that ---
 CREATE HOLDS 20 ALLOT              \ who the nodes in KEPT are

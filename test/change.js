@@ -98,6 +98,13 @@ const ASKS = [ // [Forth, what it prints]
   [`S" second" D-TEXT CV @ 0 D-PUT . D-CHANGED? . CV @ ' TYPE D-TEXTS`, '-1 0 firstsecond'],
   [`S" block" CV @ S" display" D-STYLE! . D-UPDATE CV @ D-BOX . 2DROP 2DROP CV @ ' TYPE D-TEXTS`, '-1 -1 firstsecond'],
   [`S" third" D-TEXT CV @ 0 D-PUT . D-CHANGED? .`, '-1 -1'],
+  // A cached miss must survive text edits and never hide a newly inserted id.
+  [`S" div" 0 D-NEW CV ! S" late" CV @ S" id" D-ATTR! . S" late" D-BY-ID . S" late" D-BY-ID .`, '-1 0 0'],
+  [`CV @ D-BODY 0 D-PUT . S" late" D-BY-ID CV @ = . S" next" D-BY-ID . S" next" CV @ S" ID" D-ATTR! . S" next" D-BY-ID CV @ = .`, '-1 -1 0 -1 -1'],
+  [`S" nested" D-BY-ID . S" <b id=nested>x</b>" CV @ D-HTML! . S" nested" D-BY-ID D-NAME TYPE`, '0 -1 b'],
+  // NAME-HASH skips backslashes. A miss on the first spelling must not hide the other.
+  [`S" nes\\ted" D-BY-ID . S" nested" D-BY-ID D-NAME TYPE`, '0 b'],
+  [`CV @ D-OUT S" nested" D-BY-ID . CV @ D-BODY 0 D-PUT . S" nested" D-BY-ID D-NAME TYPE`, '0 -1 b'],
   [`D-OFF 1 D-KIND . D-ON? .`, '0 0'],
 ];
 async function one(cpu) {
