@@ -117,7 +117,7 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     'native calls cross the private stack limit with a partial budget');
   // These tests require an actual call frame. Pad the body past the
   // leaf inliner's byte limit while keeping it eligible for AOT.
-  const framePad=Array(64).fill(1);
+  const framePad=Array(128).fill(1);
   const framed=(type,...code)=>[...leb(code.length+11+framePad.length),
     1,1,type,...framePad,2,64,32,0,33,1,11,...code,11];
   // Keep a live high half around a compiled callee and an indirect JS
@@ -272,6 +272,25 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(outlinedLeafCall)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 2 3 0$/, 'outlined leaf calls preserve caller operands through exceptions and reentry');
+
+  // The larger inliner can take a few calls to this scalar helper.
+  // Once their native code fills the budget, later calls need real frames.
+  const widePad=Array(30).fill([65,1,106]).flat();
+  const budgetLeaf=[0,97,115,109,1,0,0,0,
+    ...section(1,[1,96,1,127,1,127]),...section(2,[1,1,101,1,104,0,0]),
+    ...section(3,[2,0,0]),...section(7,[1,1,114,0,2]),
+    ...section(10,[2,
+      ...body(32,0,69,4,64,32,0,16,0,15,11,32,0,...widePad),
+      ...body(3,64,11,65,0,...Array(16).fill([32,0,16,1,106]).flat())])];
+  const budgetLeafCall=add(`(()=>{
+    let calls=0;
+    const {r}=new WebAssembly.Instance(${module(budgetLeaf)},{e:{h(x){
+      calls++; if(x!==0)throw 'bad argument';return 2;
+    }}}).exports;
+    return r(7)===592 && r(0)===32 && calls===16 && r(8)===608;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(budgetLeafCall)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 0 > . WB-CHAINS @ 30 U< . WB-HOSTS @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 -1 10$/, 'larger leaf inlining uses a byte budget and preserves outlined calls after fallback');
 
   // Both recursive targets compile to chain words. Change the target while
   // the chain is suspended in a host callback, then exercise null and type

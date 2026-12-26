@@ -38,13 +38,19 @@ const bodies = [
   [0, 0x20, 0, 0x10, 4, 0x0b],
   [0, ...guarded, ...key(3, 0x4f), ...arm(55), ...equality([8], 6), ...int(4), 0x0b],
   [0, 0x20, 0, 0x10, 6, 0x0b],
+  // Keep checking real calls as well as the new scalar inline fallback.
+  // Repeated cases preserve the result but exceed the small-body limit.
+  [0, ...guarded, ...guarded, ...equality([200], 9), ...int(-6), 0x0b],
+  [0, 0x20, 0, 0x10, 8, 0x0b],
+  [0, ...guarded, ...guarded, ...key(3, 0x4f), ...arm(55), ...equality([8], 6), ...int(4), 0x0b],
+  [0, 0x20, 0, 0x10, 10, 0x0b],
 ];
 const section = (id, bytes) => [id, ...unsigned(bytes.length), ...bytes];
 const wasm = [
   0, 97, 115, 109, 1, 0, 0, 0,
   ...section(1, [1, 0x60, 1, 0x7f, 1, 0x7f]),
   ...section(3, [bodies.length, ...bodies.map(() => 0)]),
-  ...section(7, [2, 1, 97, 0, 1, 1, 98, 0, 3]),
+  ...section(7, [4, 1, 97, 0, 1, 1, 98, 0, 3, 1, 99, 0, 5, 1, 100, 0, 7]),
   ...section(10, [bodies.length, ...bodies.flatMap(body => [...unsigned(body.length), ...body])]),
 ];
 const oracle = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(wasm))).exports;
@@ -55,7 +61,7 @@ const declarations = bodies.map((body, index) => {
   offset += body.length;
   return desc;
 });
-const selectors = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 31, 255, 256, -1, -2147483648, 2147483647];
+const selectors = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 31, 200, 255, 256, -1, -2147483648, 2147483647];
 const checks = Object.entries(oracle).flatMap(([name, f]) => selectors.map(n =>
   `${hex(n)} SETUP WF-LOCALS FN-${name.toUpperCase()} EXECUTE ${hex(f(n))} = CHECK WF-OK? -1 = CHECK`
 ));
@@ -72,10 +78,13 @@ VARIABLE COUNT#
 ${declarations.join('\n')}
 1 0 COMPILE-FN CONSTANT FN-A
 3 0 COMPILE-FN CONSTANT FN-B
-5 1 COMPILE-FN DROP 7 1 COMPILE-FN DROP
+4 WF-FUNC WF-LUT-TRY 0= CHECK 6 WF-FUNC WF-LUT-TRY 0= CHECK
+5 0 COMPILE-FN CONSTANT FN-C
+7 0 COMPILE-FN CONSTANT FN-D
+9 1 COMPILE-FN DROP B 1 COMPILE-FN DROP
 ${checks.join('\n')}
 DECIMAL ." PASS " COUNT# @ . CR BYE`;
 run('arm', 'wasm-lookup-native', ['web/wasm.fth'], forth, Buffer.from(bodies.flat()), 20000).then(out => {
   console.log(out.trim());
-  assert.match(out, new RegExp(`PASS ${4 + checks.length * 2}\\b`));
+  assert.match(out, new RegExp(`PASS ${8 + checks.length * 2}\\b`));
 }).catch(error => { console.error(error); process.exitCode = 1; });
