@@ -15,17 +15,19 @@ module.exports = ({ add, say, hex, file }) => {
 VARIABLE WINE-DRAWS VARIABLE WINE-SWAPS VARIABLE WINE-OP
 : WINE-ARRAYS WG-DRAWARRAYS 1 WINE-DRAWS +! ;
 : WINE-ELEMENTS WG-DRAWELEMENTS 1 WINE-DRAWS +! ;
-: WINE-PIXELS WG-PIXELS 1 WINE-SWAPS +! ;
+: WINE-PORT ( context op box -- ok? )
+  OVER >R BG-PORT DUP IF R@ 1 BG-COUNT @ 1+ WITHIN IF
+    R@ 1- 10 * BG-TABLE + @ ['] WG-PIXELS = IF 1 WINE-SWAPS +! THEN
+  THEN THEN R> DROP ;
 : GL-COUNT ( real-xt wrapper-xt -- )
   SWAP WINE-OP !
   BG-COUNT @ FOR R@ 1- 10 * BG-TABLE + DUP @ WINE-OP @ = IF OVER SWAP ! ELSE DROP THEN NEXT DROP ;
 ' WG-DRAWARRAYS ' WINE-ARRAYS GL-COUNT
 ' WG-DRAWELEMENTS ' WINE-ELEMENTS GL-COUNT
-' WG-PIXELS ' WINE-PIXELS GL-COUNT
 `);
   say(`${hex(counters)} FILE# EVALUATE HEX`, '');
   const drivers = ['glclient', 'glcalls', 'domgl'].map(f => `${hex(file(f))} FILE# X @ GIVE`).join(' ');
-  say(` : WINE-GL-IN DUP X ! ${drivers} S" HEX -1 WEBGL-ROOM !" X @ GIVE X @ BG-ADMIT ;`.trim(), '');
+  say(` : WINE-GL-IN X ! ${drivers} S" HEX -1 WEBGL-ROOM !" X @ GIVE X @ BG-ADMIT ['] WINE-PORT 7 X @ PORT ;`.trim(), '');
 };
 
 // virt.img stores the boot Forth as text. Keep every source offset and the
