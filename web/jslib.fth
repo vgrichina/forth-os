@@ -181,7 +181,8 @@ LIB: OBJECT-LIB
 LIB: FUNCTION-LIB
 : NEED-FUNC ( v -- v ) 2DUP CALLABLE? 0= IF SAY-WHAT S"  is not a function" S+ THROW-TYPEERROR THEN ;
 : PUSH-ARGS ( from -- n ) \ our arguments from there on again
-  ARGC OVER - 0 MAX DUP JROOM  DUP >R FOR DUP ARG>JS 1+ NEXT DROP R> ;
+  ARGC OVER - 0 MAX DUP JROOM DUP >R
+  SWAP 2 + 8 * FP@ + JSP@ ROT VCOPY R> DUP 8 * JSP+ ;
 : F-CALL  THIS NEED-FUNC >JS 0 ARG>JS 1 PUSH-ARGS JCALL JS> ;   1 M: call
 : LIST>JS ( v -- ) \ anything with a length: as an array on the JS stack
   2DUP NULLISH? IF 2DROP 0 NEW-ARRAY O>V >JS EXIT THEN

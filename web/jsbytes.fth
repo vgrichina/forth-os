@@ -22,6 +22,8 @@ VARIABLE NT-B   VARIABLE NT-AT   VARIABLE NT-N   VARIABLE NT-K
   ARG>JS POPNUM >INTEGER %INT = OVER 0< 0= AND 0= IF S" Invalid index or length" JS-RANGEERROR THEN ;
 : NEED-NEW ( -- ) \ leaves new.target on the JS stack
   JNEWT TOP 4 + @ %UNDEF = IF S" Constructor requires 'new'" JS-TYPEERROR THEN ;
+: BYTES-PROTO ( intrinsic -- proto ) \ the active constructor owns an immutable prototype
+  TOP @ FP@ @ = IF JDROP ELSE UNDEF ROT NEW-PROTO THEN ;
 
 \ --- elements from here to there ---
 VARIABLE FROM-O   VARIABLE FROM-I   VARIABLE TO-O   VARIABLE TO-I   VARIABLE E-N
@@ -43,7 +45,7 @@ VARIABLE FROM-O   VARIABLE FROM-I   VARIABLE TO-O   VARIABLE TO-I   VARIABLE E-N
 LIB: BUFFER-LIB
 : IS-A    ( kind -- o ) \ this, if it is one
   THIS OBJECT? IF THIS DROP C@ OVER = ELSE 0 THEN 0= IF S" this is an object of the wrong kind" JS-TYPEERROR THEN DROP THIS DROP ;
-: AB-NEW  NEED-NEW 0 >INDEX BUFFER-PROTO @ UNDEF ROT NEW-PROTO NEW-BUFFER O>V ;
+: AB-NEW  NEED-NEW 0 >INDEX BUFFER-PROTO @ BYTES-PROTO NEW-BUFFER O>V ;
 : AB-LENGTH %BUFFER IS-A 10 + @ %INT ;   G: byteLength
 : AB-SLICE %BUFFER IS-A >R  0 R@ LENGTH FROM-ENDS  1 OPT? IF 1 R@ LENGTH FROM-ENDS ELSE R@ LENGTH THEN OVER - 0 MAX              ( from n )
   DUP BUFFER-PROTO @ NEW-BUFFER  ROT R> 14 + @ + OVER 14 + @ 2SWAP >R BYTES R> O>V ;   2 M: slice
@@ -61,7 +63,7 @@ ROOT LISTER                        \ in the JavaScript below: an array of whatev
 : AS-LIST ( o -- array ) DUP QUICK? DUP IF OVER OBJECTS? 0= AND THEN 0= IF LISTER @ O>V >JS JUNDEF O>V >JS 1 CALL JS> DROP THEN ;
 : OWN-KIND ( -- kind ) FP@ @ 28 + @ ;                      \ of the constructor that runs
 : T-NEW   ( -- v )
-  NEED-NEW FP@ @ PROTO-OF UNDEF ROT NEW-PROTO >R          ( R: proto )
+  NEED-NEW FP@ @ PROTO-OF BYTES-PROTO >R                   ( R: proto )
   0 ARG OBJECT? 0= IF 0 >INDEX OWN-KIND R> TYPED-ON O>V EXIT THEN
   0 ARG DROP DUP C@ %BUFFER = IF                          \ on what there is
     1 OWN-KIND KIND-SIZE PART-OF  OWN-KIND NT-K !  R> %TYPED ON-BUFFER O>V EXIT THEN
@@ -112,7 +114,7 @@ LIB: VIEW-LIB
 : V-G6 6 V-GET ;   1 M: getUint32   : V-S6 6 V-SET ;   2 M: setUint32
 : V-G7 7 V-GET ;   1 M: getFloat32   : V-S7 7 V-SET ;   2 M: setFloat32
 : V-G8 8 V-GET ;   1 M: getFloat64   : V-S8 8 V-SET ;   2 M: setFloat64
-: V-NEW   NEED-NEW  VIEW-PROTO @ UNDEF ROT NEW-PROTO >R
+: V-NEW   NEED-NEW  VIEW-PROTO @ BYTES-PROTO >R
   0 ARG OBJECT? IF 0 ARG DROP DUP C@ %BUFFER = ELSE 0 0 THEN 0= IF S" First argument to DataView constructor must be an ArrayBuffer" JS-TYPEERROR THEN
   1 PART-OF  0 NT-K !  R> %VIEW ON-BUFFER O>V ;
 

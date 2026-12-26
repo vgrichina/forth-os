@@ -15,7 +15,9 @@ HEX
 VARIABLE ARGS-V  0 ,   VARIABLE REST-V  0 ,               \ made before the frame
 : TAKE-ARGS ( n from o -- ) \ the arguments from there on are its elements
   >R - DUP NEW-VALUES R@ C + !  JSP@ OVER 8 * - R> ELEMS 8 + ROT VCOPY ;
-: JREST   ( n from -- n ) 2DUP - 0 MAX DUP NEW-ARRAY >R IF 2DUP R@ TAKE-ARGS THEN DROP  R> O>V REST-V V! ;
+: JREST   ( n from -- n )
+  2DUP - 0 MAX 0 NEW-ARRAY >R DUP R@ 10 + !
+  IF 2DUP R@ TAKE-ARGS THEN DROP R> O>V REST-V V! ;
 ROOT ARRAY-VALUES                  \ the built-in function that makes an array's iterator
 : JARGS   ( n -- n )
   NEW-OBJECT 4000000 OVER FLAG! >R  DUP IF DUP 0 R@ TAKE-ARGS THEN  DUP %INT R@ $LENGTH @ %WC PUT
