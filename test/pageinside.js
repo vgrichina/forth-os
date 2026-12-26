@@ -266,6 +266,25 @@ const lastText = add('pane.removeChild(pane.firstChild); pane.childNodes.length'
 say(`PAGE-BOX PB ! ${hex(logPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . S" D-UPDATE VARIABLE PREVIOUS EDITS# @ PREVIOUS !" PB @ GIVE`, '-1 -1 -1');
 say(`${hex(lastText)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHANGED? ." PB @ GIVE PB @ KILL-INSIDE`,
   /^0\s+-1\s+0 -1$/, 'removing the last hidden text still invalidates :empty styles');
+const statusPage = add('<!doctype html><body><span id="status">ready</span>');
+const repeatStatus = add(`(() => {
+  const el = document.getElementById("status");
+  el.textContent = "ready";
+  const text = el.firstChild, obs = new MutationObserver(() => {});
+  obs.observe(text, {characterData:true, characterDataOldValue:true});
+  text.data = "ready";
+  const records = obs.takeRecords();
+  obs.disconnect();
+  const off = document.createTextNode("old");
+  off.data = "new";
+  return [records.length, records[0]?.oldValue, off.data].join();
+})()`);
+const changeStatus = add('document.getElementById("status").firstChild.data="running"');
+say(`PAGE-BOX PB ! ${hex(statusPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . S" D-UPDATE VARIABLE PREVIOUS EDITS# @ PREVIOUS !" PB @ GIVE`, '-1 -1 -1');
+say(`${hex(repeatStatus)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHANGED? ." PB @ GIVE`,
+  /^1,ready,new\s+-1\s+-1 0$/, 'unchanged status and detached text keep mutations observable without repainting');
+say(`${hex(changeStatus)} FILE# PB @ SCRIPT> . S" EDITS# @ PREVIOUS @ = . D-CHANGED? ." PB @ GIVE PB @ KILL-INSIDE`,
+  /^running\s+-1\s+0 -1$/, 'a visible text change still requests a new frame');
 const emptyPane = add('<!doctype html><body><div id="pane" style="color: red;"></div>');
 const clearEmpty = add(`(() => {
   const el = document.getElementById("pane");
