@@ -46,11 +46,14 @@ VARIABLE NOTED
     DUP C + @ 3FFFF AND C LSHIFT R@ 1C + !  DUP 20 + @ DUP 5 RSHIFT 7 AND R@ 10 + !  DUP 8 RSHIFT 7 AND R@ 14 + !                     ( image sampler )
     DUP 1 RSHIFT 1 AND  OVER 2 RSHIFT 2 AND OR  SWAP 1 AND 3 LSHIFT OR  OVER 24 + @ 2000 AND 0= 4 AND OR  8000 OR
     OVER @ C RSHIFT F0 AND OR  SWAP @ FFF0 AND 10 LSHIFT OR R@ C + !  THEN R> DROP NEXT ;
-: SOFT-ATTRS ( -- )                  \ attribute k: floats at a, stride, how many; others are not read
-  10 FOR R@ 1- DUP SOURCE' SWAP ATTR.                                  ( source attr )
-    OVER @ 0= IF NIP 0 SWAP ! ELSE
-    OVER C + @ FFFF AND DUP 8 RSHIFT SWAP FF AND OVER 2 LSHIFT = OVER 1 5 WITHIN AND 0= IF DROP 0 S" only floats are read" 10 NOTE THEN
-    OVER 8 + ! OVER 8 + @ OVER 4 + !  SWAP @ OVER 8 + @ 0= IF DROP 0 THEN SWAP !  THEN NEXT ;
+: SOFT-ATTRS ( -- )
+  10 FOR R@ 1- DUP SOURCE' SWAP ATTR. >R
+    DUP @ ?DUP IF
+      R@ ! DUP 8 + @ R@ 4 + !
+      C + @ FFFF AND DUP 1000 < IF DUP FF AND 2 RSHIFT ELSE DUP 8 RSHIFT 3 AND 1+ THEN R@ 8 + !
+      FC00 AND R@ C + !
+    ELSE DROP 0 R@ ! THEN
+  R> DROP NEXT ;
 : SOFT-PROGRAM ( -- c ) PG @ DUP 24 + @ 0= IF DUP CPU-PROGRAM DROP THEN ;
 CREATE SOFT-MODES -1 , 0 , 1 , 3 , 4 , 6 , 5 , 2 , -1 , 0 ,         \ the GPU's kind of primitive to WebGL's mode
 : SOFT-MODE ( n -- mode | -1 ) DUP 9 > IF DROP -1 ELSE 2 LSHIFT SOFT-MODES + @ THEN  DUP 0< IF S" an unknown primitive" 20 NOTE THEN ;

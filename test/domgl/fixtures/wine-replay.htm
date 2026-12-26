@@ -1,0 +1,50 @@
+<!doctype html><title>Wine GPU replay</title><canvas id="result" width="640" height="480"></canvas>
+<script src="gpu-stream.generated.js"></script>
+<script src="gpu-stream.js"></script>
+<script src="d3d-shader-ir.js"></script>
+<script src="d3d9-shader.js"></script>
+<script src="gpu-backend.js"></script>
+<script src="gpu-stream-webgl.js"></script>
+<script>
+(async () => {
+  const c = document.createElement('canvas');
+  c.width = REPLAY.width; c.height = REPLAY.height;
+  const backend = new GpuBackend.WebGLBackend(c);
+  console.log('ok real WebGL backend constructed');
+  const visible = document.getElementById('result');
+  visible.width = REPLAY.width; visible.height = REPLAY.height;
+  const output = visible.getContext('2d');
+  let frames = 0;
+  const executor = new GpuStreamWebGL.Executor({ canvas: c, backend, onPresent(frame) {
+    frames++;
+    output.drawImage(frame.surface, 0, 0);
+  }});
+  const contents = new Uint8Array(REPLAY.bytes);
+  let offset = 0;
+  for (let i = 0; i < REPLAY.parts; i++) {
+    const response = await fetch('part-' + i + '.bin');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    contents.set(bytes, offset);
+    offset += bytes.length;
+  }
+  if (offset !== contents.byteLength) throw new Error('Truncated replay');
+  console.log('ok loaded ' + offset + ' bytes');
+  let name, seq;
+  try {
+    for (const record of new GpuStream.DumpReader(contents).records()) {
+      name = record.name; seq = record.seq;
+      executor.execute(record);
+    }
+  } catch(e) { throw new Error(name + '/' + seq + ': ' + e.message); }
+  const colors = new Set();
+  for (let row = 0; row < 20; row++) for (let col = 0; col < 20; col++) {
+    const x = Math.floor((col + .5) * visible.width / 20);
+    const y = Math.floor((row + .5) * visible.height / 20);
+    const p = output.getImageData(x, y, 1, 1).data;
+    colors.add((p[0] << 16) | (p[1] << 8) | p[2]);
+  }
+  console.log('@pixels 1 1 ' + output.getImageData(visible.width >> 1, visible.height >> 1, 1, 1).data.join(','));
+  console.log((frames === REPLAY.frames && colors.size >= 20 ? 'ok ' : 'FAIL ') + frames + ' frame, ' + colors.size + ' sampled colors');
+  console.log('done');
+})().catch(e => console.log('FAIL ' + e.message));
+</script>

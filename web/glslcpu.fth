@@ -15,7 +15,7 @@ VARIABLE INDEXED   VARIABLE ISHIFT   VARIABLE CULL   VARIABLE CCW   VARIABLE BLE
 : 4@       ( a -- x y w h ) DUP >R @ R@ 4 + @ R@ 8 + @ R> C + @ ;
 : UNCLIPPED ( -- ) CLIPPED @ IF EXIT THEN  0 0 WIDE @ HIGH @ BOX 4!  BOX 4@ VIEW 4!  WIDE @ PITCH !  1 ZFUNC !  -1 ZWRITE !  F COLMASK !
   0 INDEXED !  0 CULL !  -1 CCW !  0 BLEND !  0 STENCIL !  0 Z24 ! ;
-100 BUFFER ATTRS   : ATTR. ( n -- a ) 4 LSHIFT ATTRS + ;     \ address of floats, bytes to the next vertex, how many floats
+100 BUFFER ATTRS   : ATTR. ( n -- a ) 4 LSHIFT ATTRS + ;     \ address, stride, components, GPU format (0 for floats)
 200 BUFFER UNITS   : UNIT. ( n -- a ) 5 LSHIFT UNITS + ;     \ address of RGBA, width, height, linear?, wrap s, wrap t, bytes of a line, of a side
 UNITS 200 ERASE                      \ (0: as wide, as high); linear? 1, + swizzle << 10 as the GPU's (0: r g b a), + 8000 and the
                                      \ rest: 2 linear when smaller, 4 mipmaps, 8 between levels, levels - 1 << 4
@@ -211,11 +211,25 @@ VARIABLE ZA   VARIABLE SCTL   VARIABLE SRM   \ the pixel's depth; stencil fields
   4 FOR 4 R@ - PIXEL-IN NEXT  INSIDE4 DUP @ OVER 4 + @ OR OVER 8 + @ OR SWAP C + @ OR IF
     FCS @ SHADE  4 FOR 4 R@ - PIXEL-OUT NEXT THEN ;
 : VX       ( i -- vertex ) INDEXED @ ?DUP 0= IF EXIT THEN  SWAP ISHIFT @ LSHIFT +  ISHIFT @ ?DUP IF 1 = IF W@ ELSE @ THEN ELSE C@ THEN ;
+\ Decode a component from the same vertex format as the Adreno fetcher.
+: ATTR-F ( vertex attr component -- f )
+  OVER C + @ >R
+  R@ 1000 < IF 4 * ELSE R@ 2800 < IF 2 * THEN THEN
+  >R DUP 4 + @ ROT * SWAP @ + R> +
+  R@ 1000 < IF R> DROP @ EXIT THEN
+  R@ 2800 < IF W@ ELSE C@ THEN
+  R> DUP 1000 = OVER 1800 = OR IF SWAP DUP 8000 AND IF 10000 - THEN SWAP THEN
+  DUP 3000 = OVER 3400 = OR IF SWAP DUP 80 AND IF 100 - THEN SWAP THEN
+  SWAP N>F SWAP
+  DUP 1800 = IF DROP 46FFFE00 F/ DUP BF800000 F< IF DROP BF800000 THEN EXIT THEN
+  DUP 1C00 = IF DROP 477FFF00 F/ EXIT THEN
+  DUP 2C00 = IF DROP 437F0000 F/ EXIT THEN
+  3400 = IF 42FE0000 F/ DUP BF800000 F< IF DROP BF800000 THEN THEN ;
 : FETCH    ( -- )                    \ attributes of the three vertices
   VCS @ CS !  4 FOR 4 R@ - DUP LANE# !  2 MIN 2 LSHIFT VERTEX# + @ VX  ( vertex )
     40 FOR 40 R@ - 2 LSHIFT DUP VCS @ 10 + + @ ?DUP IF                 ( vertex offset r )
       SWAP DUP 4 RSHIFT ATTR.  SWAP 2 RSHIFT 3 AND                     ( vertex r attr k )
-      2DUP SWAP 8 + @ < 2 PICK @ 0= 0= AND IF 2 LSHIFT OVER @ + SWAP 4 + @ 3 PICK * + @ ELSE NIP 3 = IF 1.0 ELSE 0 THEN THEN SWAP LANE. !
+      2DUP SWAP 8 + @ < 2 PICK @ 0= 0= AND IF 3 PICK ROT ROT ATTR-F ELSE NIP 3 = IF 1.0 ELSE 0 THEN THEN SWAP LANE. !
     ELSE DROP THEN NEXT DROP NEXT ;
 : ON-SCREEN ( a i -- n )            \ pixel of vertex i on axis a, x or y
   2DUP VOUT SWAP 3 SWAP VOUT F/ 1.0 F+  SWAP 2 LSHIFT VIEW + DUP 8 + @ N>F ROT F* 0.5 F* F>N SWAP @ + ;

@@ -27,10 +27,33 @@ gl.flush();
 copy();
 check(color(8, 8) === '255,0,0,255' && color(8, 24) === '0,0,255,255', 'detached WebGL source copies both rows in canvas order');
 gl.disable(gl.SCISSOR_TEST);
-gl.clearColor(0, 1, 0, 1);
-gl.clear(gl.COLOR_BUFFER_BIT);
+const program = gl.createProgram();
+for (const [kind, text] of [
+  [gl.VERTEX_SHADER, 'attribute vec2 p; attribute vec4 c; varying vec4 col; void main(){gl_Position=vec4(p,0.,1.);col=c;}'],
+  [gl.FRAGMENT_SHADER, 'precision mediump float; varying vec4 col; void main(){gl_FragColor=col;}']
+]) {
+  const shader = gl.createShader(kind);
+  gl.shaderSource(shader, text);
+  gl.compileShader(shader);
+  gl.attachShader(program, shader);
+}
+gl.bindAttribLocation(program, 0, 'p');
+gl.bindAttribLocation(program, 1, 'c');
+gl.linkProgram(program);
+gl.useProgram(program);
+const vertices = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const colors = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, colors);
+gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array([32, 191, 64, 255, 32, 191, 64, 255, 32, 191, 64, 255]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(1);
+gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 0, 0);
+gl.drawArrays(gl.TRIANGLES, 0, 3);
 copy();
-check(color(8, 8) === '0,255,0,255' && color(8, 24) === '0,255,0,255', 'drawImage sees prior GL calls in the same script turn');
+check(color(8, 8) === '32,191,64,255' && color(8, 24) === '32,191,64,255', 'drawImage sees a subsequent draw with normalized packed colors');
 check(gl.getError() === 0, 'detached readback leaves no GL error');
 console.log('@pixels 1 1 ' + color(8, 24));
 console.log('done');

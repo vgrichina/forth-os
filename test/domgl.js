@@ -2,6 +2,8 @@
 // getContext("webgl") for scripts, web/domgl.fth: in web-os in headless Chrome, where the WG- words are those of
 // web-os/sys/webgl.fth over Chrome's WebGL. Pages: web/cube.htm .. and the checks in test/domgl/*.htm, which say themselves
 // in the title what came out. Screenshots: build/shots/domgl-*.png
+//   ARM_ONLY=1 WINE_GPS_DUMP=/path/to/capture.gps node test/domgl.js arm wine-replay
+//   Wine capture uses its matching source tree at WINE_ROOT (default ../wine-assembly).
 //   test/domgl.js [page ..]          test/domgl.js arm [cube|plasma|small ..]: on the emulated ARM, see arm()
 require('./ends');
 const fs = require('fs'), { spawn, execFileSync } = require('child_process');
@@ -123,7 +125,33 @@ async function arm() {
   const M = 'test/domgl/mdn6/', cdn = h => h.replace('https://cdnjs.cloudflare.com/ajax/libs/gl-matrix/2.8.1/', ''),
     mdn = { 'gl-matrix-min.js': src(M + 'gl-matrix-min.js'), 'cubetexture.png': { body: fs.readFileSync(M + 'cubetexture.png') } }, sized = (w, h) => `<style>canvas { width: ${w}px !important; height: ${h}px !important }</style>`, small = sized(160, 120);  // as our CSS has no height: 100% and other vh yet
   const tries = h => JSON.parse(process.env.TRY || '[]').reduce((h, [a, b]) => h.replace(a, b), h);   // TRY='[["text", "other"], ..]': changes to try in the pages
-  const PAGES = [['cube', 'web/cube.htm', 6, ''], ['small', 'test/domgl/small.htm', 21, ''], ['plasma', 'web/plasma.htm', 3, small],
+  const replay = [];
+  if (only.includes('wine-replay')) {
+    const root = require('path').resolve(process.env.WINE_ROOT || '../wine-assembly');
+    const dumpPath = process.env.WINE_GPS_DUMP;
+    const max = Number(process.env.WINE_GPS_PRESENTS || 1);
+    if (!dumpPath || !Number.isSafeInteger(max) || max < 1) throw new Error('Set WINE_GPS_DUMP and optionally a positive WINE_GPS_PRESENTS');
+    const stream = require(root + '/lib/gpu-stream');
+    const chunks = [], writer = new stream.DumpWriter(bytes => chunks.push(Buffer.from(bytes)));
+    let present, frames = 0;
+    for (const record of new stream.DumpReader(fs.readFileSync(dumpPath)).records()) {
+      writer.writeRecord(record);
+      if (record.name === 'PRESENT') {
+        present = record.fields;
+        if (++frames === max) break;
+      }
+    }
+    if (frames !== max) throw new Error('Replay has fewer than ' + max + ' PRESENT records');
+    const dump = Buffer.concat(chunks), files = {};
+    for (const name of ['gpu-stream.generated', 'gpu-stream', 'd3d-shader-ir', 'd3d9-shader', 'gpu-backend', 'gpu-stream-webgl'])
+      files[name + '.js'] = src(root + '/lib/' + name + '.js');
+    const chunkSize = 128 * 1024, parts = Math.ceil(dump.length / chunkSize);
+    for (let i = 0; i < parts; i++) files['part-' + i + '.bin'] =
+      { status: 200, type: 'bin', body: dump.subarray(i * chunkSize, (i + 1) * chunkSize) };
+    const setup = { frames, bytes: dump.length, parts, width: present.w, height: present.h };
+    replay.push(['wine-replay', 'test/domgl/fixtures/wine-replay.htm', 0, '<script>const REPLAY = ' + JSON.stringify(setup) + ';</script>', files]);
+  }
+  const PAGES = [...replay, ['cube', 'web/cube.htm', 6, ''], ['small', 'test/domgl/small.htm', 21, ''], ['plasma', 'web/plasma.htm', 3, small],
     ['mdn', M + 'index.html', 60, '', { 'demo.js': tries(['init-buffers', 'draw-scene', 'webgl-demo'].map(n => src(M + n + '.js').replace(/^(import|export) .*$/gm, '')).join('\n')), ...mdn },
       h => cdn(h).replace('<script src="webgl-demo.js" type="module">', '<script src="demo.js" defer>')],
     ['mdn-modules', M + 'index.html', 60, '', { 'webgl-demo.js': src(M + 'webgl-demo.js'), 'init-buffers.js': src(M + 'init-buffers.js'), 'draw-scene.js': src(M + 'draw-scene.js'), ...mdn }, cdn],
@@ -174,9 +202,10 @@ CR ." END " .S CR 4 EMIT BYE
       const lines = said[i].log;
       const done = lines.indexOf('done');
       const checks = lines.slice(0, done);
-      say(page.selfCheck && done >= 0 && checks.some(line => line.startsWith('ok ')) &&
+      const emulatorErrors = said[i].t.match(/^GPUSOFT:.*$/gm) || [];
+      say(page.selfCheck && done >= 0 && checks.some(line => line.startsWith('ok ')) && !emulatorErrors.length &&
         !checks.some(line => /^(FAIL|Uncaught)/.test(line)), 'arm ' + page.name,
-        lines.filter(line => !line.startsWith('@')).join(' | ') || said[i].t.slice(-800));
+        [...lines.filter(line => !line.startsWith('@')), ...emulatorErrors].join(' | ') || said[i].t.slice(-800));
     }
     return;
   }
