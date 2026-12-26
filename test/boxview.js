@@ -19,6 +19,9 @@ const PAGES = {
     const glCalls = fs.readFileSync('web/glcalls.fth','utf8').split('\n').filter(l=>l.includes(' BGC WG-')).length;
     say(await word('BG-COUNT @ U. 0 0 0 BG-PORT .') === glCalls.toString(16).toUpperCase() + ' 0',
       'WebGL driver table loads and rejects requests without an app');
+    await line(': REPORT-ROWS SWAP . . ;');
+    await line(": TEST-DAMAGE 'REDRAW @ >R ['] REPORT-ROWS 'REDRAW ! PAGE-H >R 200 PAGE-END !  VIEW-BOX @ BOX-DAMAGE@ >R 30 R@ ! 35 R@ 4 + ! -1 R@ 8 + ! BOX-DIRTY-ROWS .  201 R@ 4 + ! BOX-DIRTY-ROWS .  R> C ERASE R> PAGE-END ! R> 'REDRAW ! ;");
+    say(await word('TEST-DAMAGE') === '30 5 -1 0', 'boxed canvas invalidates its changed rows and rejects an out-of-range report');
     await line(': APP-STRIPS APP-DOC @ >R DOC# @ APP-DOC ! 438 STRIP-ROWS . STRIP-TIME PAGE-HURRY @ . QUICK PAGE-HURRY @ . 0 PAGE-HURRY ! R> APP-DOC ! ;');
     say(await word('APP-STRIPS') === '79 80 10', 'full-width app strips fit the paint budget and input keeps its own deadline');
     await line('VARIABLE SAVED-PIXEL VARIABLE POLLS : POLL-TEST 1 POLLS +! 0 ;');
