@@ -51,6 +51,9 @@ VARIABLE THE-PAGE-MOULD   0 THE-PAGE-MOULD !
   S" /web/canvas64.fth" FILE> S" /web/path2d.fth" FILE> S" /web/canvas2d.fth" FILE> ;
 VARIABLE 'PAGE-TEXT   ' PAGE-FROM-DISK 'PAGE-TEXT !     \ ( box -- ) gives it the files of a page
 : DOM-FROM-DISK ( box -- ) FOR-BOX !
+  \ Load the ARM64 JavaScript translator after the engine, before
+  \ installing the page's Wasm and DOM words.
+  S" /web/jsarm.fth" FILE>
   S" /web/wasm.fth" FILE> S" /web/waops.fth" FILE> S" /web/wadecode.fth" FILE>
   S" /web/domjs.fth" FILE> S" /web/dom.fth" FILE> S" /web/wabridge.fth" FILE> ;
 VARIABLE 'DOM-TEXT   ' DOM-FROM-DISK 'DOM-TEXT !        \ ( box -- ) after the engine: the half of the DOM that knows only the page
