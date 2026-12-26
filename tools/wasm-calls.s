@@ -37,8 +37,10 @@ Lenter:
 add x16,x16,#4
 ldr x3,[x19,#0x30]
 ldr w4,[x19,#0x38]
+ldr w5,[x19,#0x60]                  // instance's wide global slots
 str x3,[x27,#0x100]
 str w4,[x27,#0x150]
+str w5,[x27,#0x118]
 mov w3,#-1
 mov w4,#1024
 str w3,[x27,#0x108]
@@ -48,6 +50,7 @@ blr x16
 ldr w17,[x27,#0x108]
 str wzr,[x27,#0x100]
 str wzr,[x27,#0x150]
+str wzr,[x27,#0x118]
 cmn w17,#1
 b.eq Ldone
 cmp w17,#1

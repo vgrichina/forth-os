@@ -66,6 +66,20 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wide)} FILE# PB @ SCRIPT> . S" WB-RUNS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
   const body=(...code)=>[...leb(code.length+2),0,...code,11];
+  const wideGlobals=[0,97,115,109,1,0,0,0,...section(1,[1,96,1,126,1,126]),
+    ...section(3,[2,0,0]),...section(6,[1,126,1,66,0,11]),
+    ...section(7,[1,1,97,0,1]),...section(10,[2,
+      ...body(35,0,32,0,124,36,0,35,0),
+      ...body(32,0,16,0)])];
+  const twoInstances=add(`(()=>{
+    const m=${module(wideGlobals)};
+    const a=new WebAssembly.Instance(m).exports.a;
+    const b=new WebAssembly.Instance(m).exports.a;
+    return a(8589934591n)===8589934591n && b(-5n)===-5n &&
+      a(2n)===8589934593n && b(4n)===-1n && a(0n)===8589934593n;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(twoInstances)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 0$/, 'native call chain resolves wide global slots for each instance');
   const chain=[0,97,115,109,1,0,0,0,...section(1,[2,96,1,126,1,126,96,1,127,1,127]),
     ...section(2,[1,1,101,1,104,0,0]),...section(3,[5,1,0,0,0,0]),
     ...section(7,[1,1,97,0,5]),...section(10,[5,
