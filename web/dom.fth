@@ -153,11 +153,13 @@ VARIABLE WF-AOT# VARIABLE WF-SCANNED
 : X-WASM-COMPILE ( -- v ) ['] WF-NEW CATCH IF UNDEF ELSE INT>V THEN ; 7 M: wasmCompile
 : WF-WATCH ( -- )
   -1 WF-BUSY ! ['] WATCH CATCH 0 WF-BUSY ! THROW ;
+: WF-ERROR-TEXT ( status -- a u )
+  DUP -2 = IF DROP S" integer divide by zero" EXIT THEN
+  DUP -3 = IF DROP S" integer overflow" EXIT THEN
+  DUP -4 = IF DROP S" Unaligned WebAssembly atomic access" EXIT THEN
+  0= IF S" WebAssembly memory access out of bounds" ELSE S" unreachable" THEN ;
 : WF-RESULT? ( -- f )
-  WF-OK? DUP -2 = IF S" integer divide by zero" JS-RANGEERROR THEN
-  DUP -3 = IF S" integer overflow" JS-RANGEERROR THEN
-  DUP -5 = IF S" unreachable" JS-RANGEERROR THEN
-  DUP -4 = IF S" Unaligned WebAssembly atomic access" JS-RANGEERROR THEN ;
+  WF-OK? DUP -1 < IF WF-ERROR-TEXT JS-RANGEERROR THEN ;
 : X-WASM-FAST ( -- v )
   ['] WF-PREPARE CATCH IF UNDEF EXIT THEN
   ['] WF-WATCH SWAP ['] WF-JS-HOST SWAP WF-APPLY

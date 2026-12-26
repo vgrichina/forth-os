@@ -45,7 +45,7 @@ class LinkError extends Error {}
 class RuntimeError extends Error {}
 function check(ok) { if (!ok) throw new CompileError("Invalid or unsupported WebAssembly binary"); }
 function trap(why) { throw new RuntimeError(why); }
-const mods = new WeakMap();
+const mods = new WeakMap(), liveViews = new WeakMap();
 function uint(x) { const n = Number(x); if (!(n >= 0 && n <= 65536 && Math.floor(n) === n)) throw new RangeError("Invalid memory size"); return n; }
 class Memory {
   constructor(d) {
@@ -61,7 +61,10 @@ class Memory {
     if (n === old) return old;
     if (this.shared || n > this.maximum) throw new RangeError("Cannot grow memory");
     const next = new Uint8Array(n * 65536);
-    next.set(new Uint8Array(this.buffer)); this._buffer = next.buffer; return old;
+    next.set(new Uint8Array(this.buffer)); this._buffer = next.buffer;
+    const view=liveViews.get(this);
+    if(view)view[0]=next;
+    return old;
   }
 }
 const tableIndices=new WeakMap();
@@ -753,15 +756,31 @@ class Instance {
         return wide(word,sig,args);
       } finally { depth--; }
     }
+    // A native export can enter a compiled i32 leaf without constructing
+    // an argument array. All instances sharing a memory see the next view
+    // immediately on grow, including growth from outside an export.
+    let view;
+    if(raw && $.wasmExport){
+      view=memory && liveViews.get(memory);
+      if(!view){
+        view=[u8||empty];
+        if(memory)liveViews.set(memory,view);
+      }
+    }
     function exported(i) {
-      if(!fun[i])fun[i]=function(...args) {
+      if(fun[i])return fun[i];
+      const slow=function(...args) {
         const sig=m.types[m.funcs[i]];
         args.length=sig.args.length;
         for(let n=0;n<sig.args.length;n++)args[n]=coerce(sig.args[n],args[n]);
         if(memory && d.buffer!==memory.buffer)refresh();
         return call(i,args);
       };
-      return fun[i];
+      if(view && i>=m.nf){
+        const sig=m.signatures[m.funcs[i]];
+        if((sig&127)<=64)return fun[i]=$.wasmExport([slow,m.ahead,ig,view,(i<<1)|(sig>>7),trap]);
+      }
+      return fun[i]=slow;
     }
     for(const item of m.exports) {
       const i=item.index;

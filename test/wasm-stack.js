@@ -66,6 +66,29 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wide)} FILE# PB @ SCRIPT> . S" WB-RUNS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
   const body=(...code)=>[...leb(code.length+2),0,...code,11];
+  const direct=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,1,127,1,127,96,1,127,0,96,0,1,127]),
+    ...section(2,[1,1,101,1,109,2,1,1,3]),...section(3,[3,0,1,2]),
+    ...section(6,[1,127,1,65,0,11]),...section(7,[3,1,114,0,0,1,115,0,1,1,99,0,2]),
+    ...section(10,[3,...body(35,0,65,1,106,36,0,32,0,40,2,0),
+      ...body(32,0,36,0),...body(35,0)])];
+  const directTest=add(`(()=>{
+    const mod=${module(direct)},m=new WebAssembly.Memory({initial:1,maximum:3});
+    const a=new WebAssembly.Instance(mod,{e:{m}}).exports;
+    const b=new WebAssembly.Instance(mod,{e:{m}}).exports;
+    new Int32Array(m.buffer)[0]=42;
+    if(a.r(0)!==42 || b.r(0)!==42 || a.r(0,1)!==42)return false;
+    try{a.r(65536);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    if(a.c()!==3 || b.c()!==1)return false;
+    m.grow(1);
+    new Int32Array(m.buffer)[16384]=-17;
+    if(a.r(65536)!==-17 || b.r(65536)!==-17 || a.r()!==42)return false;
+    if(a.s(11)!==undefined || a.s(12)!==undefined || a.c()!==12)return false;
+    const v={valueOf(){a.s(99);return 0}};
+    return a.r(v)===42 && a.c()===100 && b.c()===2;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(directTest)} FILE# PB @ SCRIPT> . S" WB-DIRECTS @ 8 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 0$/, 'native integer exports share grown memory, isolate globals and trap exactly once');
   // One parameter, 64 narrow locals and 63 wide locals. Keep the last
   // slots of both banks live across a child call and reuse the frame.
   const manyLocals=[2,64,127,63,126,
