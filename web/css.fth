@@ -332,12 +332,14 @@ C CONSTANT @INLINE-FLEX   D CONSTANT @INLINE-TABLE
 
 \ --- settings: a number and 4 bytes each, FF at the end; 80: important ---
 VARIABLE IMPORTANT
+VARIABLE IMPORTANT-POINTERS   0 IMPORTANT-POINTERS !
 : SET,     ( v prop -- ) 10 ROOM?  IMPORTANT @ OR B, L, ;
 : BITS,    ( bits mask prop -- ) >R 8 LSHIFT OR F0000000 OR R> SET, ;
 VARIABLE LIST-A   VARIABLE LIST-U  \ the words a property knows
 : WORD?    ( v -- f ) V-UNIT DUP 8 B WITHIN SWAP C E WITHIN OR ;                   \ some are colors too
 : IN-LIST  ( v list u -- n -1 | 0 ) ROT WORD? IF >R >R WORD-A @ WORD-U @ R> R> MAPPED ELSE 2DROP 0 THEN ;
 : KEYED    ( prop -- ) \ with a mask for its byte above it, if it has only some bits of that
+  DUP 40C = IMPORTANT @ AND IF TREE# @ IMPORTANT-POINTERS ! THEN
   DUP 8 RSHIFT ?DUP 0= IF FF THEN SWAP FF AND                                      ( mask prop )
   BEGIN VALUE DUP WHILE
     DUP LIST-A @ LIST-U @ IN-LIST IF NIP ROT ROT BITS, EXIT THEN

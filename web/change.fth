@@ -331,12 +331,13 @@ VARIABLE Q-ALL
 : QUOTED,  ( a u all? -- ) \ ="..": is an & only that, or, in what was there, the start of something?
   Q-ALL !  3D >D 22 >D  FOR COUNT DUP 22 = IF DROP S" &quot;" >DS ELSE DUP 26 = Q-ALL @ AND IF DROP S" &amp;" >DS ELSE >D THEN THEN NEXT DROP  22 >D ;
 : NEW-ATTR, ( -- ) T-SET @ IF 20 >D T-NM @ T-NM# @ >DS T-VAL @ T-VAL# @ -1 QUOTED, 0 T-SET ! THEN ;
-: TAGGED   ( -- f ) \ the tag of T-H is written anew
-  T-H @ ATTR-LEVEL TOUCH  1 PAD-ON  3C >D  T-H @ NAME> >DS
+: TAGGED-AT ( level -- f ) \ the tag of T-H is written anew
+  T-H @ SWAP TOUCH  1 PAD-ON  3C >D  T-H @ NAME> >DS
   T-H @ >PLACE @ ?DUP IF NAME-AT + BEGIN ATTR+ WHILE
       AN @ AN# @ T-NM @ T-NM# @ IS? IF NEW-ATTR, ELSE 20 >D AN @ AN# @ >DS AV @ AV# @ 0 QUOTED, THEN REPEAT DROP THEN
   NEW-ATTR, 3E >D  D-TO @ D-ENDS @ = IF 0 EXIT THEN                                \ more than 64 KB
   1 PAD-OFF T-H @ 0 STORED ;
+: TAGGED ATTR-LEVEL TAGGED-AT ;
 : FOR-ATTR ( node name u -- f ) T-NM# ! T-NM !  HAND DUP T-H !  ELEMENT? ;
 : D-ATTR-  ( node name u -- ) FOR-ATTR IF T-H @ T-NM @ T-NM# @ VALUE-OF IF 2DROP 0 T-SET ! TAGGED DROP THEN THEN ;
 : ATTR-SET ( a u node name u -- f )
@@ -374,12 +375,35 @@ VARIABLE ST-Q   VARIABLE ST-IN     \ the quote we are in, how many brackets
   T-VAL @ DUP IF T-VAL# @ -1 THEN ;
 : DECL,    ( name u value u -- ) 2SWAP >DS 3A >D 20 >D >DS 3B >D 20 >D ;
 : NEW-DECL, ( -- ) T-SET @ IF T-NM @ T-NM# @ T-VAL @ T-VAL# @ DECL, 0 T-SET ! THEN ;
+\ Setting pointer-events to none, querying the element underneath, and
+\ restoring the old style needs no new boxes. Keep a single override on
+\ a leaf, leaving interned styles shared. Fall back to the cascade for
+\ inheritance, priority, style selectors, or another pending change.
+VARIABLE ST-REPLACED
+: PASS-CHANGE ( node -- laid|-1|0 )
+  S" pointer-events" ITS-NAME? 0= IF DROP 0 EXIT THEN
+  D-DIRTY @ PAINT-END @ 0= OR TWIN @ OR LAYOUTS @ D-LAYS @ = 0= OR
+  BY-CLASSES @ OR NAMED-FOR @ TREE# @ = 0= OR IMPORTANT-POINTERS @ TREE# @ = OR
+  S" style" LOW-HASH AS-ATTR NAMED? OR IF DROP 0 EXIT THEN
+  HAND DUP >FIRST @ OVER IN-PAGE? 0= OR IF DROP 0 EXIT THEN
+  >LAID @ DUP 0 > 0= IF DROP 0 EXIT THEN
+  DUP NEXT-OF OVER 1+ = 0= IF DROP 0 EXIT THEN
+  T-VAL# @ 0= IF PASS-ONE @ = EXIT THEN
+  PASS-ONE @ -1 = 0= ST-REPLACED @ OR T-VAL @ T-VAL# @ S" none" IS? 0= OR IF DROP 0 THEN ;
+: PATCH-PLACE ( hand node-address -- )
+  OVER 1+ C@ OVER 1+ C! SWAP >PLACE @ SWAP 4 + ! ;
+: PASS-STYLE! ( a u node laid|-1 -- f )
+  >R S" style" FOR-ATTR DROP T-VAL# ! T-VAL ! -1 T-SET !
+  0 TAGGED-AT DUP D-DIRTY @ 0= AND IF
+    T-H @ DUP >LAID @ NODE PATCH-PLACE R@ PASS-ONE !
+  THEN R> DROP ;
 : D-STYLE! ( a u node name u -- f )
   2DUP NAME-FITS? 0= IF 2DROP DROP 2DROP 0 EXIT THEN  T-NM# ! T-NM !  DUP >R HAND DUP ELEMENT? 0= IF R> 2DROP 2DROP 0 EXIT THEN
   ROT ROT TRIMMED T-VAL# ! T-VAL !  T-VAL @ T-VAL# @ + ST-END !  T-VAL @ TO-SEMI ST-END @ = ST-Q @ 0= AND 0= IF R> 2DROP 0 EXIT THEN
-  DECLS-OF  T-VAL# @ T-SET !  2 PAD-ON
-  BEGIN DECL? WHILE DN @ DN# @ T-NM @ T-NM# @ IS? IF NEW-DECL, ELSE DN @ DN# @ DV @ DV# @ DECL, THEN REPEAT  NEW-DECL,
-  D-TO @ D-ENDS @ = IF R> DROP 0 EXIT THEN  2 PAD-OFF DUP 0= 0= + R> S" style" D-ATTR! ;         \ without the last blank
+  DECLS-OF  T-VAL# @ T-SET !  0 ST-REPLACED !  2 PAD-ON
+  BEGIN DECL? WHILE DN @ DN# @ T-NM @ T-NM# @ IS? IF -1 ST-REPLACED ! NEW-DECL, ELSE DN @ DN# @ DV @ DV# @ DECL, THEN REPEAT  NEW-DECL,
+  D-TO @ D-ENDS @ = IF R> DROP 0 EXIT THEN  2 PAD-OFF DUP 0= 0= + R>          \ without the last blank
+  DUP PASS-CHANGE ?DUP IF PASS-STYLE! ELSE S" style" D-ATTR! THEN ;
 
 \ --- as HTML ---
 : HELD?    ( a -- f ) \ does the caller know it, or something in it?
@@ -473,7 +497,7 @@ VARIABLE 'ANCHOR   0 'ANCHOR !             \ ( -- ) the page on the glass is goi
 : LET-GO   ( -- ) #KEPT @ FOR R@ 1- DUP 4 * HOLDS + @ DUP IF >LAID @ 0 MAX THEN  SWAP KEEPER @ ! NEXT ;
 : PATCHED  ( -- ) \ the tree that is laid out gets the places of the flat copy
   D-FLAT# @ FOR R@ 1- D-BACK @ DUP >LAID @ DUP 0 > OVER #NODES @ < AND IF
-    NODE  OVER 1+ C@ OVER 1+ C!  SWAP >PLACE @ SWAP 4 + ! ELSE 2DROP THEN NEXT ;
+    NODE PATCH-PLACE ELSE 2DROP THEN NEXT ;
 VARIABLE UP-BY
 : STYLES-TOO ( -- ) \ tree and styles once more, beside the old page
   NODES @ TWIN-AT @ BOXES @ NODES @ - CELLS>  TWIN-AT @ NODES @ - DUP UP-BY !  DUP NODES +!  DUP STYLES-TOP +!  DUP LONGS +!  BOXES +!
@@ -488,7 +512,7 @@ VARIABLE UP-BY
 : D-CHANGED? ( -- f ) HANDLES @ DUP IF DROP D-DIRTY @ 0= 0= THEN ;
 : D-UPDATE ( -- )
   D-CHANGED? D-BUSY? 0= AND 0= IF EXIT THEN  PAGE-FLAT D-SURE
-  PAINT-END @ 0= D-JOINED @ OR BOXES @ TREE-END = OR IF 3 ELSE D-DIRTY @ THEN
+  PAINT-END @ 0= D-JOINED @ OR BOXES @ TREE-END = OR PASS-ONE @ -1 = 0= OR IF 3 ELSE D-DIRTY @ THEN
   DUP 1 = IF DROP PATCHED 0 D-DIRTY ! EXIT THEN
   OPENING? @ 0= UNPAUSED !  HOLDS 20 ERASE  PAINT-END @ IF 'ANCHOR @ ?DUP IF EXECUTE THEN THEN  HOLD
   ['] BOTH-WAYS CATCH  0 UNPAUSED !  ?DUP IF NIP D-BUSY? IF NO-TWIN THEN LET-GO THROW THEN
@@ -555,7 +579,9 @@ VARIABLE HIGH?
 : D-SEEN   ( node prop u -- a u -1 | 0 )
   T-NM# ! T-NM !  D-UPDATE  DUP >AROUND  DUP HAND DUP ELEMENT? IF UNSHOWN? 0= IF DUP LAID-AT ELSE -1 THEN ELSE DROP -1 THEN
   DUP 0 > 0= IF 2DROP 0 EXIT THEN  T-NM @ T-NM# @                                  ( node laid )
-  S" display1 color2 background-color3 opacity4 visibility5 position6 font-size7 width8 height9 font-weightA font-styleB text-alignC pointer-eventsD" MAPPED IF SWAP STYLE-OF STY !  0 PAD-ON  >SEEN  0 PAD-OFF -1 EXIT THEN
+  S" display1 color2 background-color3 opacity4 visibility5 position6 font-size7 width8 height9 font-weightA font-styleB text-alignC pointer-eventsD" MAPPED IF
+    OVER PASS-ONE @ = OVER D = AND IF 2DROP DROP S" none" -1 EXIT THEN
+    SWAP STYLE-OF STY !  0 PAD-ON  >SEEN  0 PAD-OFF -1 EXIT THEN
   NIP T-NM @ T-NM# @ S" margin-top0 margin-right1 margin-bottom2 margin-left3 padding-top4 padding-right5 padding-bottom6 padding-left7 border-top-width8 border-right-width9 border-bottom-widthA border-left-widthB line-heightC z-indexD floatE text-transformF"
   MAPPED 0= IF DROP 0 EXIT THEN  SWAP STYLE-OF STY !  0 PAD-ON  >SEEN2  0 PAD-OFF -1 ;
 NATIVE-OFF

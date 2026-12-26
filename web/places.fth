@@ -170,6 +170,7 @@ VARIABLE TOPMOST   VARIABLE LOWEST
     STUCKS @ LAID> @ R>  OVER STUCKS ! DUP LAID> +! CELLS> THEN ;
 : LAY-OUT  ( -- ) -1 LAST-NODE !  SORT? @ IF SORTED THEN INDEX ;
 VARIABLE LAYOUTS                   \ goes up with each
+VARIABLE PASS-ONE   -1 PASS-ONE !  \ a leaf with a temporary inline pointer-events:none
 0 OF-PAGE !   VARIABLE STYLED   0 STYLED !   VARIABLE ALL-NODES   0 ALL-NODES !   -1 OF-PAGE !       \ for change.fth: the styles are there, before
                                    \ BOXES; LINK-AT-XY gives any node that lies there
 : LAY-ALL  ( -- )
@@ -184,7 +185,7 @@ VARIABLE PAPER                     \ the node whose background is that of the wh
   -1 PAPER !  0 BEGIN 1+ DUP #NODES @ < WHILE
     DUP TAG-OF IN{ html body } IF DUP STYLE-OF DUP .BACK + @ FE000000 U< SWAP .IMAGE + W@ OR IF PAPER ! EXIT THEN  DUP TAG-OF T body = IF DROP EXIT THEN THEN REPEAT DROP ;
 : LAYOUT   ( css-width -- )
-  OVER-NOW  1 LAYOUTS +!  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH ?FULL                        \ no more room: the page ends there
+  OVER-NOW  -1 PASS-ONE !  1 LAYOUTS +!  1 MAX 2000 MIN VW !  ['] LAY-ALL CATCH ?FULL          \ no more room: the page ends there
   Y @ FLOW-H @ ?DUP IF NIP THEN PAGE-END !  0 #STUCK !  0 NOTES !
   BOXES @ ?DUP IF LAID> @ SWAP - 14 / 14 * BOXES @ + LAID> !
     BOXES @ BEGIN DUP LAID> @ < WHILE DUP KIND-OF 4 = IF 1 OVER 3 + C! THEN 14 + REPEAT DROP
@@ -214,7 +215,8 @@ VARIABLE TAP-X   VARIABLE TAP-Y   VARIABLE FOUND         \ -1: nothing, 0: somet
   TAP-X @ R@ @ < TAP-X @ R@ 8 + @ < 0= OR  TAP-Y @ R@ 4 + @ < OR  TAP-Y @ R> C + @ < 0= OR 0= ;
 : LOOK-AT  ( rec -- ) \ is it there, over what was found before?
   TAP-Y @ OVER Y-OF < IF DROP EXIT THEN  TAP-X @ OVER X-OF - OVER W-OF U< 0= IF DROP EXIT THEN
-  TAP-Y @ OVER REC-END < 0= IF DROP EXIT THEN  DUP OF-REC  .HIDDEN S@ .LINED S@ 4 AND OR IF DROP EXIT THEN
+  TAP-Y @ OVER REC-END < 0= IF DROP EXIT THEN  DUP NODE-AT PASS-ONE @ = IF DROP EXIT THEN
+  DUP OF-REC  .HIDDEN S@ .LINED S@ 4 AND OR IF DROP EXIT THEN
   ALL-NODES @ IF NODE-AT FOUND ! EXIT THEN
   DUP NODE-AT LINK-OF ?DUP IF FOUND ! DROP EXIT THEN  KIND-OF 1 AND 0= .BACK STY @ + @ FE000000 U< .IMAGE SW@ OR 0= 0= AND IF 0 FOUND ! THEN ;
 : LOOK-IN  ( stuck -- ) \ 0: in the page

@@ -170,6 +170,26 @@ const layers = add('<!doctype html><style>#cover{pointer-events:none}#btn{pointe
 const through = add(`[getComputedStyle(document.getElementById('pass')).pointerEvents,document.elementFromPoint(20,20).id,document.elementFromPoint(20,70).id].join(',')`);
 say(`PAGE-BOX PB ! ${hex(layers)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(through)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
   /^-1 -1 none,screen,btn\s+-1$/, 'pointer-events passes through an inherited overlay and allows an interactive child');
+const hitLayers = '<div id=under style="width:160px;height:160px"></div><canvas id=over style="position:absolute;top:0;left:0;width:160px;height:160px"></canvas>';
+const hitPage = add('<!doctype html><body style="margin:0">'+hitLayers);
+const hitCheck = add(`(() => {
+  const el=document.getElementById('over'), at=()=>document.elementFromPoint(20,20).id;
+  const a = [at()];
+  el.style.pointerEvents='none';
+  a.push(at(),getComputedStyle(el).pointerEvents,el.offsetWidth);
+  el.style.pointerEvents='';
+  a.push(at(),getComputedStyle(el).pointerEvents);
+  return a.join();
+})()`);
+say(`PAGE-BOX PB ! ${hex(hitPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . S" D-UPDATE VARIABLE LAID-BEFORE LAYOUTS @ LAID-BEFORE !" PB @ GIVE`, '-1 -1');
+say(`${hex(hitCheck)} FILE# PB @ SCRIPT> . S" LAYOUTS @ LAID-BEFORE @ = ." PB @ GIVE PB @ KILL-INSIDE`,
+  /^over,under,none,160,over,auto\s+-1 -1$/, 'temporary pointer transparency on a leaf avoids another layout');
+const hitPriority = add('<!doctype html><style>#over{pointer-events:auto!important}</style><body style="margin:0">'+hitLayers);
+say(`PAGE-BOX PB ! ${hex(hitPriority)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(hitCheck)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^-1 -1 over,over,auto,160,over,auto\s+-1$/, 'important pointer rules retain priority over temporary inline styles');
+const hitSelector = add('<!doctype html><style>#over[style*="pointer-events"]{width:80px!important}</style><body style="margin:0">'+hitLayers);
+say(`PAGE-BOX PB ! ${hex(hitSelector)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(hitCheck)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^-1 -1 over,under,none,80,over,auto\s+-1$/, 'style selectors can still resize a pointer-transparent leaf');
 for (const slow of [0, 1]) {
   say(`PAGE-BOX PB ! S" HEX ${slow} NO-FAST ! 4 NEW-VALUES VARIABLE L L ! 72 %STR L @ 8 + V! HEAP0 @ 1+ %OBJ L @ 10 + V! HEAP# @ >PAGE %MINE L @ 18 + V!" PB @ GIVE`, '');
   say('S" 10 %RAW ALLOC DUP %MINE L @ 20 + V! L @ MARK DRAIN @ 100 AND 0<> ." PB @ GIVE PB @ KILL-INSIDE', '-1',
