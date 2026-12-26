@@ -3,15 +3,16 @@ HEX
 \ A buffer has 10 how many bytes, 14 where they are, 18 the block they are in. An array or view: 10 length, 14 where it starts, 18 kind,
 \ 20 how far that is into the buffer, 28 the buffer. Nothing in the heap moves, so an address stays right as long as the object lives
 NAME: $BYTES BYTES_PER_ELEMENT
-ROOT BUFFER-PROTO   ROOT VIEW-PROTO   ROOT TYPED-PROTO   ROOT TYPED-CLASSES
+ROOT BUFFER-PROTO   ROOT VIEW-PROTO   ROOT TYPED-PROTO   ROOT TYPED-CLASSES   ROOT TYPED-SHAPES
 FFFFFF0 CONSTANT MOST
 : NEW-BUFFER ( n proto -- o )
   OVER MOST U> IF S" Array buffer allocation failed" JS-RANGEERROR THEN
   2 2 ROOT-SHAPE 2 %BUFFER MADE >R  DUP R@ 10 + !  10 + %RAW ALLOC DUP R@ 18 + !  %MINE R@ 1C + !  10 + R@ 14 + !  R> ;
 VARIABLE NT-B   VARIABLE NT-AT   VARIABLE NT-N   VARIABLE NT-K
-: ON-BUFFER ( proto kind -- o ) \ an array or a view, as the four say
-  >R 4 4 ROOT-SHAPE 4 R> MADE  NT-N @ OVER 10 + !  NT-K @ OVER 18 + !  NT-AT @ OVER 20 + !
+: SHAPED-VIEW ( sh kind -- o ) \ an array or a view, as the four say
+  4 SWAP MADE  NT-N @ OVER 10 + !  NT-K @ OVER 18 + !  NT-AT @ OVER 20 + !
   NT-B @ 14 + @ NT-AT @ + OVER 14 + !  NT-B @ O>V 2PICK 28 + V! ;
+: ON-BUFFER ( proto kind -- o ) >R 4 4 ROOT-SHAPE R> SHAPED-VIEW ;
 : KIND-SIZE ( n kind -- bytes ) TSHIFTS + C@ LSHIFT ;
 : PROTO-OF ( f -- proto ) $PROTOTYPE @ SWAP OWN IF DROP @ ELSE OBJECT-PROTO @ THEN ;
 : KIND-PROTO ( kind -- proto ) TYPED-CLASSES @ LISTED DROP PROTO-OF ;
@@ -63,8 +64,21 @@ ROOT LISTER                        \ in the JavaScript below: an array of whatev
 : OBJECTS? ( array -- f ) ELEMS DUP 8 + SWAP 4 + @ FOR DUP V@ OBJECT? IF DROP R> DROP -1 EXIT THEN 8 + NEXT DROP 0 ;
 : AS-LIST ( o -- array ) DUP QUICK? DUP IF OVER OBJECTS? 0= AND THEN 0= IF LISTER @ O>V >JS JUNDEF O>V >JS 1 CALL JS> DROP THEN ;
 : OWN-KIND ( -- kind ) FP@ @ 28 + @ ;                      \ of the constructor that runs
+: VIEW-INDEX? ( v -- n -1 | 0 )
+  %INT = IF DUP 0< IF DROP 0 ELSE -1 THEN ELSE DROP 0 THEN ;
+: INTRINSIC-VIEW ( -- v -1 | 0 )
+  \ Keep subclass prototypes and argument coercions on the ordinary path.
+  ARGC 3 < TOP @ FP@ @ = 0= OR IF 0 EXIT THEN
+  0 ARG %OBJ = IF DUP C@ %BUFFER = ELSE 0 THEN 0= IF DROP 0 EXIT THEN
+  1 ARG VIEW-INDEX? 0= IF DROP 0 EXIT THEN
+  2 ARG VIEW-INDEX? 0= IF 2DROP 0 EXIT THEN
+  NT-N ! NT-AT ! NT-B ! OWN-KIND DUP NT-K ! TSHIFTS + C@ >R
+  NT-AT @ 1 R@ LSHIFT 1- AND IF R> DROP 0 EXIT THEN
+  NT-B @ LENGTH NT-AT @ - DUP 0< IF DROP R> DROP 0 EXIT THEN
+  R> RSHIFT NT-N @ U< IF 0 EXIT THEN
+  JDROP NT-K @ TYPED-SHAPES @ LISTED DROP %TYPED SHAPED-VIEW O>V -1 ;
 : T-NEW   ( -- v )
-  NEED-NEW FP@ @ PROTO-OF BYTES-PROTO >R                   ( R: proto )
+  NEED-NEW INTRINSIC-VIEW IF EXIT THEN FP@ @ PROTO-OF BYTES-PROTO >R                   ( R: proto )
   0 ARG OBJECT? 0= IF 0 >INDEX OWN-KIND R> TYPED-ON O>V EXIT THEN
   0 ARG DROP DUP C@ %BUFFER = IF                          \ on what there is
     1 OWN-KIND KIND-SIZE PART-OF  OWN-KIND NT-K !  R> %TYPED ON-BUFFER O>V EXIT THEN
@@ -192,10 +206,11 @@ $.methods(T, {
   NEW-OBJECT DUP BUFFER-PROTO !  DUP BUFFER-LIB SWAP INSTALL  DUP S" ArrayBuffer" TAGGED  ['] AB-NEW 1 S" ArrayBuffer" CLASS-AS BUFFER-FUNCTIONS OVER INSTALL TYPED-FUNCTIONS SWAP INSTALL
   NEW-OBJECT DUP VIEW-PROTO !  DUP VIEW-LIB SWAP INSTALL  DUP S" DataView" TAGGED  ['] V-NEW 1 S" DataView" CLASS-AS DROP
   NEW-OBJECT DUP TYPED-PROTO !  TYPED-LIB OVER INSTALL  ['] T-ABSTRACT 0 S" TypedArray" THEM @ CLASS-IN TYPED-FUNCTIONS OVER INSTALL     ( T )
-  0 NEW-ARRAY TYPED-CLASSES !
+  0 NEW-ARRAY TYPED-CLASSES !  0 NEW-ARRAY TYPED-SHAPES !
   0 BEGIN DUP 9 < WHILE
     TYPED-PROTO @ 4 OBJECT-WITH  1 2PICK KIND-SIZE %INT 2PICK $BYTES @ 0 PUT                                 ( T kind proto )
     ['] T-NEW 3 3PICK KIND-NAME CLASS-AS >R                \ GC does not run here
+    R@ PROTO-OF 4 4 ROOT-SHAPE %MINE TYPED-SHAPES @ APPEND
     DUP %INT R@ 28 + V!  1 OVER KIND-SIZE %INT R@ $BYTES @ 0 PUT  OVER R@ SET-PROTO  R> O>V TYPED-CLASSES @ APPEND
   1+ REPEAT 2DROP  TYPEDS OURS ;
 ' LOAD-BYTES GLOBAL LAZY: ArrayBuffer DataView Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array Float32Array Float64Array ;
