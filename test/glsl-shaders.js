@@ -22,6 +22,11 @@ const frag = (name, fs, u = {}, more = {}) => ({ name, vs: FULL, fs, u, attr: SC
 const box = (name, vs, fs, u = {}, more = {}) => ({ name, vs, fs, u, attr: cube, mode: 4, n: 36, depth: 1, ...more });
 
 const SHADERS = [
+  frag('ceil scalar and vector', P + `varying vec2 v;
+void main() {
+  vec2 c = ceil(v * 4. - 2.) * .25 + .25;
+  gl_FragColor = vec4(c, ceil(v.x - .5), 1.);
+}`),
   { name: 'triangle', vs: 'attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }', fs: 'void main() { gl_FragColor = vec4(1., .5, .2, 1.); }', u: {}, attr: { p: [2, [-.8, -.7, .9, -.5, .1, .8]] }, mode: 4, n: 3 },
   { name: 'colours', vs: 'attribute vec2 p; attribute vec3 c; varying vec3 k; void main() { k = c; gl_Position = vec4(p, 0., 1.); }', fs: H + 'varying vec3 k; void main() { gl_FragColor = vec4(k, 1.); }', u: {}, attr: { p: [2, [-.8, -.7, .9, -.5, .1, .8]], c: [3, [1, 0, 0, 0, 1, 0, 0, 0, 1]] }, mode: 4, n: 3 },
   box('cube', 'attribute vec3 pos; attribute vec3 normal; uniform mat4 mvp; uniform mat3 turn; varying vec3 n; void main() { n = turn * normal; gl_Position = mvp * vec4(pos, 1.); }',

@@ -529,6 +529,7 @@ CREATE OUR-TEXT
 | const int gl_MaxVertexTextureImageUnits=0; const int gl_MaxCombinedTextureImageUnits=16; const int gl_MaxTextureImageUnits=16;
 | const int gl_MaxFragmentUniformVectors=224; const int gl_MaxDrawBuffers=1;
 | G radians(G x){return x*.01745329252;} G degrees(G x){return x*57.295779513;}
+| G ceil(G x){return -floor(-x);}
 | G fract(G x){return x-floor(x);} G mod(G x,G y){return x-y*floor(x/y);}
 | G clamp(G x,G a,G b){return min(max(x,a),b);} G mix(G a,G b,G t){return a+(b-a)*t;}
 | G step(G e,G x){return G(greaterThanEqual(x,G(e)));}
