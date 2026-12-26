@@ -214,6 +214,8 @@ const PENDING = add('window.taskRan = 0; setTimeout(() => taskRan++, 0); 1');
 const RAN = add('taskRan');
 say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 0 0 9 P1 @ INPUT> . 4 P1 @ PAGE-WANTS 0< . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,
   /^1\s+-1 -1 0 0\s+-1 -1 1\s+-1$/, 'a viewer recovering from a missed deadline reads pending work without starting it');
+say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 14 14 1 P1 @ INPUT> . 14 14 3 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,
+  /^1\s+-1 -1 -1 0\s+-1 -1 1\s+-1$/, 'down and up precede a pending timer, which runs on the next ordinary turn');
 const PORTS = add(`(() => {
   const c = new MessageChannel(), seen = [];
   for (let i = 1; i <= 4; i++) c.port2.postMessage(i);
