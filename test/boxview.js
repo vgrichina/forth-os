@@ -20,8 +20,12 @@ const PAGES = {
     say(await word('BG-COUNT @ U. 0 0 0 BG-PORT .') === glCalls.toString(16).toUpperCase() + ' 0',
       'WebGL driver table loads and rejects requests without an app');
     await line(': REPORT-ROWS SWAP . . ;');
-    await line(": TEST-DAMAGE 'REDRAW @ >R ['] REPORT-ROWS 'REDRAW ! PAGE-H >R 200 PAGE-END !  VIEW-BOX @ BOX-DAMAGE@ >R 30 R@ ! 35 R@ 4 + ! -1 R@ 8 + ! BOX-DIRTY-ROWS .  201 R@ 4 + ! BOX-DIRTY-ROWS .  R> C ERASE R> PAGE-END ! R> 'REDRAW ! ;");
-    say(await word('TEST-DAMAGE') === '30 5 -1 0', 'boxed canvas invalidates its changed rows and rejects an out-of-range report');
+    await line(': DMG-FIX VIEW-BOX @ BOX-DAMAGE@ DUP >R 30 R@ ! 35 R@ 4 + ! -2 R@ 8 + ! 180 R@ C + ! 186 R> 10 + ! ;');
+    await line(": TEST-DAMAGE 'REDRAW @ >R ['] REPORT-ROWS 'REDRAW ! PAGE-H >R 200 PAGE-END ! DMG-FIX >R BOX-DIRTY-ROWS . 201 R@ 10 + ! BOX-DIRTY-ROWS . R> BOX-DAMAGE# ERASE R> PAGE-END ! R> 'REDRAW ! ;");
+    say(await word('TEST-DAMAGE') === '30 5 180 6 -1 0', 'boxed canvas redraws disjoint bands and rejects an invalid second band before painting');
+    await line("VARIABLE FAIL-DAMAGE : REPORT-RETRY 2DUP REPORT-ROWS FAIL-DAMAGE @ IF MISSED-ROWS ELSE 2DROP THEN ;");
+    await line(": TRY-DAMAGE 'REDRAW @ >R ['] REPORT-RETRY 'REDRAW ! 0 BOX-LATE ! 20 4 MISSED-ROWS 180 6 MISSED-ROWS -1 FAIL-DAMAGE ! BOX-RETRY 0 FAIL-DAMAGE ! 22 6 MISSED-ROWS BOX-RETRY BOX-LATE @ . R> 'REDRAW ! ;");
+    say(await word('TRY-DAMAGE') === '20 4 180 6 20 8 180 6 0', 'late disjoint strips retry without repainting the gap and merge a new edit');
     await line(': APP-STRIPS APP-DOC @ >R DOC# @ APP-DOC ! 438 STRIP-ROWS . STRIP-TIME PAGE-HURRY @ . QUICK PAGE-HURRY @ . 0 PAGE-HURRY ! R> APP-DOC ! ;');
     say(await word('APP-STRIPS') === '79 80 10', 'full-width app strips fit the paint budget and input keeps its own deadline');
     await line('VARIABLE SAVED-PIXEL VARIABLE POLLS : POLL-TEST 1 POLLS +! 0 ;');
@@ -103,8 +107,8 @@ const PAGES = {
     t = Date.now(); await tap(108, 1860); const back = await until(async () => { await sleep(50); return await word('DOC# @ U.') !== doc; }, 5000);
     say(back, 'box: it hangs, Back works in', Date.now() - t, 'ms'); await still(); c = await color();
     say(await word('VIEW-BOX @ U.') === '0' && c === '255,251,232', 'box: and the page before is ours again', c);
-    say(await word('0 BOX-LATE ! 200 100 MISSED-ROWS 100 20 MISSED-ROWS 280 10 MISSED-ROWS LATE-TOP @ U. LATE-END @ U. 0 BOX-LATE !') === '100 300',
-      'box: late strips retry the union of missed rows');
+    say(await word('0 BOX-LATE ! 200 100 MISSED-ROWS 100 20 MISSED-ROWS 280 10 MISSED-ROWS LATE-TOP @ U. LATE-END @ U. LATE-ROWS 8 + DAMAGE-FIRST SWAP U. U. 0 BOX-LATE !') === '200 300 100 120',
+      'box: late strips keep disjoint missed rows');
     await to('http://qnet.test/web/picbox.htm');
     say(await boxed() && await until(async () => { await sleep(180); return px(await still(), 500, 500) === '24,150,91'; }, 12000), 'box: picture page paints again after leaving a stalled script');
     await line('3 SCRIPTS !'); await to('http://qnet.test/web/box1.htm');

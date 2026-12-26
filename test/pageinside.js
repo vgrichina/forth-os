@@ -507,14 +507,20 @@ const damage = add(`<!doctype html><style>body{margin:0}canvas{display:block}</s
 </script>`);
 const damageOne = add("inkOne.fillStyle='#ff0000'; inkOne.fillRect(1,10,4,5);");
 const damageTwo = add("inkTwo.fillStyle='#00ff00'; inkTwo.fillRect(1,6,4,3);");
+const damageGap = add("inkOne.fillRect(1,30,4,3);");
 const damageCSS = add("document.body.style.paddingTop='12px'; inkOne.fillRect(1,10,4,5);");
 const damageScale = add("inkOne.canvas.style.height='128px';");
 say(`PAGE-BOX P1 ! ${hex(damage)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 1 A 1 1 THEIRS 4 P1 @ TILE> . 3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED`,
   '-1 -1 -1 -1', 'canvas damage: paint the initial layout and acknowledge its revision');
 say(`${hex(damageOne)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE 1 A 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U.`,
   /^undefined\s+-1 -1 A F -1 FF0000FF$/, 'canvas damage: report only changed rows of a visible one-to-one picture');
+say(': BANDS ( box -- ) PAGE-DAMAGE-ROWS ?DUP IF DUP DAMAGE-FIRST SWAP . . DUP DAMAGE-TWO? IF DAMAGE-SECOND SWAP . . ELSE DROP THEN ELSE 0 . THEN ; VARIABLE DAMAGE-OLD 3 P1 @ PAGE-WANTS DAMAGE-OLD !', '');
 say(`${hex(damageTwo)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE 1 46 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U.`,
-  /^undefined\s+-1 -1 A 49 -1 FF00FF00$/, 'canvas damage: retain unacknowledged damage across input and union both canvases');
+  /^undefined\s+-1 -1 A 49 -1 FF00FF00$/, 'canvas damage: keep the enclosing bounds of both unacknowledged edits');
+say('P1 @ BANDS DAMAGE-OLD @ P1 @ PAGE-PAINTED 0 0 0 P1 @ INPUT> . P1 @ BANDS',
+  'A F 46 49 -1 A F 46 49', 'disjoint canvas damage survives an acknowledgement of the older edit');
+say(`${hex(damageGap)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ BANDS`,
+  /^undefined\s+-1 -1 A 49$/, 'three disjoint edits conservatively retain the enclosing rows');
 say('3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE',
   '-1 0', 'canvas damage: acknowledged rows are cleared');
 say(`${hex(damageCSS)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE`,
@@ -573,6 +579,7 @@ say('0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE', '-1 7 42',
 const backUp = add("document.getElementById('sprite').style.transform='translate(25px, 12px)'; true");
 say(`3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED 0 0 0 P1 @ INPUT> . ${hex(backUp)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE`,
   /^-1 true\s+-1 -1 C 42$/, 'moving up clears the bottom of the previous sprite after acknowledgement');
+say('P1 @ BANDS', 'C 1C 32 42', 'moving a fixed canvas marks its old and new rows without the gap');
 say(`${hex(moveFallback)} FILE# P1 @ SCRIPT> . S" LAYOUTS @ BEFORE-SHIFT @ = ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^true\s+-1 0$/, 'fixed canvas translation: percentages still reflow');
 const shiftPriority = add('<!doctype html><style>canvas{transform:translate(11px,13px)!important}</style><canvas id=sprite width=16 height=16 style="position:fixed;left:0;top:0;z-index:1"></canvas>');
