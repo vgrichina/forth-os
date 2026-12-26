@@ -57,7 +57,7 @@ VARIABLE 'DOM-TEXT   ' DOM-FROM-DISK 'DOM-TEXT !        \ ( box -- ) after the e
 \ What domout.fth does for the DOM outside, a box does with what we tell it, and says what it wants: GLASS is the glass as we
 \ tell it (width and height in CSS pixels, USUAL, view x and y in pixels of the glass); WANTS what it says, see INPUT>
 : GLASS-IN ( box -- ) >R
-  S" HEX CREATE GLASS 168 , 200 , 3 , 0 , 0 ,  : GLASS@ ( i -- n ) 4 * GLASS + @ ;  CREATE WANTS 20 ALLOT  : WANT ( n i -- ) 4 * WANTS + ! ;" R@ GIVE
+  S" HEX CREATE GLASS 168 , 200 , 3 , 0 , 0 ,  : GLASS@ ( i -- n ) 4 * GLASS + @ ;  CREATE WANTS 20 ALLOT WANTS 20 ERASE  : WANT ( n i -- ) 4 * WANTS + ! ;" R@ GIVE
   S" : SMALLER ( n -- v ) N>F ZOOM @ N>F F/ F>V ;  : X-AT 0 I-ARG ZOOM @ * 3 GLASS@ +  1 I-ARG ZOOM @ * 4 GLASS@ +  TO-DATE D-AT NODE>V ;  2 M: at" R@ GIVE
   S" : X-VIEW 0 I-ARG 6 UMIN DUP 3 < IF GLASS@ INT>V EXIT THEN DUP 3 = IF DROP 4 GLASS@ SMALLER EXIT THEN DUP 6 = IF DROP QUIRKS @ 1 = BOOL>V EXIT THEN  TO-DATE 4 = IF PAGE-W ELSE PAGE-H THEN SMALLER ;  1 M: view" R@ GIVE
   S" : LOOK-DOWN-TO ( y -- ) 0 MAX DUP GLASS 10 + !  0 WANT ;" R@ GIVE
