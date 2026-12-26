@@ -152,8 +152,13 @@ ROOT X-SUBJECT   ROOT LAST-S   14 4 * BUFFER LAST-REGS     \ for RegExp.$1
 \ --- for the JavaScript. The object: 10 program, 18 source, 20 flags, 28 names of groups, 30 lastIndex ---
 NAME: $INDEX index   NAME: $INPUT input   NAME: $GROUPS groups   NAME: $LASTINDEX lastIndex
 ROOT REGEXP-PROTO
+ROOT RX-SHAPE
 LIB: REGEXP-HELP
-: PATTERN-SHAPE ( proto -- sh ) 5 4 ROOT-SHAPE $LASTINDEX @ %W ADD-NAME ;
+: PATTERN-SHAPE ( proto -- sh )
+  DUP REGEXP-PROTO @ = IF
+    RX-SHAPE @ ?DUP IF NIP EXIT THEN
+    5 4 ROOT-SHAPE $LASTINDEX @ %W ADD-NAME DUP RX-SHAPE ! EXIT
+  THEN 5 4 ROOT-SHAPE $LASTINDEX @ %W ADD-NAME ;
 : NEW-PATTERN ( source flags proto -- o ) \ source: a string
   PATTERN-SHAPE 5 %PATTERN MADE >R  UNDEF R@ 10 + V!  %INT R@ 20 + V!  S>V R@ 18 + V!  UNDEF R@ 28 + V!  0 %INT R@ 30 + V!  R> ;
 : P-RXNEW \ (new.target, source, flags)

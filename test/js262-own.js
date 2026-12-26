@@ -166,4 +166,13 @@ module.exports = [
     'const a=make(3);delete a.x;const p={get x(){return this.k2}};Object.setPrototypeOf(a,p);r.push(get(a));Object.defineProperty(a,"x",{value:17});r.push(get(a))',
     'const a=make(3);set(a,4);Object.freeze(a);try{set(a,15)}catch(e){r.push(e.name)}r.push(get(a))',
   ].map(body => 'function make(v){const a={};for(let i=0;i<160;i++)a["k"+i]=i;a.x=v;return a}function get(a){return a.x}function set(a,v){"use strict";a.x=v}const r=[];' + body + ';r.join()'),
+  'function f(x){return ["alpha","beta","x"].includes(x)}const p=Array.prototype,prev=p.includes,r=[f("x")];p.includes=()=>7;r.push(f("x"));p.includes=prev;r.push(f("z"));delete p.includes;try{f("x")}catch(e){r.push(e.name)}Object.defineProperty(p,"includes",{get(){r.push("g");return prev},configurable:true});r.push(f("x"));Object.defineProperty(p,"includes",{value:prev});r.push(f("x"));r.join()',
+  'const log=[];const s={toString(){log.push("s");return "ab"}};const t={get [Symbol.match](){log.push("m");return false},toString(){log.push("t");return "b"}};const n={valueOf(){log.push("n");return 1}};[String.prototype.startsWith.call(s,t,n),log.join(),"ab".startsWith("a",undefined),"ab".includes("b",1),"ab".indexOf("b",Infinity),"ab".substring(-1,1)].join()',
+  'class Other extends RegExp{exec(s){return null}}const a=new Other("a"),b=/a/,c=Object.create(RegExp.prototype);[b.test("a"),a.test("a"),b.test("a"),a instanceof Other,Object.getPrototypeOf(b)===RegExp.prototype].join()',
+  'function invoke(f,o,a){return f.apply(o,a)}function f(a,b,c,d){"use strict";return [this,arguments.length,a,b,c,d].join(":")} [null,undefined,[],[9],[8,7],[6,5,4],[3,2,1,0],[1,2,3,4,5]].map(a=>invoke(f,42,a)).join("|")',
+  'function get(a,b,c){return b}const a=[1,,3];Array.prototype[1]=77;let r=get.apply(null,a);delete Array.prototype[1];[r,get.apply(null,a),a[1]].join()',
+  'let log="";function f(x){log+="f";return this.n+x}Object.defineProperty(f,"apply",{get(){log+="g";return Function.prototype.apply},configurable:true});const a=f.apply((log+="t",{n:2}),(log+="a",delete f.apply,[3]));f.apply=function(t,a){log+="r";return a};const b=f.apply(null,[4]);[a,b[0],log].join()',
+  'let i=0;const a=[1,2];Object.defineProperty(a,0,{get(){i++;a[1]=6;return 8}});function g(x,y){return x+y}const f=g.bind(null);[f.apply(null,a),i,g.apply(null,new Uint8Array([3,4]))].join()',
+  'function relay(...a){const fn=function(x,y){"use strict";return [this,x,y].join()};if(a[0])a[1]=11;return fn.apply(8,a)}[relay(9,2),relay(0,5)].join(":")',
+  'function f(a){return a}function run(x){return f.apply(null,x)}let s=run([1]);try{run(1)}catch(e){s+=e.name}try{run({get length(){throw Error("test")}})}catch(e){s+=e.message}s+run([7])',
 ];

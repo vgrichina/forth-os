@@ -64,7 +64,9 @@ VARIABLE L-ASCII
 : OPT?    ( i -- f ) ARG UNDEF? 0= ;
 : CLAMPED ( v n -- i ) \ a whole number, brought to 0 to n
   >R DUP %INT = IF DROP 0 MAX R> MIN ELSE NIP 0< R> SWAP IF DROP 0 THEN THEN ;
-: AT-MOST ( i n -- i' ) >R ARG>JS POPNUM >INTEGER R> CLAMPED ;             \ argument i as such a place
+: AT-MOST ( i n -- i' ) \ argument i as such a place
+  >R ARG DUP %UNDEF = IF 2DROP R> DROP 0 EXIT THEN
+  DUP %INT <> IF >JS POPNUM >INTEGER THEN R> CLAMPED ;
 : FROM-ENDS ( i n -- i' ) >R ARG>JS POPNUM >INTEGER 2DUP V>F NIP 0< IF R@ +V THEN R> CLAMPED ;    \ below 0: from the end
 VARIABLE WORK
 : WORKED  ( n -- ) WORK +!  WORK @ 8000 > IF 0 WORK ! WATCH THEN ;
@@ -82,7 +84,8 @@ VARIABLE WORK
 : IS-PATTERN? ( v -- f )
   2DUP OBJECT? 0= IF 2DROP 0 EXIT THEN  2DUP >JS $MATCH @ GETV JS> 2DUP UNDEF? IF 2DROP DROP C@ %PATTERN = ELSE TRUTH NIP NIP THEN ;
 : NO-PATTERN ( i -- s ) \ the argument, which must not be a pattern
-  DUP ARG IS-PATTERN? IF S" First argument must not be a regular expression" JS-TYPEERROR THEN TEXT-ARG ;
+  DUP ARG DUP %STR = IF DROP NIP FLAT EXIT THEN
+  IS-PATTERN? IF S" First argument must not be a regular expression" JS-TYPEERROR THEN TEXT-ARG ;
 
 \ --- the methods ---
 LIB: STRING2-LIB
