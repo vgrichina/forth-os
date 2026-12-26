@@ -227,7 +227,10 @@ const PORTS = add(`(() => {
   return 1;
 })()`);
 const ORDER = add('portOrder.join(",")');
-say(`${hex(PORTS)} FILE# P1 @ SCRIPT> . : PORT-TURNS 8 FOR 0 0 0 P1 @ INPUT> DROP NEXT ; PORT-TURNS ${hex(ORDER)} FILE# P1 @ SCRIPT> .`,
+// A click on DPAGE can leave a deferred DOM update ahead of this timer.
+// Exercise the three-message quota with only the test's own timer due.
+say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> .`, '-1 -1 -1');
+say(`${hex(PORTS)} FILE# PB @ SCRIPT> . : PORT-TURNS 8 FOR 0 0 0 PB @ INPUT> DROP NEXT ; PORT-TURNS ${hex(ORDER)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
   /^1\s+-1\s+1,micro,2,micro,3,micro,timer,4,micro,5,micro\s*-1$/, 'port tasks preserve FIFO and microtasks while overdue timers get a turn');
 say(`14 14 5 P1 @ INPUT> . 3 P1 @ PAGE-WANTS 0= .  78 0 6 P1 @ INPUT> . 0 P1 @ PAGE-WANTS . 1 P1 @ PAGE-WANTS . 2 P1 @ PAGE-WANTS . 3 P1 @ PAGE-WANTS .`, /^-1 0\s+key x\s+-1 -1 0 78 [1-9]\d*$/, 'INPUT: a tap and a key go into the page; the key it did not stop comes back');
 say('61 QUEUE-PAGE-KEY 62 QUEUE-PAGE-KEY -1 PORT-HELD ! 1 PAGE-HURRY ! P1 @ PAGE-KEY> . 0 PORT-HELD ! P1 @ PAGE-KEY> . P1 @ PAGE-KEY> . PAGE-KEY? .',
@@ -439,6 +442,15 @@ const wideWord=add(`(() => {
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(wideWord)} FILE# P1 @ SCRIPT> . S" WX-WORDS @ . WX-CALLS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 3 5$/, 'compiled mixed words');
+// The caller and both signatures are i32. Only the helper's private
+// scratch value needs i64, so a register loop would cross JS every trip.
+const inc64=[1,1,126,32,0,173,66,1,124,34,1,123,26,32,1,167,11];
+const repeat32=[1,1,127,3,64,32,1,16,0,34,1,32,0,73,13,0,11,32,1,11];
+const mixedLoopBytes=[0,97,115,109,1,0,0,0,...sec(1,1,96,1,127,1,127),...sec(3,2,0,0),
+  ...sec(5,1,0,1),...sec(7,1,1,102,0,1),...sec(10,2,inc64.length,...inc64,repeat32.length,...repeat32)];
+const mixedLoop=add(`new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${mixedLoopBytes}]))).exports.f(200)`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(mixedLoop)} FILE# P1 @ SCRIPT> . S" WX-LINKS @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+200\s+-1 C8$/, 'an integer loop calls a helper with i64 locals 200 times inside Forth');
 // f loops over two nested i64 calls. The innermost word has an early
 // return and a scratch local which must be zero on every invocation.
 const nestedBytes=[0,97,115,109,1,0,0,0,1,11,2,96,1,126,1,126,96,1,127,1,126,3,4,3,0,0,1,7,9,2,1,102,0,2,1,103,0,1,10,60,3,22,1,1,126,32,0,80,4,64,0,11,32,0,32,1,124,66,1,124,34,1,15,11,6,0,32,0,16,0,11,28,1,1,126,66,1,33,1,3,64,32,1,16,1,33,1,32,0,65,1,107,34,0,13,0,11,32,1,11];

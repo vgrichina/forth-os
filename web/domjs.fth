@@ -292,6 +292,22 @@ class Instance {
       }
       return true;
     }
+    // A short i32 loop calling a helper with wide locals would leave
+    // the register machine on every iteration. Pack both in one Forth
+    // program instead. Inspect only the bounded local declarations.
+    function wideLoopTarget(id) {
+      if(id<m.nf || id>=m.funcs.length || m.ahead?.[id])return false;
+      const k=(id-m.nf)*2, p=m.bodies[k], end=m.bodies[k+1];
+      if(end-p>768 || !m.b[p])return false;
+      const r=new Reader(m.b,p,end);
+      let locals=m.types[m.funcs[id]].args.length, mixed=false;
+      for(let n=r.u();n;n--){
+        locals+=r.u();
+        if(locals>64)return false;
+        if(r.byte()!==127)mixed=true;
+      }
+      return mixed;
+    }
     function lower(word,sig) {
       const ops=word.ops, base=sig.args.length+word.locals.length, entry=next;
       if(!$.wasmThread || !memory || !word.onlyI32 || !ints(sig) || base>240 ||
@@ -364,6 +380,7 @@ class Instance {
         } else if(op>=16 && op<=19){
           const indirect=op&1, t=m.types[indirect?a:m.funcs[a]];
           if(!ints(t) || (indirect && !indices))return 0;
+          if(op===16 && ops.length<=64 && blocks.some(b=>b.loop) && wideLoopTarget(a))return 0;
           if(!indirect && words[a]?.native!==undefined)program[a]=0x80000000|words[a].native;
           n-=t.args.length+indirect;
           if(n<base)return 0;
