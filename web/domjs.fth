@@ -270,7 +270,10 @@ class Instance {
     // register program belong to each instance. Imports are bound separately.
     if($.wasmAhead && !m.ahead) {
       const handles=new Uint32Array(m.funcs.length);
-      $.wasmAhead(m.b,handles,memory?1:0,flags,m.funcs,m.bodies,m.signatures);
+      // The Forth dispatcher compiles a large module's bodies on first
+      // entry. Avoid spending the first turn compiling unused exports.
+      if(!$.wasmRun || m.funcs.length<=256)
+        $.wasmAhead(m.b,handles,memory?1:0,flags,m.funcs,m.bodies,m.signatures);
       m.ahead=handles;
     }
     const indices=tableIndices.get(table);

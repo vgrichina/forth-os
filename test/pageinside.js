@@ -360,7 +360,8 @@ const nativeLoops=add(`(() => {
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(nativeLoops)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 4 0$/, 'native browser loops, branch exits and instance globals');
 // Force the large-module lookup path. A call crosses the 256-function
-// boundary and its helper reads and writes global 4096.
+// boundary and its helper reads and writes global 4096. The caller
+// inlines that helper on first use. The other 255 bodies stay cold.
 const indexedWord=add(`(() => {
   const b=[0,97,115,109,1,0,0,0,1,5,1,96,0,1,127];
   function section(id,a){let n=a.length;b.push(id);while(n>=128){b.push((n&127)|128);n>>>=7;}b.push(n);for(let i=0;i<a.length;i++)b.push(a[i]);}
@@ -376,8 +377,8 @@ const indexedWord=add(`(() => {
   const w=WebAssembly, run=new w.Instance(new w.Module(new Uint8Array(b))).exports.run;
   return run()===3 && run()===5;
 })()`);
-say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(indexedWord)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
-  /^-1 -1\s+true\s+-1 101 0$/, 'native indexed call and large global offset');
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(indexedWord)} FILE# P1 @ SCRIPT> . S" WF-SCANNED @ . WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 1 1 0$/, 'lazy native indexed call and large global offset');
 const leafWord = add(`(() => {
   const w = WebAssembly;
   const leaf = new Uint8Array([0,97,115,109,1,0,0,0,

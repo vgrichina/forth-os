@@ -1,0 +1,262 @@
+// WB-FLY ( context entry activation -- result-or-site )
+// clang -arch arm64 -c tools/wasm-calls.s -o /tmp/wb.o && otool -t /tmp/wb.o
+// CODE supplies the final ret. All addresses in the Forth context are offsets
+// from x20. Only compiler-owned descriptors supply machine code addresses.
+// x19 context, x21 current word header, x25 root frame, x26 current frame,
+// x27 activation, w28 remaining calls, x29 caller's private descriptor.
+// A 32-byte saved frame has the same representation as WB-SAVE. No pointer
+// to code or native return address is placed on a page-controlled stack.
+.text
+stp x18,x19,[x24,#-16]!
+stp x21,x25,[x24,#-16]!
+stp x26,x27,[x24,#-16]!
+stp x28,x29,[x24,#-16]!
+str x30,[x24,#-8]!
+ldp w16,w19,[x23],#8
+add x19,x20,x19
+add x27,x20,x22
+ldr w21,[x19,#0x50]
+add x21,x20,x21
+ldr w25,[x19,#0]
+add x25,x20,x25
+ldp w0,w1,[x19,#0x40]
+add x25,x25,x0,lsl #5
+mov x26,x25
+ldp w2,w3,[x19,#0x48]
+mov w4,#62
+mov w5,#1
+ldr w6,[x21,#16]
+stp w3,wzr,[x26]
+stp w1,w4,[x26,#8]
+stp w4,w2,[x26,#16]
+stp w5,w6,[x26,#24]
+mov w28,#64
+add x16,x20,x16
+// x16 points at the validated CODE header. Skip its NATIVE cell.
+Lenter:
+add x16,x16,#4
+ldr x3,[x19,#0x30]
+ldr w4,[x19,#0x38]
+str x3,[x27,#0x100]
+str w4,[x27,#0x150]
+mov w3,#-1
+mov w4,#1024
+str w3,[x27,#0x108]
+str w4,[x27,#0x10c]
+sub x22,x27,x20
+blr x16
+ldr w17,[x27,#0x108]
+str wzr,[x27,#0x100]
+str wzr,[x27,#0x150]
+cmn w17,#1
+b.eq Ldone
+cmp w17,#1
+b.ne Lstop
+// A direct call yields a one-based site. An import, indirect or tail
+// call, a cold target, or exhausted work budget returns to WB-DISPATCH.
+cbz w28,Lstop
+sub w28,w28,#1
+sub w1,w22,#1
+ldr w2,[x21,#4]
+cmp w1,w2
+b.hs Lstop
+add x1,x21,x1,lsl #2
+ldr w1,[x1,#24]
+ldr w2,[x21]
+add x29,x20,x2
+add x29,x29,x1
+ldp w0,w1,[x29]                     // function index, argument count
+ldp w2,w3,[x19,#0x10]
+cmp w0,w2
+b.hs Lstop
+cmp w0,w3
+b.lo Lstop
+ldr w2,[x19,#0xc]
+add x2,x20,x2
+ldr w3,[x2,x0,lsl #2]
+cbnz w3,Lleaf
+// Look up the compiled child through the module cache. Check that the
+// arguments fit, globals agree and both the value and control stacks fit.
+ldr w2,[x19,#8]
+add x2,x20,x2
+add w3,w0,w0,lsl #1
+add x2,x2,x3,lsl #2
+ldr w3,[x2,#4]
+tbz w3,#31,Lstop
+and w3,w3,#0x7fffffff
+ldp w4,w5,[x19,#0x18]
+cmp w3,w5
+b.hs Lstop
+add x4,x20,x4
+ldr w3,[x4,x3,lsl #2]
+add x3,x20,x3
+ldr w4,[x3,#12]
+cmp w4,w1
+b.ne Lstop
+ldr w4,[x3,#20]
+ldr w5,[x19,#0x2c]
+cmp w4,w5
+b.ne Lstop
+ldr w4,[x26,#8]
+ldr w5,[x19,#4]
+add w6,w4,#124
+cmp w6,w5
+b.hi Lstop
+ldr w5,[x26,#20]
+cmp w5,#4095
+b.hs Lstop
+sub x6,x26,x25
+ldr w7,[x19,#0x40]
+add w6,w7,w6,lsr #5
+cmp w6,#256
+b.hs Lstop
+// Commit the caller and initialize the ordinary WB frame for the child.
+mov x21,x3
+str w22,[x26,#4]
+ldr w7,[x21,#16]
+add w8,w7,#62
+str w8,[x26,#16]
+add x26,x26,#32
+add w4,w4,#62
+add w5,w5,#1
+mov w6,#62
+mov w8,#1
+stp w0,wzr,[x26]
+stp w4,w6,[x26,#8]
+stp w6,w5,[x26,#16]
+stp w8,w7,[x26,#24]
+ldr w6,[x19,#0x58]
+add w6,w6,#1
+str w6,[x19,#0x58]
+ldr w2,[x29,#8]
+add x2,x27,x2
+add x27,x27,#0x3e0
+add x3,x27,#0x158
+cbz w1,Linit
+Largs:
+ldr x4,[x2],#8
+str x4,[x3],#8
+subs w1,w1,#1
+b.ne Largs
+Linit:
+ldr w1,[x21,#8]
+mov x3,x27
+cbz w1,Lchild
+Lclear:
+stp xzr,xzr,[x3],#16
+subs w1,w1,#4
+b.hi Lclear
+Lchild:
+ldr w16,[x21]
+add x16,x20,x16
+b Lenter
+// Only a bounded AOT leaf can use the scratch activation. Words with
+// loop/bulk safe points and all host calls stay with the Forth driver.
+Lleaf:
+and w3,w3,#0x7fffffff
+ldp w4,w5,[x19,#0x20]
+cmp w3,w5
+b.hs Lstop
+ldr w5,[x19,#0x28]
+add x5,x20,x5
+ldrb w5,[x5,x3]
+cbz w5,Lstop
+add x4,x20,x4
+add x4,x4,x3,lsl #4
+ldp w16,w5,[x4]
+cmp w1,w5
+b.ne Lstop
+ldp w6,w7,[x4,#8]
+ldr w8,[x19,#0x2c]
+cmp w7,w8
+b.ne Lstop
+ldr w22,[x19,#0x3c]
+add x0,x20,x22
+ldr w2,[x29,#8]
+add x2,x27,x2
+mov x3,x0
+sub w6,w6,w1
+cbz w1,Lleafzero
+Lleafargs:
+ldr w4,[x2],#8
+str w4,[x3],#4
+subs w1,w1,#1
+b.ne Lleafargs
+Lleafzero:
+cbz w6,Lleafexec
+Lleafmore:
+str wzr,[x3],#4
+subs w6,w6,#1
+b.ne Lleafmore
+Lleafexec:
+ldr x3,[x19,#0x30]
+ldr w4,[x19,#0x38]
+str x3,[x0,#0x100]
+str w4,[x0,#0x150]
+mov w3,#-1
+str w3,[x0,#0x108]
+ldr w4,[x19,#0x5c]
+add w4,w4,#1
+str w4,[x19,#0x5c]
+add x16,x20,x16
+add x16,x16,#4
+blr x16
+ldr w3,[x19,#0x3c]
+add x3,x20,x3
+ldr w17,[x3,#0x108]
+cmn w17,#1
+b.ne Lstop
+mov w15,w22
+b Lreturn
+// Restore the caller after a completed child. The module's mapping cannot
+// move or change between native instructions. Recheck the handle on use.
+Ldone:
+cmp x26,x25
+b.eq Lstop
+ldr x15,[x27]
+sub x27,x27,#0x3e0
+sub x26,x26,#32
+ldp w0,w1,[x26]
+ldr w2,[x19,#0x10]
+cmp w0,w2
+b.hs Linvalid
+ldr w2,[x19,#8]
+add x2,x20,x2
+add w3,w0,w0,lsl #1
+add x2,x2,x3,lsl #2
+ldr w3,[x2,#4]
+tbz w3,#31,Linvalid
+and w3,w3,#0x7fffffff
+ldp w4,w5,[x19,#0x18]
+cmp w3,w5
+b.hs Linvalid
+add x4,x20,x4
+ldr w21,[x4,x3,lsl #2]
+add x21,x20,x21
+sub w1,w1,#1
+ldr w2,[x21,#4]
+cmp w1,w2
+b.hs Linvalid
+add x1,x21,x1,lsl #2
+ldr w1,[x1,#24]
+ldr w2,[x21]
+add x29,x20,x2
+add x29,x29,x1
+Lreturn:
+ldr w2,[x29,#8]
+str x15,[x27,x2]
+add x16,x29,#12
+b Lenter
+Linvalid:
+mov w17,#-5
+Lstop:
+sub x0,x26,x25
+ldr w1,[x19,#0x40]
+add w1,w1,w0,lsr #5
+str w1,[x19,#0x40]
+str w17,[x19,#0x54]
+ldr x30,[x24],#8
+ldp x28,x29,[x24],#16
+ldp x26,x27,[x24],#16
+ldp x21,x25,[x24],#16
+ldp x18,x19,[x24],#16

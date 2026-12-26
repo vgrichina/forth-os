@@ -65,4 +65,29 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wide)} FILE# PB @ SCRIPT> . S" WB-RUNS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
+  const body=(...code)=>[...leb(code.length+2),0,...code,11];
+  const chain=[0,97,115,109,1,0,0,0,...section(1,[2,96,1,126,1,126,96,1,127,1,127]),
+    ...section(2,[1,1,101,1,104,0,0]),...section(3,[5,1,0,0,0,0]),
+    ...section(7,[1,1,97,0,5]),...section(10,[5,
+      ...body(32,0,65,1,106),
+      ...body(32,0,32,0,167,16,1,173,124),
+      ...body(32,0,66,7,124,16,0),
+      ...body(32,0,16,3,16,2,66,2,126),
+      ...body(32,0,16,4,16,2)])];
+  const chainTest=add(`(()=>{
+    let n=0;
+    const {a}=new WebAssembly.Instance(${module(chain)},{e:{h(x){
+      n++;if(x===10n)throw 33;
+      if(x===11n)return a(1n);
+      return x+1n;
+    }}}).exports;
+    const step=x=>x+BigInt.asUintN(32,x+1n);
+    const ref=x=>step(2n*step(x+8n));
+    if(a(1n)!==ref(1n)||a(8589934593n)!==ref(8589934593n))return false;
+    try{a(3n);return false;}catch(e){if(e!==33)return false;}
+    if(a(4n)!==step(2n*step(ref(1n))))return false;
+    return a(4294967287n)===ref(4294967287n) && n===6;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(chainTest)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 0 > . WB-LEAVES @ 0 > . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 -1 6 0$/, 'ARM64 call chains resume after a nested import, exception and reentry');
 };

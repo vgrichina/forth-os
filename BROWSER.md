@@ -508,13 +508,26 @@ alignment checks. Limits include 2,048 bytes per body, 64 live local slots, 15 o
 registers and 32 nested control frames. Branches with unsupported dead
 tails, recursive calls and indirect calls still need another execution path.
 
-On ARM64 the first instance of a module runs a Forth compilation pass
-over its defined functions. Each supported body gets an ARM64 word.
-The module retains handles to those words. A second instance supplies
-its own globals, memory and imports. The pass shares a per-page limit
-of 8,192 words and 4 MiB of Wasm machine code and leaves room for JS.
-Compiling one function can fail independently of the others. Functions
-that remain unresolved can still compile on demand.
+In an isolated ARM64 page, modules with more than 256 functions compile
+on first use. The Forth dispatcher in `web/wabridge.fth` first tries
+to inline the function's callees. If that fails, it can compile the
+caller as a separate ARM64 word with a resumable entry after each call.
+Other bodies run as decoded instructions on the same Forth stack.
+The module shares code and numeric handles across instances. Each instance
+supplies its own globals, memory, table and imports.
+
+`WB-FLY` in `tools/wasm-calls.s` follows up to 64 compiled calls at a
+time using the same frames as the dispatcher. Cold targets, indirect and
+tail calls, and loop checkpoints return to Forth. The browser calls JS
+for host imports and for storage requests such as growing memory. A
+reentrant export gets a separate stack. Suspended frames contain offsets
+so they survive resizing the decoded program. The page reserves up to
+4 MiB for 8,192 inline words and another 4 MiB for 4,096 separate words.
+
+For smaller modules the first instance runs a Forth compilation pass
+over the defined functions. Each supported body gets an ARM64 word.
+Compiling one function can fail independently of the others. Unresolved
+functions can still compile on demand.
 The browser uses JS for the WebAssembly API. For modules with function imports and no
 linear memory, compiled code can invoke a JS import and resume in ARM64.
 The compiler and the Forth register machine share i32 global storage.

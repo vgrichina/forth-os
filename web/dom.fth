@@ -94,6 +94,7 @@ LIB: DOM-LIB
   6 ARG BYTES-OF 2 = WF-ASSERT WF-TYPE# ! WF-SIGS !
   0 WF-IMPORTS ! -1 WF-INDEXED ! -1 WF-HAS-MEM ! ;
 : WF-INDEX ( module n index -- ) >R WF-TABLES R> WF-COMPILE ;
+CREATE WF-BOUNDED WF-HANDLE-MAX ALLOT
 : WF-INSTALL ( -- handle )
   WF-COUNT @ WF-HANDLE-MAX U< WF-ASSERT
   WF-BYTES WF-USED @ + WF-ARENA-MAX U< WF-ASSERT
@@ -101,7 +102,7 @@ LIB: DOM-LIB
   DUP WF-PUBLISH DUP WF-BYTES + CODE> ! WF-BYTES WF-USED +!
   WF-COUNT @ 10 * WF-HANDLES + 2DUP ! NIP
   WF-G# @ OVER C + ! WF-PARAMS @ OVER 4 + ! WF-SLOTS @ SWAP 8 + !
-  WF-COUNT @ 1 WF-COUNT +! ;
+  WF-COUNT @ DUP WF-BOUNDED + WF-SUSPENDS @ 0= SWAP C! 1 WF-COUNT +! ;
 VARIABLE WF-BUSY  0 WF-BUSY !
 \ Compile the indexed bodies before a module starts. No instance addresses
 \ are baked into a word. A failed body consumes no handle or code space.
@@ -306,6 +307,7 @@ HEX NATIVE-ON
 
 \ waops.fth supplies the raw execution and a standalone ARM64 FP backend.
 ' JS-RANGEERROR 'WASM-TRAP !
+' BYTES 'WF-COPY !
 ' BYTES 'WA-BYTES !  ' VFILL 'WA-VFILL !
 TEXT{ WX-PORTABLE
 \ Portable scalar Wasm with the JavaScript engine's common float words.
