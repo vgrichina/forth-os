@@ -34,6 +34,19 @@ async function probe(bytes, report) {
   if (!w) throw new Error('WebAssembly runtime unavailable');
   report(w.validate(wasm) && !w.validate(broken), 'validates complete binaries and rejects truncation');
 
+  // Cross several ARM64 burst boundaries, then exit either the innermost
+  // or outermost block. Only even iterations reach the increment.
+  const inner=[1,1,127,3,64];
+  for(let i=0;i<144;i++)inner.push(2,64);
+  inner.push(32,0,65,1,113,14,1,0,143,1,11,32,1,65,1,106,33,1);
+  for(let i=1;i<144;i++)inner.push(11);
+  inner.push(32,0,65,1,107,34,0,13,0,11,32,1,173,11);
+  const leb=n=>[128+(n%128),n>>7];
+  const blocks=new Uint8Array([0,97,115,109,1,0,0,0,1,6,1,96,1,127,1,126,
+    3,2,1,0,7,5,1,1,102,0,0,10,...leb(inner.length+3),1,...leb(inner.length),...inner]);
+  const dispatch=new w.Instance(new w.Module(blocks)).exports.f;
+  report(dispatch(33)===16n && dispatch(2)===1n, 'mixed loop exits across 144 nested blocks');
+
   // Two mutually recursive i32 functions call directly and through
   // table slot zero. The nested caller has live work after the call.
   const tail = new Uint8Array([0,97,115,109,1,0,0,0,1,9,2,96,1,127,1,127,96,0,0,3,6,5,0,0,1,0,0,4,4,1,112,0,3,5,3,1,0,1,7,35,4,5,116,97,98,108,101,1,0,5,97,103,97,105,110,0,1,6,110,101,115,116,101,100,0,3,6,115,101,108,101,99,116,0,4,9,8,1,0,65,0,11,2,0,2,10,53,5,18,0,32,0,69,4,64,65,42,15,11,32,0,65,1,107,18,1,11,9,0,32,0,65,0,19,0,0,11,2,0,11,9,0,32,0,16,1,65,1,106,11,9,0,65,0,32,0,19,0,0,11]);
@@ -95,6 +108,7 @@ async function probe(bytes, report) {
 
 const expected = [
   'validates complete binaries and rejects truncation',
+  'mixed loop exits across 144 nested blocks',
   'direct and indirect tail calls reuse frames and check targets',
   'mixed tail calls do not grow the host stack',
   'linked helpers resume across imports, reentry and throws',

@@ -524,9 +524,14 @@ using 16-byte slots for integers, floats and SIMD values. On ARM64,
 `WX-COLON` emits Forth literals and calls to known words for eligible
 straight-line bodies of up to 32 instructions including the final end.
 The ordinary Forth compiler generates ARM64 code at the closing semicolon.
-The page caches up to 256 such words. Longer bodies, branches and other
-operations use the same Forth primitives through `WX-STEP`, which checks
-the watchdog every 1024 instructions.
+The page caches up to 256 such words. For longer mixed bodies, ARM64
+`WX-BURST` runs up to 63 operations on the same value and control
+stacks. It handles locals, constants, common integer operations and
+branches to empty-signature blocks and loops. It stops before a call,
+a potential trap or an unsupported instruction. The Forth loop then
+dispatches one instruction and checks the watchdog after at most
+2,048 instructions on ARM64 or 1,024 on other targets. The assembly
+source is in `tools/wasm-wide-step.s`.
 
 The packer can link up to eight levels of direct calls into a mixed
 body, with a budget of 512 additional instructions. Each linked helper
