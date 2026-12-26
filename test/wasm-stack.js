@@ -152,6 +152,40 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(callback)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . WB-HOSTS @ . WB-ENTRIES @ . WB-KEPT @ 1 4 WITHIN ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 6 6 4 -1$/, 'reuse ordinary import frames, rebind after growth and reentry, and propagate conversion errors');
+  // A parameterized adapter builds reordered arguments for its only
+  // call. The enclosing expression keeps an operand live across the call.
+  const adapter=[0,97,115,109,1,0,0,0,
+    ...section(1,[2,96,4,127,127,127,127,1,127,96,3,127,127,127,1,127]),
+    ...section(2,[1,1,101,1,104,0,0]),...section(3,[2,1,1]),
+    ...section(7,[1,1,114,0,2]),...section(10,[2,
+      ...body(32,2,32,0,32,2,65,9,16,0),
+      ...body(32,1,32,0,32,1,32,2,16,1,106)])];
+  const adapterCall=add(`(()=>{
+    let args=[];
+    const {r}=new WebAssembly.Instance(${module(adapter)},{e:{h(...a){args=a;return 13;}}}).exports;
+    return r(7,20,31)===33 && args.join(',')==='31,7,31,9';
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(adapterCall)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 0$/, 'folding a parameterized adapter preserves argument order and live caller values');
+
+  // Inline a leaf inside a small helper, then resume the outer body with
+  // its own local mapping. A nested out-of-bounds load must still trap.
+  const nestedLeaf=[0,97,115,109,1,0,0,0,
+    ...section(1,[1,96,1,127,1,127]),...section(3,[3,0,0,0]),
+    ...section(5,[1,1,1,1]),...section(7,[2,1,114,0,2,1,109,2,0]),
+    ...section(10,[3,...body(32,0,69,4,64,65,11,15,11,32,0,40,2,0),
+      ...body(32,0,65,1,0x46,4,64,65,21,15,11,32,0,16,0,32,0,106),
+      ...body(3,64,11,32,0,16,1,65,5,106)])];
+  const nestedLeafCall=add(`(()=>{
+    const {r,m}=new WebAssembly.Instance(${module(nestedLeaf)}).exports;
+    new Uint32Array(m.buffer)[1]=33;
+    if(r(0)!==16 || r(1)!==26 || r(4)!==42)return false;
+    try{r(65534);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    return r(4)===42;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(nestedLeafCall)} FILE# PB @ SCRIPT> . S" WB-LEAVES @ . WB-CHAINS @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 0 0$/, 'nested leaf and its guards inline without losing locals or bounds traps');
+
   // Both recursive targets compile to chain words. Change the target while
   // the chain is suspended in a host callback, then exercise null and type
   // mismatches through the same indirect site.
