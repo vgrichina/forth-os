@@ -55,6 +55,15 @@ gl.drawArrays(gl.TRIANGLES, 0, 3);
 copy();
 check(color(8, 8) === '32,191,64,255' && color(8, 24) === '32,191,64,255', 'drawImage sees a subsequent draw with normalized packed colors');
 check(gl.getError() === 0, 'detached readback leaves no GL error');
-console.log('@pixels 1 1 ' + color(8, 24));
-console.log('done');
+setTimeout(() => {
+  copy();
+  check(color(8, 24) === '32,191,64,255', 'detached drawing buffer survives a script turn');
+  document.body.appendChild(source);
+  setTimeout(() => {
+    copy();
+    check(color(8, 24) === '32,191,64,255', 'attaching the source preserves its drawing buffer');
+    console.log('@pixels 1 1 ' + color(8, 24));
+    console.log('done');
+  }, 0);
+}, 0);
 </script>

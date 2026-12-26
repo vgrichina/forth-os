@@ -359,6 +359,9 @@ VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: may it be drawn straight
   DUP C + @ ?DUP IF K-PIXELS * 4 * DUP WG-SIZE? * 4 * = IF 2PICK 4 + @ WG-PIXELS ELSE 2DROP THEN THEN  DROP ;
 : SHOW      ( e -- ) \ what was drawn in this turn
   DUP @ 0= IF DROP EXIT THEN  DUP 4 + @ ?DUP 0= IF TELL-LOST EXIT THEN  WG-ON WG-LOST? IF TELL-LOST EXIT THEN
+  \ A detached preserving canvas has no compositor consumer. The live
+  \ drawing buffer stays readable, and can become a frame if attached later.
+  DUP @ LAID-AT 0< OVER 8 + @ 20 AND 0<> AND IF DROP WG-FLUSH EXIT THEN
   DUP 4 + @ WG-FRAME 0= IF DROP EXIT THEN
   DUP @ LAID-AT 0< IF -1 SWAP LATE-K' ! EXIT THEN
   DUP DIRECT-ENTRY? IF FPS-ENABLED @ IF DUP @ FPS-CANVAS-BOX IF 2 FPS-CANVAS THEN THEN
