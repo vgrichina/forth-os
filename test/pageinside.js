@@ -646,6 +646,14 @@ say(`${hex(compareDraw)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMA
   /^undefined\s+-1 -1 34 43 -1 FF00FF00$/, 'canvas comparison: full redraw with the same pixels outside five source rows, mapped through contain');
 say(`3 P1 @ PAGE-WANTS DUP P1 @ PAGE-PAINTED VARIABLE BEFORE-COMPARE BEFORE-COMPARE ! ${hex(compareDraw)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-WANTS BEFORE-COMPARE @ = . P1 @ PAGE-DAMAGE IF-DAMAGE`,
   /^undefined\s+-1 -1 -1 0$/, 'canvas comparison: repeated full redraw leaves no damage');
+const compareSplit = add(`
+ink.fillStyle='#ff0000';ink.fillRect(0,0,63,64);
+ink.fillStyle='#00ff00';ink.fillRect(0,4,63,3);ink.fillRect(0,24,63,5);ink.fillRect(0,49,63,5);
+hint.fillRect(0,0,63,64);`);
+say(`${hex(compareSplit)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ BANDS 1 10 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U. 1 6B 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U.`,
+  /^undefined\s+-1 -1 C 17 66 75 -1 FF00FF00 -1 FF00FF00$/,
+  'one canvas reports two changed bands through a filtered object-fit scale');
+say('3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED', '');
 say(`S" 2D-GIVE-PAST ." P1 @ GIVE ${hex(compareDraw)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE P1 @ KILL-INSIDE`,
   /^-1\s+undefined\s+-1 -1 6 86$/, 'canvas comparison: freeing the optional snapshot restores conservative damage');
 const translated = add(`<!doctype html><style>#base{transform:translate(0px,0px)!important}</style><body style="margin:0">
