@@ -369,11 +369,20 @@ VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: may it be drawn straight
 : COPY-BACK ( e -- ) \ the frame into the canvas's pixels
   0 OVER LATE-K' !  DUP 4 + @ ?DUP 0= IF DROP EXIT THEN  WG-ON
   DUP C + @ ?DUP IF K-PIXELS * 4 * DUP WG-SIZE? * 4 * = IF 2PICK 4 + @ WG-PIXELS ELSE 2DROP THEN THEN  DROP ;
+: FLUSH-DETACHED? ( -- lost? )
+  WG-IDLE-ACTION DUP 1 = IF DROP 0 EXIT THEN
+  IF
+    WG-FLUSH WG-REMEMBER-FLUSH IF 0 ELSE WG-LOST? THEN EXIT
+  THEN
+  WG-LOST? IF -1 EXIT THEN WG-FLUSH WG-REMEMBER-FLUSH DROP 0 ;
 : SHOW      ( e -- ) \ what was drawn in this turn
-  DUP @ 0= IF DROP EXIT THEN  DUP 4 + @ ?DUP 0= IF TELL-LOST EXIT THEN  WG-ON WG-LOST? IF TELL-LOST EXIT THEN
+  DUP @ 0= IF DROP EXIT THEN  DUP 4 + @ ?DUP 0= IF TELL-LOST EXIT THEN  WG-ON
   \ A detached preserving canvas has no compositor consumer. The live
   \ drawing buffer stays readable, and can become a frame if attached later.
-  DUP @ LAID-AT 0< OVER 8 + @ 20 AND 0<> AND IF DROP WG-FLUSH EXIT THEN
+  DUP @ LAID-AT 0< OVER 8 + @ 20 AND 0<> AND IF
+    FLUSH-DETACHED? IF TELL-LOST ELSE DROP THEN EXIT
+  THEN
+  WG-LOST? IF TELL-LOST EXIT THEN
   DUP 4 + @ WG-FRAME 0= IF DROP EXIT THEN
   DUP @ LAID-AT 0< IF -1 SWAP LATE-K' ! EXIT THEN
   DUP DIRECT-ENTRY? IF FPS-ENABLED @ IF DUP @ FPS-CANVAS-BOX IF 2 FPS-CANVAS THEN THEN

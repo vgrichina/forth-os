@@ -152,6 +152,8 @@ CODE (CLEAR)  m -- { J.wg.go(g => g.clear(m)) } ;      : WG-CLEAR ( mask -- ) (C
 CODE (ARRAYS) m a n i -- { J.wg.go((g, c) => i === 1 ? g.drawArrays(m, a, n) : c.flags & 64 ? g.drawArraysInstanced(m, a, n, i) : g.getExtension('ANGLE_instanced_arrays').drawArraysInstancedANGLE(m, a, n, i)) } ;
 CODE (ELEMENTS) m n y o i -- { J.wg.go((g, c) => i === 1 ? g.drawElements(m, n, y, o) : c.flags & 64 ? g.drawElementsInstanced(m, n, y, o, i) : g.getExtension('ANGLE_instanced_arrays').drawElementsInstancedANGLE(m, n, y, o, i)) } ;
 : WG-DRAWARRAYS ( mode first n instances -- ) (ARRAYS) WG-DREW ;   : WG-DRAWELEMENTS ( mode n type offset instances -- ) (ELEMENTS) WG-DREW ;
+: WG-IDLE-ACTION ( -- action ) 0 ;
+: WG-REMEMBER-FLUSH ( -- healthy? ) 0 ;
 CODE WG-FLUSH J.wg.go(g => g.flush()) ;   CODE WG-FINISH J.wg.go(g => g.finish()) ;
 CODE WG-READPIXELS a b w h f y to u -- { J.wg.go(g => { if (!to) return g.readPixels(a, b, w, h, f, y, null); const d = B.slice(to, to + u); g.readPixels(a, b, w, h, f, y, y === 0x1401 ? d : new Uint16Array(d.buffer, 0, u >> 1)); B.set(d, to); }) } ;
 CODE WG-GETERROR -- n { const c = J.wg.on, n = c ? c.error || c.g.getError() : 0; if (c) c.error = 0 } ;

@@ -863,6 +863,8 @@ VARIABLE PLAIN-UNITS   VARIABLE CUBE-UNITS
 \ An opaque preserving canvas may be copied immediately after flush. Submit its
 \ cache fence early when enabled, up to once per group of fresh draws.
 VARIABLE WG-EARLY-FENCE 0 WG-EARLY-FENCE !
+: WG-IDLE-ACTION ( -- action ) 0 ;
+: WG-REMEMBER-FLUSH ( -- healthy? ) 0 ;
 : WG-FLUSH ( -- )
   LOST? IF EXIT THEN
   WG-EARLY-FENCE @ .FLAGS S@ 21 AND 20 = AND .DREW S@ AND .SNAP-BACK S@ SUBMITTED? 0= AND
