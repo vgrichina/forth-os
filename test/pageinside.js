@@ -131,10 +131,11 @@ if(process.env.WINE_WASM && process.env.WINE_EXE){
   }
   say('WBX @ KILL-INSIDE','');
 }
-if (quake) {
-  lines.length = standaloneAt;
-  say('2D00000 DP !', '');
-}
+if (quake) lines.length = standaloneAt;
+// The standalone native compiler and test words fill most of the boot
+// dictionary. Keep the page protocol in its own room, below the outside
+// renderer at 2D00000, so those two dictionaries stay live together.
+say('2C00000 DP !', '');
 say(`VARIABLE X ${hex(STUB)} T EVALUATE HEX ${hex(URL)} T EVALUATE HEX ${hex(JSIN)} T EVALUATE`, '');
 say(`${hex(NETSTUB)} T EVALUATE ${hex(OWNNET)} T EVALUATE ${hex(PAGEIN)} T EVALUATE`, '');
 say(`: TEXT1> ( box -- ) X ! ${ENGINE.slice(0, 12).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ;`, '');
