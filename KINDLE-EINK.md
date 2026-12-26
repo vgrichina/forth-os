@@ -6,7 +6,19 @@ Sources:
 - berrry-os hosts/kindle/kindle.c.
 - KOReader and FBInk, both GPL. Only facts are summarized here; no code is copied.
 
-No ioctl was made for this note.
+The initial investigation below was read-only. The running implementation has since gained a direct backend and two command-line fallbacks.
+
+## Current Paper backends
+
+Paper normally draws into private memory. Before refreshing, it writes the affected framebuffer rows through the device descriptor. This keeps pixel transfer separate from refreshing the panel and avoids relying on cached shared framebuffer writes. The shared-mapping experiment, `KDRV-MMAP`, waits for completion before reusing the mapping.
+
+- **DIRECT** sends the clipped update region through HWTCON, then waits for submission. It tracks completion markers for a bounded number of pending updates. It waits before rewriting overlapping rows and drains pending updates before and after a full refresh. A failed direct update or wait disables this backend for the session.
+- **FBInk** is the first fallback when its executable is present. Paper passes a rectangular refresh and an explicit waveform as command arguments. Full refreshes also request a completion wait. The presence check uses `F_OK` because the Kindle’s user-storage mount can reject `X_OK` even when execution works.
+- **eips** is the last fallback. Paper invokes the whole-screen refresh command, adding `-f` for its full GC16 request. The fallback still writes only the affected framebuffer rows before asking eips to refresh the panel.
+
+The Paper lab records direct send, submission, and completion separately. FBInk and eips are subprocesses, so their reported times include process execution and any wait requested by the command.
+
+The FBInk source review found that its native drawing path uses a shared framebuffer mapping and submits the update directly after drawing, with no separate cache flush or framebuffer write in that path. Paper's private buffer and descriptor writes are a different pixel transport. Use the reported stride for byte offsets and the visible dimensions for update rectangles.
 
 ## The device
 
@@ -24,11 +36,12 @@ No ioctl was made for this note.
 Usage, from strings:
 - `-w gc16|gl16|reagl|reagld|gck16|glkw16|du`
 - `-f` full, partial by default
-- `-W` wait for the end of a partial update
+- `-s w=…,h=… -x … -y …` refreshes a rectangle without drawing
+- `-W` waits for the update marker on the explicit region path
 - `-d l=,w=,h=` fills a rectangle
 - `-i` prints fb info, including waveform type and temperature
 
-eips sends `_IOW('F',0x2E,96)` = 0x4060462E. When the ioctl fails it retries up to 6 times, 0.5 s apart. Its wait is 0xC008462F, WAIT_FOR_UPDATE_COMPLETE with { marker, collision_test }.
+Static analysis found that eips sends `_IOW('F',0x2E,96)` = 0x4060462E. Its normal sender makes up to six attempts, spaced 0.5 s apart after a failure. Its marker wait is `0xC008462F`. A plain empty-string refresh does not use that wait, even with `-f`.
 
 ### What our two calls really do
 
@@ -36,9 +49,7 @@ eips sends `_IOW('F',0x2E,96)` = 0x4060462E. When the ioctl fails it retries up 
   - Pure black and white comes out as DU (fast, no flash).
   - Up to 16 greys come out as GC16. A partial update turns that into GC16_PARTIAL, so only changed pixels flash.
   - More than 16 levels come out as GL16.
-- **`-f`.** It makes the update FULL, so GC16 flashes the whole screen, and eips has no region argument. This is the blink at the "600 ms quiet, then redraw in true greys" step.
-  - paper.fth sends that settle pass as wave 2, and wave 2 becomes `eips -f ""`.
-  - It is a full-screen GC16 flash, even when only one row changed.
+- **`-f`.** It changes the update mode to FULL. The empty-string command still submits the whole screen. An explicit `-s` rectangle can also use FULL mode. Paper's eips fallback currently uses the empty-string commands.
 
 ### Markers pile up while X is paused
 
@@ -59,19 +70,19 @@ dmesg filled with "Marker Store overflow" from about 01:17, when Xorg was stoppe
 | 0C | 4 | height | h | rows*46 |
 | 10 | 4 | waveform_mode | 257 (AUTO) for "" | 1 or 2 |
 | 14 | 4 | update_mode | 0 partial / 1 full | 0 / 1 |
-| 18 | 4 | update_marker | counter | MARKER, from 1 up |
+| 18 | 4 | update_marker | 42 for a fresh empty-string invocation | nonzero MARKER |
 | 1C | 4 | temp | 0x1000 TEMP_USE_AMBIENT | 0x1000 |
 | 20 | 4 | flags | 0, or bit 0 (inversion) with -v | 0 |
 | 24 | 4 | dither_mode | 0 | 0 |
-| 28 | 4 | quant_bit | 0 | 0 |
-| 2C | 28 | alt_buffer_data {phys_addr, width, height, rect} | 0 | 0 |
+| 28 | 4 | quant_bit | no store observed | 0 |
+| 2C | 28 | alt_buffer_data {phys_addr, width, height, rect} | no store observed | 0 |
 | 48 | 8 | swipe_data {direction, steps} | 0 | 0 |
 | 50 | 4 | hist_bw_waveform_mode | 1 (DU) | 1 |
 | 54 | 4 | hist_gray_waveform_mode | 2 (GC16) | 2 |
-| 58 | 4 | ts_pxp | 0 | 0 |
-| 5C | 4 | ts_epdc | 0 | 0 |
+| 58 | 4 | ts_pxp | no store observed | 0 |
+| 5C | 4 | ts_epdc | no store observed | 0 |
 
-So paper.fth's HWTCON word (4060462E with UPDATE) matches eips byte for byte, apart from the waveform. Region coordinates are in the rotated (logical) 1236x1648 space; the driver rotates them itself.
+Paper and eips use the same request layout. Paper clears the complete request, including the fields that the ordinary eips sender leaves unspecified. Both utilities use logical framebuffer coordinates without a userspace rotation step.
 
 ### Waveform numbers
 
@@ -114,7 +125,8 @@ Update modes are PARTIAL 0 and FULL 1.
 | ioctl | Number |
 |---|---|
 | WAIT_FOR_UPDATE_COMPLETE | 0x2F, IOWR, {marker, collision_test} |
-| WAIT_FOR_UPDATE_SUBMISSION | 0x37 |
+| WAIT_FOR_UPDATE_SUBMISSION | `0x40044637`, pointer to one 32-bit marker |
+| WAIT_FOR_ANY_UPDATE_COMPLETE | `0xC0044637`, separate system-wide stream. The FBInk MTK interface provides room for 64 writable markers even though the request encodes a four-byte size. |
 | GET_TEMPERATURE | 0x38 |
 | SET_TEMPERATURE | 0x2C |
 | GET_WAVEFORM_TYPE | 0x39 |
@@ -149,9 +161,9 @@ The device then left the network and USB did not come back. There is no log, so 
 
 A size mismatch is ruled out: it would have failed cleanly with ENOTTY.
 
-## A safe first direct call
+## Original direct-call test plan
 
-Not done yet; it needs the user's OK and the user present to hold power for a hard reboot.
+This was the proposed procedure before the direct backend was implemented.
 
 1. **Before.**
    - X is paused as in kindle.sh, so nothing else draws.
@@ -181,7 +193,7 @@ Not done yet; it needs the user's OK and the user present to hold power for a ha
    - a full GC16 flash last
    - A2 only after DU has been fine for a while, and only with FORCE_MONOCHROME on pure black and white.
 
-## Proposed update policy, once direct calls are proven
+## Original proposed update policy
 
 | Situation | Waveform | Mode | Area |
 |---|---|---|---|
@@ -195,4 +207,4 @@ Not done yet; it needs the user's OK and the user present to hold power for a ha
 - Wait for completion of the previous marker before any flash, and after a flash, as KOReader does. Otherwise send without waiting, so the driver merges.
 - Never set alt buffer, swipe or test collision. Never use marker 0. Never change temperature, voltages or night mode.
 
-Until then the eips path stays as it is. The settle pass could avoid the whole-screen flash by sending it as wave 1 (`eips ""`): AUTO then picks GC16_PARTIAL for grey content, which flashes only changed pixels. That needs no new eips flags and is the cheapest fix for the blink.
+With the eips fallback, an ordinary settle uses `eips ""`. AUTO can select GC16_PARTIAL for grey content, which flashes only changed pixels.
