@@ -350,6 +350,27 @@ say(`${hex(damageScale)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 0 0 1 1 THEIRS
   /^128px\s+-1 -1 -1$/, 'canvas damage: settle the stretched picture and its new position');
 say(`${hex(damageOne)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE P1 @ KILL-INSIDE`,
   /^undefined\s+-1 -1 1E 2D$/, 'canvas damage: map scaled rows and include neighboring samples');
+const comparePage = add(`<!doctype html><style>body{margin:0}canvas{display:block}#board{width:126px;height:140px;object-fit:contain}</style>
+<canvas id=board width=63 height=64></canvas>
+<canvas id=guide width=63 height=64 style="opacity:0"></canvas>
+<div style="position:fixed;top:0;left:0;width:10px;height:10px;z-index:1"></div>
+<script>
+window.ink=document.getElementById('board').getContext('2d');
+window.hint=document.getElementById('guide').getContext('2d');
+ink.fillStyle='#ff0000';ink.fillRect(0,0,63,64);
+</script>`);
+const compareDraw = add(`
+ink.fillStyle='#ff0000';ink.fillRect(0,0,63,64);
+ink.fillStyle='#00ff00';ink.fillRect(0,24,63,5);
+hint.fillRect(0,0,63,64);`);
+say(`PAGE-BOX P1 ! ${hex(comparePage)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 1 38 1 1 THEIRS 4 P1 @ TILE> . 3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED`,
+  '-1 -1 -1 -1', 'canvas comparison: settle a visible canvas, transparent canvas, and fixed sibling');
+say(`${hex(compareDraw)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE 1 38 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U.`,
+  /^undefined\s+-1 -1 34 43 -1 FF00FF00$/, 'canvas comparison: full redraw with the same pixels outside five source rows, mapped through contain');
+say(`3 P1 @ PAGE-WANTS DUP P1 @ PAGE-PAINTED VARIABLE BEFORE-COMPARE BEFORE-COMPARE ! ${hex(compareDraw)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-WANTS BEFORE-COMPARE @ = . P1 @ PAGE-DAMAGE IF-DAMAGE`,
+  /^undefined\s+-1 -1 -1 0$/, 'canvas comparison: repeated full redraw leaves no damage');
+say(`S" 2D-GIVE-PAST ." P1 @ GIVE ${hex(compareDraw)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE P1 @ KILL-INSIDE`,
+  /^-1\s+undefined\s+-1 -1 6 86$/, 'canvas comparison: freeing the optional snapshot restores conservative damage');
 const translated = add(`<!doctype html><style>#base{transform:translate(0px,0px)!important}</style><body style="margin:0">
   <div id=base style="height:100px"></div>
   <canvas id=sprite width=16 height=16 style="position:fixed;left:0;top:0;z-index:2147483000;transform:translate(5px,7px)"></canvas>

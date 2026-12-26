@@ -294,7 +294,15 @@ VARIABLE BX   VARIABLE BY   VARIABLE BW   VARIABLE BH
   DUP BORDER-W SWAP 2* .PADDING + DUP FIXED? IF SW@ 4000 - 0 MAX + ELSE DROP THEN ;
 \ The damage tracker is loaded after the script engine, which has its own record names.
 : REPLACED-RECORD? ( rec -- f ) KIND-OF 2 = ;
-: STRETCHED-PICTURE? ( -- f ) .HOW S@ 30 AND 0= ;
+: PAINT-TRANSPARENT? ( n -- f ) STYLE-OF .OPAQUE + C@ 0= ;
+\ NOTES and LAYERS are layout scratch space. Only the indexed chunk
+\ key still belongs to this record after the first paint.
+: STUCK-RECORD? ( rec -- f )
+  #STUCK @ 0= IF DROP 0 EXIT THEN
+  CHUNKS @ #CHUNKS @ FOR
+    2DUP 4 + @ U< IF NIP 10 + @ 1FC00 AND 0= 0= R> DROP EXIT THEN
+    14 +
+  NEXT 2DROP -1 ;
 : FILL-ROUND ( x y w h color radius -- ) ?DUP IF >R DUP A-COLOR? IF 1 OUT, R> 18 O! ELSE R> 2DROP 2DROP 2DROP THEN ELSE FILL, THEN ;
 VARIABLE OVER#                     \ what PAINT-LIST is for: 0 the page, or one of what is stuck
 : SHADOW,  ( -- ) \ a record of kind 7 and the box over it

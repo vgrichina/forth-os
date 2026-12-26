@@ -127,6 +127,16 @@ VARIABLE SAMPLE-X   VARIABLE X-STEP   VARIABLE Y-AT   VARIABLE Y-STEP     \ ther
     S-H @ OVER - 2 / S-Y ! S-H !  S-W @ OVER - 2 / S-X ! S-W ! EXIT THEN
   IF S-W @ R-H @ * S-H @ / 1 MAX R-W @ MIN  S-H @ R-W @ * S-W @ / 1 MAX R-H @ MIN
     R-H @ OVER - 2 / R-Y +! R-H !  R-W @ OVER - 2 / R-X +! R-W ! THEN ;
+\ Layout and source ranges for picture damage, using the same fit as PICTURE.
+: PAINT-PICTURE-ROWS ( rec source-width source-height -- y height source-y source-height )
+  S-H ! S-W !  0 DUP S-X ! DUP S-Y ! R-X !
+  DUP OF-REC  DUP Y-OF 0 RIM + R-Y !
+  DUP W-OF 3 RIM - 1 RIM - 0 MAX R-W !
+  H-OF 0 RIM - 2 RIM - 0 MAX R-H !
+  R-W @ 1- FFFF U< R-H @ 1- FFFF U< AND IF
+    .HOW S@ 4 RSHIFT 3 AND FITTED-IN
+    R-Y @ R-H @ S-Y @ S-H @
+  ELSE 0 0 0 0 THEN ;
 : STEPS     ( from size to missing -- at step ) >R SWAP 10 LSHIFT SWAP /  SWAP 10 LSHIFT OVER R> * + OVER 1 RSHIFT +  SWAP ;
 : OVER!     ( to p -- )
   DUP 18 RSHIFT DUP FF = IF DROP SWAP ! EXIT THEN  DUP 0= IF 2DROP DROP EXIT THEN

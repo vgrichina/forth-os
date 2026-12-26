@@ -39,12 +39,18 @@ VARIABLE K-LOW   VARIABLE K-END   VARIABLE K-ROVER
 : K-SEEK    ( n from -- block | 0 )
   BEGIN DUP K-END @ < WHILE
     DUP 4 + @ 0= IF K-JOINED DUP K-ROVER ! 2DUP @ > 0= IF NIP EXIT THEN THEN  DUP @ + REPEAT 2DROP 0 ;
-: K-GRAB    ( n -- a | 0 )
+: K-GRAB-ONCE ( n -- a | 0 )
   DUP 20000000 U< 0= IF DROP 0 EXIT THEN  1F + -10 AND
   DUP K-ROVER @ K-SEEK ?DUP 0= IF DUP K-LOW @ K-SEEK ?DUP 0= IF DROP K-LOW @ K-ROVER ! 0 EXIT THEN THEN     ( n block )
   2DUP @ SWAP - DUP 20 < IF DROP NIP ELSE  >R 2DUP ! 2DUP + R> OVER ! 0 SWAP 4 + ! NIP THEN
   1 OVER 4 + !  10 + ;
 : K-FREE    ( a | 0 -- ) ?DUP IF 10 - 0 OVER 4 + ! K-ROVER ! THEN ;
+: K-KEEP-ROOM ( -- f ) 0 ;
+VARIABLE 'K-GIVE-ROOM   ' K-KEEP-ROOM 'K-GIVE-ROOM !
+: K-GRAB ( n -- a | 0 )
+  DUP K-GRAB-ONCE ?DUP IF NIP EXIT THEN
+  'K-GIVE-ROOM @ EXECUTE IF K-GRAB-ONCE ELSE DROP 0 THEN ;
+
 \ Things that are held from more than one side have a count in their first cell
 : K-HELD    ( a | 0 -- ) ?DUP IF 1 SWAP +! THEN ;
 : K-LET     ( a | 0 -- last? ) DUP IF -1 OVER +! @ 0= THEN ;
