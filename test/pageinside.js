@@ -753,10 +753,18 @@ say('VARIABLE P2  PAGE-BOX P1 !  PAGE-BOX P2 !  S" : TILE-IN 1F4 MS -1 6B0003C !
 say('CREATE SMALL 10 ALLOT  CREATE GUARD 4000 ALLOT  GUARD 4000 ERASE  SMALL 10 ERASE  VARIABLE GO-ON  0 GO-ON !  VARIABLE RACED  5 RACED !', '');
 say(': CLEAN? ( -- f ) -1 1000 FOR R@ 1- 4 * GUARD + @ 0= AND NEXT ;  : RACER BEGIN PAUSE GO-ON @ UNTIL  0 0 0 0 SMALL 10 P2 @ TILE> RACED ! ;  : PAUSES 64 FOR PAUSE NEXT ;', '');
 say("' RACER S\" racer\" RUN-TASK 0= .  -1 GO-ON !  0 0 40 40 3000000 100 P1 @ TILE> .  PAUSES  RACED @ . CLEAN? .  P1 @ KILL-INSIDE  P2 @ KILL-INSIDE", '0 -1 0 -1', 'one port at a time: a second task\'s refused tile waits, and writes nothing of the first one\'s');
-const SLOW = add('<!doctype html><p>x</p><script>setTimeout(() => { const t = Date.now(); while (Date.now() - t < 200); console.log("done"); setTimeout(() => { for (;;); }, 300) }, 0)</script>');
-say(`PAGE-BOX P1 !  ${hex(SLOW)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE .  VARIABLE MOST  0 MOST !  : I3 ( -- ) TICKS 14 PAGE-HURRY ! 0 0 0 P1 @ INPUT> DROP  TICKS SWAP - MOST @ MAX MOST ! ;`, '-1 -1');
-say(': UNTIL-OK ( -- f ) 32 FOR 14 PAGE-HURRY ! 0 0 0 P1 @ INPUT> IF R> EXIT THEN NEXT 0 ;  : I3S ( -- ) TICKS HZ 3 * + BEGIN I3 DUP TICKS - 0< UNTIL DROP ;', '');
-say('I3 MOST @ HZ 3E8 / / 40 < . 0 P1 @ PAGE-WANTS .  UNTIL-OK 0= 0= .  7D0 P1 @ LIMIT-INSIDE  I3S  MOST @ HZ 3E8 / / 40 < . P1 @ I-STATE @ .  0 0 0 P1 @ INPUT> .  P1 @ KILL-INSIDE', /^-1 -1\s+done\s+-1 -1 3 0$/, 'a page busy for seconds: each port gives up after its time (here 20 ms), the box goes on in the next, and dies at its limit');
+const SLOW = add('<!doctype html><p>x</p><script>setTimeout(() => { const t = Date.now(); while (Date.now() - t < 200); console.log("done") }, 0)</script>');
+const SPIN = add('setTimeout(() => { for (;;); }, 0); 1');
+say(`PAGE-BOX P1 ! ${hex(SLOW)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . : I3 ( -- ok? ticks ) TICKS 14 PAGE-HURRY ! 0 0 0 P1 @ INPUT> SWAP TICKS SWAP - ;`, '-1 -1');
+say(': UNTIL-OK ( -- f ) 32 FOR I3 DROP IF R> DROP -1 EXIT THEN NEXT 0 ; : I3-LATE ( -- ) I3 HZ 3E8 / / 40 < . . ;', '');
+say('I3-LATE 0 P1 @ PAGE-WANTS . UNTIL-OK .', /^-1 0 -1\s+done\s+-1$/, 'a busy 20 ms port returns without a reply and later resumes to completion');
+say(`${hex(SPIN)} FILE# P1 @ SCRIPT> .`, /^1\s+-1$/, 'schedule a new runaway timer after the first callback completes');
+say('7D0 P1 @ LIMIT-INSIDE I3-LATE P1 @ I-STATE @ .', '-1 0 0', 'the first slice of a runaway callback returns on the port deadline');
+say(': I3S ( -- slices | 0 ) 0 100 FOR P1 @ I-STATE @ IF R> DROP EXIT THEN I3 DROP IF R> 2DROP 0 EXIT THEN 1+ NEXT DROP 0 ;', '');
+// Charge the box across a bounded number of port turns. Host wall time
+// also includes time when QEMU is descheduled and the guest cannot run.
+say('I3S 8 U< 0= . P1 @ I-STATE @ . P1 @ I-RESULT . 0 0 0 P1 @ INPUT> . P1 @ KILL-INSIDE', '-1 3 1 0',
+  'repeated port slices reach the watchdog limit and the dead box cannot answer');
 say('PAGE-BOX P1 !  P1 @ KILL-INSIDE  CREATE TMP 10 ALLOT  P-ASKED TMP 4 P1 @ BOX> .  TMP P-ASKED 4 P1 @ >BOX .  0 0 0 P1 @ INPUT> .  P1 @ ITS-ADDRESS NIP .', '0 0 0 0', 'the handle of a dead box reaches nothing');
 say('A-SEED A-SEED SWAP 41C64E6D * - TICKS - ABS 100000 > .', '-1', 'a seed is not the last one times a number and the clock');
 say(': FAKE-HTTP ( url u -- a u ) TYPE SPACE  S" http://127.0.0.1/" \'HOP-OK? @ EXECUTE .  7F000001 \'DIAL-OK? @ EXECUTE .  C0A80101 \'DIAL-OK? @ EXECUTE .  5DB8D822 \'DIAL-OK? @ EXECUTE .  S" https://example.org/z" \'HOP-OK? @ EXECUTE .  S" hi" ;', '');
