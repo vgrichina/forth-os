@@ -67,6 +67,26 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wide)} FILE# PB @ SCRIPT> . S" WB-RUNS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
   const body=(...code)=>[...leb(code.length+2),0,...code,11];
+  const hostCalls=[0,97,115,109,1,0,0,0,
+    ...section(1,[2,96,2,127,127,1,127,96,1,127,1,127]),
+    ...section(2,[1,1,101,1,104,0,0]),...section(3,[2,1,1]),
+    ...section(5,[1,1,1,3]),...section(7,[3,1,109,2,0,1,102,0,1,1,116,0,2]),
+    ...section(10,[2,...body(32,0,65,3,16,0,65,0,40,2,...leb(65536),106),
+      ...body(32,0,65,3,18,0)])];
+  const callback=add(`(()=>{
+    const marker=new RangeError('coercion');
+    const e=new WebAssembly.Instance(${module(hostCalls)},{e:{h(a,b){
+      if(a===7){e.m.grow(1);new Int32Array(e.m.buffer)[16384]=32;}
+      if(a===-2)return {valueOf(){throw marker;}};
+      if(a===-3)return {valueOf(){return e.t(20);}};
+      return 4294967296+a+b;
+    }}}).exports;
+    if(e.f(7)!==42 || e.t(-6)!==-3 || e.f(-3)!==55)return false;
+    try{e.t(-2);return false;}catch(err){if(err!==marker)return false;}
+    return e.f(1)===36;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(callback)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . WB-HOSTS @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 6 6$/, 'direct integer imports rebind memory, preserve tail results, reenter and propagate conversion errors');
   // A host callback replaces the table entry between two calls. The
   // second type is an alias for the first, even at native call sites.
   const liveTable=[0,97,115,109,1,0,0,0,

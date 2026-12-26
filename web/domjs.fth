@@ -662,6 +662,7 @@ class Instance {
       const first=1+3*m.funcs.length;
       m.code=new Uint32Array(Math.max(first,Math.min(2097152,Math.max(65536,m.b.length))));
       m.code[0]=first*4;
+      m.codeView=[m.code];
     }
     function run(i,sig,args){
       const s=stacks[depth] || (stacks[depth]=new Uint32Array(0x4808+4*32768));
@@ -670,9 +671,10 @@ class Instance {
       for(;;){
         let r;
         try{
-          r=$.wasmRun(id,s,m.code,u8||empty,m.funcs,m.bodies,m.slots,flags,indices||noTable,m.ahead,ig,wideGlobals,m.b,m.signatures);
+          r=$.wasmRun(id,s,m.codeView,view,m.funcs,m.bodies,m.slots,flags,indices||noTable,m.ahead,ig,wideGlobals,m.b,m.signatures,host);
         }catch(e){
-          if(e instanceof RangeError)trap(e.message);
+          // Exceptions raised by an import belong to the caller.
+          if(!s[4] && e instanceof RangeError)trap(e.message);
           throw e;
         }
         if(r===-1)return sig.result.length?get(s,0x4808,sig.result[0]):undefined;
@@ -680,7 +682,7 @@ class Instance {
           const size=Math.max(m.code.length*2,s[1]/4);
           if(size>33554432)trap("WebAssembly code too large");
           const larger=new Uint32Array(size);
-          larger.set(m.code);m.code=larger;
+          larger.set(m.code);m.codeView[0]=m.code=larger;
           id=s[0]?-1:i;continue;
         }
         id=-1;
@@ -701,8 +703,9 @@ class Instance {
         } else if(r===-4)data[s[3]]=null;
         else {
           const dest=s[p],src=s[p+4],n=s[p+8],from=data[s[3]];
-          if(dest+n>u8.length || src+n>(from?from.length:0))trap("Memory access out of bounds");
-          if(n)$.wasmCopy(u8.subarray(dest,dest+n),from.subarray(src,src+n));
+          const target=view[0];
+          if(dest+n>target.length || src+n>(from?from.length:0))trap("Memory access out of bounds");
+          if(n)$.wasmCopy(target.subarray(dest,dest+n),from.subarray(src,src+n));
         }
       }
     }
@@ -760,7 +763,7 @@ class Instance {
     // an argument array. All instances sharing a memory see the next view
     // immediately on grow, including growth from outside an export.
     let view;
-    if(raw && $.wasmExport){
+    if(raw){
       view=memory && liveViews.get(memory);
       if(!view){
         view=[u8||empty];
@@ -776,7 +779,7 @@ class Instance {
         if(memory && d.buffer!==memory.buffer)refresh();
         return call(i,args);
       };
-      if(view && i>=m.nf){
+      if(view && $.wasmExport && i>=m.nf){
         const sig=m.signatures[m.funcs[i]];
         if((sig&127)<=64)return fun[i]=$.wasmExport([slow,m.ahead,ig,view,(i<<1)|(sig>>7),trap]);
       }
