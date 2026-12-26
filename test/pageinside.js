@@ -337,7 +337,7 @@ say(`${hex(damageScale)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 0 0 1 1 THEIRS
   /^128px\s+-1 -1 -1$/, 'canvas damage: settle the stretched picture and its new position');
 say(`${hex(damageOne)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE P1 @ KILL-INSIDE`,
   /^undefined\s+-1 -1 1E 2D$/, 'canvas damage: map scaled rows and include neighboring samples');
-const translated = add(`<!doctype html><body style="margin:0">
+const translated = add(`<!doctype html><style>#base{transform:translate(0px,0px)!important}</style><body style="margin:0">
   <div id=base style="height:100px"></div>
   <canvas id=sprite width=16 height=16 style="position:fixed;left:0;top:0;z-index:2147483000;transform:translate(5px,7px)"></canvas>
   <script>const pen=document.getElementById('sprite').getContext('2d');pen.fillStyle='#ff0000';pen.fillRect(0,0,16,16);</script>`);

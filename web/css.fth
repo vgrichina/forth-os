@@ -283,7 +283,8 @@ NATIVE-ON
 09 CONSTANT .ALIGN                 \ 0 left, 1 right, 2 center, 3 center with the blocks in it, as <center>
 0A CONSTANT .SPACES                \ 1 pre, 2 nowrap, 3 pre-wrap, 4 pre-line
 0B CONSTANT .MARK                  \ of a list: 0 disc, 1 circle, 2 square, 3 1., 4 a., 5 A., 6 i., 7 I., 8 none
-0C CONSTANT .LINED                 \ 1 underlined, 2 struck out, 4 passes pointer events through
+0C CONSTANT .LINED                 \ 1 underlined, 2 struck out, 4 passes pointer events through, 8 important translation
+8 CONSTANT IMPORTANT-MOVE-BIT
 0D CONSTANT .HIDDEN
 0E CONSTANT .CAPITALS              \ 1 all, 2 none, 3 the first
 0F CONSTANT .COLLAPSE
@@ -333,7 +334,6 @@ C CONSTANT @INLINE-FLEX   D CONSTANT @INLINE-TABLE
 \ --- settings: a number and 4 bytes each, FF at the end; 80: important ---
 VARIABLE IMPORTANT
 VARIABLE IMPORTANT-POINTERS   0 IMPORTANT-POINTERS !
-VARIABLE IMPORTANT-MOVES   0 IMPORTANT-MOVES !
 : SET,     ( v prop -- ) 10 ROOM?  IMPORTANT @ OR B, L, ;
 : BITS,    ( bits mask prop -- ) >R 8 LSHIFT OR F0000000 OR R> SET, ;
 VARIABLE LIST-A   VARIABLE LIST-U  \ the words a property knows
@@ -467,10 +467,9 @@ CREATE FONT-SIZES 9 C, A C, D C, 10 C, 12 C, 18 C, 20 C, 30 C, ALIGN
     DUP LENGTH? IF .BASIS SET, ELSE DROP THEN THEN THEN REPEAT 2DROP ;
 : Z-INDEX  ( prop -- ) VALUE DUP V-UNIT 7 = IF V-NUM 3E8 / 8000 + ELSE DROP 0 THEN 7 >V SWAP SET, ;
 : MOVE-BY  ( prop -- ) NUM-ARG DUP LENGTH? OVER AND IF SWAP SET, ELSE 2DROP THEN ;
-: MOVE-PRIORITY ( -- ) IMPORTANT @ IF TREE# @ IMPORTANT-MOVES ! THEN ;
-: TRANSLATE ( prop -- ) MOVE-PRIORITY  2 FOR DUP R@ 1- 2* + 10000000 SWAP SET, NEXT  DUP LENGTH-OF 2 + LENGTH-OF ;
+: TRANSLATE ( prop -- ) 2 FOR DUP R@ 1- 2* + 10000000 SWAP SET, NEXT  DUP LENGTH-OF 2 + LENGTH-OF ;
 : TRANSFORM ( prop -- ) \ only what moves the box
-  MOVE-PRIORITY  2 FOR DUP R@ 1- 2* + 10000000 SWAP SET, NEXT  BEGIN READ-MORE P@ WHILE
+  2 FOR DUP R@ 1- 2* + 10000000 SWAP SET, NEXT  BEGIN READ-MORE P@ WHILE
     P@ NAME-CHAR? 0= IF P+ ELSE IDENT P@ 28 = 0= IF 2DROP ELSE
     S" translate1 translate3d1 translateX2 translateY3" MAPPED 0= IF PAST-PARENS ELSE  P+
       2DUP 3 < IF MOVE-BY ELSE DROP THEN  2 = 0= IF DUP 2 + MOVE-BY THEN  PAST-CLOSE THEN THEN THEN REPEAT DROP ;
