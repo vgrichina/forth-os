@@ -11,7 +11,8 @@ VARIABLE C-N
   SWAP C-N !  CANVASES #CANVASES @ FOR 2DUP + @ C-N @ = IF NIP R> DROP EXIT THEN  8 + NEXT 2DROP 0 ;
 : THIS-2D   ( -- ) C-2D @ THIS-HOST K-ON ;
 : ~ARG      ( i -- ~ ) ARG V>FLOAT ;
-: ~ARGS     ( n -- ~1 .. ~n ) 0 BEGIN 2DUP > WHILE DUP >R ~ARG SWAP R> 1+ REPEAT 2DROP ;
+: ~ARGS-FROM ( end start -- ~start .. ~end-1 ) BEGIN 2DUP > WHILE DUP >R ~ARG SWAP R> 1+ REPEAT 2DROP ;
+: ~ARGS     ( n -- ~1 .. ~n ) 0 ~ARGS-FROM ;
 : NEEDS     ( n -- ) ARGC > IF S" not enough arguments" JS-TYPEERROR THEN ;
 : ON-2D     ( n -- ~1 .. ~n ) DUP NEEDS ~ARGS THIS-2D ;
 VARIABLE FAILS                     \ kept: a function that throws a DOMException
@@ -138,12 +139,16 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 : C-RADIAL 6 NEEDS 2 ~ARG ?SIZE 5 ~ARG ?SIZE 6 ON-2D K-RADIAL C-GRADIENT STYLE>V ;   6 M: createRadialGradient
 : K-SEEN    ( k -- a w h | 0 ) K-PIXELS DUP 0= IF 2DROP DROP 0 THEN ;
 VARIABLE SOURCING   0 SOURCING !     \ -1: a script asks for them, not the painter; domgl.fth then copies a WebGL canvas first
+: NO-GL-SOURCE ( node -- 0 ) DROP 0 ;
+VARIABLE 'GL-SOURCE   ' NO-GL-SOURCE 'GL-SOURCE !
 : A-SOURCE  ( v -- a w h | 0 ) \ the pixels of a canvas or of a picture in the page
   C-NODE CLASS-AT HOST? 0= IF S" this is no picture" JS-TYPEERROR THEN  \ a handle; 'PIXELS wants the number of the tree that is laid out
-  DUP 0 CANVAS-I ?DUP IF NIP 4 + @ K-SEEN EXIT THEN  LAID-AT DUP 0< IF DROP 0 EXIT THEN  -1 SOURCING !  'PIXELS @ EXECUTE  0 SOURCING ! ;
+  DUP 0 CANVAS-I ?DUP IF NIP 4 + @ K-SEEN EXIT THEN
+  DUP 'GL-SOURCE @ EXECUTE ?DUP IF >R ROT DROP R> EXIT THEN
+  LAID-AT DUP 0< IF DROP 0 EXIT THEN  -1 SOURCING !  'PIXELS @ EXECUTE  0 SOURCING ! ;
 : C-PATTERNED 2 I-ARG 0 F-ARG DROP >R 0 ARG A-SOURCE ?DUP 0= IF R> DROP NULL EXIT THEN THIS-2D R> K-PATTERN C-PATTERN STYLE>V ;   3 M: _pattern
 : C-DRAW \ (picture, 8 numbers): from x y w h to x y w h
-  9 NEEDS 9 ~ARGS 8 >NUMS DROP  0 ARG A-SOURCE ?DUP 0= IF UNDEF EXIT THEN  THIS-2D 8 NUMS> K-DRAW UNDEF ;   9 M: _draw
+  9 NEEDS 9 1 ~ARGS-FROM 8 >NUMS  0 ARG A-SOURCE ?DUP 0= IF UNDEF EXIT THEN  THIS-2D 8 NUMS> K-DRAW UNDEF ;   9 M: _draw
 : DATA-AT   ( v n -- a ) \ room for n bytes in a typed array of a script
   >R BYTES-OF DUP IF DROP R@ < IF DROP 0 THEN THEN DUP 0= IF S" too few bytes" JS-RANGEERROR THEN R> DROP ;
 : PIXELS#   ( w h -- n ) 2DUP 2000 U< SWAP 2000 U< AND 0= IF S" too large" JS-RANGEERROR THEN * 4 * ;

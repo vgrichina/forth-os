@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<title>Detached WebGL Canvas</title>
+<canvas id=visible width=32 height=32></canvas>
+<script>
+const visible = document.getElementById('visible');
+const source = document.createElement('canvas');
+const staging = document.createElement('canvas');
+source.width = staging.width = visible.width;
+source.height = staging.height = visible.height;
+const gl = source.getContext('webgl', { alpha: false, preserveDrawingBuffer: true });
+const stage = staging.getContext('2d');
+const output = visible.getContext('2d');
+const check = (ok, what) => console.log((ok ? 'ok ' : 'FAIL ') + what);
+const color = (x,y) => output.getImageData(x, y, 1, 1).data.join(',');
+const copy = () => {
+  stage.clearRect(0, 0, 32, 32);
+  stage.drawImage(source, 0, 0, 32, 32);
+  output.drawImage(staging, 0, 0, 32, 32);
+};
+gl.clearColor(1, 0, 0, 1);
+gl.clear(gl.COLOR_BUFFER_BIT);
+gl.enable(gl.SCISSOR_TEST);
+gl.scissor(0, 0, 32, 16);
+gl.clearColor(0, 0, 1, 1);
+gl.clear(gl.COLOR_BUFFER_BIT);
+gl.flush();
+copy();
+check(color(8, 8) === '255,0,0,255' && color(8, 24) === '0,0,255,255', 'detached WebGL source copies both rows in canvas order');
+gl.disable(gl.SCISSOR_TEST);
+gl.clearColor(0, 1, 0, 1);
+gl.clear(gl.COLOR_BUFFER_BIT);
+copy();
+check(color(8, 8) === '0,255,0,255' && color(8, 24) === '0,255,0,255', 'drawImage sees prior GL calls in the same script turn');
+check(gl.getError() === 0, 'detached readback leaves no GL error');
+console.log('@pixels 1 1 ' + color(8, 24));
+console.log('done');
+</script>

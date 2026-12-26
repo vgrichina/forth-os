@@ -119,7 +119,7 @@ async function arm() {
     for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) { gl.readPixels(Math.floor((i + .5) * w / 12), Math.floor((j + .5) * h / 12), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); s.push(d[0], d[1], d[2], d[3]); }
     console.log("@pixels " + w + " " + h + " " + s.join(",")); };
   const step = () => { const l = q; q = []; t += 40; n++; for (const f of l) f(t); if (n === ${k}) look(); else setTimeout(step, 0); };
-  setTimeout(step, 50); try { console.log("@window " + window.innerWidth + " " + window.innerHeight + " " + (window.devicePixelRatio || 1)); } catch (e) { console.log("@window 0 360 640"); } })();</script>`;
+  if (${k}) setTimeout(step, 50); try { console.log("@window " + window.innerWidth + " " + window.innerHeight + " " + (window.devicePixelRatio || 1)); } catch (e) { console.log("@window 0 360 640"); } })();</script>`;
   const M = 'test/domgl/mdn6/', cdn = h => h.replace('https://cdnjs.cloudflare.com/ajax/libs/gl-matrix/2.8.1/', ''),
     mdn = { 'gl-matrix-min.js': src(M + 'gl-matrix-min.js'), 'cubetexture.png': { body: fs.readFileSync(M + 'cubetexture.png') } }, sized = (w, h) => `<style>canvas { width: ${w}px !important; height: ${h}px !important }</style>`, small = sized(160, 120);  // as our CSS has no height: 100% and other vh yet
   const tries = h => JSON.parse(process.env.TRY || '[]').reduce((h, [a, b]) => h.replace(a, b), h);   // TRY='[["text", "other"], ..]': changes to try in the pages
@@ -128,8 +128,8 @@ async function arm() {
       h => cdn(h).replace('<script src="webgl-demo.js" type="module">', '<script src="demo.js" defer>')],
     ['mdn-modules', M + 'index.html', 60, '', { 'webgl-demo.js': src(M + 'webgl-demo.js'), 'init-buffers.js': src(M + 'init-buffers.js'), 'draw-scene.js': src(M + 'draw-scene.js'), ...mdn }, cdn],
     ['toy', 'test/domgl/classic-toy.htm', 4, small], ['crate', 'test/domgl/classic-textured.htm', 8, ''], ['sparks', 'web/sparks.htm', 12, ''],
-    ['vao', 'test/domgl/vao.htm', 2, ''], ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
-    .filter(p => only.length ? only.includes(p[0]) : !['mdn', 'mdn-modules'].includes(p[0])).map(([name, f, k, more, files, fix = h => h]) => ({ name, files, html: tries(fix(src(f))).replace(/<script\b/, more + look(k) + '$&') }));
+    ['detached', 'test/domgl/detached.htm', 0, ''], ['vao', 'test/domgl/vao.htm', 2, ''], ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
+    .filter(p => only.length ? only.includes(p[0]) : !['mdn', 'mdn-modules'].includes(p[0])).map(([name, f, k, more, files, fix = h => h]) => ({ name, files, selfCheck: !k, html: tries(fix(src(f))).replace(/<script\b/, more + look(k) + '$&') }));
   // the image: as test/dom.js makes it for arm, and the WebGL of the phone with glslcpu.fth for the GPU, first, as gl.fth on the phone (html.fth
   // has another PARSE); names of its own it hides
   const soft = src('test/gpusoft.fth').split(/^(?=\\ --- after glslcpu)/m), web = (...l) => l.map(f => [f, src(`web/${f}.fth`)]), engine = (...l) => l.map(f => [f, 'NATIVE-ON\n' + src(`web/${f}.fth`)]);
@@ -142,7 +142,7 @@ NATIVE-OFF 2D00000 DP !
     ['gpusoft', soft[0]], ...web('glsl64', 'glslpre', 'glsl', 'glsla4', 'glslgpu', 'webgl', 'glslcpu'), ['gpusoft2', soft[1]], ['alone', 'GLSL-ALONE'],
     ...web('gzip', 'url'), ['net', src('test/dom/net.fth')], ...web(...'http html text letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint pictures view'.split(' ')),
     ...engine('js64', 'jsheap', 'jsnum', 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'jsbig', 'jsintl', 'jsiter', 'js', 'jsmods'),
-    ...web('wasm', 'waops', 'domjs', 'dom', 'domout', 'domnet', 'paint64', 'canvas64', 'path2d', 'canvas2d', 'domcanvas', 'domgl', 'domapi')];
+    ...web('wasm', 'waops', 'waread', 'wadecode', 'warun', 'domjs', 'dom', 'domout', 'domnet', 'paint64', 'canvas64', 'path2d', 'canvas2d', 'domcanvas', 'domgl', 'domapi')];
   const blobs = []; let at = 0; const lay = b => { const a = at; blobs.push(b, Buffer.alloc(8 - b.length % 8)); at += b.length + 8 - b.length % 8; return [a, b.length]; };
   const files = [...entries(PAGES)].map(([n, e]) => [n, ...lay(bytes(e))]);
   const loop = `HEX 4800000 JS-AT !  2600000 JS-ROOM !  3 SCRIPTS !  7800000 CANVAS-AT !  800000 CANVAS-ROOM !  10000000 WEBGL-AT !  2000000 WEBGL-ROOM !
@@ -169,6 +169,17 @@ CR ." END " .S CR 4 EMIT BYE
   w('out', out); console.log(`arm: ${((Date.now() - t0) / 1000).toFixed(0)} s, build/domgl-test/arm/out`);
   const parts = out.split(/\nPAGE http:\S+\n/); if (parts.length < 2) { say(false, 'arm: it does not load', out.slice(-800)); return; }
   const said = PAGES.map((p, i) => { const t = parts[i + 1] || ''; return { t, log: [...t.matchAll(/\x01([^\x02]*)\x02/g)].map(m => m[1]) }; });
+  if (process.env.ARM_ONLY) {
+    for (const [i, page] of PAGES.entries()) {
+      const lines = said[i].log;
+      const done = lines.indexOf('done');
+      const checks = lines.slice(0, done);
+      say(page.selfCheck && done >= 0 && checks.some(line => line.startsWith('ok ')) &&
+        !checks.some(line => /^(FAIL|Uncaught)/.test(line)), 'arm ' + page.name,
+        lines.filter(line => !line.startsWith('@')).join(' | ') || said[i].t.slice(-800));
+    }
+    return;
+  }
   // Chrome, the same pages in a frame of the size that the box has; without antialias, as we have none
   const SHARP = '<script>HTMLCanvasElement.prototype.getContext = (g => function (t, o) { return g.call(this, t, { ...o, antialias: false }); })(HTMLCanvasElement.prototype.getContext);</script>';
   const all = entries(PAGES.map(p => ({ ...p, html: p.html.replace(/<script\b/, SHARP + '$&') }))); all.set('', { status: 200, type: 'html', body: '<!DOCTYPE html><body style="margin: 0">' });
@@ -181,7 +192,8 @@ CR ." END " .S CR 4 EMIT BYE
     const ours = said[i].log, px = l => l.find(s => s.startsWith('@pixels '))?.split(' '), a = px(ours), c = px(theirs[i]);
     const KNOWN = /Uncaught TypeError: Failed to construct .URL.: Invalid URL/;   // no decodeURIComponent in joined2 12942e7: messages.txt, 17:27
     if (ours.some(l => KNOWN.test(l))) console.log('     known, not ours:', p.name, ours.find(l => KNOWN.test(l)));
-    const other = ours.filter(l => !l.startsWith('@') && !/^(ok|done)\b/.test(l) && !KNOWN.test(l)), wrong = [...ours, ...said[i].t.split('\n')].filter(l => /^(FAIL|Uncaught)|threw|GPUSOFT| \? line/.test(l) && !KNOWN.test(l));
+    const stop = l => p.selfCheck && /Uncaught the script was stopped/.test(l) && ours.includes('done');
+    const other = ours.filter(l => !l.startsWith('@') && !/^(ok|done)\b/.test(l) && !KNOWN.test(l)), wrong = [...ours, ...said[i].t.split('\n')].filter(l => /^(FAIL|Uncaught)|threw|GPUSOFT| \? line/.test(l) && !KNOWN.test(l) && !stop(l));
     if (!say(a && c, `arm ${p.name}: pixels, ours and Chrome's`, a ? '' : said[i].t.slice(-600))) continue;
     const A4 = a[3].split(',').map(Number), C4 = c[3].split(',').map(Number); let off = 0, most = 0;
     for (let k = 0; k < A4.length; k += 4) { const d = Math.max(...[0, 1, 2, 3].map(j => Math.abs(A4[k + j] - C4[k + j]))); most = Math.max(most, d); if (d > 8) off++; }
