@@ -191,12 +191,28 @@ VARIABLE CA   VARIABLE CB   VARIABLE CN   VARIABLE CBOX
 \ Trusted host source, packed destination. Check the entire EL0 span before
 \ copying any rows. A negative source stride can reverse the image.
 VARIABLE ROW-FROM VARIABLE ROW-STEP VARIABLE ROW-WIDTH
+VARIABLE ROW-PAGE VARIABLE ROW-BIAS
+\ Copy each source chunk in 128-byte groups. Keep all loads within its bounds.
+\ Source rows can be normal noncached GPU memory, where issuing multiple
+\ wide loads before their stores lets more read traffic stay in flight.
+CODE ROW-COPIES
+  28C102E1 8B204280 8B214281 710202DF 540001C3 AD400400 AD410C02 AD421404
+  AD431C06 AD000420 AD010C22 AD021424 AD031C26 91020000 91020021 510202D6
+  710202DF 54FFFE82 710082DF 540000C3 ACC10400 AC810420 510082D6 710082DF
+  54FFFF82 340000B6 38401402 38001422 710006D6 54FFFFA1 B84046F6 ;
+: ROW-PAGE! ( -- ok? )
+  CA @ -1000 AND DUP ROW-PAGE @ = IF DROP -1 EXIT THEN
+  DUP CBOX @ OWN IF DUP ROW-PAGE ! DUP CBOX @ WHERE SWAP - ROW-BIAS ! -1 ELSE DROP 0 THEN ;
+: ROW-IN ( -- ok? )
+  BEGIN CN @ WHILE ROW-PAGE! 0= IF 0 EXIT THEN
+    CB @ CA @ ROW-BIAS @ + CHUNK DUP >R ROW-COPIES R> STEP REPEAT -1 ;
 : >BOX-ROWS ( from step offset row-bytes rows box -- f )
   CBOX ! >R ROW-WIDTH ! CA ! ROW-STEP ! ROW-FROM !
   ROW-WIDTH @ R@ UM* IF DROP R> DROP 0 EXIT THEN
   CA @ OVER CBOX @ DATA? IF CA @ SWAP CBOX @ ALL-HAS? ELSE DROP 0 THEN
   0= IF R> DROP 0 EXIT THEN
-  R> FOR ROW-FROM @ CB ! ROW-WIDTH @ CN ! IN-TO 0= IF R> DROP 0 EXIT THEN
+  -1 ROW-PAGE !
+  R> FOR ROW-FROM @ CB ! ROW-WIDTH @ CN ! ROW-IN 0= IF R> DROP 0 EXIT THEN
     ROW-STEP @ ROW-FROM +! NEXT -1 ;
 
 \ --- a new box: its registers and tables ---

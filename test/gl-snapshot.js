@@ -29,11 +29,12 @@ const snapshotHost = `
 VARIABLE FRAME-CONTEXT VARIABLE FRAME-BYTES
 : CHECK ( f -- ) 0= IF -84 THROW THEN ;
 : READ-CONTEXT CTX-OUT GL-RESULT 4 GL-BOX @ BOX> CHECK GL-RESULT @ FRAME-CONTEXT ! ;
-: COMPARE-FRAME ( bytes -- )
+: COMPARE-AT ( offset bytes -- )
   FRAME-BYTES ! READ-CONTEXT
-  GL-OUT ACTUAL FRAME-BYTES @ GL-BOX @ BOX> CHECK
+  ACTUAL FRAME-BYTES @ GL-BOX @ BOX> CHECK
   EXPECTED FRAME-BYTES @ FRAME-CONTEXT @ WG-PIXELS
   ACTUAL EXPECTED FRAME-BYTES @ SAME? CHECK ;
+: COMPARE-FRAME GL-OUT SWAP COMPARE-AT ;
 : OLD-SNAPSHOT
   0 EXPECTED FRAME-BYTES @ WM-FILL
   EXPECTED FRAME-BYTES @ FRAME-CONTEXT @ WG-PIXELS
@@ -44,6 +45,23 @@ VARIABLE FRAME-CONTEXT VARIABLE FRAME-BYTES
 : TIME-COPIES ( xt -- )
   TICKS >R 40 FOR DUP EXECUTE NEXT DROP TICKS R> - HZ 0F4240 / / U. ;
 : COPY-TIMES ['] OLD-SNAPSHOT TIME-COPIES ['] NEW-SNAPSHOT TIME-COPIES ;
+: FENCE-CHECKS ( -- )
+  -1 WG-EARLY-FENCE !
+  23 8 32 WG-NEW DUP 0= 0= CHECK DUP FRAME-CONTEXT ! WG-ON
+  3F800000 0 0 3F800000 WG-CLEARCOLOR 4000 WG-CLEAR
+  FENCE# @ 1+ >R WG-FLUSH FENCE# @ R@ = CHECK
+  WG-FLUSH FENCE# @ R@ = CHECK
+  EXPECTED 460 FRAME-CONTEXT @ WG-PIXELS FENCE# @ R> = CHECK
+  EXPECTED @ FF0000FF = CHECK
+  0 0 3F800000 3F800000 WG-CLEARCOLOR 4000 WG-CLEAR
+  FENCE# @ 1+ >R EXPECTED 460 FRAME-CONTEXT @ WG-PIXELS FENCE# @ R> = CHECK
+  EXPECTED @ FFFF0000 = CHECK
+  FRAME-CONTEXT @ WG-FRAME CHECK
+  23 8 12 WG-NEW DUP 0= 0= CHECK DUP >R WG-ON
+  0 3F800000 0 3F800000 WG-CLEARCOLOR 4000 WG-CLEAR
+  FENCE# @ >R EXPECTED 460 FRAME-CONTEXT @ WG-PIXELS FENCE# @ R> = CHECK
+  EXPECTED @ FFFF0000 = CHECK
+  R> WG-GONE FRAME-CONTEXT @ WG-GONE 0 WG-EARLY-FENCE ! ;
 `;
 host.push(snapshotHost);
 const scripts = [
@@ -60,7 +78,7 @@ const scripts = [
       C11 WG-DISABLE ;
     0 0 WG-OPEN REQUIRE 23 8 12 RED-BLUE
     6E00000 460 TEST-CTX @ WG-PIXELS`],
-  [`280 1E0 12 RED-BLUE 6E00000 12C000 TEST-CTX @ WG-PIXELS`],
+  [`280 1E0 12 RED-BLUE 6E0001F 12C000 TEST-CTX @ WG-PIXELS`],
   [`23 8 13 RED-BLUE 6E00000 460 TEST-CTX @ WG-PIXELS`],
 ];
 const hex = n => '0' + n.toString(16).toUpperCase();
@@ -105,8 +123,8 @@ async function line(text, expected = '') {
     await line(hex(host.length + i) + ' SOURCE# GL-BOX @ GIVE');
     if (i < 3) continue;
     const wide = i === 4;
-    await line((wide ? '12C000' : '460') + ' COMPARE-FRAME');
-    console.log(wide ? '640×480 snapshot rows match' :
+    await line(wide ? '6E0001F 12C000 COMPARE-AT' : '460 COMPARE-FRAME');
+    console.log(wide ? '640×480 unaligned snapshot rows match' :
       i === 3 ? 'Padded opaque snapshot rows match' : 'Alpha snapshot fallback matches');
     if (wide) {
       output = '';
@@ -118,4 +136,6 @@ async function line(text, expected = '') {
       console.log('64 snapshots old/new microseconds:', ...times.slice(1).map(n => parseInt(n, 16)));
     }
   }
+  await line('FENCE-CHECKS');
+  console.log('Readback fences reuse flush and published frame work');
 })().catch(e => { console.error(e.message); process.exitCode = 1; }).finally(() => qemu.kill('SIGKILL'));
