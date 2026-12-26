@@ -428,21 +428,29 @@ class Instance {
       const linked=new Map();
       // Pack one level at a time so a cold chain cannot consume the
       // entire budget before the root's other direct calls are visited.
-      // Edges always go one level deeper, including reused targets.
+      // Visit short helpers first within a level. A late call in a drawing
+      // loop can otherwise lose its slot to a few large setup routines.
       let room=1024, begin=0;
       for(let level=1;level<=8 && begin<ops.length;level++){
-        const end=ops.length;
-        for(let j=begin;j<end;j++){
+        const end=ops.length, later=[];
+        for(let index=begin;index<end+later.length;index++){
+          const j=index<end?index:later[index-end];
           if(ops[j].op!==16)continue;
           const id=ops[j].a;
           if(id<m.nf||id>=m.funcs.length||m.ahead?.[id])continue;
           if(linked.has(id)){
             const target=linked.get(id);
-            if(target && target.level===level)ops[j]=target;
+            // A leaf cannot lead back to its caller or extend the
+            // chain beyond this level. Count its frame at the new depth.
+            if(target && (target.level===level || target.leaf)){
+              ops[j]=target;
+              root.levels=level;
+            }
             continue;
           }
           const k=(id-m.nf)*2, sig=m.types[m.funcs[id]];
           if(!room||m.bodies[k+1]-m.bodies[k]>768||sig.result.length>1)continue;
+          if(index<end && m.bodies[k+1]-m.bodies[k]>128){later.push(j);continue;}
           linked.set(id,null);
           const child=decode(m,id), body=child.ops;
           if(body.length>room||sig.args.length+child.locals.length>64)continue;
@@ -451,7 +459,7 @@ class Instance {
           room-=body.length;
           const at=ops.length;
           const target={op:65536,a:at,b:sig.args.length,c:child.locals.length,
-            results:sig.result.length,level};
+            results:sig.result.length,level,leaf:!body.some(ins=>ins.op===16)};
           for(const ins of body){
             if(ins.end!==undefined)ins.end+=at;
             if(ins.alt!==undefined)ins.alt+=at;
