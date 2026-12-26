@@ -207,6 +207,9 @@ CREATE BOUNDED-GROUP
   FF604020 FF2020F0 40 MIX2 FF604020 SWAP 80 MIX2
   8 FOR FULL R@ 1- 4 * + @ R@ 1- 3 5 WITHIN IF OVER ELSE FF604020 THEN = 0= IF 1 BAD +! THEN NEXT DROP ;
 0 BAD ! BOUNDED-TEST ." BOUNDED-GROUP " BAD @ . CR
+CREATE PARTIAL-PAPER 1 , 0 , 0 , 1 , 1 , 00FF00 , 0 , 0 ,
+0 FULL ! 0 FULL 4 + ! PARTIAL-PAPER 1 FULL TWO-PIXELS
+FULL @ FF00FF00 = FULL 4 + @ -1 = AND . ." PARTIAL-PAPER " CR
 DATA 4 + DATA @ 0 FONT+ DROP
 CREATE AB 41 C, 0 C, 4F C, 0 C, 42 C, 0 C,
 CREATE FONT-LIST2 2 C, 0 C, 64 C, 0 C, 0 , 0 , 0 , 0 , 0 , AB , 3 ,  FONT-LIST2 'LIST !
@@ -216,6 +219,7 @@ CREATE EM2 0 C, F0 C, 1 C, F0 C,  CREATE EMOJI-LIST 2 C, 0 C, 20 C, 0 C, 0 , 0 ,
 1 SHOT FULL DUMP-IT  0 20 TALL-AS . ." EMOJI-AT" CR
 BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b), EMOJIS]), 180000);   // beside the other two, the js machine may need more than 90 s
   if (arm) say('native opacity rows match scalar mix and copy', /OPACITY-ROWS 0\s/.test(out));
+  say('uncovered paper pixels still clear to white', /-1 PARTIAL-PAPER\s/.test(out));
   say('nested bounded opacity group matches scalar composition', /BOUNDED-GROUP 0\s/.test(out));
   say('nested invisible group leaves backdrop and following sibling intact', /INVISIBLE 0\s/.test(out));
   const [b, all, pics, f1, e1] = pixels(out), ppm = (n, p) => p && fs.writeFileSync(`${DIR}/${cpu}-${n}.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...p].filter((_, i) => i % 4 < 3))]));
