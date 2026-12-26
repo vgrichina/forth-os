@@ -156,7 +156,7 @@ async function arm() {
       h => cdn(h).replace('<script src="webgl-demo.js" type="module">', '<script src="demo.js" defer>')],
     ['mdn-modules', M + 'index.html', 60, '', { 'webgl-demo.js': src(M + 'webgl-demo.js'), 'init-buffers.js': src(M + 'init-buffers.js'), 'draw-scene.js': src(M + 'draw-scene.js'), ...mdn }, cdn],
     ['toy', 'test/domgl/classic-toy.htm', 4, small], ['crate', 'test/domgl/classic-textured.htm', 8, ''], ['sparks', 'web/sparks.htm', 12, ''],
-    ['detached', 'test/domgl/detached.htm', 0, ''], ['lod', 'test/domgl/fixtures/lod.htm', 0, ''], ['vao', 'test/domgl/vao.htm', 2, ''], ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
+    ['detached', 'test/domgl/detached.htm', 0, ''], ['lod', 'test/domgl/fixtures/lod.htm', 0, ''], ['blend-state', 'test/domgl/fixtures/blend-state.htm', 0, ''], ['vao', 'test/domgl/vao.htm', 2, ''], ['wire', 'test/domgl/demos/wire.htm', 6, ''], ['stencil', 'test/domgl/demos/stencil.htm', 4, '']]
     .filter(p => only.length ? only.includes(p[0]) : !['mdn', 'mdn-modules'].includes(p[0])).map(([name, f, k, more, files, fix = h => h]) => ({ name, files, selfCheck: !k, html: tries(fix(src(f))).replace(/<script\b/, more + look(k) + '$&') }));
   // the image: as test/dom.js makes it for arm, and the WebGL of the phone with glslcpu.fth for the GPU, first, as gl.fth on the phone (html.fth
   // has another PARSE); names of its own it hides
@@ -176,7 +176,10 @@ NATIVE-OFF 2D00000 DP !
   const loop = `HEX 4800000 JS-AT !  2600000 JS-ROOM !  3 SCRIPTS !  7800000 CANVAS-AT !  800000 CANVAS-ROOM !  10000000 WEBGL-AT !  2000000 WEBGL-ROOM !
 ${files.map(([n, a, l]) => `S" ${n}" DATA ${hex(a)} + ${hex(l)} SERVED`).join('\n')}
 VARIABLE T0  VARIABLE ENDS  VARIABLE UP  VARIABLE DONE  VARIABLE DONE-AT
-: SAID ( a u -- ) OVER S" @p" DROP 2 SAME? IF -1 DONE ! TICKS DONE-AT ! THEN 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !
+: FINISHED? ( a u -- f )
+  ${process.env.ARM_ONLY ? 'DUP 4 = IF OVER S" done" SAME? IF 2DROP -1 EXIT THEN THEN' : ''}
+  2 < IF DROP 0 ELSE S" @p" SAME? THEN ;
+: SAID ( a u -- ) 2DUP FINISHED? IF -1 DONE ! TICKS DONE-AT ! THEN 1 EMIT TYPE 2 EMIT CR ;   ' SAID 'LOGGED !
 VARIABLE DRAWERS0 'DRAWERS @ DRAWERS0 !   : IS-UP ( -- ) ." up after " T0 @ MS-SINCE . CR  TICKS T0 !  -1 UP !  EA60 SPENT !  DRAWERS0 @ EXECUTE ;   ' IS-UP 'DRAWERS !
 : MY-IDLE ( -- ) NATIVE-OFF  DONE @ IF DONE-AT @ MS-SINCE 100 > ELSE 0 THEN T0 @ MS-SINCE ENDS @ > OR IF -1 LEAVING ! THEN ;   ' MY-IDLE 'IDLE !
 : AT-END ( -- ) SLEEPS ;   ' AT-END 'DOM-END !
