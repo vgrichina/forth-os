@@ -136,7 +136,7 @@ methods(A, {
   indexOf(x, i = undefined) { const o = obj(this), n = toLen(o.length); for (i = n && from(i, n); i < n; i++) if (o[i] === x && i in o) return i; return -1; },
   lastIndexOf(x, i = undefined) { const o = obj(this), n = toLen(o.length); if (!n) return -1; i = arguments.length < 2 ? n - 1 : toInt(i); i = i < 0 ? i + n : i >= n ? n - 1 : i;
     for (; i >= 0; i--) if (o[i] === x && i in o) return i; return -1; },
-  includes(x, i = undefined) { const o = obj(this), n = toLen(o.length); for (i = n && from(i, n); i < n; i++) { const y = o[i]; if (y === x || x !== x && y !== y) return true; } return false; },
+  includes(x, i = undefined) { if (this == null) throw new TypeError("Cannot convert undefined or null to object"); const o = O(this), n = toLen(o.length); for (i = n && from(i, n); i < n; i++) { const y = o[i]; if (y === x || x !== x && y !== y) return true; } return false; },
   slice(a, b) { const o = obj(this), n = toLen(o.length); a = from(a, n); b = b === undefined ? n : from(b, n);
     const r = make(o, b > a ? b - a : 0); let k = 0; for (; a < b; a++, k++) if (a in o) add(r, k, o[a]); r.length = k; return r; },
   splice(at, count) { const o = obj(this), n = toLen(o.length), more = arguments.length > 2 ? arguments.length - 2 : 0;

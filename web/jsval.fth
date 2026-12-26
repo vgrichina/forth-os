@@ -69,13 +69,19 @@ VARIABLE U-AT                       \ where in UTF-8
   0 BEGIN OVER U-AT @ U> WHILE
     U-NEXT DUP FFFF > IF 10000 - DUP A RSHIFT D800 + 2PICK R@ SWAP CHAR! SWAP 1+ SWAP 3FF AND DC00 + THEN
     OVER R@ SWAP CHAR! 1+ REPEAT  2DROP R> ;
+\ Choose once at compile time. The JS and x86 engines use the portable
+\ word. Keep it on ARM too so the two can be checked against each other.
+: JS-PREFER ( "fast portable" -- ) PARSE-NAME FIND ' SWAP ?DUP IF NIP 4 + @ THEN , ; IMMEDIATE
+: FLAT-SAME? ( s s -- f )  \ same length
+  DUP LEN FOR 2DUP R@ 1- CHAR@ SWAP R@ 1- CHAR@ = 0= IF R> DROP 2DROP 0 EXIT THEN NEXT 2DROP -1 ;
 : SAME-TEXT? ( s s -- f )
   2DUP = IF 2DROP -1 EXIT THEN  2DUP LEN SWAP LEN = 0= IF 2DROP 0 EXIT THEN
-  FLAT SWAP FLAT  DUP LEN FOR 2DUP R@ 1- CHAR@ SWAP R@ 1- CHAR@ = 0= IF R> DROP 2DROP 0 EXIT THEN NEXT 2DROP -1 ;
-: HASH    ( s -- n ) \ of a flat one
+  FLAT SWAP FLAT JS-PREFER JS-SAME FLAT-SAME? ;
+: FLAT-HASH ( s -- n )
   DUP 8 + @ ?DUP IF NIP EXIT THEN
   DUP 811C9DC5 OVER LEN 0 BEGIN 2DUP U> WHILE >R >R OVER R> R@ SWAP >R CHAR@ XOR 1000193 * R> R> 1+ REPEAT 2DROP NIP
   DUP 0= IF 1+ THEN  DUP ROT 8 + ! ;
+: HASH ( s -- n ) JS-PREFER JS-HASH FLAT-HASH ;
 
 \ --- tables that do not keep what is in them: a block with 4: places, 8: used, then addresses; 1: was one ---
 ROOT ATOMS   ROOT SHAPES
@@ -145,9 +151,10 @@ VARIABLE NAMES   0 NAMES !
 : KTABLE-NEW ( n -- t ) DUP 8 * 10 + %TABLE ALLOC TUCK 4 + ! ;
 : KSPREAD ( key -- h ) DUP 5 RSHIFT XOR 9E3779B1 * DUP F RSHIFT XOR ;
 VARIABLE KF
-: KFIND   ( key t -- a ) \ where it is, or the empty place behind
+: KEY-PROBE ( key t -- a ) \ where it is, or the empty place behind
   SWAP DUP KF ! KSPREAD BEGIN OVER 4 + @ 1- AND                             ( t h )
     2DUP 8 * + 10 + DUP @ DUP 0= SWAP KF @ = OR IF NIP NIP EXIT THEN DROP 1+ AGAIN ;
+: KFIND ( key t -- a ) JS-PREFER JS-KFIND KEY-PROBE ;
 : KSET    ( place key t -- ) DUP >R  OVER SWAP KFIND                        ( place key a )
   DUP @ 0= IF 1 R@ 8 + +!  1 R@ C + +! THEN  R> DROP  TUCK !  4 + ! ;
 : KGROW   ( t -- t' )

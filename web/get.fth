@@ -21,7 +21,7 @@ VARIABLE FROM-A   VARIABLE FROM-U                      \ and the address of what
     FROM-A @ R@ C + !  FROM-U @ R> 10 + !  1 #LINKED +! ELSE 2DROP THEN 0 0 ;
 : A-SHEET  ( entry -- ) \ from its address to its text, and what that imports
   >R  R@ C + @ R@ 10 + @  R@ 4 + @ R@ 8 + @  0 R@ 8 + !  TO-HREF URL-JOIN  DUP ROOM-OK? AND IF
-    2DUP ADDRESS!  WEB> @ FROM-A ! DUP FROM-U !  WEB> @ SWAP DUP 3 + -4 AND WEB> +! MOVE  FROM-A @ R@ C + !  FROM-U @ R@ 10 + !
+    2DUP ADDRESS!  WEB> @ FROM-A ! DUP FROM-U !  WEB> @ SWAP DUP 3 + -4 AND WEB> +! RAM-MOVE  FROM-A @ R@ C + !  FROM-U @ R@ 10 + !
     THE-PAGE @ >R  ['] LOAD-PAGE ?LOAD IF KEPT ELSE 0 0 THEN  R> THE-PAGE !  2DUP R@ 8 + ! R@ 4 + !  ['] IMPORTS READING-IT ELSE 2DROP THEN R> DROP ;
 : SHEETS   ( -- ) \ fetches what the page links to, and parses it again behind that
   GIVE-WAY
@@ -40,7 +40,7 @@ VARIABLE FROM-A   VARIABLE FROM-U                      \ and the address of what
 : BESIDE?  ( bytes -- f ) \ does the page on the glass stay, with so much room for a new one? Then WEB> is there, and the variables are the new one's
   LISTS @ PAINT-ROOM + 3 + -4 AND DUP TWIN-AT !  WEB-END SWAP - > 0=
   PAINT-END @ 0= 0= AND  OPENING? @ 0= 0= AND  TWIN @ 0= AND  DUP 0= IF EXIT THEN
-  TWIN-AT @ PAINT-END !  TWIN-A TWIN-B TWIN# MOVE  2 TWIN !  0 PAINT-END !  HANDLES @ ?DUP 0= IF WEB> @ THEN TWIN-TO !  TWIN-AT @ WEB> ! ;
+  TWIN-AT @ PAINT-END !  TWIN-A TWIN-B TWIN# RAM-MOVE  2 TWIN !  0 PAINT-END !  HANDLES @ ?DUP 0= IF WEB> @ THEN TWIN-TO !  TWIN-AT @ WEB> ! ;
 : OTHER-BASE ( -- ) BASE-1 BASE-2 BASE-AT @ OVER = IF DROP ELSE NIP THEN BASE-AT ! ;
 : TEXT-BESIDE ( bytes -- ) \ sheets want 8 MB, see ROOM-OK?
   WEB-END WEB> @ - 800000 < 0= IF DUP 900000 + BESIDE? ELSE 0 THEN IF DROP OTHER-BASE ELSE NOT-BESIDE THEN ;
@@ -63,7 +63,7 @@ CREATE LOWERED WEB> , NODES , LAID> , BOXES , CHUNKS , CLIPS , STUCKS , STYLES-T
     A FOR R@ 1- 4 * LOWERED + @ LOWER NEXT  1000 LONGS +! LONGS LOWER -1000 LONGS +!        \ it counts from before its first: in a small page that is before the tree
     TWIN-AT @ TWIN-TO @ LISTS @ TWIN-AT @ - 3 + >R 2DUP < IF R> UP-THERE ELSE R> CELLS> THEN  LISTS LOWER  -1 LAST-NODE ! THEN  0 TWIN ! ;
 : NO-TWIN  ( -- ) \ the new page is not wanted, or has no room: the old one is as it was, if there is one
-  TWIN @ 2 = IF TWIN-B TWIN-A TWIN# MOVE  WEB-END -4 AND PAINT-END ! THEN  TWIN @ 1 = IF -1 UNMADE ! THEN  0 TWIN ! ;
+  TWIN @ 2 = IF TWIN-B TWIN-A TWIN# RAM-MOVE  WEB-END -4 AND PAINT-END ! THEN  TWIN @ 1 = IF -1 UNMADE ! THEN  0 TWIN ! ;
 : ALONE-NOW ( -- ) \ no room beside the old page for this new text: its record and text move over the old page
   THE-PAGE @ TWIN-TO @ 4 PAGE'S @ 3 PAGE'S @ + THE-PAGE @ - 3 + CELLS>
   TWIN-TO @ THE-PAGE @ - 3 PAGE'S @ +  TWIN-TO @ THE-PAGE !  3 PAGE'S !  0 TWIN !  0 PAINT-END ! ;

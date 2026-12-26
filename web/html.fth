@@ -6,6 +6,10 @@
 \ skip: the first node after all inside it. The next record is the first child, if skip is beyond it.
 HEX
 NATIVE-ON
+S" RAM-MOVE" FIND CONSTANT BROWSER-RAM
+: BROWSER-RAM-WORDS
+  BROWSER-RAM 0= IF S" : RAM-MOVE MOVE ; : RAM-ERASE ERASE ;" EVALUATE THEN ;
+BROWSER-RAM-WORDS
 800000 CONSTANT WEB-AT             \ room for pages: texts, trees, lines
 17F0000 CONSTANT WEB-END             \ behind it: buffers of text.fth, from 17F8000 to 1FF0000 what makes pictures, and pictures.fth
 
@@ -15,7 +19,7 @@ VARIABLE OPENING?   0 OPENING? !   \ -1: a page is being opened, 1: the one at h
 VARIABLE TWIN   0 TWIN !           \ the other block has 0 nothing, 1 a page that is over, 2 a whole one
 VARIABLE UNMADE   0 UNMADE !       \ it was stopped, and no page is whole: SHOW-PAGE makes the tree once more
 VARIABLE TWIN-AT   VARIABLE TWIN-TO           \ with 2: here the new one is made, behind the old; and there it goes when it is done
-800 CONSTANT TWIN#   CREATE TWIN-A TWIN# ALLOT   TWIN-A TWIN# ERASE   CREATE TWIN-B TWIN# ALLOT
+800 CONSTANT TWIN#   CREATE TWIN-A TWIN# ALLOT   TWIN-A TWIN# RAM-ERASE   CREATE TWIN-B TWIN# ALLOT
 VARIABLE TWIN>   TWIN-A TWIN> !
 VARIABLE OF-PAGE   -1 OF-PAGE !    \ do variables go there?
 : PAGE-ROOM ( n "name" -- ) TWIN> @ CONSTANT  TWIN> +!  TWIN> @ TWIN-A TWIN# + > IF S" TWIN# IS TOO SMALL" ERROR THEN ;
@@ -33,7 +37,7 @@ VARIABLE PAINT-END   0 PAINT-END ! \ and end here; 0: this tree is not laid out
 VARIABLE 'GIVE-WAY   0 'GIVE-WAY ! \ ( -- ) ends what runs beside us and needs the page as it is, see view.fth
 : GIVE-WAY ( -- ) 'GIVE-WAY @ ?DUP IF EXECUTE THEN ;
 : OVER-NOW ( -- ) \ the page at hand is no more, a new tree or layout begins
-  GIVE-WAY  0 PAINT-END !  OPENING? @ TWIN @ 0= AND IF 1 TWIN !  TWIN-A TWIN-B TWIN# MOVE THEN ;
+  GIVE-WAY  0 PAINT-END !  OPENING? @ TWIN @ 0= AND IF 1 TWIN !  TWIN-A TWIN-B TWIN# RAM-MOVE THEN ;
 : FREE-FROM ( a -- ) \ here the text ends that the next tree is made of; an old page there stays whole
   3 + -4 AND  TWIN @ 2 = IF DUP TWIN-AT @ U< IF TWIN-TO ! TWIN-AT @ THEN THEN WEB> ! ;
 : ASIDE    ( -- a | 0 ) \ room for 4 MB behind the page at hand, which stays whole then; 0: there is not so much
@@ -57,7 +61,7 @@ CREATE KEPT 40 ALLOT   VARIABLE #KEPT   0 #KEPT !      \ variables that hold a n
 
 \ --- tags are numbers ---
 CREATE TAG-NAMES 400 ALLOT   VARIABLE #TAGS
-CREATE TAG-SLOTS 200 ALLOT   TAG-SLOTS 200 ERASE      \ number + 1, found by a sum of the letters
+CREATE TAG-SLOTS 200 ALLOT   TAG-SLOTS 200 RAM-ERASE      \ number + 1, found by a sum of the letters
 VARIABLE NM   VARIABLE NM#
 : TAG-NAME ( tag -- a u ) 4 * TAG-NAMES + @ COUNT ;
 : TAG-SLOT ( a u -- slot ) \ where it is, or an empty one for it
@@ -83,7 +87,7 @@ TAGS: mi mo mn ms mtext annotation-xml foreignobject desc malignmark mglyph ;
   PARSE-NAME 2DUP >TAG DUP FF = IF DROP ERROR THEN NIP NIP  STATE @ IF [COMPILE] LITERAL THEN ; IMMEDIATE
 : HAS?     ( tag set -- f ) OVER 3 RSHIFT + C@ SWAP 7 AND RSHIFT 1 AND NEGATE ;
 : IN{      ( "names }" -- ) \ in a definition ( tag -- f ): is it one of these? A bit for each tag
-  COMPILE BRANCH HERE 0 ,  HERE 20 ALLOT DUP 20 ERASE
+  COMPILE BRANCH HERE 0 ,  HERE 20 ALLOT DUP 20 RAM-ERASE
   BEGIN PARSE-NAME OVER C@ 7D = 0= WHILE
     2DUP >TAG DUP FF = IF DROP ERROR THEN NIP NIP
     2DUP 3 RSHIFT + SWAP 7 AND 1 SWAP LSHIFT OVER C@ OR SWAP C!
@@ -214,7 +218,7 @@ CREATE FORMATS 410 ALLOT             VARIABLE #FORMATS
 : OPEN@    ( i -- node ) 4 * OPENS + @ ;
 : FORMAT@  ( i -- node ) 4 * FORMATS + @ ;
 : CUT-OUT  ( i list count -- )
-  >R  DUP ROT 4 * +  DUP 4 + SWAP ROT R@ @ 4 * +  ( from to end ) >R OVER R> SWAP - MOVE  -1 R> +! ;
+  >R  DUP ROT 4 * +  DUP 4 + SWAP ROT R@ @ 4 * +  ( from to end ) >R OVER R> SWAP - RAM-MOVE  -1 R> +! ;
 : SQUEEZE-IN ( n i list count -- )
   >R  SWAP OVER R@ @ 4 * + >R  4 * + R>           ( n at end )
   BEGIN 2DUP < WHILE 4 - DUP @ OVER 4 + ! REPEAT DROP !  1 R> +! ;
@@ -665,7 +669,9 @@ VARIABLE OUT
       >UP @ SWAP 1- SWAP
       OVER DEEPEST < IF #NODES @ OVER >PREV @ 8 + ! THEN REPEAT
     DUP ROOT-NODE @ = IF 2DROP EXIT THEN  >NEXT @ THEN AGAIN ;
-: CELLS>   ( from to bytes -- ) 2 RSHIFT FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;
+: CELLS> ( from to bytes -- )
+  >R 2DUP OR R> SWAP 3 AND 0= BROWSER-RAM 0= 0= AND IF -4 AND RAM-MOVE EXIT THEN
+  2 RSHIFT FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;
 : TREE-FROM ( a u at end -- ) \ of that text, with this room
   OVER - 28 U/MOD NIP 1C * OVER + NEW-END !  DUP NODES ! NEW> !  OVER + TXT-END !  TXT> !
   0 #OPEN ! 0 #FORMATS ! 0 #TEMPLATES ! 0 FOSTER ! 0 HEAD-EL ! 0 FORM-EL ! 0 RAW-TAG ! 1 FRAMES-OK ! 0 CONTEXT ! 0 IN-TEMPLATE? !
@@ -842,7 +848,7 @@ CREATE PARTS 100 ALLOT   VARIABLE #PARTS \ each: tag (0: any), name and length, 
   DUP IF OVER C@ 2A = IF DROP 0 THEN THEN                            \ *
   DUP IF 2DUP >TAG ELSE 0 THEN R@ !  R@ 8 + ! R> 4 + ! ;
 : SELECT   ( a u -- )
-  100 MIN >R SELECTOR R@ MOVE  SELECTOR R>  0 #PARTS !
+  100 MIN >R SELECTOR R@ RAM-MOVE  SELECTOR R>  0 #PARTS !
   BEGIN BEGIN DUP IF OVER C@ WHITE? ELSE 0 THEN WHILE STEP REPEAT DUP WHILE
     2DUP BEGIN DUP IF OVER C@ WHITE? 0= ELSE 0 THEN WHILE STEP REPEAT   ( a u rest u )
     >R ROT ROT R@ - ( rest a u ) PART, R>

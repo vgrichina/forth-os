@@ -84,7 +84,7 @@ NATIVE-ON
 : D-IDS    ( -- a ) HANDLES @ 1FC000 + ;                   \ 100 times the sum of an id and who had it
 : D-SELS   ( -- a ) HANDLES @ 1FC800 + ;                   \ 20 cells: the selectors of D-SELECT, 0 the end; then these
 : D-MISSES ( -- a ) HANDLES @ 1FF000 + ;                   \ after the selector arena, 40 counted id strings
-: FORGET-MISSES ( -- ) D-MISSES 1000 ERASE ;
+: FORGET-MISSES ( -- ) D-MISSES 1000 RAM-ERASE ;
 : D-PAD    ( i -- a ) 10000 * HANDLES @ + 200000 + ;       \ 0 what we give back, 1 a tag that is made, 2 a style=".."
 : D-TEXTS0 ( -- a ) HANDLES @ 230000 + ;
 : D-END    ( -- a ) HANDLES @ 3FFFF0 + ;
@@ -150,7 +150,7 @@ VARIABLE S-A   VARIABLE S-U   VARIABLE S-H   VARIABLE S-CELL
   S-H @ OURS? IF S-H @ >PLACE @ 4 - @ 8 - OVER < 0= ELSE 0 THEN IF DROP S-H @ >PLACE @ ELSE
     DUP TEXT-ROOM? 0= IF DROP 0 EXIT THEN
     B + -4 AND  S-H @ D-TEXT> @ !  DUP D-TEXT> @ 4 + !  D-TEXT> @ 8 + SWAP D-TEXT> +! THEN   ( place )
-  S-A @ OVER S-CELL @ + S-U @ MOVE  S-CELL @ IF S-U @ OVER ! THEN
+  S-A @ OVER S-CELL @ + S-U @ RAM-MOVE  S-CELL @ IF S-U @ OVER ! THEN
   S-CELL @ IF 21 ELSE S-H @ 1+ C@ THEN S-H @ NEW-PLACE  -1 ;
 VARIABLE D-TO   VARIABLE D-ENDS    \ where letters go
 : >D       ( c -- ) D-TO @ D-ENDS @ U< IF D-TO @ C! 1 D-TO +! ELSE DROP THEN ;
@@ -205,7 +205,7 @@ VARIABLE G-AT   VARIABLE G-OWN     \ what we are in; its >FLAT is where that end
   PAINT-END @ IF LISTS @ ELSE TREE-END THEN 580000 + WEB-END U< 0= IF 0 EXIT THEN
   TXT-END @ >R  NODES @ >R  PAINT-END @ IF R@ TWIN-AT !  R@ 400000 + TWIN-TO !  2 TWIN !  SETTLED ELSE R@ DUP 400000 + #NODES @ C * UP-THERE THEN
   R@ 400000 + DUP NODES !  WEB> !  R> HANDLES !  R> TXT-END !     \ the text stays: its end is where the tree was, not moved with it
-  0 D# !  0 D-SPARE !  0 D-FOCUSED !  D-TEXTS0 D-TEXT> !  0 D-TOP !  0 D-JOINED !  0 D-DIRTY !  0 D-FLAT# !  0 D-SEEK !  LAYOUTS @ D-LAYS !  D-IDS 800 ERASE  FORGET-MISSES  0 D-SELS !
+  0 D# !  0 D-SPARE !  0 D-FOCUSED !  D-TEXTS0 D-TEXT> !  0 D-TOP !  0 D-JOINED !  0 D-DIRTY !  0 D-FLAT# !  0 D-SEEK !  LAYOUTS @ D-LAYS !  D-IDS 800 RAM-ERASE  FORGET-MISSES  0 D-SELS !
   0 0 0 NEW-HAND 0 OVER >LAID !  1 SWAP 0 GRAFTED 0= IF 0 HANDLES ! 0 EXIT THEN
   D-END TXT-END !  PAINT-END @ 0= IF 3 D-DIRTY ! THEN  -1 ;
 : D-OFF    ( -- ) 0 HANDLES ! ;
@@ -353,7 +353,7 @@ VARIABLE Q-ALL
 : ATTR-SET ( a u node name u -- f )
   FOR-ATTR 0= IF 2DROP 0 EXIT THEN  T-VAL# ! T-VAL !
   T-H @ T-NM @ T-NM# @ VALUE-OF IF T-VAL @ T-VAL# @ EXACTLY? IF -1 EXIT THEN THEN
-  T-NM @ T-NM# @ S" id" IS? IF D-IDS 800 ERASE FORGET-MISSES THEN  -1 T-SET !  TAGGED ;
+  T-NM @ T-NM# @ S" id" IS? IF D-IDS 800 RAM-ERASE FORGET-MISSES THEN  -1 T-SET !  TAGGED ;
 : D-ATTR!  ( a u node name u -- f )
   2DUP NAME-FITS? 0= IF 2DROP DROP 2DROP 0 EXIT THEN  ATTR-SET ;
 
@@ -514,7 +514,7 @@ VARIABLE F-FOUND
 : SEEK     ( -- ) \ F-FOUND: the first that fits from F-FROM on, before F-END; or 0
   D-RECS RECORDS !  D-RECS 1C000 + CLASSES-END !  0 F-FOUND !
   D-SEEK @ DUP 0= SWAP F-FROM @ > OR IF
-    1 D-SEEK !  0 DEPTH# !  RECORDS @ /REC ERASE  #NODES @ 0 REC 4 + !  D-RECS 18000 + 0 REC 10 + ! THEN
+    1 D-SEEK !  0 DEPTH# !  RECORDS @ /REC RAM-ERASE  #NODES @ 0 REC 4 + !  D-RECS 18000 + 0 REC 10 + ! THEN
   D-SEEK @ BEGIN DUP F-END @ < WHILE
     BEGIN DUP DEPTH# @ REC 4 + @ < 0= WHILE -1 DEPTH# +! REPEAT
     DUP TAG-OF 4 < IF 1+ ELSE  RECORDED  DUP NEXT-OF F-FROM @ > IF
@@ -539,7 +539,7 @@ VARIABLE F-FOUND
 : HAS-ID?  ( a -- f ) S" id" VALUE-OF IF T-VAL @ T-VAL# @ EXACTLY? ELSE 0 THEN ;
 : MISS-SLOT ( hash -- a ) 3F AND 40 * D-MISSES + ;
 : ID-MISSED ( hash -- )
-  T-VAL# @ 40 < IF MISS-SLOT T-VAL# @ OVER C! 1+ T-VAL @ SWAP T-VAL# @ MOVE ELSE DROP THEN ;
+  T-VAL# @ 40 < IF MISS-SLOT T-VAL# @ OVER C! 1+ T-VAL @ SWAP T-VAL# @ RAM-MOVE ELSE DROP THEN ;
 : D-BY-ID  ( a u -- node | 0 ) \ of two that have it, the one we found once stays the one
   LIVE? 0= OVER 0= OR IF 2DROP 0 EXIT THEN  2DUP T-VAL# ! T-VAL !  NAME-HASH DUP FF AND 8 * D-IDS + >R     ( sum ; its place )
   DUP R@ @ = IF R@ 4 + @ HAND DUP IF DUP HAS-ID? IF DUP SHOWN-IN? ELSE 0 THEN IF R> DROP NIP NUM EXIT THEN THEN DROP THEN
@@ -576,7 +576,7 @@ VARIABLE UP-BY
   D-CHANGED? D-BUSY? 0= AND 0= IF EXIT THEN  PAGE-FLAT D-SURE
   PAINT-END @ 0= D-JOINED @ OR BOXES @ TREE-END = OR PASS-ONE @ -1 = 0= OR SHIFT-ONE @ -1 = 0= OR IF 3 ELSE D-DIRTY @ THEN
   DUP 1 = IF DROP PATCHED 0 D-DIRTY ! EXIT THEN
-  OPENING? @ 0= UNPAUSED !  HOLDS 20 ERASE  PAINT-END @ IF 'ANCHOR @ ?DUP IF EXECUTE THEN THEN  HOLD
+  OPENING? @ 0= UNPAUSED !  HOLDS 20 RAM-ERASE  PAINT-END @ IF 'ANCHOR @ ?DUP IF EXECUTE THEN THEN  HOLD
   ['] BOTH-WAYS CATCH  0 UNPAUSED !  ?DUP IF NIP D-BUSY? IF NO-TWIN THEN LET-GO THROW THEN
   D-BUSY? IF TRADE 'ANCHOR @ ?DUP IF EXECUTE THEN TRADE HOLD THEN                               \ it was moved meanwhile
   SETTLED  PAGE-FLAT D-LAID LET-GO  0 D-DIRTY !  0 D-JOINED ! ;

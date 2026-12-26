@@ -15,6 +15,44 @@ CODE SYNC
   D5033B9F D508751F D5033B9F D5033FDF ;
 : CODE     CODE LATEST @ HERE SYNC ;
 
+\ These words are for ordinary RAM only; MOVE and ERASE also access devices.
+\ RAM-MOVE ( from to u -- ) keeps MOVE's forward-copy result on overlap.
+\ ldp w1,w0,[x23],#8 cbz w22,5f cmp w0,w1 b.eq 5f
+\ add x0,x20,x0 add x1,x20,x1 subs x2,x1,x0 b.ls 2f
+\ cmp x2,x22 b.lo 4f 2: cmp w22,#32
+\ b.lo 6f 3: ldp x2,x3,[x0],#16 ldp x4,x5,[x0],#16
+\ stp x2,x3,[x1],#16 stp x4,x5,[x1],#16 sub w22,w22,#32 cmp w22,#32
+\ b.hs 3b b 6f 4: ldrb w2,[x0],#1
+\ strb w2,[x1],#1 subs w22,w22,#1 b.ne 4b b 5f
+\ 6: tbz w22,#4,7f ldp x2,x3,[x0],#16 stp x2,x3,[x1],#16
+\ 7: tbz w22,#3,8f ldr x2,[x0],#8 str x2,[x1],#8
+\ 8: tbz w22,#2,9f ldr w2,[x0],#4 str w2,[x1],#4
+\ 9: tbz w22,#1,10f ldrh w2,[x0],#2 strh w2,[x1],#2
+\ 10: tbz w22,#0,5f ldrb w2,[x0] strb w2,[x1]
+\ 5: ldr w22,[x23],#4
+CODE RAM-MOVE
+  28C102E1 340004F6 6B01001F 540004A0 8B000280 8B010281 EB000022 54000069
+  EB16005F 54000163 710082DF 540001C3 A8C10C02 A8C11404 A8810C22 A8811424
+  510082D6 710082DF 54FFFF42 14000006 38401402 38001422 710006D6 54FFFFA1
+  14000010 36200076 A8C10C02 A8810C22 36180076 F8408402 F8008422 36100076
+  B8404402 B8004422 36080076 78402402 78002422 36000076 39400002 39000022
+  B84046F6 ;
+\ RAM-ERASE ( a u -- ) zeroes exactly u bytes.
+\ ldr w0,[x23],#4 add x0,x20,x0 cmp w22,#64 b.lo 7f
+\ 8: stp xzr,xzr,[x0],#16 stp xzr,xzr,[x0],#16 stp xzr,xzr,[x0],#16
+\ stp xzr,xzr,[x0],#16 sub w22,w22,#64 cmp w22,#64 b.hs 8b
+\ 7: cmp w22,#16 b.lo 2f 1:
+\ stp xzr,xzr,[x0],#16 sub w22,w22,#16 cmp w22,#16 b.hs 1b
+\ 2: tbz w22,#3,3f str xzr,[x0],#8 3:
+\ tbz w22,#2,4f str wzr,[x0],#4 4: tbz w22,#1,5f
+\ strh wzr,[x0],#2 5: tbz w22,#0,6f strb wzr,[x0]
+\ 6: ldr w22,[x23],#4
+CODE RAM-ERASE
+  B84046E0 8B000280 710102DF 54000103 A8817C1F A8817C1F A8817C1F A8817C1F
+  510102D6 710102DF 54FFFF42 710042DF 540000A3 A8817C1F 510042D6 710042DF
+  54FFFFA2 36180056 F800841F 36100056 B800441F 36080056 7800241F 36000056
+  3900001F B84046F6 ;
+
 \ ldr w0,[x23],#4; eor w22,w0,w22
 CODE XOR B84046E0 4A160016 ;
 \ ldr w0,[x23],#4; cmp w0,w22; csetm w22,lt

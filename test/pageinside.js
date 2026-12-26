@@ -168,6 +168,49 @@ const ZERO_TEST = add(`HEX CREATE ZERO-CANARY 40 ALLOT
 TEST-ZERO .`);
 say(`COPY ${hex(ZERO_TEST)} FILE# PB @ GIVE PB @ KILL-INSIDE`, '-1',
   'compiler scratch clearing handles unaligned spans and all short tails');
+const RAM_TEST = add(`HEX
+CREATE RAM-OLD 0C0 ALLOT CREATE RAM-NEW 0C0 ALLOT
+: RESET-RAM 0C0 FOR R@ RAM-OLD R@ 1- + C! R@ RAM-NEW R@ 1- + C! NEXT ;
+: RAM-SAME? 0C0 FOR RAM-OLD R@ 1- + C@ RAM-NEW R@ 1- + C@ <> IF R> DROP 0 EXIT THEN NEXT -1 ;
+VARIABLE RAM-SOURCE VARIABLE RAM-DESTINATION VARIABLE RAM-N
+: COPY-CASE ( source destination n -- ok )
+  RAM-N ! RAM-DESTINATION ! RAM-SOURCE ! RESET-RAM
+  RAM-OLD RAM-SOURCE @ + RAM-OLD RAM-DESTINATION @ + RAM-N @ MOVE
+  RAM-NEW RAM-SOURCE @ + RAM-NEW RAM-DESTINATION @ + RAM-N @ RAM-MOVE RAM-SAME? ;
+: CLEAR-CASE ( n -- ok ) RESET-RAM RAM-OLD 3 + OVER ERASE RAM-NEW 3 + SWAP RAM-ERASE RAM-SAME? ;
+: TEST-RAM 81 FOR
+  1 2 R@ 1- COPY-CASE 2 1 R@ 1- COPY-CASE AND
+  3 3 R@ 1- COPY-CASE AND 1 30 R@ 1- COPY-CASE AND
+  1 3F R@ 1- COPY-CASE AND R@ 1- CLEAR-CASE AND 0= IF R> DROP 0 EXIT THEN
+  NEXT -1 ;
+TEST-RAM .`);
+say(`COPY ${hex(RAM_TEST)} FILE# PB @ GIVE PB @ KILL-INSIDE`, '-1',
+  'RAM bulk operations match byte loops for aliasing, overlap, unaligned addresses and lengths');
+
+const KEY_TEST = add(`HEX
+CREATE S-JA A0 ALLOT CREATE S-JB A0 ALLOT CREATE T-JK 50 ALLOT
+: SAME-CHECK ( -- f ) S-JA S-JB JS-SAME S-JB S-JA JS-SAME AND ;
+: HASH-CHECK ( s -- f )
+  0 OVER 8 + ! DUP FLAT-HASH 0 2PICK 8 + ! OVER JS-HASH OVER = >R SWAP JS-HASH = R> AND ;
+: TEXT-CHECK ( len a-width b-width -- f )
+  S-JB ! S-JA ! DUP S-JA 4 + ! DUP S-JB 4 + !
+  DUP FOR R@ 1- DUP 2D * 9F + FF AND S-JA C@ S-JB C@ AND 2 = IF D800 OR THEN DUP S-JB 3PICK CHAR! S-JA ROT CHAR! NEXT
+  SAME-CHECK S-JA HASH-CHECK AND S-JB HASH-CHECK AND
+  S-JA 8 + @ S-JB 8 + @ = AND SWAP ?DUP IF
+    1- DUP S-JB SWAP CHAR@ S-JB C@ 1 = IF 1 ELSE 100 THEN XOR S-JB ROT CHAR!
+    SAME-CHECK 0= AND S-JB HASH-CHECK AND
+  THEN ;
+: T-BUCKET ( key offset -- addr ) >R KSPREAD R> + 7 AND 8 * T-JK 10 + + ;
+: KEY-CHECK ( key -- f )
+  8 T-JK 4 + ! 8 FOR 2 T-JK 8 + R@ 8 * + ! NEXT
+  0 OVER 7 T-BUCKET ! DUP T-JK JS-KFIND OVER T-JK KEY-PROBE = >R
+  DUP OVER 5 T-BUCKET ! DUP T-JK JS-KFIND SWAP T-JK KEY-PROBE = R> AND ;
+: KEY-TEST
+  -1 42 FOR R@ 1- 1 1 TEXT-CHECK AND R@ 1- 1 2 TEXT-CHECK AND R@ 1- 2 2 TEXT-CHECK AND NEXT
+  100 FOR R@ 12345679 * KEY-CHECK AND NEXT . ;
+KEY-TEST`);
+say(`COPY ${hex(KEY_TEST)} FILE# PB @ GIVE PB @ KILL-INSIDE`, '-1',
+  'ARM key probes, tombstones, wraparound, Latin-1 and UTF-16 agree with Forth');
 say(`COPY S" HEX FC . 6A ' WD-OP CATCH ." PB @ GIVE PB @ KILL-INSIDE`, 'FC 0',
   'private compiler names stay hidden when the Wasm decoder compiles its opcode range');
 // outside: the same files as in a box, where the browser's are on the phone; the same fonts
@@ -181,6 +224,47 @@ const DEFS = add(`HEX
 `);
 say(`${hex(DEFS)} FILE# EVALUATE`, '');
 PAGES.forEach((p, i) => say(`${hex(p)} ONE`, /^shown -1 \d+ tiles -1 \d+ same height -1 same width -1 ink \d+ differ 0$/, names[i]));
+const literalIncludes = add(`(() => {
+  const plain = x => ['alpha', 'beta'].includes(x);
+  if (!plain('alpha') || plain('z') || plain(new String('alpha'))) return false;
+  const d = Object.getOwnPropertyDescriptor(Array.prototype, 'includes');
+  const first = [];
+  let order = '';
+  Object.defineProperty(globalThis, 'literalIncludeArg', { configurable: true, get() {
+    order += 'arg;';
+    return 'alpha';
+  } });
+  const withArg = () => ['alpha', 'beta'].includes(literalIncludeArg);
+  try {
+    if (!withArg() || order !== 'arg;') return false;
+    order = '';
+    Object.defineProperty(Array.prototype, 'includes', { configurable: true, get() {
+      order += 'lookup;';
+      return function(x) {
+        order += 'call;';
+        if (this.length !== 2 || x !== 'alpha') return false;
+        first.push(this);
+        this[0] = 'changed';
+        return true;
+      };
+    } });
+    if (!withArg() || !withArg()) return false;
+    if (order !== 'lookup;arg;call;lookup;arg;call;' || first[0] === first[1]) return false;
+    Object.defineProperty(Array.prototype, 'includes', d);
+    order = '';
+    Object.defineProperty(globalThis, 'literalIncludeArg', { configurable: true, get() {
+      Object.defineProperty(Array.prototype, 'includes', { configurable: true, value() { return false; } });
+      return 'beta';
+    } });
+    return withArg() && !withArg();
+  } finally {
+    Object.defineProperty(Array.prototype, 'includes', d);
+    delete globalThis.literalIncludeArg;
+  }
+})()`);
+say(`PAGE-BOX PB ! ${hex(literalIncludes)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^true\s+-1$/, 'constant literal includes respects overrides, argument order and fresh fallback receivers');
+
 const R = add('console.log(Math.random() + 1); 1 + 1');
 say(`PAGE-BOX PB ! ${hex(PAGES[0])} FILE# 1 168 PB @ SHOW-INSIDE . THEIRS FD200 ERASE 0 0 168 2D0 THEIRS 5A0 PB @ TILE> . THEIRS OURS FD200 MOVE THEIRS FD200 ERASE TILES . DIFF . PB @ KILL-INSIDE`, '-1 -1 -1 0', 'packed full-width copy and subtiles with row stride agree');
 const small = add('21 + 21');
