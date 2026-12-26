@@ -72,10 +72,17 @@ const LIST = [[1, 0, 0, 0, 0, W, H, 0xF0E8D0], [1, 0, 0, -20, -10, 40, 30, 0xFF0
 const texts = LIST.map((r, i) => 'CREATE T' + i + ' ' + [...typeof r[8] === 'string' ? r[8] : ''].map(c => { const n = c.charCodeAt(0); return hex(n) + ' C, 0 C,'; }).join(' ')).join('\n');
 const list = 'CREATE LIST\n' + LIST.map((r, i) => [hex(r[0]) + ' C,', hex(r[1]) + ' C,', hex(r[2]) + ' C,', '0 C,', ...r.slice(3, 8).map(n => hex(n) + ' ,'),
   typeof r[8] === 'string' ? 'T' + i + ' , ' + hex(r[8].length) + ' ,' : '0 , ' + hex(r[8] || 0) + ' ,'].join(' ')).join('\n');
+// These synthetic paint lists have no replaced elements or computed styles.
+const PICTURE_LAYOUT = `
+: OF-REC ( rec -- ) DROP S" synthetic paint list has no layout records" ERROR ;
+: Y-OF 4 + @ ;   : W-OF A + W@ ;   : H-OF C + @ ;
+: RIM DROP 0 ;   : S@ DROP 0 ;   17 CONSTANT .HOW
+`;
 // Stands for layout.fth
 const LAYOUT = texts.replace(/(.{1,200}) /g, '$1\n') + '\n' + list + `
 VARIABLE N#   VARIABLE 'LIST  LIST 'LIST !   VARIABLE OVER# 0 OVER# !
-: PAINT-LIST 2DROP 'LIST @ N# @ ;\n`;
+: PAINT-LIST 2DROP 'LIST @ N# @ ;
+${PICTURE_LAYOUT}`;
 const FORTH = `VARIABLE BAD
 3000000 CONSTANT FULL  3100000 CONSTANT PART
 : HEXES   ( a n -- ) FOR COUNT DUP 4 RSHIFT .DIGIT F AND .DIGIT NEXT DROP ;
@@ -275,6 +282,7 @@ fs.writeFileSync(DIR + '/list.fth', LAYOUT);
 // --- web/view.fth with a page made up here: a row of 20 CSS pixels for each number; row i is the link i of the page ---
 fs.writeFileSync(DIR + '/nofiles.fth', 'HEX : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n');
 fs.writeFileSync(DIR + '/rows.fth', `HEX NATIVE-ON
+${PICTURE_LAYOUT}
 CREATE WINDOW-SHAPE 9 , 10 ,
 VARIABLE ZOOM  VARIABLE CSS-W  VARIABLE LAID# 0 LAID# !  VARIABLE OVER# 0 OVER# !  VARIABLE #STUCK 0 #STUCK !  VARIABLE EYE-Y  VARIABLE EYE-H  : STUCK-AT 0 ;  : STUCK-BY ;  : BURIED? DROP 0 ;
 : ROW ( -- n ) 14 ZOOM @ * ;   : #ROWS 100 ;

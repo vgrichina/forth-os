@@ -43,8 +43,11 @@ VARIABLE ALPHA#    FF ALPHA# !     \ of FILL-AREA
 1000 CONSTANT COV#   CREATE COV COV# ALLOT                       \ how much ink, for one row
 : SAME-INK  ( c n -- ) COV SWAP COV# MIN FOR 2DUP C! 1+ NEXT 2DROP ;
 : COV-ROWS  ( rows -- ) BOX-H !  COV BOX-FROM !  0 BOX-PITCH !  BOX-W @ COV# MIN BOX-W !  BOX 'BLEND @ EXECUTE ;    \ all as COV
+: TINT-PLAIN ( box -- ) DROP BOX-FROM @ BOX-W @ SAME-INK BOX-H @ COV-ROWS ;
+VARIABLE 'TINT  ' TINT-PLAIN 'TINT !
 : FILL-AREA ( x y w h -- )
-  AREA IF ALPHA# @ FF = IF BOX 'FILL @ EXECUTE ELSE ALPHA# @ BOX-W @ SAME-INK  BOX-H @ COV-ROWS THEN THEN ;
+  AREA IF ALPHA# @ DUP FF = IF DROP BOX 'FILL @ EXECUTE ELSE
+    BOX-FROM ! BOX-W @ COV# MIN BOX-W ! BOX 'TINT @ EXECUTE THEN THEN ;
 
 \ --- round corners. OUTER is the box, SH-INNER what a border leaves of it: w, h, radius ---
 CREATE OUTER C ALLOT   CREATE SH-INNER C ALLOT   VARIABLE CORNERS   \ 1 top left, 2 top right, 4 bottom right, 8 bottom left
@@ -268,21 +271,46 @@ VARIABLE G-AT   VARIABLE G-X   VARIABLE G-Y   VARIABLE G-T
 \ --- a shadow: 18 radius, 1C how soft. The box in the record after it hides its middle ---
 VARIABLE SOFT
 : PROFILE   ( d -- 0..100 ) \ d pixels inside of an edge
-  SOFT @ + 0 MAX 80 * SOFT @ / 100 MIN  DUP DUP * SWAP 2* 300 SWAP - * 10 RSHIFT ;
+  SOFT @ + DUP 1 < IF DROP 0 EXIT THEN
+  DUP SOFT @ 2* < 0= IF DROP 100 EXIT THEN
+  80 * SOFT @ / DUP DUP * SWAP 2* 300 SWAP - * 10 RSHIFT ;
 : BESIDE    ( at size -- 0..100 ) OVER - 1- PROFILE SWAP PROFILE + 100 - 0 MAX ;
-VARIABLE HID-X   VARIABLE HID-W   VARIABLE HID-Y   VARIABLE HID-H   VARIABLE LAST-F
+VARIABLE HID-X VARIABLE HID-W VARIABLE HID-Y VARIABLE HID-H VARIABLE LAST-F
+VARIABLE SHADE-W VARIABLE SHADE-LEFT
+: SHADE-SCALE ( from to factor n -- )
+  >R MUCH ! R> FOR OVER C@ MUCH @ * 10 RSHIFT OVER C! 1+ SWAP 1+ SWAP NEXT 2DROP ;
+VARIABLE 'SHADE-SCALE  ' SHADE-SCALE 'SHADE-SCALE !
+: SHADE-RUN ( -- n ) \ Full vertical coverage repeats until the next edge of the shadow or hidden box.
+  CUT-Y @ SOFT @ < IF 1 EXIT THEN
+  R-H @ SOFT @ - CUT-Y @ - DUP 0 > 0= IF DROP 1 EXIT THEN
+  CUT-Y @ HID-Y @ - DUP HID-H @ U< IF HID-H @ SWAP - ELSE NEGATE THEN
+  DUP 0 > IF MIN ELSE DROP THEN
+  SHADE-LEFT @ MIN ;
+: SHADE-SPAN ( x w -- )
+  DUP 0= IF 2DROP EXIT THEN BOX-W ! DUP 4 * BOX +! COV + BOX-FROM !
+  BOX 'BLEND @ EXECUTE ;
+: SHADE-EDGES ( -- left right )
+  HID-X @ 0 MAX SHADE-W @ MIN DUP SHADE-W @ SWAP -
+  HID-W @ HID-X @ 0 MIN + 0 MAX MIN OVER + ;
+: SHADE-BAND ( factor-and-hidden rows -- )
+  BOX-H ! DUP FFF AND ALPHA# @ * DUP 0= IF 2DROP EXIT THEN
+  OVER LAST-F @ = IF DROP ELSE OVER LAST-F ! ROW-WAS COV ROT SHADE-W @ 'SHADE-SCALE @ EXECUTE THEN
+  0 BOX-PITCH ! BOX @ >R
+  1000 AND HID-W @ 0 > AND IF
+    SHADE-EDGES SWAP 0 SWAP SHADE-SPAN
+    R@ BOX ! DUP SHADE-W @ SWAP - SHADE-SPAN
+  ELSE 0 SHADE-W @ SHADE-SPAN THEN R> BOX ! ;
 : SHADED    ( record -- )
-  DUP 1C + @ ?DUP 0= IF 18 + @ ROUND-FILL EXIT THEN  SOFT !
+  DUP 1C + @ ?DUP 0= IF 18 + @ ROUND-FILL EXIT THEN SOFT !
   R-X @ SOFT @ - R-Y @ SOFT @ - R-W @ SOFT @ 2* + R-H @ SOFT @ 2* + AREA 0= IF DROP EXIT THEN
-  BOX-W @ COV# MIN BOX-W !  CUT-X @ SOFT @ - CUT-X !  CUT-Y @ SOFT @ - CUT-Y !             \ now from the edges of the shadow
-  ROW-WAS BOX-W @ FOR BOX-W @ R@ - CUT-X @ + R-W @ BESIDE FF MIN OVER C! 1+ NEXT DROP
-  DUP 18 + @ FFFF AND >R  DUP 24 + @ R@ + R-X @ - CUT-X @ - HID-X !  DUP 2C + @ R> 2* - 0 MAX HID-W !
-  DUP 28 + @ R-Y @ - HID-Y !  30 + @ HID-H !  -1 LAST-F !
-  BOX-H @ FOR
-    CUT-Y @ R-H @ BESIDE  CUT-Y @ HID-Y @ - HID-H @ U< IF 1000 OR THEN  DUP LAST-F @ = IF DROP ELSE
-      DUP LAST-F !  DUP 1000 AND IF HID-W @ ELSE 0 THEN SWAP FFF AND ALPHA# @ * MUCH !                 ( hidden )
-      BOX-W @ FOR R@ 1- 2DUP HID-X @ - SWAP U< IF 0 ELSE DUP ROW-WAS + C@ MUCH @ * 10 RSHIFT THEN SWAP COV + C! NEXT DROP THEN
-    1 COV-ROWS  BOX-LINE @ BOX +!  1 CUT-Y +! NEXT ;
+  BOX-W @ COV# MIN SHADE-W ! CUT-X @ SOFT @ - CUT-X ! CUT-Y @ SOFT @ - CUT-Y !
+  ROW-WAS SHADE-W @ FOR SHADE-W @ R@ - CUT-X @ + R-W @ BESIDE FF MIN OVER C! 1+ NEXT DROP
+  DUP 18 + @ FFFF AND >R DUP 24 + @ R@ + R-X @ - CUT-X @ - HID-X ! DUP 2C + @ R> 2* - 0 MAX HID-W !
+  DUP 28 + @ R-Y @ - HID-Y ! 30 + @ HID-H ! -1 LAST-F ! BOX-H @ SHADE-LEFT !
+  BEGIN SHADE-LEFT @ WHILE
+    CUT-Y @ R-H @ BESIDE CUT-Y @ HID-Y @ - HID-H @ U< IF 1000 OR THEN
+    SHADE-RUN DUP >R SHADE-BAND R> DUP BOX-LINE @ * BOX +! DUP CUT-Y +! NEGATE SHADE-LEFT +!
+  REPEAT ;
 : DRAW      ( record -- )
   DUP 4 + @ R-X !  DUP 8 + @ R-Y !  DUP C + @ R-W !  DUP 10 + @ R-H !
   DUP 14 + @ INK!  DUP C@
