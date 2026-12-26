@@ -154,6 +154,16 @@ PIC1 S-H ! DUP S-WIDE ! S-W ! S-FROM ! 0 S-X ! 0 S-Y !
 5 SOURCE-ROW ROW1 ! 6 SOURCE-ROW ROW2 ! 81 DEEPER ! 168 BOX-W ! 0 X-AT ! 1C71 X-STEP !
 CR ." SMOOTH-TICKS " ' SMOOTH-PLAIN SMOOTH-SPEED . ' SMOOTH-NATIVE SMOOTH-SPEED . CR
 5 10 LSHIFT Y-AT ! ." NEAREST-TICKS " ' NEAREST-PLAIN SMOOTH-SPEED . ' NEAREST-NATIVE SMOOTH-SPEED . CR` : ''}
+CREATE INVISIBLE
+8 , 0 , 0 , 0 , 0 , 0 , PART , 100 ,
+8 , 0 , 0 , 0 , 0 , 80 , PART , 100 ,
+1 , 0 , 0 , 2 , 1 , FF0000 , 0 , 0 ,
+9 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+9 , 0 , 0 , 0 , 0 , 0 , 0 , 0 ,
+1 , 1 , 0 , 1 , 1 , FF00 , 0 , 0 ,
+: TWO-PIXELS ( list n dst -- ) >R N# ! 'LIST ! R> 8 2 1 0 0 PAINT-TO ;
+INVISIBLE 6 FULL TWO-PIXELS  INVISIBLE A0 + 1 PART TWO-PIXELS
+0 BAD ! FULL PART ?SAME ?SAME 2DROP ." INVISIBLE " BAD @ . CR
 DATA 4 + DATA @ 0 FONT+ DROP
 CREATE AB 41 C, 0 C, 4F C, 0 C, 42 C, 0 C,
 CREATE FONT-LIST2 2 C, 0 C, 64 C, 0 C, 0 , 0 , 0 , 0 , 0 , AB , 3 ,  FONT-LIST2 'LIST !
@@ -162,6 +172,7 @@ DATA ${hex(end)} + ${hex(EMOJIS.length)} EMOJI+ . 1F680 EMOJI# . 1F600 EMOJI# . 
 CREATE EM2 0 C, F0 C, 1 C, F0 C,  CREATE EMOJI-LIST 2 C, 0 C, 20 C, 0 C, 0 , 0 , 0 , 0 , 0 , EM2 , 2 ,  EMOJI-LIST 'LIST !
 1 SHOT FULL DUMP-IT  0 20 TALL-AS . ." EMOJI-AT" CR
 BYE`, Buffer.concat([data, pad, ...PICS.map(p => p.b), EMOJIS]), 180000);   // beside the other two, the js machine may need more than 90 s
+  say('nested invisible group leaves backdrop and following sibling intact', /INVISIBLE 0\s/.test(out));
   const [b, all, pics, f1, e1] = pixels(out), ppm = (n, p) => p && fs.writeFileSync(`${DIR}/${cpu}-${n}.ppm`, Buffer.concat([Buffer.from(`P6 ${W} ${H} 255\n`), Buffer.from([...p].filter((_, i) => i % 4 < 3))]));
   ppm('all', all); ppm('pictures', pics); ppm('font', f1);
   if (!f1) return say(cpu + ' ran to the end', false, out.slice(-400).replace(/[0-9A-F]{60,}/g, '..'));
