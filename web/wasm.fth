@@ -835,22 +835,26 @@ VARIABLE WF-LEAF-RESULTS VARIABLE WF-LEAF-EXITS
 VARIABLE WF-LEAF-DEPTH VARIABLE 'WF-LEAF-INNER
 : WF-LEAF-REGISTER ( -- reg )
   WF-LEAF-LOCALS @ WF-LIMIT WF-LEAF-BASE @ 1+ + ;
-\ A bounded leaf may return an i32 constant from a void guard. The
-\ taken arm skips later accesses and leaves its value at the call join.
-: WF-LEAF-GUARD ( -- )
-  WF-LEAF-RESULTS @ 1 = WF-ASSERT
-  WF-BYTE 40 = WF-ASSERT WF-BYTE 41 = WF-ASSERT WF-S32
-  WF-BYTE F = WF-ASSERT WF-BYTE B = WF-ASSERT
-  WF-FALSE-JUMP >R
-  WF-LEAF-BASE @ 1+ WF-MOV
-  WF-WRITE @ WF-LEAF-EXITS @ WF-EMIT WF-LEAF-EXITS !
-  R> WF-PATCH ;
+\ Return inside a bounded guard. Leave the fallthrough stack empty
+\ and send the value, if present, to the same join as normal return.
+: WF-LEAF-RETURN ( -- )
+  WF-LEAF-RESULTS @ DUP WF-ARM IF
+    WF-POP 10 LSHIFT AA0003E0 OR WF-LEAF-BASE @ 1+ OR WF-EMIT
+  THEN WF-WRITE @ WF-LEAF-EXITS @ WF-EMIT WF-LEAF-EXITS ! ;
 : WF-LEAF-JOIN ( -- )
   WF-LEAF-EXITS @ BEGIN DUP WHILE
     DUP @ SWAP 14000000 OVER ! WF-PATCH
   REPEAT DROP ;
 : WF-LEAF-OP ( opcode -- )
-  DUP 4 = IF DROP WF-LEAF-GUARD EXIT THEN
+  DUP 4 = IF DROP
+    WF-BYTE 40 = WF-ASSERT WF-FALSE-JUMP >R 0 WF-ARM
+    BEGIN
+      WF-BYTE DUP B = IF DROP 0 WF-ARM R> WF-PATCH EXIT THEN
+      DUP F = IF DROP WF-LEAF-RETURN B WF-BYTE = WF-ASSERT R> WF-PATCH EXIT THEN
+      \ Reject nested control blocks before recursing on a simple opcode.
+      DUP 4 = 0= WF-ASSERT RECURSE
+    AGAIN
+  THEN
   DUP 10 = IF DROP
     WF-LEAF-DEPTH @ 1 = WF-ASSERT
     WF-U32 DUP WF-IMPORTS @ U< 0= WF-ASSERT

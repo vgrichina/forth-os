@@ -186,6 +186,25 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(nestedLeafCall)} FILE# PB @ SCRIPT> . S" WB-LEAVES @ . WB-CHAINS @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 0 0$/, 'nested leaf and its guards inline without losing locals or bounds traps');
 
+  // Inline a fallthrough if in a leaf. Calls with an occupied destination
+  // still skip the store, and a bounds trap leaves earlier results intact.
+  const guardedStore=[0,97,115,109,1,0,0,0,
+    ...section(1,[1,96,2,127,127,0]),...section(3,[2,0,0]),
+    ...section(5,[1,1,1,1]),...section(7,[2,1,114,0,1,1,109,2,0]),
+    ...section(10,[2,...body(32,0,40,2,32,69,4,64,32,0,32,1,54,2,32,11),
+      ...body(3,64,11,32,0,32,1,16,0)])];
+  const guardedStoreCall=add(`(()=>{
+    const {r,m}=new WebAssembly.Instance(${module(guardedStore)}).exports;
+    const words=new Uint32Array(m.buffer);
+    r(0,42);r(0,7);r(4,13);
+    if(words[8]!==42 || words[9]!==13)return false;
+    try{r(65504,8);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    r(8,26);
+    return words[8]===42 && words[9]===13 && words[10]===26;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(guardedStoreCall)} FILE# PB @ SCRIPT> . S" WB-LEAVES @ . WB-CHAINS @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 0 0$/, 'leaf guard conditionally stores and preserves native bounds checks');
+
   // Both recursive targets compile to chain words. Change the target while
   // the chain is suspended in a host callback, then exercise null and type
   // mismatches through the same indirect site.
