@@ -252,6 +252,9 @@ VARIABLE BX   VARIABLE BY   VARIABLE BW   VARIABLE BH
   BX @ BY @ 3 BORDER-W BH @ 3 TINT-OF FILL,  BX @ BW @ + 1 BORDER-W - BY @ 1 BORDER-W BH @ 1 TINT-OF FILL, ;
 : RIM      ( side -- n ) \ border and padding; percent: never mind
   DUP BORDER-W SWAP 2* .PADDING + DUP FIXED? IF SW@ 4000 - 0 MAX + ELSE DROP THEN ;
+\ The damage tracker is loaded after the script engine, which has its own record names.
+: REPLACED-RECORD? ( rec -- f ) KIND-OF 2 = ;
+: STRETCHED-PICTURE? ( -- f ) .HOW S@ 30 AND 0= ;
 : FILL-ROUND ( x y w h color radius -- ) ?DUP IF >R DUP A-COLOR? IF 1 OUT, R> 18 O! ELSE R> 2DROP 2DROP 2DROP THEN ELSE FILL, THEN ;
 VARIABLE OVER#                     \ what PAINT-LIST is for: 0 the page, or one of what is stuck
 : SHADOW,  ( -- ) \ a record of kind 7 and the box over it

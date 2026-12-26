@@ -269,6 +269,29 @@ say(`${hex(detachedDraw)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-W
   /^undefined\s+-1 -1 -1$/, 'detached Canvas2D drawing does not invalidate the page');
 say(`${hex(attachCanvas)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-WANTS BEFORE-CANVAS @ = . 10 10 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U. P1 @ KILL-INSIDE`,
   /^\[object HTMLCanvasElement\]\s+-1 -1 0 -1 FF00FF00$/, 'attaching the detached canvas invalidates the page and paints its latest pixels');
+say(': IF-DAMAGE IF SWAP . . ELSE 0 . THEN ;', '');
+const damage = add(`<!doctype html><style>body{margin:0}canvas{display:block}</style><canvas id=one width=64 height=64></canvas><canvas id=two width=64 height=64></canvas><script>
+  window.inkOne = document.getElementById('one').getContext('2d');
+  window.inkTwo = document.getElementById('two').getContext('2d');
+</script>`);
+const damageOne = add("inkOne.fillStyle='#ff0000'; inkOne.fillRect(1,10,4,5);");
+const damageTwo = add("inkTwo.fillStyle='#00ff00'; inkTwo.fillRect(1,6,4,3);");
+const damageCSS = add("document.body.style.paddingTop='12px'; inkOne.fillRect(1,10,4,5);");
+const damageScale = add("inkOne.canvas.style.height='128px';");
+say(`PAGE-BOX P1 ! ${hex(damage)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 1 A 1 1 THEIRS 4 P1 @ TILE> . 3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED`,
+  '-1 -1 -1 -1', 'canvas damage: paint the initial layout and acknowledge its revision');
+say(`${hex(damageOne)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE 1 A 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U.`,
+  /^undefined\s+-1 -1 A F -1 FF0000FF$/, 'canvas damage: report only changed rows of a visible one-to-one picture');
+say(`${hex(damageTwo)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE 1 46 1 1 THEIRS 4 P1 @ TILE> . THEIRS @ U.`,
+  /^undefined\s+-1 -1 A 49 -1 FF00FF00$/, 'canvas damage: retain unacknowledged damage across input and union both canvases');
+say('3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE',
+  '-1 0', 'canvas damage: acknowledged rows are cleared');
+say(`${hex(damageCSS)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE`,
+  /^undefined\s+-1 -1 0$/, 'canvas damage: fall back to full repaint after a layout change');
+say(`${hex(damageScale)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 0 0 1 1 THEIRS 4 P1 @ TILE> . 3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED`,
+  /^128px\s+-1 -1 -1$/, 'canvas damage: settle the stretched picture and its new position');
+say(`${hex(damageOne)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE P1 @ KILL-INSIDE`,
+  /^undefined\s+-1 -1 1E 2D$/, 'canvas damage: map scaled rows and include neighboring samples');
 // A compiler in front of a parser script must not block the menu on small screens.
 const MENU = add(process.env.MENU_HTML ? fs.readFileSync(process.env.MENU_HTML, 'utf8').replace(/<script[^>]+src="https:\/\/app\.rybbit\.io[^>]*><\/script>/g, '') :
   `<!doctype html><script src="https://cdn.tailwindcss.com?plugins=typography"></script>
