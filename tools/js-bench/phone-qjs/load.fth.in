@@ -1,0 +1,20 @@
+\ Isolated native QuickJS. Load payload.bin as /web/native-qjs.bin.
+HEX
+VARIABLE NQ-BOX VARIABLE NQ-SOURCE
+: NQ-NEED 0= IF S" native QuickJS box unavailable" ERROR THEN ;
+: NQ-CLOSE NQ-BOX @ ?DUP IF KILL-INSIDE 0 NQ-BOX ! THEN ;
+: NQ> NQ-BOX @ DUP NQ-NEED TELL-INSIDE NQ-NEED NQ-BOX @ AWAIT-INSIDE 1 = NQ-NEED ;
+: NQ-STAGE ( offset destination length -- ) ROT NQ-SOURCE @ + ROT ROT NQ-BOX @ >BOX NQ-NEED ;
+: NQ-LOAD
+  S" /web/native-qjs.bin" RESOLVE FETCH ${payload_size} = NQ-NEED NQ-SOURCE !
+  7000000 BROWSER-INSIDE DUP NQ-NEED NQ-BOX !
+  7530 NQ-BOX @ LIMIT-INSIDE 4000 0 NQ-BOX @ BUDGET-INSIDE
+${staging}
+  S" HEX : QJS-ROOM HERE 1000000 U< 0= IF -459 THROW THEN ; QJS-ROOM" NQ>
+  S" 6100000 1000000 ${text_size} MOVE" NQ>
+  S" ${qjs_reloc}" NQ>
+  S" ${qjs_eval}" NQ>
+  S" ${reloc_count} QJS-RELOC" NQ>
+  S" : QJS-RUN ${source_size} HZ QJS-EVAL DUP . CR DUP 0 SWAP < IF 3300000 SWAP TYPE CR ELSE DROP 3300000 BEGIN DUP C@ DUP WHILE EMIT 1+ REPEAT 2DROP CR THEN ;" NQ>
+  S" QJS-RUN" NQ> ;
+: NQ-ONE NQ-BOX @ 0= NQ-NEED ['] NQ-LOAD CATCH NQ-CLOSE THROW ;

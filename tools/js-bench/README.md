@@ -1,0 +1,77 @@
+# JavaScript engine comparison
+
+Run from the repository root on the Apple ARM64 host.
+
+```sh
+node tools/js-bench/run.js
+node tools/js-bench/run.js --engines arm,qjs,v8,sm,jsc --rounds 1 --samples 3 --min-ms 10
+```
+
+The default run starts three fresh processes per engine and rotates the order of engines across rounds. The ARM Forth run snapshots the source in its run directory and uses the existing `test/js262.js` QEMU boot with Apple HVF. Run `./build.sh` first if `build/bootvm64` is missing. The other engines run as native shell processes on the same host. Use `--engines` to select a subset.
+
+| Engine ID | Executable lookup | Override |
+| --- | --- | --- |
+| `arm` | `qemu-system-aarch64` on `PATH` | |
+| `qjs` | `qjs` on `PATH`, then `~/.jsvu/bin/quickjs` | `QJS` |
+| `v8` | `d8` on `PATH`, then `~/.jsvu/bin/v8` | `D8` |
+| `sm` | `sm` on `PATH`, then `~/.jsvu/bin/sm` | `SM` |
+| `jsc` | `jsc` on `PATH`, then `~/.jsvu/bin/jsc`, then the macOS system shell | `JSC` |
+
+Each engine runs `kernels.js` with the same deterministic inputs and checksums.
+
+| Kernel | Work per invocation |
+| --- | --- |
+| `pixels` | Convert a 148×204 rectangle from BGRA to RGBA using row views and a preallocated destination |
+| `direct` | 16,000 ordinary JS function calls with four arguments |
+| `rest` | The same 16,000 calls and result through a rest parameter and `Function.prototype.apply` |
+| `dispatch` | Execute 12,000 generated opcodes through a switch with an eight-register integer file |
+| `properties` | Read and write 20,000 records with two shapes and an inherited property |
+
+Each invocation contributes a deterministic checksum. The pixel check also hashes the complete output after each batch. Setup and that full pixel hash are outside the sample clock. The runner compares kernel identities and checksums across engines and fails on a mismatch.
+
+Each kernel gets three warm invocations, then calibration doubles the batch size until two samples reach the requested duration or the size cap. Two more warm batches run at that size before the seven default measured batches. Batch length can differ by engine and round to account for clock resolution and throughput. The terminal table shows microseconds per single invocation, using the median of the round medians and the range of those medians. Raw batch times, repetition counts, within-round medians, median absolute deviations, executable versions, and the host and source revisions are written under `build/js-bench/run-*`. Keep `results.json` with any published numbers.
+
+The host report is elapsed wall time. The QEMU guest uses Forth `TICKS` through a JS host function. Shells use `performance.now` where available and `Date.now` otherwise. The batch size reduces timer quantization, especially for QuickJS's millisecond clock. Scheduling, JIT tier changes and GC can still affect individual samples. The shell configurations use their defaults. This comparison covers the listed workloads on the named host. Device timing and full-browser frame rates require their own measurements.
+
+## Isolated phone browser box
+
+With the phone booted to the Forth REPL, run the following commands in the repository root. Replace `WEB` with the name you use to hold the phone. The fixture runs inside a fresh blank page of the installed browser on each round. The script prints the capture path under `build/js-bench/phone-*`.
+
+```sh
+node tools/phone.js lock WEB
+node tools/js-bench/phone.js WEB 3
+node tools/phone.js unlock WEB
+```
+
+The serial link carries the fixture and the results. The phone computes elapsed time using browser `performance.now()`. For a same-device comparison, build the [native ARM64 QuickJS guest](phone-qjs/README.md) and save its `JSBENCH` lines in a separate log. Compare two sets of captures without starting a host runtime.
+
+```sh
+node tools/js-bench/report.js --compare forth.log -- quickjs.log
+```
+
+Either group can contain multiple files. The report checks the per-batch measurements, settings, work counts and checksums. Record the device and the build of both engines alongside your logs.
+
+### Physical Nexus 5X results
+
+The browser code through `97f1d6d` ran in a temporary page template on the phone. QuickJS 2026-06-04 ran in a separate Forth process with a minimal host and a private allocator. Forth compiled the JS and QuickJS interpreted it. Each engine used six fresh processes with seven timed batches per workload in each process and a 40 ms calibration target. After the first three rounds per engine we alternated the order. The times below are medians of round medians in milliseconds per invocation and exclude setup and USB transfer.
+
+| Workload | Forth | QuickJS | QuickJS time / Forth time |
+| --- | ---: | ---: | ---: |
+| Pixels | 8.493 | 49.759 | 5.86× |
+| Direct calls | 11.951 | 26.292 | 2.20× |
+| Rest and apply | 18.263 | 66.078 | 3.62× |
+| Dispatch | 18.174 | 38.006 | 2.09× |
+| Two object shapes | 6.671 | 30.629 | 4.59× |
+
+The same phone at `72f9b36` took 66.605 ms for rest and apply and 113.976 ms for the property workload across three rounds. These two kernels exercise forwarding without materializing the rest array and alternating between records with different layouts. Game response also depends on Wasm execution, event handling, graphics and presentation.
+
+### Combining logs with host results
+
+Import one or more raw phone logs alongside an existing host run without rerunning the host.
+
+```sh
+JS_PHONE_DEVICE='Nexus 5X Forth browser' JS_PHONE_BUILD=72f9b36 \
+  node tools/js-bench/report.js build/js-bench/run-EXAMPLE/results.json phone-1.log phone-2.log phone-3.log
+```
+
+Set `JS_PHONE_CAPTURE` to a single raw capture path as an alternative to listing it on the command line. `run.js` also accepts that environment variable and saves a `combined.json` after its host rounds. The importer checks workload sizes and checksums against the host report and labels phone measurements as a separate physical-device row.
