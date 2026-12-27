@@ -91,7 +91,7 @@ run('arm', 'wasm-loop-branch', [compiler], forth, wasm, 20000).then(out => {
     if (foldedKind) kinds.push(stock ? 'b' : foldedKind);
     assert.deepEqual(backedges.map(row => row.kind), kinds, `ABI ${abi}, function ${id}`);
     for (const edge of backedges) {
-      assert.equal(edge.target, abi ? 0x7100079c : 0xb9410c10);
+      assert.equal(edge.target, abi ? 0x7100079c : stock ? 0xb9410c10 : 0x71000508);
       assert.equal(edge.wide, !stock && Boolean(fixtures[id].wide));
     }
     console.log(`ABI ${abi} function ${id}: ${words.length} instructions, ${backedges.map(({ kind, delta }) => `${kind} ${delta * 4}`).join(', ') || 'no backedge'}`);
