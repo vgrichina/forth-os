@@ -17,5 +17,7 @@ extern VM root;
 extern VM *active;
 void prepare(VM *vm, uint32_t size, uint8_t *jit, uint32_t limit, const char *source);
 void init_pages(const char *file, uint8_t *jit);
+void sample_start(VM *vm);
+void sample_stop(VM *vm);
 VM *mac_switch(uint32_t port, uint32_t y, uint32_t x);
 

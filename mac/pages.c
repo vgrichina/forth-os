@@ -117,6 +117,8 @@ VM *mac_switch(uint32_t op, uint32_t id, uint32_t arg) {
         root.x[3] = UINT32_MAX;
         break;
     }
+    case 6: sample_start(vm); break;
+    case 7: sample_stop(vm); break;
     default: abort();
     }
     return &root;

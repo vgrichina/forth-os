@@ -94,6 +94,7 @@ module.exports = ({ add, say, hex }) => {
   const launch = assets && Object.keys(assets).length;
   const id = fixtureApp || (launch ? 'notepad' : '');
   const gl = process.env.WINE_QUAKE2 === '1';
+  if (process.env.MAC_PROFILE && !launch) throw new Error('MAC_PROFILE needs a fixture with app assets');
   if (gl !== (id === 'quake2_demo') || (gl && !launch))
     throw new Error('Use --quake2 with a populated quake2_demo fixture');
   const page = add(html), names = sources(html);
@@ -130,14 +131,16 @@ module.exports = ({ add, say, hex }) => {
 // (including the optional bundle service) return 404. The page does its own
 // Wasm loading, host linking, program launch, event processing and rendering.
 function launchApp({ id, assets, add, say, hex }) {
+  const profile = require('../mac/profile')({add, say, hex});
   const entries = Object.entries(assets).map(([name, data]) =>
     [add(origin + name), add(Buffer.from(data, 'base64'))]);
   say(': W-MATCH ( a u i -- a u f ) >R 2DUP R> FILE# ROT OVER = IF SAME? ELSE 2DROP DROP 0 THEN ;', '');
   say(`: W-ASSET ${hex(entries[0][0])} ${hex(entries.length)} FOR DUP >R W-MATCH IF R> 1+ R> DROP ROT ROT >R >R FILE# C8 R> R> EXIT THEN R> 2 + NEXT DROP >R >R 0 0 194 R> R> ; ' W-ASSET 'BOX-GET !`, '');
-  if (id === 'quake2_demo') return checkQuake({ add, say, hex });
+  profile('app');
+  if (id === 'quake2_demo') return checkQuake({ add, say, hex, profile });
   for (let i = 0; i < (id === 'winmine_wep' ? 140 : 80); i++)
     say('MENU-TURNS P1 @ GET> .', /-1$/, null, s => !/Uncaught|CPU fault|dictionary is full|launchApp\] failed/.test(s));
-  if (id === 'winmine_wep') return checkMinesweeper({ add, say, hex });
+  if (id === 'winmine_wep') return checkMinesweeper({ add, say, hex, profile });
   const check = expected => hex(add(`(() => {
     const windows = Object.values(wineShell.renderer.windows);
     const win = windows.find(w => w.visible && /Notepad/.test(w.title));
@@ -154,10 +157,11 @@ function launchApp({ id, assets, add, say, hex }) {
     '0 3', 'busy browser keeps all three queued keys');
   for (const text of ['F', 'Fo', 'F'])
     say(`P1 @ PAGE-KEY> . MENU-TURNS MENU-TURNS ${check(text)} FILE# P1 @ SCRIPT> .`, /true\s+-1$/, 'browser key reaches the real Notepad buffer (' + text + ')');
+  profile('stop');
   say('PAGE-KEY? . P1 @ KILL-INSIDE', '0', 'no queued key left');
 }
 
-function checkMinesweeper({ add, say, hex }) {
+function checkMinesweeper({ add, say, hex, profile }) {
   // Read the logical canvas. The site's phone view zooms the window to fit
   // the viewport, so input coordinates are different from bitmap coordinates.
   const board = hex(add(`(() => {
@@ -176,17 +180,19 @@ function checkMinesweeper({ add, say, hex }) {
   const observe = `MENU-TURNS MENU-TURNS MENU-TURNS MENU-TURNS ${board} FILE# P1 @ SCRIPT> .`;
   say(observe, /\b64\s+-1$/, 'Minesweeper paints 64 raised cells', healthy,
     { pending: /\b(?:loading|0)\s+-1$/, remaining: 60 });
+  profile('play');
   say('CLEAR-PAGE-TOUCHES B4 16B 1 QUEUE-PAGE-TOUCH B4 16B 3 QUEUE-PAGE-TOUCH B4 16B 5 QUEUE-PAGE-TOUCH -1 PORT-HELD ! 1 PAGE-HURRY ! P1 @ PAGE-TOUCH> . 0 PORT-HELD ! TOUCH-TAIL @ TOUCH-HEAD @ - .',
     '0 3', 'busy page retains finger down, release and tap');
   say('P1 @ PAGE-TOUCH> P1 @ PAGE-TOUCH> AND P1 @ PAGE-TOUCH> AND . PAGE-TOUCH? .', /(?:^|\s)-1 0$/, 'deliver the gesture once in order', healthy);
   for (let i = 0; i < 16; i++) say('MENU-TURNS', /^[\s\S]*$/, null, s => !/Uncaught|CPU fault/.test(s));
   say(observe, /\b([1-9]|[1-5]\d|6[0-3])\s+-1$/, 'touch reveals cells and leaves the board visible', healthy,
     { pending: /\b64\s+-1$/, remaining: 30 });
+  profile('stop');
   say('P1 @ KILL-INSIDE', '');
 }
 
-function checkQuake({ add, say, hex }) {
-  if (process.env.WINE_QUAKE_GAMEPLAY === '1') return require('./wine-gameplay.js')(say);
+function checkQuake({ add, say, hex, profile }) {
+  if (process.env.WINE_QUAKE_GAMEPLAY === '1') return require('./wine-gameplay.js')(say, profile);
   const play = process.env.WINE_QUAKE_PLAY === '1';
   // Compare sparse RGB samples on the site's visible compositor canvas. A
   // driver copy alone could be an empty buffer or an unchanged frame.
@@ -251,5 +257,6 @@ function checkQuake({ add, say, hex }) {
   } };
   say('WINE-TURN', passed, 'Quake II WebGL swaps and changing visible pixels', inspect,
     { pending: totals, ready, remaining: play ? 6999 : 4199 });
+  profile('stop');
   say('P1 @ KILL-INSIDE BG-CLOSE', '');
 }

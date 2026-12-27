@@ -39,6 +39,10 @@ VARIABLE DATA
 3C000000 DATA 4 BIG BOX> 0= ENSURE
 S" 10 MS 77 . CR" BIG TELL-INSIDE ENSURE
 1 BIG RUN-INSIDE 0= ENSURE BIG AWAIT-INSIDE 1 = ENSURE
+S" : SPIN TICKS BEGIN TICKS OVER - HZ 10 / U< 0= UNTIL DROP ;" ORIG TELL
+0 ORIG I# @ 6 MAC-OP DROP
+S" SPIN" ORIG TELL
+0 ORIG I# @ 7 MAC-OP DROP
 BIG KILL-INSIDE CLONE KILL-INSIDE ORIG KILL-INSIDE
 BIG BOX? ORIG BOX? OR CLONE BOX? OR 0= ENSURE
 4000000 BROWSER-INSIDE CONSTANT NEW
@@ -54,5 +58,8 @@ q.on('close', (status, signal) => {
   assert.match(out, /\n3C000000 34 \n/);
   assert.match(out, /\n77 \n/);
   assert.match(out, /\n88 \n/);
-  console.log('PASS Mac page copy, native calls, ports, resize, discard, deadlines and reuse');
+  const count = /^N64 ([0-9A-F]+) [0-9A-F]+$/m.exec(out);
+  assert.ok(count && parseInt(count[1], 16) > 0, out);
+  assert.equal((out.match(/^P64 [0-9A-F]+ [0-9A-F]+ [0-9A-F]+$/gm) || []).length, parseInt(count[1], 16));
+  console.log('PASS Mac page copy, native calls, ports, resize, discard, deadlines, PC sampling and reuse');
 });

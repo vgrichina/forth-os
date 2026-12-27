@@ -14,7 +14,7 @@ const out = 'build/mac';
 const host = out + '/forth';
 const origin = 0x40081000;
 const sources = [
-  'mac/build.js', 'mac/target.js', 'mac/vm.S', 'mac/vm.h', 'mac/host.c', 'mac/pages.c', 'mac/words.s',
+  'mac/build.js', 'mac/target.js', 'mac/vm.S', 'mac/vm.h', 'mac/host.c', 'mac/pages.c', 'mac/sample.c', 'mac/words.s',
   'tools/js-guard.s', 'tools/js-native-call.s', 'tools/wasm-calls.s',
   'tools/hex.sh', 'vm/arm64.hex', 'forth/arm64.fth', 'forth/stitch64.fth', 'forth/load.fth',
 ];
@@ -40,7 +40,7 @@ function build() {
     const assembled = target.assemble(tmp);
     run('sh', 'tools/hex.sh', 'vm/arm64.hex', tmp + '/arm64.bin');
     run('clang', '-arch', 'arm64', '-Wall', '-Wextra', '-Werror', '-O2',
-      '-DARM_IMAGE="' + tmp + '/arm64.bin"', 'mac/host.c', 'mac/pages.c', 'mac/vm.S', '-o', tmp + '/forth');
+      '-DARM_IMAGE="' + tmp + '/arm64.bin"', 'mac/host.c', 'mac/pages.c', 'mac/sample.c', 'mac/vm.S', '-o', tmp + '/forth');
     fs.writeFileSync(tmp + '/arm64.fth', target.arm64(), 'latin1');
     fs.writeFileSync(tmp + '/stitch64.fth', target.stitch(assembled), 'latin1');
     // Use the same dictionary index as phone/build.sh.

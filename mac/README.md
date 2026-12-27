@@ -89,6 +89,29 @@ execution. The freestanding suite also exercises board-specific page and
 network policy, hardware interruption and teardown. Use the board suite
 when testing those contracts.
 
+## Sampling a browser page
+
+With the matching app fixture already captured, run
+
+```sh
+MAC_PROFILE=app node test/wine-home.js --minesweeper
+MAC_PROFILE=play node test/wine-home.js --quake2 --gameplay
+```
+
+`app` starts before the app fetches its assets. `play` starts at the
+first Minesweeper tap or the first Quake II camera turn in the loaded
+level. Both finish before page teardown. Each run prints a path under
+`build/wasm-bench/mac-*/` containing the samples, symbol ranges, dispatcher
+source and a text report. To analyze it again, use
+`node tools/wasm-bench/page-sample.js --read DIRECTORY`.
+
+The host requests a timer interrupt every 997 microseconds and records
+up to 131072 samples within the selected page's executable mapping.
+The percentages describe where that page runs. The elapsed interval
+also includes waits, parent work and the software GPU, which have no
+samples in the report. Measure end-to-end presentation separately
+on the phone with sampling disabled.
+
 ## Scope
 
 This is a developer process for trusted programs. A Forth word can execute

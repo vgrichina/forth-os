@@ -1378,9 +1378,10 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
       got = ''; q.stdin.write(part + '\r'); const t = Date.now();
       while (!prompt.test(got) && Date.now() - t < max) {
         await sleep(2);
-        if (/\?( line \S+ )?\r\n$|fault.*\r\n$/.test(got)) {
+        if (/ \?( line \S+ )?\r\n$|fault.*\r\n$/.test(got)) {
+          const length = got.length;
           await sleep(200);
-          if (!prompt.test(got)) break;
+          if (length === got.length && !prompt.test(got)) break;
         }
       }
       if (!prompt.test(got)) {

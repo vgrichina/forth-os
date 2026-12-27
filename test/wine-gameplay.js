@@ -11,7 +11,7 @@ function changed(a, b) {
   return count / a.length;
 }
 
-module.exports = function (say) {
+module.exports = function (say, profile = () => {}) {
   say(`VARIABLE WINE-KEYS VARIABLE WINE-SEEN
     : WINE-ENTER
       WINE-KEYS @ 2 U< IF WINE-KEYS @ 1+ 3 * WINE-SWAPS @ SWAP U< 0= IF
@@ -66,6 +66,7 @@ module.exports = function (say) {
     baseline = current;
     return true;
   });
+  profile('play');
   type('`+right\r`');
   frames('Quake II camera turns right', (current, previous) => {
     if (!previous || changed(baseline, previous) < 0.18 || changed(baseline, current) < 0.18) return false;
@@ -75,5 +76,6 @@ module.exports = function (say) {
   type('`-right\r`');
   frames('Quake II camera settles after release', (current, previous) =>
     previous && changed(baseline, current) >= 0.18 && changed(previous, current) <= 0.08);
+  profile('stop');
   say('P1 @ KILL-INSIDE BG-CLOSE', '');
 };
