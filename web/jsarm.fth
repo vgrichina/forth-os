@@ -661,7 +661,7 @@ CODE ARM-PAIR-CALL B9400162 B8624A82 297C0F40 3100087F 7A420000 54000801 A97E8B4
   NOW @ >R BEGINS  HI JUMPS,  B 1D C LDW, B B ADDR,  18 B CMPX, LO JUMPS,  1B20 0 0 0 ENDS-AS
   BEGINS  7100054A , A 1D 0 STW, LE JUMPS,  2320 0 0 0 ENDS-AS              \ subs w10,w10,#1
   R> NOW ! IC ! ['] JENTER 0 7 0 ENDS-AS  0 LIMITS? ! ;   1 FOR: JENTER
-: H-SAFE  ROOMY BEGINS  0 1D 0 LDW, 71000400 , 0 1D 0 STW, LE JUMPS,  2320 0 0 0 ENDS-AS ;   0 FOR: JSAFE
+: H-SAFE  ROOMY BEGINS  0 1D 0 LDW, 71000400 , 0 1D 0 STW, LE JUMPS,  2320 0 0 0 ENDS-AS ;
 : NOTHING ( -- ) 0 SV# ! 0 FC# ! -1 CC! USES 100 JS-ZERO LOSE ;
 : H-RET   1OP  VA 0 IN-X 1C 0 STX,  1 1C C1 4 * LDW,  9100239A , 1C 1 ADDR,  NOTHING ;   1 FOR: JRET     \ add x26,x28,#8
 : H-EXIT  F-REAL FLUSH B840471E , D65F03C0 ,  NOTHING 1 DEAD ! ;   0 FOR: EXIT                           \ ldr w30,[x24],#4; ret
@@ -698,6 +698,97 @@ VARIABLE END                       \ of its cells
 : SCAN    ( -- ) \ where are labels?
   LABELS0 END @ 2* 8 + JS-ZERO  0 IP ! BEGIN IP @ END @ U< WHILE
     OPERAND DUP OPERAND? IF OPERAND SWAP ['] LIT = IF DROP ELSE W0 @ - DUP IP @ 4 - CELLS0 + !  2 SWAP LABEL 4 + ! THEN ELSE DROP THEN REPEAT ;
+
+\ --- guarded Uint32Array maps ---
+\ Recognise i < n, t = src[i], dst[base+i] = bitwise expression in t,
+\ i++. No calls, conversions of objects or other effects between checks.
+\ The original loop still follows in full. A failed guard reaches it with the
+\ frame unchanged, just after the ordinary JSAFE.
+\ Input i, end and base in W1-W3. X4/X5 point at the two views. W6
+\ counts down, W7 keeps the input and W16 holds an optional boolean.
+\ At most 136 cells, no calls or cold records and less than the room
+\ reserved for one CELL. A miss while matching rolls back IP and DP.
+VARIABLE ROW-HEAD   VARIABLE ROW-END   VARIABLE ROW-MISS   VARIABLE ROW-OWN
+VARIABLE ROW-I      VARIABLE ROW-T     VARIABLE ROW-SP     VARIABLE ROW-MIN
+: ROW-CHECK ( flag -- ) 0= IF -479 THROW THEN ;
+: ROW-NEXT ( -- word ) IP @ END @ U< IP @ ROW-HEAD @ - 220 U< AND ROW-CHECK OPERAND ;
+: ROW-WANT ( word -- ) ROW-NEXT = ROW-CHECK ;
+: ROW-LIT  ( -- n ) ['] LIT ROW-WANT ROW-NEXT ;
+: ROW-LOCAL ( xt -- i ) ROW-LIT DUP N-LOCALS @ U< ROW-CHECK SWAP ROW-WANT ;
+: ROW-INDEX ( -- ) ['] LOCAL@ ROW-LOCAL ROW-I @ = ROW-CHECK ;
+: ROW-INPUT ( i -- ) DUP ROW-I @ <> SWAP ROW-T @ <> AND ROW-CHECK ;
+: ROW-LOAD, ( r -- local|-1 )
+  ROW-LIT ROW-NEXT DUP ['] LOCAL@ = IF DROP DUP N-LOCALS @ U< ROW-CHECK TUCK 1C SWAP 8 * LDX, EXIT THEN
+  ['] LIT = ROW-CHECK DUP 8000 U< OVER 7 AND 0= AND ROW-CHECK
+  ROW-NEXT DUP 5 U< ROW-CHECK ['] JFREE@ ROW-WANT IN-OUTER 9 SWAP LDX, -1 ;
+: ROW-BAD, ( cc -- ) BC% OR ROW-MISS LINK, ;
+: ROW-NAT, ( r -- ) DUP E CMPX, LO ROW-BAD, 0 CMPI, LT ROW-BAD, ;
+: ROW-OBJ, ( r -- ) DUP HI, 2 IS, NE ROW-BAD, DUP ADDR, ;
+: ROW-VIEW, ( r end -- ) \ actual Uint32Array and the whole range fits
+  >R DUP ROW-OBJ, 9 OVER 39400000 I2, 9 1E CMPI, NE ROW-BAD,
+  9 OVER 18 LDW, 9 6 CMPI, NE ROW-BAD, 9 OVER 10 LDW, R> 9 CMPW, HI ROW-BAD,
+  DUP DUP 14 LDW, DUP ADDR, ;
+: ROW-OPTION, ( -- ) \ Only an IC hit for plain data or a cached miss. See GET-SLOT,.
+  A ROW-LOAD, ROW-INPUT A ROW-OBJ, ROW-LIT ['] JGET ROW-WANT B SWAP VM-ADDR,
+  9 A 4 LDW, 0 B 4 LDW, 9 0 CMPW, NE ROW-BAD, 0 B 8 LDW,
+  7140401F , 0 ROW-OWN ! LO BC% OR ROW-OWN LINK,
+  0 0 CMPI, GE ROW-BAD, 0 B 10 LDW, 11 1D 8 LDW, 0 11 CMPW, NE ROW-BAD,
+  0 B C LDW, AA1403EA , ROW-OWN @ LAND 10 A 0 F8606800 I3,
+  10 HI, 6 IS, 0 ROW-OWN ! EQ BC% OR ROW-OWN LINK, 8 IS, NE ROW-BAD, 10 0 MOVW, ROW-OWN @ LAND
+  ['] JTRUTH ROW-WANT ['] 0BRANCH ROW-WANT ;
+: ROW-OP ( xt -- op )
+  DUP ['] J& = IF DROP 0A000000 EXIT THEN  DUP ['] J| = IF DROP 2A000000 EXIT THEN
+  DUP ['] J^ = IF DROP 4A000000 EXIT THEN  DUP ['] J<< = IF DROP 1AC02000 EXIT THEN
+  DUP ['] J>> = IF DROP 1AC02800 EXIT THEN  ['] J>>> = ROW-CHECK 1AC02400 ;
+: ROW-STEP, ( xt -- ) \ expression stack in W8-W13. Keep the unmodified input in W7.
+  DUP ['] LIT = IF DROP ROW-SP @ DUP E U< ROW-CHECK ROW-NEXT ROW-NEXT
+    DUP ['] LOCAL@ = IF DROP ROW-T @ = ROW-CHECK 7 MV, ELSE ['] JINT = ROW-CHECK MOVW, THEN
+    1 ROW-SP +! EXIT THEN
+  ROW-OP >R ROW-SP @ ROW-MIN @ - 2 < 0= ROW-CHECK
+  -1 ROW-SP +! ROW-SP @ 1- DUP DUP 1+ R> I3, ;
+: ROW-PREFIX, ( -- ) \ optional selection of two pure bitwise expressions
+  ROW-NEXT >R BEGIN ROW-NEXT DUP ['] BRANCH <> WHILE ROW-STEP, REPEAT DROP
+  ROW-SP @ 9 = ROW-CHECK ROW-NEXT R> IP @ = ROW-CHECK
+  9 ROW-MIN ! BEGIN IP @ OVER U< WHILE ROW-NEXT ROW-STEP, REPEAT
+  IP @ = ROW-CHECK ROW-SP @ A = ROW-CHECK 8 ROW-MIN ! 9 ROW-SP !
+  7100021F , 1A891108 , ;                              \ cmp w16,#0, csel w8,w8,w9,ne
+: ROW-RANGES, ( -- )
+  ['] LOCAL@ ROW-LOCAL DUP ROW-I ! 1 1C ROT 8 * LDX, 2 ROW-LOAD,
+  ['] J< ROW-WANT ['] 0BRANCH ROW-WANT ROW-NEXT ROW-END !
+  4 ROW-LOAD, ROW-INDEX ['] JAT ROW-WANT ['] LOCAL! ROW-LOCAL DUP ROW-I @ <> ROW-CHECK ROW-T !
+  ROW-INPUT ROW-INPUT 5 ROW-LOAD, ROW-INPUT
+  1 ROW-NAT, 2 ROW-NAT, 1 2 CMPW, GE ROW-BAD,
+  3 ROW-LOAD, DUP ROW-I @ = IF DROP 3 0 MOVW, ELSE \ base+i
+    ROW-INPUT 3 ROW-NAT, ROW-INDEX ['] J+ ROW-WANT THEN
+  4 2 ROW-VIEW, 0B030040 , 5 0 ROW-VIEW,                \ end+base fits in an unsigned word
+  8B214884 , 0B030020 , 8B2048A5 , ;                   \ source+i*4, destination+(i+base)*4
+: ROW-COUNT, ( -- ) \ Process no more than the remaining JSAFE budget. This iteration was charged.
+  4B010046 , 0 1D 0 LDW, 6 0 CMPW, 1A8090C6 ,          \ w6 = min(end-i, budget)
+  6 4 CMPI, LO ROW-BAD,
+  4B060000 , 11000400 , 0 1D 0 STW, 0B060021 , ;       \ budget -= count-1, i += count
+: ROW-TAIL ( -- )
+  ['] JDROP ROW-WANT ROW-INDEX ['] J++ ROW-WANT ['] LOCAL! ROW-LOCAL ROW-I @ = ROW-CHECK
+  ['] BRANCH ROW-WANT ROW-NEXT ROW-HEAD @ = ROW-CHECK IP @ ROW-END @ = ROW-CHECK ;
+: ROW-EMIT ( -- )
+  0 ROW-MISS ! ROW-RANGES,
+  IP @ 18 + END @ U< ROW-CHECK IP @ CELLS0 + 14 + @ ['] JGET = DUP IF ROW-OPTION, THEN
+  ROW-COUNT, HERE SWAP B8404487 ,                       \ ldr w7,[x4],#4
+  8 ROW-SP ! 8 ROW-MIN ! IF ROW-PREFIX, THEN
+  BEGIN ROW-NEXT DUP ['] JAT! <> WHILE ROW-STEP, REPEAT DROP
+  ROW-SP @ 9 = ROW-CHECK ROW-TAIL
+  B80044A8 , 710004C6 , NE BC% OR TO,                   \ str w8,[x5],#4, subs w6,w6,#1; b.ne
+  1 1 BOX, 1 1C ROW-I @ 8 * STX,
+  8 7 BOX, 36F80067 , 1E6300E0 , 9E660008 ,             \ U32-RESULT, for the last input
+  8 1C ROW-T @ 8 * STX, ROW-HEAD @ LABEL @ B% TO,
+  ROW-MISS @ LAND ;
+: H-ROW   ( -- )
+  H-SAFE FC# @ SV# @ OR IF EXIT THEN
+  IP @ 4 - DUP ROW-HEAD ! LABEL 4 + @ 3 AND 3 <> IF EXIT THEN
+  IP @ 20 + END @ U< 0= IF EXIT THEN IP @ CELLS0 + 8 + @ ['] LOCAL@ <> IF EXIT THEN
+  IP @ >R HERE >R ['] ROW-EMIT CATCH R> SWAP
+  ?DUP IF SWAP DP ! DUP -479 <> IF THROW THEN THEN DROP R> IP ! ;   0 FOR: JSAFE
+
+
 : CELL    ( xt -- ) \ one word
   DUP EATS-CC? 0= IF CC-FLAG THEN  DUP THIS !  FIND-H DUP 4 + @ ?DUP IF SWAP 8 + @ FC# @ > 0= IF EXECUTE EXIT THEN THEN DROP ANY-WORD ;
 : PASS    ( -- )

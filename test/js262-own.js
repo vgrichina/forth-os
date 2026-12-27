@@ -282,4 +282,33 @@ module.exports = [
    let invalid;try{Object.create(4)}catch(e){invalid=e.name}
    [old,read(b),read(parent),gets,method(a)!==method(a),none.x,
     Object.keys(none).join(),Object.getPrototypeOf(none)===null,invalid].join()`,
+  // A map over views must keep sequential aliasing, the final index and the unsigned last read.
+  `function map(a,b,n,base,i){
+     let t=23;
+     for(;i<n;i++){t=a[i];b[base+i]=((t>>33)^(t<<40))|(t>>>23)}
+     return [i,t,b.join("/")].join()
+   }
+   const a=new Uint32Array([0x87654321,0,15,0xffff0000,0x80000000,0xffffffff]);
+   const b=new Uint32Array(9), c=new Uint32Array(a);
+   [map(a,b,6,1,1),map(a,b,0,1,0),map(a,b,3,1,0),map(a,b,6,2,4),
+    map(c,c,5,1,0),map(a,b,8,2,0),map(a,b,4,-1,0),
+    map(a,b,4,0,-1),map(a,b,4.5,0,0),map(a,new Uint8Array(7),6,0,0),
+    map(new Uint16Array(a),b,6,1,0),map([1,7,-6,8],[],4,0,0)].join("|")`,
+  // A cached flag can change between calls. A getter must still run once per element.
+  `const x=new Uint32Array([3,19,43,7,98,131,21,0xefffffff]), y=new Uint32Array(8);
+   function mix(a,b,n,o){
+     for(let i=0;i<n;i++){const t=a[i];b[i]=(o.keep?t&15:t>>>4)^(t<<9)}
+     return b.join()
+   }
+   let reads=0;const proto={}, p=Object.create(proto), q={keep:true};
+   const go=o=>mix(x,y,8,o), r=[go(q),go(q)];
+   q.keep=false;r.push(go(q),go(p),go(p));proto.keep=true;r.push(go(p),go(p));
+   proto.keep=false;r.push(go(p));delete proto.keep;r.push(go(p),go({keep:1}));
+   Object.defineProperty(proto,"keep",{get(){x[reads+1]=reads;return ++reads&1}});
+   r.push(go(p),reads);r.join("|")`,
+  // A modified local cannot also be hoisted as the loop limit or destination offset.
+  `function changing(a,b,n){let i=0;for(;i<n;i++){n=a[i];b[i]=n^3}return [i,n,b.join()].join()}
+   function offsets(a,b,n){for(let i=0;i<n;i++){const t=a[i];b[t+i]=t&7}return b.join()}
+   const a=new Uint32Array([2,1,2,1,2,1,2,1]),b=new Uint32Array(10);
+   [changing(a,b,8),offsets(a,b,8)].join("|")`,
 ];

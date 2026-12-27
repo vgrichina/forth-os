@@ -645,6 +645,28 @@ is interrupted during a test. A busy guest can still spend a long time
 inside an individual call. Check timer and audio deadlines separately
 before adopting a floor in the host.
 
+### After compiling Uint32Array maps as counted loops
+
+On the same Nexus 5X the public page ran with default Wine settings and
+the two browser compilers below. The last row explicitly enables the
+temporary quantum probe. Times are milliseconds from the viewer test
+injection to the first observed pixel change on the panel. Each group
+contains the indicated number of short and settled presses.
+
+| Browser | Taps per wait | Short reset to press, median | Short tap, median / p95 | Settled tap, median / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `f213d53` | 12 | 575.5 | 233.5 / 327 | 88.5 / 142 |
+| Counted loop | 12 | 549 | 207.5 / 259 | 78 / 105 |
+| Counted loop and 512-block floor | 8 | 336 | 76.5 / 89 | 77.5 / 104 |
+
+The isolated [pixel benchmark](tools/js-bench/README.md) became about
+five times faster. A short tap can still arrive while the guest draws
+the new board. In a trace the page executed about 64 to 67 x86 blocks
+in each of four successive 8 to 9 ms slices. Each slice was followed by
+roughly 12 ms of painting. Increasing the minimum in a separate run
+let the guest finish drawing the new board before the short press. The
+browser leaves the page's quantum and button policy unchanged.
+
 ### Button hold and message delivery
 
 Wine's renderer keeps a release queued until the guest has polled an

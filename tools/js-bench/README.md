@@ -185,6 +185,31 @@ for a missing setting, own true, own false and inherited true. The missing
 case took 3.663 ms with the installed compiler and 3.369 ms with both
 changes. This loop showed little sensitivity to the multiplication change.
 
+### ARM64 bitwise maps
+
+Using the counted loop in `web/jsarm.fth` reduced the Nexus 5X pixel
+kernel from 5.935 ms to 1.100 ms. These are medians of two control and
+three experimental browser processes running seven timed batches with
+a 40 ms target. All five checksums and the full pixel hash agreed.
+
+For `blit-paths.js`, alternating compilers on the same phone gave these
+medians in microseconds per 16,384 pixels. The input array and options
+are recreated in each fresh page.
+
+| Compiler | Missing | Own true | Own false | Inherited true |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 3365 | 3175 | 2870 | 3343 |
+| Counted | 664 | 661 | 661 | 661 |
+| Control | 3365 | 2982 | 2871 | 3343 |
+| Counted | 663 | 658 | 659 | 660 |
+
+The M1 ran the full five kernels six times per compiler, alternating
+in ABBA order, with seven batches targeting 50 ms. The median for pixels
+went from 325.80 to 92.18 microseconds. Host load varied considerably
+between processes, especially for calls. Check the whole page separately
+because painting, scheduling and the guest's work also contribute to
+visible response time.
+
 ### Combining logs with host results
 
 Import one or more raw phone logs alongside an existing host run without rerunning the host.

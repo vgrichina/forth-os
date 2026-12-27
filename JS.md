@@ -66,6 +66,24 @@ Elements 0, 1, 2.. are in a block of their own. Many names, or a deleted
 one, give the object a hash table of its own. Strings have 1 or 2 bytes a
 character. Adding two strings makes a rope that becomes flat when read.
 
+### ARM64 loops over Uint32Array data
+
+At a loop header, `web/jsarm.fth` can emit a counted loop when a local
+index increases by one and each iteration maps one source element to
+one destination element. The expression can use integer literals,
+bitwise operations, shifts and a conditional on a cached boolean or
+missing property. The compiler checks that the index and temporary are
+distinct from all invariant inputs. It checks the live views, bounds,
+numeric tags and optional property cache before writing anything.
+Getters, short views and other failed guards run the ordinary body.
+
+The generated loop reads and writes in program order, even for
+overlapping views. It charges one safe point per iteration, stops at
+the remaining budget, and stores both the current index and the last
+unsigned read in the frame before returning to the header. A collection
+or interrupt can then run with the same state as in the ordinary loop.
+On resumption the code checks the views and property cache again.
+
 ## Calls, exceptions, limits
 
     JS stack:   function | this | reserved argument slots | caller's frame | locals | intermediate results
