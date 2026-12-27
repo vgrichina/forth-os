@@ -1315,6 +1315,8 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
   process.on('exit', () => q.kill('SIGKILL')); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
   let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
   while (!got.includes('\n')) await sleep(5); await sleep(300);
+  // Like test/dom.js, accept TIME in seconds for slow or busy hosts.
+  const max = 1000 * (+process.env.TIME || (process.env.TCG ? 300 : 60));
   const steps = [['HEX 50000000 PHYS CONSTANT AT..', ''], ...lines];
   for (let i = 0; i < steps.length; i++) {
     const [l, want, what, also, poll] = steps[i];
@@ -1323,7 +1325,7 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
       // The console answers " .." while compiling a multiline definition.
       // Only the final line has to return to the interpreter with " ok".
       const prompt = j + 1 === parts.length ? / ok\r\n$/ : / (?:ok|\.\.)\r\n$/;
-      got = ''; q.stdin.write(part + '\r'); const max = process.env.TCG ? 300000 : 60000, t = Date.now();
+      got = ''; q.stdin.write(part + '\r'); const t = Date.now();
       while (!prompt.test(got) && Date.now() - t < max) {
         await sleep(2);
         if (/\?( line \S+ )?\r\n$|fault.*\r\n$/.test(got)) {
