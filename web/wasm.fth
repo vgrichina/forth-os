@@ -268,6 +268,8 @@ VARIABLE WF-MEM-EXIT
   WF-CHAIN-ABI @ IF 7A573202 ELSE B9410411 WF-EMIT 7A513202 THEN WF-EMIT
   WF-MEM-TRAP ;
 VARIABLE WF-MEM-ZERO? VARIABLE WF-ADDRESS-REG
+: WF-MEM-INDEX ( instruction address-reg -- )
+  10 LSHIFT SWAP FFC0001F AND OR 204A40 OR WF-EMIT ;
 : WF-MEM-REG ( instruction log2-width address-reg -- )
   WF-ADDRESS-REG !
   WF-INLINE @ IF WF-HAS-MEM @ WF-ASSERT THEN
@@ -282,7 +284,7 @@ VARIABLE WF-MEM-ZERO? VARIABLE WF-ADDRESS-REG
   \ directly, since the bounds test consumed only the scratch end.
   WF-MEM-ZERO? @ IF
     R@ 0= IF
-      R> DROP FFC0001F AND WF-ADDRESS-REG @ 10 LSHIFT OR 204A40 OR WF-EMIT EXIT
+      R> DROP WF-ADDRESS-REG @ WF-MEM-INDEX EXIT
     THEN
     WF-ADDRESS-REG @ 10 LSHIFT 8B204250 OR WF-EMIT
   ELSE
@@ -566,12 +568,44 @@ VARIABLE WF-PAIR-LOAD VARIABLE WF-PAIR-END
   1 SWAP LSHIFT WF-U32 DUP 100 U< IF
     >R R@ + SWAP FFE00FFF AND R> C LSHIFT OR SWAP
   ELSE 2DROP DROP 0 0 THEN ;
+\ Only the chain ABI keeps the memory base and length in registers. Use
+\ X17 for the pinned record until the end of a pure read expression.
+\ Each indirect load still checks its own address. The small extent
+\ limit guarantees that its bounds check needs only W16 as scratch.
+: WF-RECORD-STEP ( op -- folded? )
+  DUP 20 = IF DROP
+    WF-BYTE IF 0 EXIT THEN WF-BYTE DUP 28 36 WITHIN 0= IF DROP 0 EXIT THEN
+    WF-PAIR-OPERAND ?DUP IF
+      WF-PAIR-END @ MAX WF-PAIR-END ! 20 OR WF-PUSH OR WF-EMIT -1 EXIT
+    THEN DROP 0 EXIT
+  THEN
+  DUP 28 36 WITHIN IF
+    WF-PAIR-OPERAND ?DUP IF
+      WF-TOP WF-CHECK-END WF-TOP OR
+      DUP 1FF000 AND IF
+        WF-TOP 10 LSHIFT 8B204250 OR WF-EMIT WF-EMIT
+      ELSE WF-TOP WF-MEM-INDEX THEN -1 EXIT
+    THEN DROP 0 EXIT
+  THEN
+  DUP 6A 6D WITHIN OVER 71 77 WITHIN OR IF
+    6A - 4 * WF-ALU + @ WF-BINARY -1 EXIT
+  THEN DROP 0 ;
+: WF-PIN-RECORD ( -- )
+  WF-WRITE @ >R WF-PAIR-END @ F WF-CHECK-END 8B2F4251 WF-EMIT
+  WF-PAIR-LOAD @ 20 OR WF-PUSH OR WF-EMIT
+  BEGIN WF-PC @ >R WF-BYTE WF-RECORD-STEP WHILE R> DROP REPEAT R> WF-PC !
+  \ Patch ADDS W16,W15,#extent only after finding the last field.
+  WF-PAIR-END @ A LSHIFT 310001F0 OR R> ! ;
 : WF-PIN-PAIR ( -- folded? )
   WF-HAS-MEM @ WF-ASSERT
   \ A read-only pair can trap on the larger end before either load.
   \ Neither access is atomic or externally observable on its own.
   WF-PC @ >R WF-BYTE WF-PAIR-OPERAND
   WF-PAIR-END ! WF-PAIR-LOAD !
+  \ Preserve the single indexed instruction for a lone offset-zero read.
+  WF-CHAIN-ABI @ WF-PAIR-LOAD @ 1FF000 AND AND IF
+    WF-PIN-RECORD R> DROP -1 EXIT
+  THEN
   WF-PAIR-END @ WF-PC @ 2 + WF-SIZE @ U< AND IF
     WF-SOURCE @ WF-PC @ + DUP C@ 20 = OVER 1+ C@ 0= AND IF
       2 + C@ DUP 28 36 WITHIN IF

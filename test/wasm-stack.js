@@ -27,6 +27,45 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
       new RegExp('^-1 -1\\s+'+expected+'\\s+-1$'), title);
   }
   const module=bytes=>'new WebAssembly.Module(new Uint8Array(['+large(bytes)+']))';
+  // A large, separately compiled function keeps its first local in W15.
+  // Compare the nested loads and the state on each trap with the host VM.
+  const field=(offset,op=40)=>[32,0,op,0,...leb(offset)];
+  const mode=(n,...ops)=>[32,1,65,n,70,4,64,...ops,15,11];
+  const record=[0,...Array(2048).fill(1),
+    ...mode(1,65,0,...field(4),54,2,0,...field(8)),       // store before trap
+    ...mode(2,...field(4),4,127,65,42,5,...field(8),11), // unvisited field
+    ...mode(3,...field(4),33,0,...field(8)),              // new pinned local
+    ...mode(4,...field(4),40,0,...leb(4096),...field(8),106),
+    ...mode(5,...field(1,44),...field(255,41),167,106),   // i8_s and unaligned i64
+    ...mode(6,...field(8),46,0,3,...field(12),47,0,0,107),
+    ...field(8),40,2,0,...field(12),40,2,0,...field(16),116,106,...field(20),106,11];
+  const recordBytes=[0,97,115,109,1,0,0,0,...section(1,[1,96,2,127,127,1,127]),
+    ...section(3,[1,0]),...section(5,[1,1,1,1]),
+    ...section(7,[2,1,114,0,0,1,109,2,0]),...section(10,[1,...leb(record.length),...record])];
+  const recordProbe=`
+    const w=new Int32Array(m.buffer), b=new Uint8Array(m.buffer);
+    const results=[];
+    function probe(p,mode) {
+      w[0]=0;
+      try { results.push(r(p,mode)); }
+      catch(e) { if(!(e instanceof WebAssembly.RuntimeError))throw e;results.push('trap'); }
+      results.push(w[0]);
+    }
+    w[33]=256; w[34]=512; w[35]=640; w[36]=35; w[37]=-123;
+    w[66]=789; w[128]=123456; w[160]=-321; w[1088]=45;
+    b[129]=234; b[383]=21; b[386]=34; b[515]=89; b[516]=192;
+    for(let i=0;i<=6;i++)probe(128,i);
+    w[16383]=17;
+    for(let i=0;i<=6;i++)probe(65528,i);
+    w[34]=65532; probe(128,0);
+    w[34]=65533; probe(128,0);
+    w[34]=-1; probe(128,0);
+    probe(-8,0); probe(-1,5); probe(65536-263,5); probe(65536-262,5);
+    return results.join(',');`;
+  const oracle=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(recordBytes))).exports;
+  const expectedRecord=Function('r','m',recordProbe)(oracle.r,oracle.m);
+  check(`const {r,m}=new WebAssembly.Instance(${module(recordBytes)}).exports;`+recordProbe,
+    expectedRecord,'pinned fields share bounds across nested loads and preserve traps, branches and prior stores');
   const emptyTypes=[3,96,0,0,96,0,1,127,96,1,127,0];
   const emptyCalls=[0,97,115,109,1,0,0,0,...section(1,emptyTypes),
     ...section(2,[3,1,101,1,104,0,0,1,101,1,114,0,1,1,101,1,97,0,2]),
