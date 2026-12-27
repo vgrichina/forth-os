@@ -81,6 +81,9 @@ const look = s => { const [b, l] = s.split('LINES\n'), boxes = b.split('\n').sli
   return [b.split('\n')[0], ...boxes, ...lines.map(x => x.join(' '))].join('\n'); };
 const FIXED = `<!DOCTYPE html><title>T</title><style>#w{width:200px;height:50px;padding:5px;opacity:.5;color:#123456}.g{display:grid}</style><p id=w class="Q r">Hello <b>you</b> &amp; me<p id=v style="position:absolute;left:30px;top:200px;width:80px;height:40px;background:rgba(255,0,0,.5)">x<template><i id=in>t</i></template><svg><title>q</title></svg><div style="display:none"><u id=no>n</u></div><ul class=g><li>1<li>2</ul>`;
 const ASKS = [ // [Forth, what it prints]
+  [`S" p[id=w][class]" D-SELECT . D-DOC 0 D-FIND S" w" D-BY-ID = . S" v" D-BY-ID D-FITS? .`, '-1 -1 0'],
+  [`S" p[id]" D-SELECT . D-BODY DUP 0 D-FIND D-FIND S" v" D-BY-ID = . S" w" D-BY-ID D-FITS? .`, '-1 -1 -1'],
+  [`S" p[id=z], p#w" D-SELECT . D-DOC 0 D-FIND S" w" D-BY-ID = . S" p[id=w] b" D-SELECT . D-DOC 0 D-FIND D-NAME TYPE`, '-1 -1 -1 b'],
   [`S" w" D-BY-ID D-NAME TYPE`, 'p'], [`S" w" D-BY-ID S" width" D-SEEN . TYPE`, '-1 200px'], [`S" w" D-BY-ID S" height" D-SEEN . TYPE`, '-1 50px'], [`S" w" D-BY-ID S" color" D-SEEN . TYPE`, '-1 rgb(18, 52, 86)'],
   [`S" v" D-BY-ID S" background-color" D-SEEN . TYPE`, /^-1 rgba\(255, 0, 0, 0\.\d+\)$/], [`S" w" D-BY-ID S" font-size" D-SEEN . TYPE`, '-1 16px'], [`S" v" D-BY-ID S" position" D-SEEN . TYPE`, '-1 absolute'], [`S" no" D-BY-ID S" color" D-SEEN .`, '0'],
   [`S" v" D-BY-ID D-BOX . 40 / . 40 / . 40 / . 40 / .`, '-1 28 50 D8 1E'], [`DECIMAL 35 226 HEX D-AT S" v" D-BY-ID = .`, '-1'], [`DECIMAL 105 226 HEX ZOOM @ * SWAP ZOOM @ * SWAP D-AT D-NAME TYPE`, /^\w+$/], [`S" in" D-BY-ID .`, '0'],
