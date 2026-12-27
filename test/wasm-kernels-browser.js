@@ -11,11 +11,28 @@ const words = (p, n) => Array.from({ length: n }, (_, i) => memory.readUInt32LE(
 // Append unused bodies to exercise the on-demand path used above 256
 // functions, with exactly the same hot bodies and export indices.
 const wat = fs.readFileSync(path.join(__dirname, '../tools/wasm-bench/kernels.wat'), 'utf8');
-const large = path.join(dir, 'large.wasm');
-fs.writeFileSync(path.join(dir, 'large.wat'), wat.replace(/\)\s*$/, () => '  (func)\n'.repeat(248) + ')\n'));
-execFileSync('wat2wasm', [path.join(dir, 'large.wat'), '-o', large]);
-const largeBytes = fs.readFileSync(large);
-validate(largeBytes);
+function padded(name, source) {
+  const file = path.join(dir, name);
+  fs.writeFileSync(file + '.wat', source.replace(/\)\s*$/, () => '  (func)\n'.repeat(248) + ')\n'));
+  execFileSync('wat2wasm', [file + '.wat', '-o', file + '.wasm']);
+  const data = fs.readFileSync(file + '.wasm');
+  validate(data);
+  return data;
+}
+const largeBytes = padded('large', wat);
+// A loop called by another Wasm function uses the browser's chain ABI.
+// Enter through the table so even a small body cannot be folded into its
+// caller. Keep one indirect call per entire run, outside the measured loop.
+const table = '(table funcref (elem ' + cases.map(t => '$' + t.name).join(' ') + '))';
+const wrappers = cases.map(({name, args}, i) => {
+  const params = '(param ' + args.map(() => 'i32').join(' ') + ') (result i32)';
+  const operands = args.map((_, j) => 'local.get ' + j).join(' ');
+  return '(func (export "' + name + '") ' + params + ' ' + operands +
+    ' i32.const ' + i + ' call_indirect ' + params + ')';
+});
+const chainBytes = padded('chain', wat.replace(/\(export "[^"]+"\)/g,
+  exp => exp === '(export "memory")' ? exp : '').replace(/\)\s*$/, () =>
+    [table, ...wrappers, ')'].join('\n')));
 function init(bytes) {
   return `(() => {
   const bytes = new Uint8Array(${JSON.stringify([...bytes])});
@@ -43,6 +60,16 @@ function init(bytes) {
     }
     console.log(test.name, result, mem[128]);
   };
+  window.kernelTime = function (id, repetitions) {
+    const test = tests[id], fn = vm[test.name];
+    const start = performance.now();
+    for (let r = 0; r < repetitions; r++) {
+      mem[128] = 0x12345678;
+      if ((fn(...test.args) >>> 0) !== test.result || mem[128] !== test.r0)
+        throw Error(test.name + ' result or memory');
+    }
+    console.log('KERNEL', test.name, repetitions, performance.now() - start);
+  };
   // Run from the phone REPL to isolate the cost of many short calls.
   // Compute the expected value with one long call outside the timer.
   window.callTimes = function (n, trips, name) {
@@ -58,8 +85,8 @@ function init(bytes) {
 })()`;
 }
 const pages = path.join(dir, 'browser.json');
-const fixtures = [bytes, largeBytes].map((data, i) => {
-  const suffix = i ? '-large' : '';
+const fixtures = [bytes, largeBytes, chainBytes].map((data, i) => {
+  const suffix = ['', '-large', '-chain'][i];
   const start = init(data);
   const script = start + ';\n' + cases.map((_, j) => 'window.runKernel(' + j + ', 2);').join('\n');
   fs.writeFileSync(path.join(dir, 'browser' + suffix + '-init.js'), start);

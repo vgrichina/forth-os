@@ -536,6 +536,35 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(bulkTest)} FILE# PB @ SCRIPT> . S" WB-DIRECTS @ 0 > . WB-CHAINS @ 0 > . WB-RUNS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 -1 -1 -1 0$/, 'native bulk copies and memory.size track the current memory after growth');
+  // A direct loop and the same loop entered via the table. Write when
+  // value != 0, read back a word, and for value == 1 also read byte 4.
+  // This mixes the indexed word and ordinary offset trap branches.
+  const cell=[0,3,64,11,32,1,4,64,32,0,32,1,54,2,0,11,
+    32,0,40,2,0,32,1,65,1,70,4,64,32,0,45,0,4,26,11,11];
+  const indexed=[0,97,115,109,1,0,0,0,...section(1,[1,96,2,127,127,1,127]),
+    ...dualFunctions,...section(5,[1,1,0,2]),...dualCode(cell)];
+  const indexedTest=add(`(()=>{
+    const {a,b,m}=new WebAssembly.Instance(${module(indexed)}).exports;
+    function trap(f,p,v) {
+      try { f(p,v); } catch(e) { return e instanceof WebAssembly.RuntimeError; }
+      return false;
+    }
+    for(const f of [a,b,b])if(!trap(f,0,0)||!trap(f,0,7))return false;
+    for(const end of [65536,131072]) {
+      m.grow(1);
+      const bytes=new Uint8Array(m.buffer);
+      for(const f of [a,b,b]) {
+        if(f(end-5,1)!==1 || f(end-4,0x12345678)!==0x12345678)return false;
+        for(const bad of [end-3,end,-4,-1,-2147483648])
+          if(!trap(f,bad,0)||!trap(f,bad,9))return false;
+        if(bytes[end-1]!==0x12 || f(end-4,0)!==0x12345678)return false;
+        if(!trap(f,end-4,1) || f(end-4,0)!==1)return false;
+      }
+    }
+    return true;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(indexedTest)} FILE# PB @ SCRIPT> . S" WB-DIRECTS @ 0 > . WB-CHAINS @ 0 > . WB-RUNS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 -1 -1 0$/, 'word limits handle empty memory, growth, unaligned access and prior stores in both native paths');
   // The pinned registers must survive the atomic retry and cold trap
   // through both entries. The page has one shared linear memory.
   const hot=[1,1,127,3,64,11,32,0,32,1,0xfe,0x1e,2,0,33,2,

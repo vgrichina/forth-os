@@ -259,8 +259,10 @@ VARIABLE WF-BRANCH-AT VARIABLE WF-TEST-REG
 \ The invocation frame ends with the linear memory base, byte length and
 \ success flag. A trap returns immediately, preserving any earlier stores.
 VARIABLE WF-MEM-EXIT
-: WF-MEM-TRAP ( -- )
-  WF-WRITE @ WF-MEM-EXIT @ WF-EMIT WF-MEM-EXIT ! ;
+\ Draft instructions are cell aligned. Tag the branch in the low bit
+\ so both conditions share one list, including during inline rollback.
+: WF-MEM-TRAP ( signed-lt -- )
+  WF-WRITE @ OR WF-MEM-EXIT @ WF-EMIT WF-MEM-EXIT ! ;
 \ Separately compiled chain words return status in W17. Legacy words
 \ still use the status field of their private activation.
 : WF-EXIT-STATUS ( register -- )
@@ -268,7 +270,8 @@ VARIABLE WF-MEM-EXIT
 : WF-MEM-EPILOGUE ( -- )
   WF-MEM-EXIT @ ?DUP IF
     BEGIN DUP WHILE
-      DUP @ SWAP WF-WRITE @ OVER - 2 RSHIFT 5 LSHIFT 54000008 OR SWAP !
+      DUP 1 AND IF 1- 5400000B ELSE 54000008 THEN >R
+      DUP @ SWAP WF-WRITE @ OVER - 2 RSHIFT 5 LSHIFT R> OR SWAP !
     REPEAT DROP
     1F WF-EXIT-STATUS D65F03C0 WF-EMIT
   THEN ;
@@ -279,7 +282,14 @@ VARIABLE WF-MEM-EXIT
   R> 5 LSHIFT OR WF-EMIT
   WF-CHAIN-ABI @ IF 7A573202 ELSE
     WF-BANK @ IF 7A473202 ELSE B9410411 WF-EMIT 7A513202 THEN THEN WF-EMIT
-  WF-MEM-TRAP ;
+  0 WF-MEM-TRAP ;
+\ For an indexed access the end is only needed by the bounds check.
+\ WB-FLY provides X22 = length - 4. Compare it as a signed 64-bit
+\ value with the zero-extended i32 address. Even an empty memory traps.
+: WF-CHECK-INDEX ( extent address-reg -- )
+  OVER 4 = WF-CHAIN-ABI @ AND IF
+    NIP 10 LSHIFT EB2042DF OR WF-EMIT 1 WF-MEM-TRAP
+  ELSE WF-CHECK-END THEN ;
 VARIABLE WF-MEM-ZERO? VARIABLE WF-ADDRESS-REG
 : WF-BASE-ADD ( -- template ) WF-CHAIN-ABI @ IF 8B204250 ELSE 8B2040D0 THEN ;
 : WF-MEM-INDEX ( instruction address-reg -- )
@@ -293,13 +303,13 @@ VARIABLE WF-MEM-ZERO? VARIABLE WF-ADDRESS-REG
   1 SWAP LSHIFT WF-U32 DUP 7FFFFFFF U< WF-ASSERT DUP 0= WF-CHAIN-ABI @ WF-BANK @ OR AND WF-MEM-ZERO? ! +
   \ Keep the computed end for the actual access. On unsigned overflow
   \ CCMP synthesizes C=1,Z=0, so B.HI rejects wrapped addresses too.
-  WF-ADDRESS-REG @ WF-CHECK-END
   \ An offset-zero load/store can use the original address register
   \ directly, since the bounds test consumed only the scratch end.
+  WF-MEM-ZERO? @ R@ 0= AND IF
+    R> DROP WF-ADDRESS-REG @ WF-CHECK-INDEX WF-ADDRESS-REG @ WF-MEM-INDEX EXIT
+  THEN
+  WF-ADDRESS-REG @ WF-CHECK-END
   WF-MEM-ZERO? @ IF
-    R@ 0= IF
-      R> DROP WF-ADDRESS-REG @ WF-MEM-INDEX EXIT
-    THEN
     WF-ADDRESS-REG @ 10 LSHIFT WF-BASE-ADD OR WF-EMIT
   ELSE
     WF-CHAIN-ABI @ WF-BANK @ OR IF WF-BASE-ADD 100000 OR WF-EMIT
@@ -604,7 +614,7 @@ VARIABLE WF-PAIR-LOAD VARIABLE WF-PAIR-END
   THEN
   DUP 28 36 WITHIN IF
     WF-PAIR-OPERAND ?DUP IF
-      WF-TOP WF-CHECK-END WF-TOP OR
+      WF-TOP WF-CHECK-INDEX WF-TOP OR
       DUP 1FF000 AND IF
         WF-TOP 10 LSHIFT WF-BASE-ADD OR WF-EMIT WF-EMIT
       ELSE WF-TOP WF-MEM-INDEX THEN -1 EXIT
@@ -1012,6 +1022,10 @@ CREATE WF-OFFSETS WF-SITE-MAX 4 * ALLOT
 : WF-PIN-RESTORE ( -- )
   WF-PIN @ IF WF-PIN-OFFSET @ B940000F OR WF-EMIT THEN
   WF-BANK @ IF B9400000 WF-SLOTS @ WF-BANK-SYNC WF-BANK-BASE THEN ;
+: WF-WORD-ENTRY ( -- )
+  ['] NATIVE WF-EMIT
+  \ Chain entries and continuations get the activation directly in X27.
+  WF-CHAIN-ABI @ IF AA1B03E0 ELSE 8B160280 THEN WF-EMIT ;
 : WF-YIELD-TO ( target sig -- )
   WF-BANK @ 0= WF-ASSERT WF-NOV
   -1 WF-SUSPENDS !
@@ -1030,7 +1044,7 @@ CREATE WF-OFFSETS WF-SITE-MAX 4 * ALLOT
   WF-EMIT R@ WF-SCALARS WF-EMIT
   WF-DEPTH @ WF-INLINE @ 1 = IF 8 * 358 ELSE 4 * 110 THEN + WF-EMIT
   R> 4 + @
-  ['] NATIVE WF-EMIT 8B160280 WF-EMIT F941A800 WF-SPILL
+  WF-WORD-ENTRY F941A800 WF-SPILL
   IF WF-PUSH DUP A LSHIFT WF-INLINE @ 1 = IF F941A800 ELSE B9410C00 THEN + OR WF-EMIT THEN ;
 : WF-HOST ( index -- ) DUP WF-FUNC DUP @ 41 U< WF-ASSERT WF-YIELD-TO ;
 \ Inline a short straight-line scalar leaf in a separately compiled word.
@@ -1390,7 +1404,7 @@ VARIABLE WF-CASE-CMP
 : WF-CHECKPOINT ( -- )
   WF-PIN-SAVE F901A800 WF-SPILL 2 10 WF-MOV 10 WF-EXIT-STATUS
   WF-CONTINUE-AT
-  ['] NATIVE WF-EMIT 8B160280 WF-EMIT F941A800 WF-SPILL WF-PIN-RESTORE ;
+  WF-WORD-ENTRY F941A800 WF-SPILL WF-PIN-RESTORE ;
 : WF-COUNTDOWN ( -- )
   WF-NOV -1 WF-SUSPENDS !
   WF-CHAIN-ABI @ IF 7100079C WF-EMIT
@@ -1585,7 +1599,7 @@ VARIABLE WF-BULK-COPY?   VARIABLE WF-BULK-BACK? VARIABLE WF-BULK-LOOP-AT
   WF-INLINE @ 1 = IF WF-PARAMS @ FOR 1 WF-WIDE R@ 1- + C! NEXT
   ELSE WF-WIDE WF-PARAMS @ ERASE THEN 0 WF-FIRST ! 0 WF-CALLS ! WF-DECLS
   WF-INLINE @ 1 = IF WF-PLACE-LOCALS THEN
-  ['] NATIVE WF-EMIT 8B160280 WF-EMIT
+  WF-WORD-ENTRY
   WF-BANK @ IF
     WF-SLOTS @ 8 U< WF-ASSERT B9400000 WF-PARAMS @ WF-BANK-SYNC WF-BANK-BASE
     WF-SLOTS @ WF-PARAMS @ - FOR WF-PARAMS @ R@ + 1- 1F WF-WRITE-SLOT NEXT

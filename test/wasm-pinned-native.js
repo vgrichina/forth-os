@@ -44,8 +44,10 @@ VARIABLE CHECKS CREATE FIXTURE-MEM 1000 ALLOT
 0 FIXTURE-MEM ! 450 RUN-LOOP DROP WF-OK? . FIXTURE-MEM @ U. CHECKS @ . CR
 : OCCURS ( insn -- count ) 0 SWAP WF-BYTES 4 / FOR
   DUP WF-DRAFT WF-BYTES + R@ 4 * - @ = IF SWAP 1+ SWAP THEN NEXT DROP ;
-4 WF-CHAIN-COMPILE WF-PIN @ . 7A573202 OCCURS . 310061F0 OCCURS . CR BYE`;
+4 WF-CHAIN-COMPILE WF-PIN @ .
+7A573202 OCCURS . 310061F0 OCCURS . EB2142DF OCCURS . EB2242DF OCCURS . CR BYE`;
 run('arm', 'wasm-pinned-native', ['web/wasm.fth'], test, wasm).then(out => {
   console.log(out.trim());
-  assert.match(out, /-1 0 0 1F 18 23456789 -1 0 11 [1-9A-F][0-9A-F]*\s+-1 3 1\s*$/);
+  // One adds/ccmp for the record, then cmp x22,w1/w2,uxtw for the two pointers.
+  assert.match(out, /-1 0 0 1F 18 23456789 -1 0 11 [1-9A-F][0-9A-F]*\s+-1 1 1 1 1\s*$/);
 }).catch(error => { console.error(error); process.exitCode = 1; });

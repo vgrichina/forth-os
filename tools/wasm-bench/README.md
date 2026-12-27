@@ -87,6 +87,47 @@ from another Wasm function so that nested calls share the watchdog budget.
 The browser tests cover both entries, shared memory views after growth,
 separate instances, callback reentry and traps.
 
+### Calling through a Wasm table
+
+The third browser fixture puts the eight kernels behind `call_indirect`.
+The call happens once per invocation. The loops themselves are unchanged.
+This exercises the register convention used by separately compiled browser
+functions, including their watchdog continuations.
+
+In this path, `WB-FLY` has the activation address in X27. Passing it
+directly frees X22 for the last valid starting address of a four-byte
+access. The limit is the memory size minus four, computed in 64 bits
+on each entry. The signed comparison against a zero-extended address
+rejects every address when the memory is empty. For a load at offset zero
+the inline bounds check changes as follows.
+
+```text
+    Before                                After
+    adds  w16, w1, #4                     cmp   x22, w1, uxtw
+    ccmp  w16, w23, #2, lo                b.lt  trap
+    b.hi  trap
+    ldr   w1, [x18, w1, uxtw]             ldr   w1, [x18, w1, uxtw]
+```
+
+Nexus 5X, median ns per round, with the same JS compiler in both
+versions. Four fresh browser processes ran original, modified, modified,
+original. Each process timed seven samples per row, reversing the order
+of kernels on alternate samples. Each sample repeats a 65,536-round
+invocation eight times, or 40 times for the arithmetic control. Timings
+include the JS call, register resets and result checks.
+
+| Loop through the table | Original | Precomputed limit |
+| --- | ---: | ---: |
+| Word dispatch | 104.85 | 102.82 |
+| Packed dispatch | 102.82 | 100.93 |
+| Local accumulator | 85.56 | 83.19 |
+| Address calculation | 48.59 | 38.72 |
+| Arithmetic | 4.64 | 4.64 |
+
+The address loop took 20% less time. The three dispatch loops took
+about 2–3% less. The absolute times depend on instruction placement.
+The standalone captures above use a different calling convention.
+
 ## Rebuild the offline comparison
 
 Run from the repository root. The sample needs the git history for both
@@ -140,10 +181,16 @@ node tools/wasm-bench/profile.js current
 
 A fresh capture describes standalone calls. The JS call figures are only
 attached to the saved sample. Run `node test/wasm-kernels-browser.js --prepare`
-to write `browser.js` and `browser-large.js` under `build/wasm-bench`.
+to write `browser.js`, `browser-large.js` and `browser-chain.js` under
+`build/wasm-bench`.
 Load each in a fresh browser page via `SCRIPT>`, then evaluate
 `window.callTimes(1000, 1, "arithmetic")` and
 `window.callTimes(1000, 1, "call_step")` five times each.
+For the indirect calls, load `browser-chain.js` and use
+`window.kernelTime(id, repetitions)`. IDs 0, 1, 2, 7 and 4 correspond to
+the table rows in order. Confirm that `WB-CHAINS` advances in the page,
+that `WB-DECODED` stays zero, and that each call prints `KERNEL` followed by
+the function, repetition count and elapsed milliseconds.
 
 ## Checks
 

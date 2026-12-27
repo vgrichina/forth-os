@@ -5,6 +5,7 @@
 // x19 context, x21 current word header, x25 root frame, x26 current frame,
 // x27 activation, w28 remaining calls and loop entries, x29 caller's private descriptor.
 // x18 and w23 hold the validated linear memory base and length, and
+// x22 holds length - 4 until a chain word returns its result or site.
 // x29 holds the i32 global base on entry to a separate word. Outside
 // that call x29 is available for the private return descriptor. Each
 // nested native call saves a validated (header, descriptor) pair on
@@ -54,7 +55,9 @@ Lenter_ready:
 // even during a memory.copy or a call to a function with wide globals.
 ldr w4,[x19,#0x38]
 add x29,x20,x4
-sub x22,x27,x20
+// A chain word gets its activation from x27 directly. Keep a signed
+// last valid i32 byte address, including -4 for an empty memory.
+sub x22,x23,#4
 blr x16
 // Generated chain words keep the remaining fuel in w28 and return
 // their status in w17, including traps and watchdog exits.
