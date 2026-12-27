@@ -1318,12 +1318,25 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
   const steps = [['HEX 50000000 PHYS CONSTANT AT..', ''], ...lines];
   for (let i = 0; i < steps.length; i++) {
     const [l, want, what, also, poll] = steps[i];
-    for (const part of l.split('\n')) {
+    const parts = l.split('\n');
+    for (const [j, part] of parts.entries()) {
+      // The console answers " .." while compiling a multiline definition.
+      // Only the final line has to return to the interpreter with " ok".
+      const prompt = j + 1 === parts.length ? / ok\r\n$/ : / (?:ok|\.\.)\r\n$/;
       got = ''; q.stdin.write(part + '\r'); const max = process.env.TCG ? 300000 : 60000, t = Date.now();
-      while (!/ ok\r\n$/.test(got) && Date.now() - t < max) { await sleep(2); if (/\?( line \S+ )?\r\n$|fault.*\r\n$/.test(got)) { await sleep(200); if (!/ ok\r\n$/.test(got)) break; } }
-      if (Date.now() - t >= max) got += '[no end]';
+      while (!prompt.test(got) && Date.now() - t < max) {
+        await sleep(2);
+        if (/\?( line \S+ )?\r\n$|fault.*\r\n$/.test(got)) {
+          await sleep(200);
+          if (!prompt.test(got)) break;
+        }
+      }
+      if (!prompt.test(got)) {
+        if (Date.now() - t >= max) got += '[no end]';
+        break;
+      }
     }
-    const s = got.replace(l.split('\n').pop(), '').replace(/\r/g, '').replace(/ ok\n$/, '').trim();
+    const s = got.replace(parts.at(-1), '').replace(/\r/g, '').replace(/ ok\n$/, '').trim();
     // Only repeat explicit observation steps. Never replay user input.
     if (poll && poll.pending.test(s) && (!also || also(s)) && (!poll.ready || !poll.ready(s)) && poll.remaining > 0) {
       poll.remaining--;
