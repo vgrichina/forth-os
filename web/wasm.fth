@@ -654,9 +654,6 @@ VARIABLE WF-PAIR-LOAD VARIABLE WF-PAIR-END
   2DUP > >R MIN DUP 40000000 AND 2* SWAP 3FFFFFFF AND 5 LSHIFT OR 29400000 OR
   WF-PUSH WF-PUSH R> IF SWAP THEN A LSHIFT OR OR WF-EMIT
   R> DROP -1 ;
-\ At the register limit a local can still feed an immediate expression
-\ and a binary ALU operation. W16 must be consumed here, before a branch,
-\ checkpoint or any other instruction can reuse the scratch register.
 \ Emit directly into a local when a single-use ALU result is assigned.
 \ For tee followed immediately by br_if, the branch consumes that register.
 : WF-BANK-DST ( -- reg )
@@ -685,11 +682,44 @@ VARIABLE WF-PAIR-LOAD VARIABLE WF-PAIR-END
       1 WF-PC +! WF-BANK-DST OR WF-EMIT R> DROP -1 EXIT
     THEN
   THEN 2DROP R> WF-PC ! 0 ;
+\ A straight-line, read-only integer leaf can use the caller's locals as
+\ arguments. Keep register numbers on the compiler stack, checked against
+\ operand depth. Only the final ALU instruction may write a caller local.
+CREATE WF-INPUTS 8 ALLOT  VARIABLE WF-INPUT#
+: WF-EXPR-BODY ( signature -- )
+  WF-BODY WF-BYTE 0= WF-ASSERT
+  WF-DEPTH @ WF-FLOOR !
+  BEGIN 20 WF-NEXT-BYTE? IF
+    1 WF-PC +! WF-U32 DUP WF-INPUT# @ U< WF-ASSERT WF-INPUTS + C@ WF-PUSH DROP
+  ELSE WF-BANK-ALU ?DUP IF
+    WF-POP DROP WF-TOP >R SWAP 10 LSHIFT OR SWAP 5 LSHIFT OR
+    R@ OR WF-EMIT R>
+  ELSE
+    WF-BYTE B = WF-ASSERT WF-PC @ WF-SIZE @ = WF-ASSERT
+    WF-DEPTH @ WF-FLOOR @ 1+ = WF-ASSERT WF-POP = WF-ASSERT EXIT
+  THEN THEN AGAIN ;
+: WF-EXPR-TRY ( first-reg -- f )
+  WF-INPUTS C! 1 WF-INPUT# !
+  BEGIN 20 WF-NEXT-BYTE? WHILE
+    WF-INPUT# @ 7 = IF 0 EXIT THEN
+    1 WF-PC +! WF-U32 WF-SLOT WF-SLOT-REG WF-INPUTS WF-INPUT# @ + C! 1 WF-INPUT# +!
+  REPEAT
+  10 WF-NEXT-BYTE? 0= IF 0 EXIT THEN 1 WF-PC +!
+  WF-U32 WF-FUNC DUP @ WF-INPUT# @ = OVER 4 + @ 1 = AND
+  OVER C + @ 4 41 WITHIN AND 0= IF DROP 0 EXIT THEN
+  WF-WRITE @ >R WF-DEPTH @ >R WF-FLOOR @ >R WF-PC @ >R WF-SOURCE @ >R WF-SIZE @ >R
+  ['] WF-EXPR-BODY CATCH
+  R> WF-SIZE ! R> WF-SOURCE ! R> WF-PC ! R> WF-FLOOR ! R> WF-DEPTH !
+  ?DUP IF DUP -456 = 0= IF THROW THEN 2DROP R> WF-WRITE ! 0 EXIT THEN
+  R> DROP WF-WRITE @ 4 - DUP @ FFFFFFE0 AND WF-BANK-DST OR SWAP ! -1 ;
 : WF-BANK-GET ( -- )
   WF-U32 WF-SLOT WF-SLOT-REG
   20 WF-NEXT-BYTE? IF
     WF-PC @ >R 1 WF-PC +! WF-U32 WF-SLOT WF-SLOT-REG
     WF-BANK-ALU ?DUP IF WF-BANK-OP R> DROP EXIT THEN DROP R> WF-PC !
+  THEN
+  20 WF-NEXT-BYTE? 10 WF-NEXT-BYTE? OR IF
+    WF-PC @ >R DUP WF-EXPR-TRY IF DROP R> DROP EXIT THEN R> WF-PC !
   THEN
   WF-BANK-ALU ?DUP IF WF-POP ROT ROT WF-BANK-OP EXIT THEN
   41 WF-NEXT-BYTE? IF DUP WF-BANK-ADD IF DROP EXIT THEN THEN
@@ -698,6 +728,9 @@ VARIABLE WF-PAIR-LOAD VARIABLE WF-PAIR-END
       1 WF-PC +! WF-SCALAR-LOAD SWAP WF-PUSH OR SWAP ROT WF-MEM-REG EXIT
     THEN DROP
   THEN 10 LSHIFT AA0003E0 OR WF-PUSH OR WF-EMIT ;
+\ At the register limit a local can still feed an immediate expression
+\ and a binary ALU operation. W16 must be consumed here, before a branch,
+\ checkpoint or any other instruction can reuse the scratch register.
 : WF-GET-LOCAL ( -- )
   WF-BANK @ IF WF-BANK-GET EXIT THEN
   WF-LOCAL DUP WF-PINNED? IF DROP
@@ -1270,17 +1303,30 @@ VARIABLE WF-NEST  VARIABLE WF-ROOT
   ELSE WF-JUMP WF-DEAD THEN ;
 \ Every 1024 loop entries spill live registers, return to Forth to
 \ service the watchdog, and continue at a fresh CODE entry.
-: WF-TICK ( -- )
-  WF-NOV
-  -1 WF-SUSPENDS !
-  WF-CHAIN-ABI @ IF 7100079C WF-EMIT
-  ELSE WF-BANK @ IF 71000508 WF-EMIT
-  ELSE B9410C10 WF-EMIT 71000610 WF-EMIT B9010C10 WF-EMIT THEN THEN
-  WF-WRITE @ >R 54000001 WF-EMIT
+: WF-CHECKPOINT ( -- )
   WF-PIN-SAVE F901A800 WF-SPILL 2 10 WF-MOV 10 WF-EXIT-STATUS
   WF-CONTINUE-AT
-  ['] NATIVE WF-EMIT 8B160280 WF-EMIT F941A800 WF-SPILL WF-PIN-RESTORE R> WF-PATCH ;
-: WF-LOOP ( -- ) WF-WRITE @ WF-CURRENT 8 + ! WF-TICK ;
+  ['] NATIVE WF-EMIT 8B160280 WF-EMIT F941A800 WF-SPILL WF-PIN-RESTORE ;
+: WF-COUNTDOWN ( -- )
+  WF-NOV -1 WF-SUSPENDS !
+  WF-CHAIN-ABI @ IF 7100079C WF-EMIT
+  ELSE WF-BANK @ IF 71000508 WF-EMIT
+  ELSE B9410C10 WF-EMIT 71000610 WF-EMIT B9010C10 WF-EMIT THEN THEN ;
+: WF-TICK ( -- )
+  WF-COUNTDOWN WF-WRITE @ >R 54000001 WF-EMIT WF-CHECKPOINT R> WF-PATCH ;
+: WF-LOOP ( -- )
+  WF-WRITE @ WF-CURRENT 8 + !
+  WF-BANK @ IF WF-COUNTDOWN 54000000 WF-EMIT ELSE WF-TICK THEN ;
+\ Banked loops fall through to the body on 1023 of 1024 entries. Put the
+\ slow path after the backedge and resume just after the countdown test.
+: WF-LOOP-END ( -- )
+  WF-BANK @ 0= IF EXIT THEN
+  WF-CURRENT 8 + @ ?DUP IF
+    WF-WRITE @ >R 14000000 WF-EMIT
+    4 + DUP WF-PATCH 4 +
+    WF-DEPTH @ >R WF-CURRENT @ WF-DEPTH !
+    WF-CHECKPOINT R> WF-DEPTH ! WF-BACK R> WF-PATCH
+  THEN ;
 VARIABLE WF-BULK-SOURCE  VARIABLE WF-BULK-DEST  VARIABLE WF-BULK-N
 VARIABLE WF-BULK-COPY?   VARIABLE WF-BULK-BACK? VARIABLE WF-BULK-LOOP-AT
 : WF-BULK-RN ( base reg -- bits ) 5 LSHIFT OR ;
@@ -1375,7 +1421,7 @@ VARIABLE WF-BULK-COPY?   VARIABLE WF-BULK-BACK? VARIABLE WF-BULK-LOOP-AT
           R> R> WF-PATCH
         ELSE WF-PATCH WF-CURRENT 4 + @ 0= WF-ASSERT THEN
       ELSE B = WF-ASSERT R> THEN
-      WF-CLOSE WF-FLOOR !
+      WF-LOOP-END WF-CLOSE WF-FLOOR !
     ELSE DUP 10 14 WITHIN WF-INLINE @ 1 = AND IF
       DUP WF-CALL-SITE 2 AND IF WF-DEAD THEN
     ELSE DUP 10 = IF DROP

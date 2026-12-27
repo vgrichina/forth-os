@@ -90,6 +90,32 @@ const wat = `(module
       local.get $n i32.const 1 i32.sub local.tee $n br_if $again
     end
     local.get $sum)
+
+  ;; A nontrivial expression tree uses a borrowed argument repeatedly.
+  ;; Arguments alias one another and the output. A value below them is live.
+  (func $math (param i32 i32 i32) (result i32)
+    local.get 2 local.get 0 i32.mul
+    local.get 1 local.get 0 i32.sub i32.xor local.get 2 i32.add)
+  (func (export "math") (param $n i32) (param $x i32) (result i32)
+    loop $again
+      local.get $n
+      local.get $x local.get $n local.get $x call $math local.set $x
+      local.get $x local.get $n local.get $x call $math i32.xor local.set $x
+      local.get $n i32.const 1 i32.sub local.tee $n br_if $again
+    end
+    local.get $x)
+
+  ;; Reject the pure-expression attempt after emitting one add. The
+  ;; fallback must see the original operands, caller PC and memory.
+  (func $impure (param i32 i32) (result i32)
+    local.get 0 local.get 1 i32.add local.set 1
+    i32.const 3 i32.load local.get 1 i32.xor)
+  (func (export "fallback") (param $n i32) (param $x i32) (result i32)
+    loop $again
+      local.get $x local.get $n call $impure local.set $x
+      local.get $n i32.const 1 i32.sub local.tee $n br_if $again
+    end
+    local.get $x)
 )`;
 
 function assemble(text) {
@@ -117,15 +143,17 @@ const inputs = [
   { name: 'host', index: 6, bank: false, separate: false, args: [[1, 11], [1250, -7]] },
   { name: 'memory_loop', index: 7, bank: true, separate: true, args: [[2501, 3], [1, 65527], [1, 65528], [1, -1]] },
   { name: 'slots', index: 8, bank: false, separate: false, args: [[3, 17], [2501, -3]] },
+  { name: 'math', index: 10, bank: true, separate: true, args: [[3, 37], [2501, 65535]] },
+  { name: 'fallback', index: 12, bank: true, separate: false, args: [[2, 43], [2501, -5]] },
 ];
 const hex = n => '0' + (n >>> 0).toString(16);
 const memorySeed = 0x12345678;
 const expected = new Map();
 const calls = [];
 for (const { name, index, bank, separate, args } of inputs) {
-  calls.push(`." CODE ${name} " ${index} MAKE-LEGACY . CR`);
-  if (separate) calls.push(`." SEPARATE ${name} " ${index} MAKE-SEPARATE . CR`);
-  calls.push(`." CHAIN ${name} " ${index} WF-CHAIN-COMPILE WF-BANK @ . CR`);
+  calls.push(`." CODE ${name} " ${hex(index)} MAKE-LEGACY . CR`);
+  if (separate) calls.push(`." SEPARATE ${name} " ${hex(index)} MAKE-SEPARATE . CR`);
+  calls.push(`." CHAIN ${name} " ${hex(index)} WF-CHAIN-COMPILE WF-BANK @ . CR`);
   expected.set(`CODE ${name}`, bank ? -1 : 0);
   if (separate) expected.set(`SEPARATE ${name}`, -1);
   expected.set(`CHAIN ${name}`, separate ? -1 : 0);
@@ -206,6 +234,8 @@ function testBrowser() {
     ['host', 1250, -7],
     ['slots', 2501, -3],
     ['indirect', 1177, 29],
+    ['math', 2501, 65535],
+    ['fallback', 2501, -5],
   ];
   const imports = { env: { bump: x => x * 3 + 1 } };
   const vm = new WebAssembly.Instance(new WebAssembly.Module(wasm), imports).exports;

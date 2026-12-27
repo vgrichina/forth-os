@@ -75,7 +75,7 @@ function decodeBackedges(words) {
     let kind = 'b';
     if (conditional) kind = `b.${conditions[word & 15]}`;
     if (compareZero) kind = word & 0x01000000 ? 'cbnz' : 'cbz';
-    return [{ kind, wide: compareZero && word >>> 31 === 1, target: words[at + delta], delta }];
+    return [{ kind, wide: compareZero && word >>> 31 === 1, to: at + delta, target: words[at + delta], delta }];
   });
 }
 
@@ -89,6 +89,12 @@ run('arm', 'wasm-loop-branch', [compiler], forth, wasm, 20000).then(out => {
     const foldedKind = fixtures[id].kind;
     const kinds = id === 6 ? ['b'] : [];
     if (foldedKind) kinds.push(stock ? 'b' : foldedKind);
+    if (kinds.length && !stock) {
+      const resume = backedges.pop();
+      assert.equal(resume.kind, 'b');
+      assert.equal(resume.to, backedges[0].to + 2, 'resume after watchdog test');
+      assert.equal(words[resume.to - 1] & 0xff00001f, 0x54000000, 'b.eq to cold checkpoint');
+    }
     assert.deepEqual(backedges.map(row => row.kind), kinds, `ABI ${abi}, function ${id}`);
     for (const edge of backedges) {
       assert.equal(edge.target, abi ? 0x7100079c : stock ? 0xb9410c10 : 0x71000508);
