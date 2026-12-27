@@ -20,7 +20,19 @@ const BROWSER = process.env.BROWSER || '/Applications/Google Chrome.app/Contents
     for (const [k, a, b] of p.act || []) if (k === 'tap') { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a, y: b }] }); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(400); }
       else if (k === 'resize') { await send('Emulation.setDeviceMetricsOverride', { width: a, height: 640, deviceScaleFactor: 1, mobile: true }); await sleep(100); }
       else if (k === 'wait') await sleep(400);
-      else { const one = a.length === 1, code = { Enter: 13, Backspace: 8, Escape: 27, Tab: 9 }[a] || 8, text = one ? a : a === 'Enter' ? '\r' : '', o = { key: a, code: one ? 'Key' + a.toUpperCase() : a, windowsVirtualKeyCode: one ? a.toUpperCase().charCodeAt(0) : code }; await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...o, ...text ? { text } : {} }); await send('Input.dispatchKeyEvent', { type: 'keyUp', ...o }); await sleep(50); }
+      else {
+        // Phone key actions represent a complete key stroke. CDP needs
+        // the modifier transitions explicitly even when text is uppercase.
+        const one = a.length === 1, code = { Enter: 13, Backspace: 8, Escape: 27, Tab: 9 }[a] || 8;
+        const text = one ? a : a === 'Enter' ? '\r' : '', modifiers = /^[A-Z]$/.test(a) ? 8 : 0;
+        const shift = { key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, location: 1 };
+        const o = { key: a, code: one ? 'Key' + a.toUpperCase() : a, modifiers, windowsVirtualKeyCode: one ? a.toUpperCase().charCodeAt(0) : code };
+        if (modifiers) await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...shift, modifiers });
+        await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...o, ...text ? { text } : {} });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', ...o });
+        if (modifiers) await send('Input.dispatchKeyEvent', { type: 'keyUp', ...shift });
+        await sleep(50);
+      }
     const { result } = await send('Runtime.evaluate', { expression: 'document.documentElement.outerHTML' }); out[p.name] = JSON.parse(JSON.stringify({ log, tree: result.value }).replaceAll(':' + port, ':1234')); await raw('Target.closeTarget', { targetId }); }
   fs.writeFileSync(FILE, JSON.stringify(out, null, 1) + '\n'); process.exit();
 })().catch(e => { console.error(e.message); process.exit(1); });
