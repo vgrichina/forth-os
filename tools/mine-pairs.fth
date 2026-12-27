@@ -1,0 +1,46 @@
+\ On a portrait Nexus 5X with mine-latency.fth and the winmine_wep
+\ viewer open. Each trial clicks New Game and then the first cell.
+\ DECIMAL 32 MINE-PAIRS HEX     (4..128 samples in groups of four)
+\ MINE-PAIRS.                   (completed, remaining, error, followed by rows)
+\ MINE-PAIRS-STOP              (cancel before leaving the viewer)
+HEX
+VARIABLE MP-N VARIABLE MP-LEFT VARIABLE MP-ERROR VARIABLE MP-AT
+VARIABLE MP-TURN VARIABLE MP-OLD VARIABLE MP-NEW VARIABLE MP-RESET-AT
+0 MP-N ! 0 MP-LEFT ! 0 MP-ERROR ! 0 MP-TURN !
+CREATE MP-LOG 0A00 ALLOT
+: MP-HOOK S" 'DOM-TURN" WEB-RUN ;
+: MINE-PAIRS-STOP
+  MP-LEFT @ IF MI-STOP 0 MP-LEFT ! THEN
+  MP-TURN @ IF MP-HOOK @ MP-TURN @ = IF MP-OLD @ MP-HOOK ! THEN 0 MP-TURN ! THEN ;
+: MP-FAIL ( reason -- ) MP-ERROR ! MINE-PAIRS-STOP ;
+: MP-RESET
+  MI-STOP 1 1 MINE-TAP 22E MI-X ! 225 MI-Y ! -1 MP-NEW ! TICKS MP-AT ! ;
+: MP-LONG ( -- flag ) MP-N @ 3 AND DUP 1 = SWAP 2 = OR ;
+: MP-DUE ( -- ticks ) MP-NEW @ MP-LONG AND IF HZ 3 * 2 / ELSE HZ 3 / THEN ;
+: MP-CLOSED? FB @ STRIDE @ 31A * + 72 3 * + C@ FF = ;
+: MP-ROW
+  MP-N @ 14 * MP-LOG + >R
+  MP-LONG 1 AND R@ ! MI-BEGIN @ MP-RESET-AT @ - HZ 3E8 / / R@ 4 + !
+  MI-UP @ R@ 8 + ! MI-DRAIN @ R@ C + ! MI-PIXEL @ R> 10 + ! 1 MP-N +! ;
+: MP-RUN
+  MP-OLD @ EXECUTE
+  TICKS MP-AT @ - MP-DUE U< IF EXIT THEN
+  TICKS MP-AT @ - HZ 4 * U< 0= IF -1 MP-FAIL EXIT THEN
+  S" VIEW-BOX" WEB-RUN @ DUP 0= IF DROP -3 MP-FAIL EXIT THEN
+  I-STATE @ 1 = 0= IF EXIT THEN S" PAGE-TOUCH?" WEB-RUN IF EXIT THEN
+  MP-NEW @ IF
+    MI-UP @ 0< MP-CLOSED? 0= OR IF EXIT THEN
+    MI-BEGIN @ MP-RESET-AT ! MI-STOP 1 1 MINE-TAP 0 MP-NEW ! TICKS MP-AT ! EXIT
+  THEN
+  MI-STAGE @ IF EXIT THEN
+  MI-OLD @ FF = MI-SAMPLE C0 = AND MI-PIXEL @ 0< 0= AND 0= IF -2 MP-FAIL EXIT THEN
+  MP-ROW -1 MP-LEFT +! MP-LEFT @ IF MP-RESET ELSE MINE-PAIRS-STOP THEN ;
+: MINE-PAIRS ( n -- )
+  DUP 1- 80 U< OVER 3 AND 0= AND 0= IF DROP S" need a multiple of four from 4 to 128" ERROR THEN
+  MI-STAGE @ MP-TURN @ OR IF DROP S" probe active" ERROR THEN
+  S" VIEW-BOX" WEB-RUN @ 0= IF DROP S" no page" ERROR THEN
+  MP-LEFT ! 0 MP-N ! 0 MP-ERROR !
+  MP-HOOK @ MP-OLD ! ['] MP-RUN DUP MP-TURN ! MP-HOOK ! MP-RESET ;
+: MINE-PAIRS.
+  BASE @ >R DECIMAL ." PAIRS " MP-N @ . MP-LEFT @ . MP-ERROR @ . CR
+  MP-LOG MP-N @ FOR ." MINE " 5 FOR DUP @ . 4 + NEXT CR NEXT DROP R> BASE ! ;

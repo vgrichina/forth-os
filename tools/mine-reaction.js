@@ -2,11 +2,14 @@
 // Repeated visible Nexus 5X tests. Requires tools/mine-latency.fth.
 // This presses the face (New Game) and reveals the top left cell each time.
 // node tools/mine-reaction.js WEB --reset 10 [hold-ms]
+// node tools/mine-reaction.js WEB --paired 32
 const { execFileSync } = require('child_process');
 const [owner, reset, count, hold = '0', ...extra] = process.argv.slice(2);
-if (!owner || reset !== '--reset' || !/^\d+$/.test(count) || +count < 1 || +count > 100 ||
+const paired = reset === '--paired';
+if (!owner || (!paired && reset !== '--reset') || !/^\d+$/.test(count) || +count < 1 ||
+    (paired ? +count % 4 || +count > 128 || +hold : +count > 100) ||
     !/^\d+$/.test(hold) || +hold > 500 || extra.length)
-  throw Error('usage: mine-reaction.js LOCK_NAME --reset 1..100 [hold-ms 0..500]');
+  throw Error('usage: mine-reaction.js LOCK_NAME --reset 1..100 [hold-ms 0..500] | --paired 4..128 (multiple of 4)');
 const run = (...words) => execFileSync(process.execPath,
   [require.resolve('./phone.js'), 'run', owner, '-t', '16', ...words],
   { encoding: 'latin1', timeout: 25000 });
@@ -42,21 +45,70 @@ function timing() {
   }
   throw Error('No completed cell change');
 }
-const samples = [];
-parked();
-for (let i = 0; i < +count; i++) {
-  run('HEX 1 1 MINE-TAP 22E MI-X ! 225 MI-Y !');
-  parked(true);
-  run('HEX MI-STOP 1 1 ' + (+hold ? (+hold).toString(16).toUpperCase() + ' MINE-HOLD' : 'MINE-TAP'));
-  const result = timing();
-  samples.push(result);
-  console.log(JSON.stringify({ sample: i + 1, ...result }));
-  if (i + 1 < +count) parked();
-}
-function summary(field) {
+function summary(samples, field) {
   const times = samples.map(s => s[field]).sort((a, b) => a - b), n = times.length;
   return { min: times[0], median: (times[(n - 1) >> 1] + times[n >> 1]) / 2,
     p95: times[Math.ceil(.95 * n) - 1], max: times[n - 1] };
 }
-console.log(JSON.stringify({ n: samples.length, holdMs: +hold,
-  pressToPixelMs: summary('pixel'), releaseToPixelMs: summary('afterUp') }));
+function report(samples, group) {
+  console.log(JSON.stringify({ n: samples.length, holdMs: +hold, group,
+    resetToPressMs: group && summary(samples, 'delay'),
+    pressToPixelMs: summary(samples, 'pixel'), releaseToPixelMs: summary(samples, 'afterUp') }));
+}
+function pairs() {
+  if (/^(?:-1|FFFFFFFF) +ok/m.test(run('HEX S" MINE-PAIRS" FIND 0= .')))
+    run(require.resolve('./mine-pairs.fth'));
+  const idle = run('HEX ." IDLE " MP-TURN @ . MI-STAGE @ . CR');
+  if (!/^IDLE 0 0\s*$/m.test(idle)) throw Error('Another touch probe is running');
+  // The first reset needs a real change from open to closed. Otherwise
+  // an untouched board could satisfy the bevel check before the reset.
+  if (/^CLOSED (?:-1|FFFFFFFF)\s*$/m.test(run('HEX ." CLOSED " MP-CLOSED? . CR'))) {
+    run('HEX 1 1 MINE-TAP');
+    timing();
+    parked();
+  }
+  const groups = [[], []];
+  try {
+    run('HEX 0' + (+count).toString(16).toUpperCase() + ' MINE-PAIRS');
+    // Each trial has two deadlines of four seconds. Keep USB out of the
+    // tap sequence and check progress between groups.
+    const end = Date.now() + 8000 * count + 20000;
+    for (;;) {
+      if (Date.now() > end) throw Error('Timed out waiting for paired samples');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4000);
+      if (/^LEFT 0\s*$/m.test(run('HEX ." LEFT " MP-LEFT @ . CR'))) break;
+    }
+    const out = run('HEX MINE-PAIRS.');
+    const status = out.match(/^PAIRS (\d+) (\d+) (-?\d+)/m);
+    if (!status || +status[1] !== +count || +status[2] || +status[3])
+      throw Error('Incomplete paired run ' + (status?.[0] || 'without status'));
+    let sample = 0;
+    for (const row of out.matchAll(/^MINE ([01]) (\d+) (\d+) (-?\d+) (\d+)/gm)) {
+      const [, group, delay, up, drained, pixel] = row.map(Number);
+      if (group !== [0, 1, 1, 0][sample % 4]) throw Error('Out of order sample');
+      const result = { delay, up, drained, pixel, afterUp: pixel - up };
+      groups[group].push(result);
+      console.log(JSON.stringify({ sample: ++sample, ...result }));
+    }
+    if (sample !== +count) throw Error('Missing sample');
+  } finally {
+    run('HEX MINE-PAIRS-STOP');
+  }
+  report(groups[0], 'short');
+  report(groups[1], 'long');
+}
+parked();
+if (paired) pairs();
+else {
+  const samples = [];
+  for (let i = 0; i < +count; i++) {
+    run('HEX 1 1 MINE-TAP 22E MI-X ! 225 MI-Y !');
+    parked(true);
+    run('HEX MI-STOP 1 1 ' + (+hold ? (+hold).toString(16).toUpperCase() + ' MINE-HOLD' : 'MINE-TAP'));
+    const result = timing();
+    samples.push(result);
+    console.log(JSON.stringify({ sample: i + 1, ...result }));
+    if (i + 1 < +count) parked();
+  }
+  report(samples);
+}

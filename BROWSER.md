@@ -1005,6 +1005,20 @@ panel scanout and completion of a group reveal are outside this measure.
 Test consecutive taps on the same board separately to see the effect
 of an unfinished redraw.
 
+To include play while a new game is still settling, run
+`node tools/mine-reaction.js WEB --paired 32` on the same board. This
+**resets the board for every measured tap**. An initial untimed tap opens
+the first cell if necessary. The phone runs groups of four trials
+with minimum delays of 333, 1500, 1500 and 333 ms between scheduling reset
+and scheduling the first cell. It checks for a released finger, an empty
+input queue and a closed cell before each press. The JSON records the
+actual delay between touch downs and gives separate statistics for the
+two groups. Each sample ends at the first changed bevel on the panel.
+
+The count must be a multiple of four from 4 to 128. Let the sequence end
+before leaving the viewer. To cancel, run
+`node tools/phone.js run WEB 'HEX MINE-PAIRS-STOP'`.
+
 ### Check what the phone actually displays
 
 To show a prepared Run app page after the REPL checks, load
