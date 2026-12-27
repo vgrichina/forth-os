@@ -1,0 +1,27 @@
+\ DATA contains kernels.wasm, padding, and the exact host memory fixture.
+\ The generated caller supplies KT-INITIAL and the packed case table KT-DATA.
+HEX
+VARIABLE KT-REPS VARIABLE KT-RESULT VARIABLE KT-R0
+: KT-SET ( id -- )
+  DUP KB-ID ! 20 * KT-DATA + DUP KB-ARGS 10 MOVE
+  10 + DUP @ KT-REPS ! 4 + DUP @ KT-RESULT ! 4 + @ KT-R0 ! ;
+: KT-CHECK-MEM ( -- )
+  KB-MEM 200 + @ KT-R0 @ = WF-ASSERT
+  KT-INITIAL 200 + @ 200 KB-!
+  KB-MEM KT-INITIAL 4000 FOR
+    2DUP @ SWAP @ = WF-ASSERT 4 + SWAP 4 + SWAP
+  NEXT 2DROP ;
+: KT-CHECK ( id -- )
+  KT-SET KT-INITIAL KB-MEM 10000 MOVE
+  KB-ONE KT-RESULT @ = WF-ASSERT KT-CHECK-MEM ;
+: KT-CHECK-ALL 8 FOR 8 R@ - KT-CHECK NEXT ;
+: KT-BATCH ( id -- ticks )
+  KT-SET KT-INITIAL KB-MEM 10000 MOVE
+  TICKS KB-START !
+  KT-REPS @ FOR KB-ONE KT-RESULT @ = WF-ASSERT NEXT
+  TICKS KB-START @ - KT-CHECK-MEM ;
+: KT-SAMPLE ( id -- )
+  KT-BATCH >R ." SAMPLE " KB-ID @ U. KT-REPS @ U. R> U. CR ;
+: KT-CLOCK ( -- )
+  -1 1000 FOR TICKS TICKS SWAP - ?DUP IF 2DUP SWAP U< IF NIP ELSE DROP THEN THEN NEXT
+  ." CLOCK " U. HZ U. CR ;

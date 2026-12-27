@@ -1,5 +1,9 @@
 # Wasm loops on ARM64
 
+For elapsed-time comparisons, see the [paired Nexus 5X runs against wasm2c](phone-wasm2c.md)
+and the [Apple Silicon engine comparison](timings.md). The [JavaScript comparison](../js-bench/README.md)
+uses separate JS workloads and includes a native QuickJS build on the phone.
+
 The browser and the standalone Forth interface both compile eligible Wasm
 functions into native Forth words. A function starts with a NATIVE header
 and contains ARM64 code. The generated arithmetic loop in this benchmark
