@@ -150,7 +150,9 @@ VARIABLE TABLES                      \ of WG-OPEN: objects, a byte for each page
 : PAGE-MAP ( -- a ) TABLES @ 100000 + ;   : LATE. ( i -- a ) C * TABLES @ 104000 + + ;   : STATES ( -- a ) TABLES @ 107000 + ;
 : ONE-LINE ( -- a ) TABLES @ 10F000 + ;
 113000 CONSTANT TABLES#
-VARIABLE LATE#   VARIABLE NEXT-PAGE   VARIABLE LOAD   \ estimated operations still in flight, >> A
+VARIABLE LATE-FIRST   VARIABLE LATE#   VARIABLE NEXT-PAGE
+VARIABLE WG-RECYCLE-PAGE VARIABLE WG-RECYCLE-END
+VARIABLE LOAD   \ estimated operations still in flight, >> A
 VARIABLE LOAD-FENCE   VARIABLE LOAD-COVERED   \ the work up to the last presentation fence
 : PAGES    ( bytes -- n ) FFF + C RSHIFT 1 MAX ;
 : DUE      ( -- fence ) FENCE# @ 1+ ;         \ the number that comes after all that we have said so far
@@ -163,12 +165,24 @@ CODE PIXEL-BARRIER D5033F9F ;
 : SUBMITTED? ( fence -- f ) FENCE# @ SWAP - 0< 0= ;
 : WAIT-FOR ( fence -- ) SETTLED? 0= IF WAIT-ALL THEN ;
 : MARK-PAGES ( page n f -- ) ROT PAGE-MAP + ROT FOR 2DUP C! 1+ NEXT 2DROP ;
+: WG-RECYCLE ( page n -- )
+  OVER WG-RECYCLE-END @ = IF WG-RECYCLE-END +! DROP
+  ELSE OVER + WG-RECYCLE-END ! WG-RECYCLE-PAGE ! THEN ;
 : SWEEP    ( -- )
-  0 LATE# @ 0 BEGIN 2DUP > WHILE                                       ( kept n i )
-    DUP LATE.  DUP 8 + @ SETTLED? IF DUP @ SWAP 4 + @ 0 MARK-PAGES ELSE 3 PICK LATE. C MOVE ROT 1+ ROT ROT THEN 1+ REPEAT 2DROP LATE# ! ;
+  \ Retirement fences are queued in submission order. Read completion
+  \ once and release the prefix covered by that snapshot.
+  LATE# @ 0= IF EXIT THEN GPU-NOTE @
+  BEGIN
+    LATE-FIRST @ LATE. DUP 8 + @ 2 PICK SWAP - 0< IF 2DROP EXIT THEN
+    DUP @ SWAP 4 + @ 2DUP 0 MARK-PAGES WG-RECYCLE
+    LATE-FIRST @ 1+ 3FF AND LATE-FIRST ! -1 LATE# +!
+    LATE# @ 0=
+  UNTIL DROP ;
 : GIVE-BACK ( a bytes -- )
-  OVER 0= IF 2DROP EXIT THEN  LATE# @ 400 < 0= IF WAIT-ALL SWEEP THEN
-  LATE# @ LATE. >R  PAGES R@ 4 + !  WIDE-ROOM - C RSHIFT R@ !  DUE R> 8 + !  1 LATE# +! ;
+  OVER 0= IF 2DROP EXIT THEN
+  LATE# @ 400 U< 0= IF WAIT-ALL SWEEP LATE# @ 400 U< 0= 505 ?E THEN
+  LATE-FIRST @ LATE# @ + 3FF AND LATE. >R
+  PAGES R@ 4 + ! WIDE-ROOM - C RSHIFT R@ ! DUE R> 8 + ! 1 LATE# +! ;
 : WG-COLOR-XT ( a u -- xt | 0 ) FIND ?DUP IF 4 + @ THEN ;
 S" GPU-COLOR-AREA" WG-COLOR-XT CONSTANT COLOR-AREA-XT
 S" GPU-COLOR-CLEAN" WG-COLOR-XT CONSTANT COLOR-CLEAN-XT
@@ -189,9 +203,23 @@ VARIABLE WG-CACHED-COLORS -1 WG-CACHED-COLORS !
 : FREE-RUN ( n page -- page' | -1 )  \ n free ones, from there on
   BEGIN 2DUP + 4001 < WHILE  2DUP LAST-USED DUP 0< IF DROP NIP EXIT THEN  NIP 1+ REPEAT 2DROP -1 ;
 : FIND-RUN ( n -- page | -1 ) DUP NEXT-PAGE @ FREE-RUN DUP 0< IF DROP 0 FREE-RUN ELSE NIP THEN ;
-: ROOM     ( bytes -- a )
-  DUP 1- WIDE-ROOM# U< 0= 505 ?E  PAGES  SWEEP  DUP FIND-RUN DUP 0< IF DROP WAIT-ALL SWEEP DUP FIND-RUN THEN  DUP 0< 505 ?E
-  2DUP SWAP 1 MARK-PAGES  2DUP + NEXT-PAGE !  NIP C LSHIFT WIDE-ROOM + ;
+: WG-CLAIM-PAGES ( n page -- a )
+  2DUP SWAP 1 MARK-PAGES NIP C LSHIFT WIDE-ROOM + ;
+: WG-FIND-ROOM ( n -- a )
+  DUP FIND-RUN DUP 0< IF DROP WAIT-ALL SWEEP DUP FIND-RUN THEN DUP 0< 505 ?E
+  2DUP + NEXT-PAGE ! WG-CLAIM-PAGES ;
+: WG-ROOM-PAGES ( bytes -- n )
+  DUP 1- WIDE-ROOM# U< 0= 505 ?E PAGES SWEEP ;
+: ROOM ( bytes -- a ) WG-ROOM-PAGES WG-FIND-ROOM ;
+: WG-RECYCLED ( n -- page | -1 )
+  \ A recent contiguous run keeps streaming allocations near pages that
+  \ were just in use. An ordinary allocation can still claim that run.
+  DUP WG-RECYCLE-PAGE @ + WG-RECYCLE-END @ > IF DROP -1 EXIT THEN
+  WG-RECYCLE-PAGE @ 2DUP LAST-USED 0< 0= IF
+    2DROP 0 WG-RECYCLE-PAGE ! 0 WG-RECYCLE-END ! -1 EXIT
+  THEN 2DUP + WG-RECYCLE-PAGE ! NIP ;
+: WG-BUFFER-ROOM ( bytes -- a )
+  WG-ROOM-PAGES DUP WG-RECYCLED DUP 0< IF DROP WG-FIND-ROOM ELSE WG-CLAIM-PAGES THEN ;
 
 \ --- objects: 0 kind 4 whose 8 its handle C was it bound, 10 .. see each kind ---
 VARIABLE OBJ>
@@ -262,12 +290,12 @@ CREATE USAGES 88E0 , 88E4 , 88E8 , 0 ,
 : (BUFFER-DATA) ( target a u usage -- )
   P4 USAGES ?LISTED DROP  P1 THE-BUFFER >R  P3 0< ?VALUE  P3 WIDE-ROOM# > 505 ?E
   R@ 10 + @ 0=  R@ 14 + @ PAGES P3 PAGES = 0= OR  R@ 1C + @ SETTLED? 0= OR IF
-    R@ 10 + @ R@ 14 + @ GIVE-BACK  0 R@ 10 + !  0 R@ 14 + !  P3 1 MAX ROOM R@ 10 + ! THEN
+    R@ 10 + @ R@ 14 + @ GIVE-BACK  0 R@ 10 + !  0 R@ 14 + !  P3 1 MAX WG-BUFFER-ROOM R@ 10 + ! GPU-NOTE @ R@ 1C + ! THEN
   P3 R@ 14 + !  P4 R@ 20 + !  1 R@ 24 + +!  P2 R> 10 + @ P3 FILLED ;
 : (BUFFER-SUB) ( target offset a u -- )
   P3 0= ?VALUE  P1 THE-BUFFER >R  P2 P4 OR 0< ?VALUE  P2 P4 + DUP 0< SWAP R@ 14 + @ > OR ?VALUE  P4 0= IF R> DROP EXIT THEN
   R@ 1C + @ SETTLED? 0= IF P2 0=  P4 R@ 14 + @ = AND IF
-      R@ 14 + @ ROOM  R@ 10 + @ R@ 14 + @ GIVE-BACK  R@ 10 + ! ELSE WAIT-ALL THEN THEN
+      R@ 14 + @ WG-BUFFER-ROOM  R@ 10 + @ R@ 14 + @ GIVE-BACK  R@ 10 + ! GPU-NOTE @ R@ 1C + ! ELSE WAIT-ALL THEN THEN
   1 R@ 24 + +!  P3 R> 10 + @ P2 + P4 FILLED ;
 : WG-BUFFERDATA 4 ARGS ['] (BUFFER-DATA) GUARD ;
 : WG-BUFFERSUBDATA 4 ARGS ['] (BUFFER-SUB) GUARD ;
@@ -994,7 +1022,7 @@ VARIABLE GIVEN'   VARIABLE GIVEN#    \ of WG-OPEN
 : SHEET    ( -- a u ) S" attribute vec2 p; uniform float z; void main() { gl_Position = vec4(p, z * 2. - 1., 1.); }" ;
 CREATE CORNERS' BF800000 , BF800000 , 40400000 , BF800000 , BF800000 , 40400000 ,
 : OPENING  ( -- )
-  FLOATS-ON  TABLES @ TABLES# 0 ROT ROT WIPE  FOUND 600 ERASE  0 LATE# ! 0 NEXT-PAGE ! 0 LOAD ! 0 LOAD-COVERED ! 0 OBJ> ! 0 CTX ! 0 DEAD ! 0 SAID ! 0 LAST-AT !
+  FLOATS-ON  TABLES @ TABLES# 0 ROT ROT WIPE  FOUND 600 ERASE  0 LATE-FIRST ! 0 LATE# ! 0 NEXT-PAGE ! 0 WG-RECYCLE-PAGE ! 0 WG-RECYCLE-END ! 0 LOAD ! 0 LOAD-COVERED ! 0 OBJ> ! 0 CTX ! 0 DEAD ! 0 SAID ! 0 LAST-AT !
   -1 DIRTY !  0 STRANGER !  ['] ROOM 'GPU-ROOM !  0 Y-DOWN !  0 ALL-CTX !
   RESERVE-COLORS
   GIVEN' @ TABLES# + GIVEN# @ TABLES# - GLSL-OPEN  GLSL-GPU
