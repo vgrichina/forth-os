@@ -48,6 +48,7 @@ add x16,x20,x16
 // x16 points at the validated CODE header. Skip its NATIVE cell.
 Lenter:
 add x16,x16,#4
+Lenter_ready:
 // The chain ABI reads its memory bounds from x18/w23 and the base of
 // the wide globals from the context. No pointers in the activation,
 // even during a memory.copy or a call to a function with wide globals.
@@ -266,8 +267,8 @@ add x6,x6,x5,lsl #4
 ldr x6,[x6]
 cbnz x6,Lstop
 tbnz w8,#30,Lempty_tail
-add x16,x29,#12
-b Lenter
+add x16,x29,#16
+b Lenter_ready
 Lempty_tail:
 ldr w4,[x26,#28]
 cbnz w4,Lstop
@@ -361,8 +362,8 @@ ldp x21,x29,[x24],#16
 Lreturn:
 ldr w2,[x29,#8]
 str x15,[x27,x2]
-add x16,x29,#12
-b Lenter
+add x16,x29,#16
+b Lenter_ready
 // A cold call or JS import can end one native run while leaving compiled
 // callers on the ordinary Wasm stack. Recover their validated continuations
 // as the completed frames unwind, without going through the Forth driver.
