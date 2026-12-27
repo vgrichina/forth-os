@@ -571,6 +571,33 @@ throughput advantage of fewer crossings and the cost in long slices.
 The readback intervals include duplicates. Compare only rows within
 one run and measure the actual input-to-glass time independently.
 
+### Touch cost of longer slices
+
+For each floor, eight alternating left and right taps requested a
+120 ms hold in the visible Nexus viewer. The first broad image change
+was the first panel update where at least 300 of 1,024 sampled sites
+changed. All 40 taps crossed that threshold, with at least 532 sites
+changing. The original wall edge moved outside the detector's range
+during the test. For the 21 taps with both edges inside the range,
+both detectors picked the same update.
+
+| Minimum blocks | Median queue drained ms | Median first broad change ms | Taps with another broad change |
+| ---: | ---: | ---: | ---: |
+| 512 | 326 | 2,328 | 0/8 |
+| 1,024 | 329 | 1,763 | 0/8 |
+| 2,048 | 332 | 1,648 | 0/8 |
+| 4,096 | 378 | 1,743 | 0/8 |
+| 10,000 | 379 | 1,324 | 3/8 |
+
+The measurements start when the viewer samples the finger down. The
+camera drifted and ended up facing a simpler wall. The small sample
+and changing workload limit the precision of the ranking. The repeated
+large changes merit checking whether an extra game frame ran before
+the guest saw the key release. The screen trace alone cannot prove that.
+Try 2,048 as the next gameplay experiment on this device, with shorter
+quanta as input or audio deadlines approach. Test 10,000 separately
+for loading. No new default was applied to Wine or the browser.
+
 ## Validation and handoff
 
 Use one change per comparison. Keep the module revision, camera position,
