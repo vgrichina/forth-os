@@ -239,6 +239,30 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(packedImportCall)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1$/, 'direct imports read packed i32 arguments through reentry, void returns and exceptions');
+  const forceImportGC = add(`HEX : DURING-IMPORT 1 WANT-GC ! COLLECT SWEEP-ALL UNDEF ;
+    S" collectInsideImport" 0 ' DURING-IMPORT JS-GLOBAL METHOD`);
+  const collectedImport = add(`(()=>{
+    const sentinel={};
+    let observed=[];
+    const {r}=new WebAssembly.Instance(${module(packedImports)},{e:{
+      h(a,b,c,d){
+        if(b!==2 || c!==-3 || d!==5)throw Error('packed arguments');
+        if(a===1)collectInsideImport();
+        if(a===2)return {valueOf(){collectInsideImport();return r(5)}};
+        if(a===3)return {valueOf(){collectInsideImport();throw sentinel}};
+        return a+b+c+d;
+      },
+      v(n){
+        if(n===-2147483648)collectInsideImport();
+        observed.push(n);
+      }
+    }}).exports;
+    if(r(1)!==14 || r(2)!==27)return false;
+    try{r(3);return false;}catch(e){if(e!==sentinel)return false;}
+    return r(-2147483648)===-2147483635 && observed.join()==="1,5,2,-2147483648";
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(forceImportGC)} FILE# PB @ GIVE ${hex(collectedImport)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . GC-ALL @ 0<> ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 9 -1$/, 'packed imports resume after collection during JS, return conversion, and reentry');
   // A parameterized adapter builds reordered arguments for its only
   // call. The enclosing expression keeps an operand live across the call.
   const adapter=[0,97,115,109,1,0,0,0,
