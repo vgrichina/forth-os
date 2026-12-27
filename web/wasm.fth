@@ -33,6 +33,8 @@ WFAST-RESET
 \ Large functions can use X15 for local zero instead of an operand slot.
 \ A watchdog checkpoint keeps it in the normal frame.
 VARIABLE WF-PIN VARIABLE WF-PIN-OFFSET
+\ Bits enable indexed 32-bit accesses (2), record reads (4), and copies (10).
+VARIABLE WF-MEMORY-FUSIONS 16 WF-MEMORY-FUSIONS !
 \ Small loops reserve X9..X15 for locals and keep X1..X5 for operands.
 \ X6/W7/W8 cache memory and the countdown in the ordinary calling convention.
 VARIABLE WF-BANK
@@ -303,7 +305,7 @@ VARIABLE WF-MEM-EXIT
   OVER 4 = WF-CHAIN-ABI @ AND IF
     NIP 10 LSHIFT EB2042DF OR WF-EMIT 1 WF-MEM-TRAP
   ELSE WF-CHECK-END THEN ;
-VARIABLE WF-MEM-ZERO? VARIABLE WF-ADDRESS-REG
+VARIABLE WF-MEM-ZERO? VARIABLE WF-ADDRESS-REG VARIABLE WF-INDEX4?
 : WF-BASE-ADD ( -- template ) WF-CHAIN-ABI @ IF 8B204250 ELSE 8B2040D0 THEN ;
 : WF-MEM-INDEX ( instruction address-reg -- )
   10 LSHIFT SWAP FFC0001F AND OR WF-CHAIN-ABI @ IF 204A40 ELSE 2048C0 THEN OR WF-EMIT ;
@@ -313,6 +315,7 @@ VARIABLE WF-MEM-ZERO? VARIABLE WF-ADDRESS-REG
   \ Bit 4 marks atomic loads and stores. Retain their log2 width.
   DUP 10 AND IF F AND DUP 1+ >R WF-U32 OVER = WF-ASSERT
   ELSE 0 >R WF-U32 OVER SWAP < 0= WF-ASSERT THEN
+  DUP 2 = WF-CHAIN-ABI @ AND WF-MEMORY-FUSIONS @ 2 AND 0= 0= AND WF-INDEX4? !
   1 SWAP LSHIFT WF-U32 DUP 7FFFFFFF U< WF-ASSERT DUP 0= WF-CHAIN-ABI @ WF-BANK @ OR AND WF-MEM-ZERO? ! +
   \ Keep the computed end for the actual access. On unsigned overflow
   \ CCMP synthesizes C=1,Z=0, so B.HI rejects wrapped addresses too.
@@ -320,6 +323,12 @@ VARIABLE WF-MEM-ZERO? VARIABLE WF-ADDRESS-REG
   \ directly, since the bounds test consumed only the scratch end.
   WF-MEM-ZERO? @ R@ 0= AND IF
     R> DROP WF-ADDRESS-REG @ WF-CHECK-INDEX WF-ADDRESS-REG @ WF-MEM-INDEX EXIT
+  THEN
+  \ Keep the start address in W16 for the indexed access. Unsigned
+  \ overflow forces the signed limit comparison to fail.
+  WF-INDEX4? @ R@ 0= AND OVER 4 - 1000 U< AND IF
+    4 - A LSHIFT 31000010 OR WF-ADDRESS-REG @ 5 LSHIFT OR WF-EMIT
+    FA5032C8 WF-EMIT 1 WF-MEM-TRAP 10 WF-MEM-INDEX R> DROP EXIT
   THEN
   WF-ADDRESS-REG @ WF-CHECK-END
   WF-MEM-ZERO? @ IF
@@ -630,11 +639,20 @@ VARIABLE WF-PAIR-LOAD VARIABLE WF-PAIR-END
   1 SWAP LSHIFT WF-U32 DUP 100 U< IF
     >R R@ + SWAP FFE00FFF AND R> C LSHIFT OR SWAP
   ELSE 2DROP DROP 0 0 THEN ;
+: WF-NEXT-RECORD? ( -- f )
+  WF-PC @ 2 + WF-SIZE @ U< IF
+    WF-SOURCE @ WF-PC @ + DUP W@ 20 = SWAP 2 + C@ 28 36 WITHIN AND
+  ELSE 0 THEN ;
+: WF-RECORD-SET ( -- folded? )
+  WF-U32 DUP 0= WF-NEXT-RECORD? 0= OR IF DROP 0 EXIT THEN
+  WF-SLOT WF-POP WF-WRITE-SLOT -1 ;
 \ With the memory base and length in registers, X17 holds the pinned
 \ record until the end of a pure read expression.
 \ Each indirect load still checks its own address. The small extent
 \ limit guarantees that its bounds check needs only W16 as scratch.
 : WF-RECORD-STEP ( op -- folded? )
+  \ A private local assignment has no effect that survives a trap.
+  DUP 21 = WF-MEMORY-FUSIONS @ 4 AND 0= 0= AND IF DROP WF-RECORD-SET EXIT THEN
   DUP 20 = IF DROP
     WF-BYTE IF 0 EXIT THEN WF-BYTE DUP 28 36 WITHIN 0= IF DROP 0 EXIT THEN
     WF-PAIR-OPERAND ?DUP IF
@@ -997,7 +1015,25 @@ CREATE WF-VOPS
   DUP EA = OVER EB = OR IF EA = WF-VPMINMAX EXIT THEN
   WF-VLOOKUP WF-VBINARY ;
 
+: WF-COPY32-PAIR? ( -- flag )
+  \ Match the two ordinary, offset-zero accesses with single-byte
+  \ immediates. The general decoder accepts other valid encodings.
+  WF-PC @ 4 + WF-SIZE @ U< 0= IF 0 EXIT THEN
+  WF-SOURCE @ WF-PC @ +
+  DUP C@ 3 U< OVER 1+ C@ 0= AND OVER 2 + C@ 36 = AND
+  OVER 3 + C@ 3 U< AND SWAP 4 + C@ 0= AND ;
+: WF-COPY32? ( -- folded? )
+  WF-CHAIN-ABI @ WF-MEMORY-FUSIONS @ 10 AND 0= 0= AND 0= IF 0 EXIT THEN
+  WF-COPY32-PAIR? 0= IF 0 EXIT THEN 5 WF-PC +!
+  WF-HAS-MEM @ WF-ASSERT
+  \ Both accesses must fit before the store. The load alone is pure.
+  \ The signed first comparison rejects a memory shorter than four.
+  WF-POP DUP >R 10 LSHIFT EB2042DF OR WF-EMIT
+  WF-POP DUP 5 LSHIFT 7A56A002 OR WF-EMIT 0 WF-MEM-TRAP
+  B8400000 R@ OR R@ WF-MEM-INDEX
+  B8000000 R> OR SWAP WF-MEM-INDEX -1 ;
 : WF-OP ( opcode -- )
+  DUP 28 = IF WF-COPY32? IF DROP EXIT THEN THEN
   DUP 28 36 WITHIN IF WF-SCALAR-LOAD WF-LOAD EXIT THEN
   DUP FD = IF DROP WF-SIMD EXIT THEN
   DUP 43 = IF DROP 4 WF-TAKE @ WF-PUSH WF-MOV EXIT THEN
