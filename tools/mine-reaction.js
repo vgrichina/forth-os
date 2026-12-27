@@ -4,10 +4,14 @@
 // node tools/mine-reaction.js WEB --reset 10 [hold-ms]
 // node tools/mine-reaction.js WEB --paired 32
 // MINE_QUANTUM=512 node tools/mine-reaction.js WEB --paired 16
+// MINE_BUTTON_MS=0 MINE_QUANTUM=512 node tools/mine-reaction.js WEB --paired 16
 const { execFileSync } = require('child_process');
 const [owner, reset, count, hold = '0', ...extra] = process.argv.slice(2);
 const paired = reset === '--paired';
 const floor = process.env.MINE_QUANTUM;
+const button = process.env.MINE_BUTTON_MS;
+if (button !== undefined && (!paired || !/^\d+$/.test(button) || +button > 500))
+  throw Error('MINE_BUTTON_MS needs --paired and a minimum of 0..500 ms');
 if (floor !== undefined && (!paired || !/^\d+$/.test(floor) || +floor > 65536))
   throw Error('MINE_QUANTUM needs --paired and a floor of 0..65536');
 if (!owner || (!paired && reset !== '--reset') || !/^\d+$/.test(count) || +count < 1 ||
@@ -57,6 +61,7 @@ function summary(samples, field) {
 function report(samples, group) {
   console.log(JSON.stringify({ n: samples.length, holdMs: +hold, group,
     minimumBlocks: floor === undefined ? undefined : +floor,
+    minimumButtonMs: button === undefined ? undefined : +button,
     resetToPressMs: group && summary(samples, 'delay'),
     pressToPixelMs: summary(samples, 'pixel'), releaseToPixelMs: summary(samples, 'afterUp') }));
 }
@@ -102,26 +107,28 @@ function pairs() {
   report(groups[0], 'short');
   report(groups[1], 'long');
 }
-function experiment() {
+function experiment(name, setter, value, measure) {
+  if (value === undefined) return measure();
+  const file = 'mine-' + name + '.js';
   const script = source => run('HEX ' + source +
     ' S" VIEW-BOX" WEB-RUN @ DUP AWAIT-INSIDE DROP S" SCRIPT>" WEB-RUN .');
+  const set = n => script('S" window.' + setter + '(' + n + ')"');
   execFileSync(process.execPath, [require.resolve('./send.js'), '-n', owner,
-    require.resolve('./wasm-bench/mine-quantum.js') + '=/web/mine-quantum.js']);
-  if (!/^installed\s*$/m.test(script('S" /web/mine-quantum.js" RESOLVE FETCH')))
-    throw Error('Could not install quantum probe');
+    require.resolve('./wasm-bench/' + file) + '=/web/' + file]);
+  if (!/^installed\s*$/m.test(script('S" /web/' + file + '" RESOLVE FETCH')))
+    throw Error('Could not install ' + name + ' probe');
   try {
-    const reply = script('S" window.mineQuantum(' + (+floor) + ')"');
-    if (reply.match(/^minimum (\d+)\s*$/m)?.[1] !== String(+floor))
-      throw Error('Could not set quantum floor');
-    pairs();
+    if (set(+value).match(/^minimum (\d+)\s*$/m)?.[1] !== String(+value))
+      throw Error('Could not set ' + name + ' minimum');
+    measure();
   } finally {
-    if (!/^restored\s*$/m.test(script('S" window.mineQuantum(-1)"')))
-      throw Error('Quantum probe failed to restore the setting. Reload the page.');
+    if (!/^restored\s*$/m.test(set(-1)))
+      throw Error(name + ' probe failed to restore the setting. Reload the page.');
   }
 }
 parked();
-if (floor !== undefined) experiment();
-else if (paired) pairs();
+if (paired) experiment('button', 'mineButton', button,
+  () => experiment('quantum', 'mineQuantum', floor, pairs));
 else {
   const samples = [];
   for (let i = 0; i < +count; i++) {

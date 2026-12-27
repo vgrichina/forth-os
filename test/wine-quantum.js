@@ -73,4 +73,32 @@ for (const enumerable of [true, false]) {
   assert.deepEqual(Object.getOwnPropertyDescriptor(wine, key), {...descriptor, value: 2});
   assert.equal(window.mineQuantum, undefined);
 }
-console.log('Wine scheduling probe passed');
+const button = new vm.Script(fs.readFileSync(require.resolve('../tools/wasm-bench/mine-button.js'), 'utf8'));
+{
+  const window = {}, renderer = {inputHoldDeadlineMs() {}};
+  const ctx = vm.createContext({window, wineShell: {renderer}});
+  const key = '__waMinButtonHoldMs';
+  renderer._buttonHoldFloorMs = 0;
+  assert.throws(() => button.runInContext(ctx), /override/);
+  delete renderer._buttonHoldFloorMs;
+  window[key] = 5;
+  assert.throws(() => button.runInContext(ctx), /override/);
+  assert.equal(window[key], 5);
+  delete window[key];
+  assert.equal(button.runInContext(ctx), 'installed');
+  assert.throws(() => button.runInContext(ctx), /override/);
+  for (const n of [-2, 0.6, NaN, 501]) assert.throws(() => window.mineButton(n), /Bad button hold/);
+  assert.equal(window.mineButton(0), 'minimum 0');
+  assert.equal(window[key], 0);
+  assert.equal(window.mineButton(30), 'minimum 30');
+  assert.equal(window[key], 30);
+  assert.equal(window.mineButton(-1), 'restored');
+  assert.deepEqual(Object.keys(window), []);
+  assert.equal(button.runInContext(ctx), 'installed');
+  window.mineButton(0);
+  window[key] = 50;
+  assert.throws(() => window.mineButton(-1), /changed during/);
+  assert.equal(window[key], 50);
+  assert.equal('mineButton' in window, false);
+}
+console.log('Wine scheduling probes passed');

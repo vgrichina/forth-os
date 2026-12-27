@@ -645,6 +645,46 @@ is interrupted during a test. A busy guest can still spend a long time
 inside an individual call. Check timer and audio deadlines separately
 before adopting a floor in the host.
 
+### Button hold and message delivery
+
+Wine's renderer keeps a release queued until the guest has polled an
+empty queue after the press and the minimum button hold has elapsed.
+This protects games that sample button state once per frame. On the
+Nexus a settled Minesweeper press ran 99 blocks, then spent nine
+consecutive host turns parked in GetMessage (yield reason 7). The
+following run started about 32 ms after the first and changed the
+board. The browser had already delivered both touch edges.
+
+The following four runs used the same live page with browser revision
+`072f9a4`, eight presses per wait per row. The renderer's normal floor
+is 30 ms. A floor of zero retains the empty poll. The physical finger
+hold stayed at the shortest viewer gesture throughout.
+
+| Minimum blocks | Button floor ms | Short reset to press, median ms | Short tap, median / p95 ms | Settled tap, median / p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 512 | 30 | 339 | 90.5 / 149 | 79 / 82 |
+| 512 | 0 | 347.5 | 65 / 73 | 57 / 58 |
+| Stock | 0 | 522 | 214.5 / 320 | 63 / 72 |
+| Stock | 30 | 544 | 239.5 / 307 | 81 / 174 |
+
+```sh
+MINE_QUANTUM=512 MINE_BUTTON_MS=30 node tools/mine-reaction.js WEB --paired 16
+MINE_QUANTUM=512 MINE_BUTTON_MS=0 node tools/mine-reaction.js WEB --paired 16
+MINE_BUTTON_MS=0 node tools/mine-reaction.js WEB --paired 16
+MINE_BUTTON_MS=30 node tools/mine-reaction.js WEB --paired 16
+```
+
+The [button probe](tools/wasm-bench/mine-button.js) uses Wine's
+`__waMinButtonHoldMs` switch only for the test and refuses to replace
+an existing override. Both settings are restored in a finally block.
+With eight samples the p95 is the maximum. Recheck with larger samples
+before drawing conclusions about the slowest taps.
+
+For the Wine host, test shorter holds for message-driven windows and
+preserve the longer floor where a game polls button state. Include
+dragging, double clicks, long presses and state-polling games in the
+comparison. Neither diagnostic changes the browser's defaults.
+
 ## Validation and handoff
 
 Use one change per comparison. Keep the module revision, camera position,
