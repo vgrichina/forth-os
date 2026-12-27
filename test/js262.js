@@ -3,6 +3,7 @@
 //   test/js262.js [js] [arm] [x86] [what..]      without a machine: all three
 //   test/js262.js phone=NAME own lib host      real ARM64 phone, after node tools/phone.js lock NAME
 //   TCG=1 node test/js262.js arm own            emulate a Cortex-A53 even on Apple Silicon
+//   TCG=1 ICOUNT=1 node test/js262.js arm lib   use an instruction clock on busy hosts
 //     own        our own scripts, below (this is what it does if nothing is named)
 //     lib        those that try the built-in library
 //     DIR        a folder with name.js and name.expected, or with cases of test262 (its harness folder beside or above it).
@@ -29,6 +30,10 @@ const CPU = {
   arm: { files: 'arm64 lang virt console trap room stitch64 stitch', data: 0x44000000,
     qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...nativeArm ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] },
   js: { data: 0x4000000 } };
+if (cpus.includes('arm') && process.env.ICOUNT) {
+  if (!process.env.TCG) throw Error('Use TCG=1 with ICOUNT=1');
+  CPU.arm.qemu.push('-accel', 'tcg', '-icount', 'shift=0,align=off,sleep=off');
+}
 const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'jsbig', 'jsintl', 'jsiter', 'js', 'jsmods', ...cpu === 'arm' ? ['jsarm'] : []].map(f => `web/${f}.fth`);
 // Boots a system with the engine, runs these words, and gives lines of its output to `line`
 function boot(cpu, words, data, line, quiet = +opt("quiet", cpu === "x86" ? 120 : 20) * 1000) {

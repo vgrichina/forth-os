@@ -151,7 +151,9 @@ if (quake) {
   require('./wine-quake.js')({ add, say, hex, file });
   require('./wine-home.js')({ add, say, hex });
 } else {
-say(': TIMED ( xt -- ) TICKS >R EXECUTE TICKS R> - HZ F4240 / / DECIMAL . HEX ." us" ;', '');
+// TICKS is an unsigned counter. Building the page template under TCG
+// can take more than 2^31 ticks on a busy host.
+say(': TIMED ( xt -- ) TICKS >R EXECUTE TICKS R> - F4240 UM* HZ UM/MOD NIP DECIMAL U. HEX ." us" ;', '');
 say(": MADE PAGE-MOULD BOX? . ; ' MADE TIMED", /^-1 \d+ us$/, 'the page mould: html .. paint64 and the engine, loaded and opened inside');
 say(`${hex(FONT)} T 0 FONT-INSIDE . ${hex(MONO)} T 2 FONT-INSIDE .`, '-1 -1', 'two fonts go into the mould');
 say("VARIABLE PB  : COPY PAGE-BOX PB ! ; ' COPY TIMED  PB @ KILL-INSIDE", /^\d+ us$/, 'a copy of it');
@@ -502,13 +504,16 @@ say(`${hex(clearEmpty)} FILE# PB @ SCRIPT> . S" EDITS# @ BEFORE-EMPTY @ = . D-CH
   /^true\s+-1\s+-1 0$/, 'clearing an empty element and repeating an attribute leave the view clean');
 say(`${hex(clearReal)} FILE# PB @ SCRIPT> . S" EDITS# @ BEFORE-EMPTY @ <> ." PB @ GIVE PB @ KILL-INSIDE`,
   /^true\s+-1\s+-1$/, 'clearing real children updates the view and delivers one mutation');
+// Keep the click itself on the real clock. A slow TCG guest can take more
+// than 20 ms just to finish the handler. Arm a distant timer, then advance
+// only this page's clock after checking that harvesting leaves it pending.
 const replyPage = add(`<!doctype html><body style="margin:0"><div id="status">old</div><script>
   window.afterClick=0;
   addEventListener('click', () => {
     const deadline=performance.now()+80;
     while(performance.now()<deadline){}
     document.getElementById('status').textContent='new';
-    setTimeout(()=>afterClick++,20);
+    setTimeout(()=>afterClick++,60000);
   });
 </script>`);
 const lateState = add('document.getElementById("status").textContent + "," + afterClick');
@@ -520,7 +525,7 @@ say('3E8 PB @ PAGE-INPUT-REPLIED? . PB @ PAGE-INPUT-LATE? . 3 PB @ PAGE-WANTS 0=
   'the viewer can harvest edits without sending a second input');
 say(`${hex(lateState)} FILE# PB @ SCRIPT> . PB @ PAGE-INPUT-ACK 10 PB @ PAGE-INPUT-REPLIED? .`,
   /^new,0\s+-1 0$/, 'reading a late reply keeps the next timer pending');
-say(`1E MS 0 0 0 PB @ INPUT> . ${hex(lateState)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+say(`S" CLOCK 0 40F00000 F+ CLOCK-MS V!" PB @ GIVE 0 0 0 PB @ INPUT> . ${hex(lateState)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
   /^-1 new,1\s+-1$/, 'the next ordinary turn delivers the remaining timer exactly once');
 
 const duePage = add('<!doctype html><script>window.frameRan = 0;</script>');
@@ -792,10 +797,10 @@ say(`${hex(TAPMENU)} FILE# P1 @ SCRIPT> . MENU-TURNS 190 MS MENU-TURNS ${hex(MEN
 // 0xB0 and must never pick up bits from the caller's data stack.
 const generation = add(`HEX
   : TEST-GENERATION
-    1234 WB-CTX ! -1 WB-CTX 0B0 + ! -1 WB-CTX 8AC + !
+    1234 WB-CTX ! -1 WB-CTX 0B0 + ! -1 WB-CTX 10AC + !
     68D0C0 SP@ >R WB-GENERATION SP@ R> = . 68D0C0 = .
     WB-CTX 0AC + @ 1000000 = . WB-CTX @ 1234 = .
-    WB-CTX 0B0 + @ WB-CTX 8AC + @ OR 0= . WB-CTX 0A0 + @ T-LAST = . ;
+    WB-CTX 0B0 + @ WB-CTX 10AC + @ OR 0= . WB-CTX 0A0 + @ T-LAST = . ;
   : TEST-WRAP TEST-GENERATION 0FE FOR WB-GENERATION NEXT TEST-GENERATION ; TEST-WRAP`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(generation)} FILE# P1 @ GIVE P1 @ KILL-INSIDE`,
   Array(14).fill('-1').join(' '), 'Wasm target cache clears on first binding and wrap without touching the stack or clock');
@@ -1331,6 +1336,10 @@ const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt
   const virt = process.env.VIRT_IMG || 'build/virt.img';
   const kernel = quake ? require('./wine-quake.js').largePoolImage(virt) : virt;
   const cpu = process.env.TCG || process.platform !== 'darwin' || process.arch !== 'arm64' ? ['-cpu', 'cortex-a53'] : ['-cpu', 'host', '-accel', 'hvf'];
+  // Let TCG count instructions for timing-sensitive functional tests
+  // when host contention would consume the guest's watchdog budget.
+  if (process.env.ICOUNT && !process.env.TCG) throw Error('Use TCG=1 with ICOUNT=1');
+  if (process.env.ICOUNT) cpu.push('-accel', 'tcg', '-icount', 'shift=0,align=off,sleep=off');
   const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', quake ? '1024' : '512', ...cpu,
     '-kernel', kernel, '-device', `loader,file=${input},addr=0x50000000,force-raw=on`,
     '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);

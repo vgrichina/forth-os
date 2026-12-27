@@ -6,7 +6,8 @@
 // x27 activation, w28 remaining calls and loop entries, x29 i32 global base.
 // x18 and w23 hold the validated linear memory base and length, and
 // x22 holds length - 4 until a chain word returns its result or site.
-// x12 carries a private call descriptor between separate words. Each nested
+// x12 carries a private call descriptor. x15 carries an optional scalar
+// result into a browser continuation. Each nested
 // native call saves a validated (header, descriptor) pair on the private
 // return stack, with depth given by x26 relative to x25.
 // On an internal call, write the function ID and suspended site to the
@@ -40,6 +41,7 @@ stp w1,w4,[x26,#8]
 stp w4,w2,[x26,#16]
 stp w5,w6,[x26,#24]
 bl Lcapacity
+ldr x15,[x19,#0x10b8]              // scalar after a cold call or host exit
 // Share a single watchdog interval across the chain. Previously every
 // call reset the loop counter and we went to Forth after just 64 calls.
 mov w28,#1024
@@ -72,12 +74,12 @@ b.hs Lstop
 // call-site epilogue supplies the PC-relative address of the descriptor.
 // Keep w22 as the ordinary site index in case Forth has to take this call.
 ldp w0,w1,[x12]                     // function index, argument count
-ldp w2,w3,[x19,#0x10]
 mov w8,w0
 and w0,w0,#0x3fffffff
 tbz w8,#31,Ltarget
 // The descriptor carries a type index. Read the current table entry
 // and compare canonical signatures exactly as WB-ELEMENT does.
+ldr w2,[x19,#0x10]
 ldr w4,[x27,#0x110]
 ldp w5,w6,[x19,#0x64]
 cmp w4,w6
@@ -99,27 +101,96 @@ cmp w5,w6
 b.ne Lstop
 mov w0,w4
 Ltarget:
+// A cache hit has already validated the target under the current
+// binding. Reject IDs that overlap the generation field before
+// composing the key. Indirect calls still check the live table and
+// canonical signature before using this cache.
+tst w0,#0xff000000
+b.ne Lstop
+ldr w7,[x19,#0xac]
+eor w5,w0,w0,lsr #8
+and w5,w5,#255
+add x6,x19,x5,lsl #4
+ldp x10,x11,[x6,#0xb0]
+orr w7,w7,w0
+cmp w10,w7
+b.eq Lcached
+cmp w11,w7
+b.ne Lcache_miss
+mov x10,x11
+Lcached:
+add x3,x20,x10,lsr #32
+Lchecked:
+ldp w9,w4,[x3,#8]                   // locals to clear, parameter count
+ldr w16,[x3]                        // entry offset
+ldr w10,[x12,#8]                    // caller argument spill offset
+cmp w4,w1
+b.ne Lstop
+tbnz w8,#30,Ltail
+// Lcapacity combines the value, control, private and ordinary stack limits
+// for this root. Each internal frame uses exactly one unit of each.
+ldr x7,[x19,#0x10b0]
+cmp x26,x7
+b.hs Lstop
+// Record the caller's resume site and the child's ID in the ordinary frame.
+// The private pair retains the metadata needed to finish a suspended frame.
+stp x21,x12,[x24,#-16]!
+mov x21,x3
+str w22,[x26,#4]
+stp w0,wzr,[x26,#32]!
+add x2,x27,x10
+add x27,x27,#0x3e0
+b Lactivate
+Ltail:
+// Reuse both frames. All saved arguments lie at or above 0x358,
+// past the final possible parameter slot in the same activation.
+ldr w7,[x3,#16]
+ldr w6,[x21,#16]
+cmp w6,w7
+b.ne Lstop
+mov x21,x3
+add x2,x27,x10
+// A tail call needs no new base, control record or result count.
+stp w0,wzr,[x26]
+Lactivate:
+ldr w6,[x19,#0x58]
+add x16,x20,x16
+add x3,x27,#0x158
+add w6,w6,#1
+str w6,[x19,#0x58]
+cbz w1,Linit
+tbz w1,#0,Largs
+ldr x4,[x2],#8
+str x4,[x3],#8
+subs w1,w1,#1
+b.eq Linit
+Largs:
+ldp x4,x5,[x2],#16
+stp x4,x5,[x3],#16
+subs w1,w1,#2
+b.ne Largs
+Linit:
+mov x3,x27
+cbz w9,Lchild
+Lclear:
+stp xzr,xzr,[x3],#16
+subs w9,w9,#4
+b.hi Lclear
+Lchild:
+b Lenter
+// Keep the previous target in the same bucket when publishing a new
+// one. Alternating calls to two colliding targets then stay cached.
+Lcache_miss:
+ldp w2,w3,[x19,#0x10]
 cmp w0,w2
 b.hs Lstop
 cmp w0,w3
 b.lo Lempty_import
-// A new binding changes the high byte of the tag. WB-BIND restricts
-// function IDs to 24 bits. An indirect call has already read the live
-// table and checked its signature before reaching this point.
-ldr w7,[x19,#0xac]
-eor w5,w0,w0,lsr #8
-and w5,w5,#255
-add x6,x19,x5,lsl #3
-ldp w4,w3,[x6,#0xb0]
-orr w7,w7,w0
-cmp w4,w7
-b.eq Lcached
 ldr w2,[x19,#0xc]
 add x2,x20,x2
 ldr w3,[x2,x0,lsl #2]
 cbnz w3,Lleaf
-// Look up the compiled child through the module cache. Check that the
-// arguments fit, globals agree and both the value and control stacks fit.
+// Check the compiled target's handle and globals before publishing it.
 ldr w2,[x19,#8]
 add x2,x20,x2
 add w3,w0,w0,lsl #1
@@ -138,71 +209,9 @@ ldr w5,[x19,#0x2c]
 cmp w4,w5
 b.ne Lstop
 sub x4,x3,x20
-stp w7,w4,[x6,#0xb0]
+orr x4,x7,x4,lsl #32
+stp x4,x10,[x6,#0xb0]
 b Lchecked
-Lcached:
-add x3,x20,x3
-Lchecked:
-ldr w4,[x3,#12]
-cmp w4,w1
-b.ne Lstop
-tbnz w8,#30,Ltail
-// Lcapacity combines the value, control, private and ordinary stack limits
-// for this root. Each internal frame uses exactly one unit of each.
-sub x6,x26,x25
-ldr w7,[x19,#0xa8]
-cmp x6,x7
-b.hs Lstop
-// Record the caller's resume site and the child's ID in the ordinary frame.
-// The private pair retains the metadata needed to finish a suspended frame.
-stp x21,x12,[x24,#-16]!
-mov x21,x3
-str w22,[x26,#4]
-stp w0,wzr,[x26,#32]!
-ldr w2,[x12,#8]
-add x2,x27,x2
-add x27,x27,#0x3e0
-b Lactivate
-Ltail:
-// Reuse both frames. All saved arguments lie at or above 0x358,
-// past the final possible parameter slot in the same activation.
-ldr w7,[x3,#16]
-ldr w6,[x21,#16]
-cmp w6,w7
-b.ne Lstop
-mov x21,x3
-ldr w2,[x12,#8]
-add x2,x27,x2
-// A tail call needs no new base, control record or result count.
-stp w0,wzr,[x26]
-Lactivate:
-ldr w6,[x19,#0x58]
-add w6,w6,#1
-str w6,[x19,#0x58]
-add x3,x27,#0x158
-cbz w1,Linit
-tbz w1,#0,Largs
-ldr x4,[x2],#8
-str x4,[x3],#8
-subs w1,w1,#1
-b.eq Linit
-Largs:
-ldp x4,x5,[x2],#16
-stp x4,x5,[x3],#16
-subs w1,w1,#2
-b.ne Largs
-Linit:
-ldr w1,[x21,#8]
-mov x3,x27
-cbz w1,Lchild
-Lclear:
-stp xzr,xzr,[x3],#16
-subs w1,w1,#4
-b.hi Lclear
-Lchild:
-ldr w16,[x21]
-add x16,x20,x16
-b Lenter
 // The context contains the actual dense JS import array as checked at
 // entry. There is no JS execution, heap move or metadata change until
 // WB-FLY returns. Verify both the live JS function and the Wasm signature.
@@ -337,9 +346,8 @@ ldr x15,[x27]
 sub x27,x27,#0x3e0
 sub x26,x26,#32
 ldp x21,x12,[x24],#16
+// The browser continuation restores live operands below X15.
 Lreturn:
-ldr w2,[x12,#8]
-str x15,[x27,x2]
 add x16,x12,#16
 b Lenter_ready
 // A cold call or JS import can end one native run while leaving compiled
@@ -460,8 +468,8 @@ csel w3,w3,w4,lo
 mov w4,#64                         // private pairs of 16 bytes each
 cmp w3,w4
 csel w3,w3,w4,lo
-lsl w3,w3,#5
-str w3,[x19,#0xa8]
+add x3,x25,x3,lsl #5
+str x3,[x19,#0x10b0]
 ret
 Lstop:
 sub x0,x26,x25

@@ -1118,7 +1118,7 @@ CREATE WF-VOPS
 \ In a separately compiled caller a call yields a one-based site number.
 \ Its descriptor and next CODE entry stay private to the compiler. The
 \ browser can suspend the caller without putting a code address in JS.
-VARIABLE WF-SITES
+VARIABLE WF-SITES VARIABLE WF-RETURN-REG
 800 CONSTANT WF-SITE-MAX
 CREATE WF-OFFSETS WF-SITE-MAX 4 * ALLOT
 : WF-SCALARS ( sig -- n ) @ DUP 40 > IF 41 - THEN ;
@@ -1162,7 +1162,12 @@ CREATE WF-OFFSETS WF-SITE-MAX 4 * ALLOT
   WF-DEPTH @ WF-INLINE @ 1 = IF 8 * 358 ELSE 4 * 110 THEN + WF-EMIT
   R> 4 + @
   WF-WORD-ENTRY F941A800 WF-SPILL
-  IF WF-PUSH DUP A LSHIFT WF-INLINE @ 1 = IF F941A800 ELSE B9410C00 THEN + OR WF-EMIT THEN ;
+  IF WF-PUSH
+    \ Browser calls return the scalar in X15. The live operands occupy
+    \ lower registers and cannot overwrite the result before this move.
+    WF-INLINE @ 1 = WF-RETURN-REG @ AND IF AA0F03E0 OR WF-EMIT
+    ELSE DUP A LSHIFT WF-INLINE @ 1 = IF F941A800 ELSE B9410C00 THEN + OR WF-EMIT THEN
+  THEN ;
 : WF-HOST ( index -- ) DUP WF-FUNC DUP @ 41 U< WF-ASSERT WF-YIELD-TO ;
 \ Inline a short straight-line scalar leaf in a separately compiled word.
 \ Its parameters remain in the caller's registers below a temporary floor.
@@ -1762,8 +1767,11 @@ CREATE WF-ORIGINAL 10 ALLOT
 : WF-SEPARATE-WITH ( index chain? -- )
   WF-CHAIN-ABI ! WF-FUNC 1 WF-INLINE ! WF-PIN-BUILD ;
 : WF-SEPARATE ( index -- ) 0 WF-SEPARATE-WITH ;
-\ WB-FLY supplies the checked execution registers for separate words.
+\ Chain entries take their checked memory and activation registers directly.
 : WF-CHAIN-COMPILE ( index -- ) -1 WF-SEPARATE-WITH ;
+\ The browser dispatcher also passes the resumed scalar in X15.
+: WF-BROWSER-COMPILE ( index -- )
+  -1 WF-RETURN-REG ! ['] WF-CHAIN-COMPILE CATCH 0 WF-RETURN-REG ! THROW ;
 : WF-LINK ( module n index -- )
   0 WF-INDEXED ! >R WF-MODULE R> WF-COMPILE ;
 : WF-BYTES ( -- n ) WF-WRITE @ WF-DRAFT - ;

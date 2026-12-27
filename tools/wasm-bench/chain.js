@@ -19,7 +19,7 @@ const rounds = cases.map(({args}, i) => repetitions[i] * args[i === 3 ? 3 : 1]);
 // generated word before copying the bytes from the running page.
 const forth = [
   ': KC-XT 2 * 1+ 4 * WB-WORDLIST + @ @ ;',
-  ': KC-CHECK DUP WF-CHAIN-COMPILE CR DUP . DUP KC-XT . WF-BYTES . KC-XT WF-BYTES 4 / FOR DUP @ WF-DRAFT WF-BYTES + R@ 4 * - @ = WF-ASSERT 4 + NEXT DROP CR ;',
+  ': KC-CHECK DUP WF-BROWSER-COMPILE CR DUP . DUP KC-XT . WF-BYTES . KC-XT WF-BYTES 4 / FOR DUP @ WF-DRAFT WF-BYTES + R@ 4 * - @ = WF-ASSERT 4 + NEXT DROP CR ;',
   ': KC-PRINT DUP KC-CHECK DUP KC-XT WF-BYTES 4 / FOR CR OVER U. DUP @ U. 4 + NEXT 2DROP CR ;',
   'WB-WORDS @ 10 = WF-ASSERT WB-DECODED @ 0= WF-ASSERT',
   ...cases.map((_, i) => i + ' KC-PRINT'),

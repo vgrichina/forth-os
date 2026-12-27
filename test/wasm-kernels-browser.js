@@ -98,6 +98,54 @@ const fixtures = [bytes, largeBytes, chainBytes].map((data, i) => {
     ms: 5000,
   };
 });
+// A scalar result can arrive in the last register with 14 live values below it.
+// Also check reentry, memory traps, void calls and returning after a checkpoint.
+const returns = `(module
+  (import "host" "step" (func $host (param i32) (result i32)))
+  (memory (export "memory") 1)
+  (func $load (param i32) (result i32) (local i32)
+    loop local.get 0 i32.load local.set 1 end local.get 1)
+  (func $hosted (param i32) (result i32)
+    local.get 0 call $host i32.const 3 i32.add)
+  (func $void (param i32)
+    loop local.get 0 i32.const 123 i32.store end)
+  (func (export "deep") (param i32) (result i32)
+    ${'local.get 0 '.repeat(14)} local.get 0 call $load ${'i32.add '.repeat(14)})
+  (func (export "wide") (param i32) (result i32)
+    i64.const 0x3456789a00000000 local.get 0 call $hosted i64.extend_i32_u i64.add
+    i64.const 0x3456789a0000007e i64.eq)
+  (func (export "writeThenRead") (param i32) (result i32)
+    local.get 0 call $void local.get 0 call $load)
+  (func (export "many") (param i32 i32) (result i32) (local i32)
+    loop $again local.get 2 local.get 1 call $load i32.add local.set 2
+      local.get 0 i32.const 1 i32.sub local.tee 0 br_if $again end local.get 2)
+  ${'(func)\n'.repeat(256)})`;
+{
+  const file = path.join(dir, 'returns');
+  fs.writeFileSync(file + '.wat', returns);
+  execFileSync('wat2wasm', [file + '.wat', '-o', file + '.wasm']);
+  const bytes = JSON.stringify([...fs.readFileSync(file + '.wasm')]);
+  const body = `(() => {
+    const compiled = new WebAssembly.Module(new Uint8Array(${bytes}));
+    const marker = {};
+    const seen = [];
+    const other = new WebAssembly.Instance(compiled, {host:{step(x){ return x ^ 13; }}}).exports;
+    const api = new WebAssembly.Instance(compiled, {host:{step(x){
+      seen.push(x);
+      if(x === 88)throw marker;
+      return other.writeThenRead(x);
+    }}}).exports;
+    new Uint32Array(api.memory.buffer)[4] = 19;
+    if (api.deep(16) !== 243 || api.wide(16) !== 1) return false;
+    try { api.wide(88); return false; } catch(e) { if(e !== marker) return false; }
+    try { api.deep(65535); return false; } catch(e) { if(!(e instanceof WebAssembly.RuntimeError)) return false; }
+    return api.wide(32) === 1 && api.deep(16) === 243 && api.many(4097,16) === 77843 &&
+      api.writeThenRead(16) === 123 && new Uint32Array(api.memory.buffer)[4] === 123 && seen.join(',') === '16,88,32';
+  })()`;
+  fixtures.push({ name: 'wasm-native-returns',
+    html: '<!doctype html><script>console.log("returns", ' + body + ')</script>',
+    want: ['returns true'], ms: 5000 });
+}
 fs.writeFileSync(pages, JSON.stringify(fixtures));
 if (!process.argv.includes('--prepare')) {
   execFileSync(process.execPath, ['test/dom.js', 'arm', ...fixtures.map(f => f.name)], {
