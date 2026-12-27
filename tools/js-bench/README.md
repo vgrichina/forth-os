@@ -210,6 +210,45 @@ between processes, especially for calls. Check the whole page separately
 because painting, scheduling and the guest's work also contribute to
 visible response time.
 
+### Strict rest forwarding and the Mac shells
+
+On the Nexus 5X, `21629e9` reused the incoming JS argument slots for
+eligible strict calls through `apply`. In fresh browser pages, 16,000
+forwarded calls went from 7.699 to 5.585 ms, saving 27.5%. The direct
+method control took 3.683 and 3.682 ms. These are medians of two
+`1be975d` and four `21629e9` pages, each measuring seven batches
+targeting 40 ms. The checksums and work counts agreed.
+
+The shorter `call-paths.js` fixture is sensitive to code placement.
+Varying the starting address in four-byte steps over 32 fresh pages,
+forwarding improved from 414–481 to 314–348 ns per iteration. Plain
+function calls took 166–167 ns in the control. With forwarding enabled
+they took 166–167 ns at most addresses and about 234 ns at nine of them.
+Padding every generated function to eight bytes increased the number of
+slow plain calls, so the compiler keeps its existing alignment.
+
+The Apple M1 ran the native Forth browser at `21629e9`, V8 15.4.49 and
+JavaScriptCore (WebKit revision 305473) on macOS Darwin 23.6.0. Values
+are microseconds per workload, median of six fresh processes rotating
+engine order. Each process timed seven batches targeting 60 ms. The
+phone column is a separate physical-device measurement of the same work.
+
+| Workload | Mac Forth | Mac V8 | Mac JSC | Nexus 5X Forth |
+| --- | ---: | ---: | ---: | ---: |
+| 30,192 pixels | 141.61 | 63.18 | 90.49 | 1,074 |
+| 16,000 direct method calls | 418.49 | 30.11 | 40.36 | 3,682 |
+| 16,000 forwarded calls | 540.06 | 30.20 | 38.89 | 5,585 |
+| 12,000 dispatches | 1,754.29 | 160.13 | 191.43 | 12,498 |
+| 20,000 records | 510.59 | 89.31 | 77.66 | 6,404 |
+
+Host load varied substantially. Mac Forth's direct workload ranged from
+253 to 1,260 µs across those six processes. A second set at `448b732`
+with eleven batches targeting 20 ms measured 436.69, 31.29 and 49.40 µs
+for direct calls, and 535.92, 30.04 and 46.17 µs for forwarding. The
+largest difference to both shells was in calls. The
+[Wasm replay](../wasm-bench/browser-wine-uop.md) measures a separate
+workload inside the guest interpreter.
+
 ### Combining logs with host results
 
 Import one or more raw phone logs alongside an existing host run without rerunning the host.

@@ -43,3 +43,22 @@ The directory printed at startup contains the generated script, raw
 captures and `results.json` with revision, engine versions, checksums,
 timings and counters. Keep the generated script local, since it embeds
 the extracted Wasm function.
+
+## Measurements
+
+At `448b732`, the Apple M1 ran six rounds of each engine in rotating
+order. The Nexus 5X ran three rounds with the same browser sources
+(`21629e9` loaded in RAM). The default 512 calls per batch produced
+checksums 4140274698 and 1733759083. Each Forth page reported 20,480
+compiled calls, 10,239 chains, zero host imports and zero errors.
+
+| Nanoseconds per record | Integer | Mixed x87 and integer |
+| --- | ---: | ---: |
+| M1 Forth browser | 7.14 [4.16–11.44] | 11.83 [6.34–20.72] |
+| M1 V8 15.4.49 | 2.41 [2.20–2.64] | 3.37 [3.06–3.93] |
+| M1 JSC WebKit 305473 | 2.95 [2.31–5.17] | 4.97 [3.40–15.75] |
+| Nexus 5X Forth browser | 57.53 [57.52–57.54] | 108.48 [108.32–111.46] |
+
+Host contention was substantial, especially for Forth and JSC. Use
+the ranges when estimating speedups. In a [phone game profile](../../WINE-ENGINE.md#public-quake-ii-after-the-counted-pixel-loop)
+this one dispatch function accounted for 9.44% of page samples.
