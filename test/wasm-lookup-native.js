@@ -29,6 +29,15 @@ const guarded = [
   ...equality([3, 4, 7], 0x83ffff00),
   ...equality([5], -1),
 ];
+// A nonzero bias, an interval that crosses a byte boundary and the
+// signed boundary, and a final interval ending at UINT32_MAX.
+const ranges = [2907, 0x7ffffffb, -10];
+const biased = base => [
+  ...equality([base + 7, base + 9], 0x12345678),
+  ...equality([base, base + 1], -456),
+  ...equality([base + 2, base + 7], 234),
+  ...equality([base + 4], 0),
+];
 const bodies = [
   [0, ...guarded, ...key(8, 0x4f), ...arm(44), ...int(70), 0x0b],
   [0, 0x20, 0, 0x10, 0, 0x0b],
@@ -44,13 +53,19 @@ const bodies = [
   [0, 0x20, 0, 0x10, 8, 0x0b],
   [0, ...guarded, ...guarded, ...key(3, 0x4f), ...arm(55), ...equality([8], 6), ...int(4), 0x0b],
   [0, 0x20, 0, 0x10, 10, 0x0b],
+  ...ranges.flatMap((base, i) => [
+    [0, ...biased(base), ...int(-77), 0x0b],
+    [0, 0x20, 0, 0x10, 12 + i * 2, 0x0b],
+  ]),
+  [0, ...biased(2907), ...equality([2907 + 256], 42), ...int(7), 0x0b],
+  [0, ...biased(2907), ...key(2917, 0x4f), ...arm(42), ...int(7), 0x0b],
 ];
 const section = (id, bytes) => [id, ...unsigned(bytes.length), ...bytes];
 const wasm = [
   0, 97, 115, 109, 1, 0, 0, 0,
   ...section(1, [1, 0x60, 1, 0x7f, 1, 0x7f]),
   ...section(3, [bodies.length, ...bodies.map(() => 0)]),
-  ...section(7, [4, 1, 97, 0, 1, 1, 98, 0, 3, 1, 99, 0, 5, 1, 100, 0, 7]),
+  ...section(7, [7, ...[1, 3, 5, 7, 13, 15, 17].flatMap((id, i) => [1, 97 + i, 0, id])]),
   ...section(10, [bodies.length, ...bodies.flatMap(body => [...unsigned(body.length), ...body])]),
 ];
 const oracle = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(wasm))).exports;
@@ -61,7 +76,8 @@ const declarations = bodies.map((body, index) => {
   offset += body.length;
   return desc;
 });
-const selectors = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 31, 200, 255, 256, -1, -2147483648, 2147483647];
+const selectors = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 31, 200, 255, 256, -1, -2147483648, 2147483647,
+  ...ranges.flatMap(base => [-256, -1, 0, 1, 2, 3, 4, 7, 8, 9, 10, 256].map(i => base + i))];
 const checks = Object.entries(oracle).flatMap(([name, f]) => selectors.map(n =>
   `${hex(n)} SETUP WF-LOCALS FN-${name.toUpperCase()} EXECUTE ${hex(f(n))} = CHECK WF-OK? -1 = CHECK`
 ));
@@ -82,9 +98,13 @@ ${declarations.join('\n')}
 5 0 COMPILE-FN CONSTANT FN-C
 7 0 COMPILE-FN CONSTANT FN-D
 9 1 COMPILE-FN DROP B 1 COMPILE-FN DROP
+0C WF-FUNC WF-LUT-TRY CHECK 0D 0 COMPILE-FN CONSTANT FN-E
+0E WF-FUNC WF-LUT-TRY CHECK 0F 0 COMPILE-FN CONSTANT FN-F
+10 WF-FUNC WF-LUT-TRY CHECK 11 0 COMPILE-FN CONSTANT FN-G
+12 WF-FUNC WF-LUT-TRY 0= CHECK 13 WF-FUNC WF-LUT-TRY 0= CHECK
 ${checks.join('\n')}
 DECIMAL ." PASS " COUNT# @ . CR BYE`;
 run('arm', 'wasm-lookup-native', ['web/wasm.fth'], forth, Buffer.from(bodies.flat()), 20000).then(out => {
   console.log(out.trim());
-  assert.match(out, new RegExp(`PASS ${8 + checks.length * 2}\\b`));
+  assert.match(out, new RegExp(`PASS ${16 + checks.length * 2}\\b`));
 }).catch(error => { console.error(error); process.exitCode = 1; });
