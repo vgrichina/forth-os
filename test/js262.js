@@ -13,7 +13,7 @@
 //     steps=N    collect in steps of N things (default -1: of about 1 ms; 0: all at once) (with stress: one step at each such safe point); barrier=0 without the barrier
 //     fuzz=N     N programs by chance (test/js262-fuzz.js), seed=N
 //     only=TEXT  only cases with this in their name     v    show each that fails     raw  the engine with its comments
-//     limit=MS   allowance for functional cases (5000, or 20000 for lib and 30000 for host on an x86 guest on ARM; deadline tests retain 5000)
+//     limit=MS   allowance for functional cases (5000, or 20000 for lib and 30000 for host on slow emulated CPUs; deadline tests retain 5000)
 require('./ends');
 process.env.TZ = 'UTC'; process.on('unhandledRejection', () => {});
 const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
@@ -204,8 +204,9 @@ if (require.main === module) (async () => {
   for (const s of sets) { s.cases = s.cases.filter(c => c.name.includes(only)); for (const cpu of cpus) {
     // The DOM runner gives a slower emulated machine four times the script budget. Host memory exhaustion needs additional time.
     // Keep deadline assertions at five seconds.
-    const slowX86 = cpu === 'x86' && process.arch === 'arm64' && ['lib', 'host'].includes(s.name);
-    const limit = +opt('limit', slowX86 ? (s.name === 'host' ? 30000 : 20000) : 5000);
+    const emulated = (cpu === 'x86' && process.arch === 'arm64') || (cpu === 'arm' && !nativeArm);
+    const slow = emulated && ['lib', 'host'].includes(s.name);
+    const limit = +opt('limit', slow ? (s.name === 'host' ? 30000 : 20000) : 5000);
     if (!Number.isInteger(limit) || limit < 1 || limit > 0x7fffffff) throw Error('bad limit in milliseconds');
     const r = [], bad = [], regular = [], timed = [];
     s.cases.forEach((c, i) => {

@@ -12,16 +12,21 @@ const run = (...words) => execFileSync(process.execPath,
   { encoding: 'latin1', timeout: 25000 });
 const status = 'HEX S" [location.search,screen.width,screen.height,wineShell.currentWine?.instance?.exports?.get_yield_reason()].join()" ' +
   'S" VIEW-BOX" WEB-RUN @ DUP AWAIT-INSIDE DROP S" SCRIPT>" WEB-RUN .';
-// A board reset can still be drawing after the touch queue drained. Let
-// the guest park again so the reset does not contribute to the sample.
-function parked() {
+// The guest can park before a reset has reached the display. During
+// reset MI-X/Y point at the face. Read the top-left cell's left bevel
+// directly at the coordinates MINE-TAP and MI-SAMPLE use for (1,1).
+const resetState = 'HEX ." BOARD " MI-UP @ 0< . S" PAGE-TOUCH?" WEB-RUN . ' +
+  'FB @ STRIDE @ 31A * + A4 32 - 3 * + C@ . CR';
+function parked(afterReset = false) {
   for (let i = 0; i < 12; i++) {
-    const page = run(status).match(/^(\?[^,\r\n]*),(\d+),(\d+),(\d*)\s*$/m);
+    const out = afterReset ? run(status, resetState) : run(status);
+    const page = out.match(/^(\?[^,\r\n]*),(\d+),(\d+),(\d*)\s*$/m);
     if (!page || new URLSearchParams(page[1]).get('app') !== 'winmine_wep' ||
         page[2] !== '360' || page[3] !== '592')
       throw Error('Open the winmine_wep sample in the portrait phone viewer first');
-    if (page[4] === '7') return;
+    if (page[4] === '7' && (!afterReset || /^BOARD 0 0 FF\s*$/m.test(out))) return;
   }
+  if (afterReset) throw Error('Reset did not leave a released, idle board with a closed first cell');
   throw Error('Minesweeper did not reach the idle message loop');
 }
 function timing() {
@@ -41,7 +46,7 @@ const samples = [];
 parked();
 for (let i = 0; i < +count; i++) {
   run('HEX 1 1 MINE-TAP 22E MI-X ! 225 MI-Y !');
-  parked();
+  parked(true);
   run('HEX MI-STOP 1 1 ' + (+hold ? (+hold).toString(16).toUpperCase() + ' MINE-HOLD' : 'MINE-TAP'));
   const result = timing();
   samples.push(result);
