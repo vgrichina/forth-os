@@ -181,4 +181,7 @@ module.exports = [
   'let i=0;const a=[1,2];Object.defineProperty(a,0,{get(){i++;a[1]=6;return 8}});function g(x,y){return x+y}const f=g.bind(null);[f.apply(null,a),i,g.apply(null,new Uint8Array([3,4]))].join()',
   'function relay(...a){const fn=function(x,y){"use strict";return [this,x,y].join()};if(a[0])a[1]=11;return fn.apply(8,a)}[relay(9,2),relay(0,5)].join(":")',
   'function f(a){return a}function run(x){return f.apply(null,x)}let s=run([1]);try{run(1)}catch(e){s+=e.name}try{run({get length(){throw Error("test")}})}catch(e){s+=e.message}s+run([7])',
+  // A decimal token with a suffix or missing digits still goes through full numeric lexing.
+  '"use strict";01;2', 'var x=01;[x,2,(function(){"use strict";return 3})()].join()',
+  '123π', '2147483647é', '1e+', '0x', '1n2',
 ];

@@ -83,3 +83,45 @@ js_bytes_hash:
 2:
     cmp     w1, #0
     cinc    w22, w1, eq
+
+// JS-DECIMAL-RUN (source length wide? -- value digits).
+// Accept a digit run only when it fits a signed 32-bit integer and has
+// no leading zero. The lexer still decides whether a suffix follows.
+.globl js_decimal_run
+js_decimal_run:
+    ldp     w1, w0, [x23], #8
+    add     x0, x20, x0
+    mov     w2, w22
+    mov     w22, wzr
+    mov     w4, wzr
+    mov     w5, #10
+    movz    w6, #0xcccc
+    movk    w6, #0x0ccc, lsl #16
+    cbz     w1, 5f
+1:
+    cbz     w2, 2f
+    ldrh    w3, [x0, w22, uxtw #1]
+    b       3f
+2:
+    ldrb    w3, [x0, w22, uxtw]
+3:
+    sub     w3, w3, #0x30
+    cmp     w3, #9
+    b.hi    5f
+    cbz     w22, 4f
+    cbz     w4, 6f
+4:
+    cmp     w4, w6
+    b.hi    6f
+    madd    w4, w4, w5, w3
+    tbnz    w4, #31, 6f
+    add     w22, w22, #1
+    subs    w1, w1, #1
+    b.ne    1b
+5:
+    str     w4, [x23, #-4]!
+    b       7f
+6:
+    mov     w22, wzr
+    str     wzr, [x23, #-4]!
+7:
