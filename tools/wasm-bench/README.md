@@ -3,6 +3,8 @@
 For elapsed-time comparisons, see the [paired Nexus 5X runs against wasm2c](phone-wasm2c.md)
 and the [Apple Silicon engine comparison](timings.md). The [JavaScript comparison](../js-bench/README.md)
 uses separate JS workloads and includes a native QuickJS build on the phone.
+To profile a running browser page, use the [ARM64 timer sampler](page-sample.md).
+To measure calls between JS and Wasm, see [the phone callback benchmark](callbacks.md).
 
 The browser and the standalone Forth interface both compile eligible Wasm
 functions into native Forth words. A function starts with a NATIVE header

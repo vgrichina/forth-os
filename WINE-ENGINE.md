@@ -151,6 +151,62 @@ took 1 ms. A separate 150 ms hold took 56 ms more from release to the
 changed bevel. The tap timings start with viewer input and exclude
 the touch sensor. Each run has only one first reveal.
 
+### Native callback and CPU measurements on the Nexus 5X
+
+The phone ran the public demo with the compiler and browser callback
+code from `8c8e707` in a temporary page image. The viewer and the
+installed system were unchanged. These runs used the site's normal log
+settings. The menu appeared 119.802 s after starting the readback timer,
+plus 76 ms for panel submission. Selecting Easy to first level readback
+took 427.215 s. Readback 350 had 51 draws and 1,266 GL trips. Panel
+submission followed 53 ms later.
+
+I left the camera still for two timing windows, dropping the first
+partial interval in each. A separate CPU sample and symbol collection
+ran between them. The two windows cover 173.579 s of complete intervals.
+
+| Window | Intervals | Mean ms | Median ms | p95 ms | Readbacks/s | Changed / submitted | Changes/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| After entering the level | 27 | 3,243.6 | 2,852 | 4,836 | 0.308 | 27 / 27 | 0.308 |
+| Later in the room | 34 | 2,529.5 | 2,518 | 2,812 | 0.395 | 9 / 10 | 0.105 |
+| Both windows | 61 | 2,845.6 | 2,619 | 4,044 | 0.351 | 36 / 37 | 0.207 |
+
+Mean GL port time was 21.34 ms including 1.98 ms in readback. The port
+rejected zero calls. The 48 ms median from readback to panel submission
+uses only frames with a submission. One took 1,473 ms. The later window
+had fewer changed pixels. Readback frequency alone would overstate how
+often the view changed.
+
+Ten alternating 120 ms left and right presses took a median 123 ms
+to release, 327 ms to drain from the viewer queue and 4,682.5 ms to
+move the wall edge. The range was 3,369–5,165 ms. In all ten trials
+the edge moved on the second readback. A preceding build with expression
+fusion disabled and the earlier callback code measured 3,850 ms.
+The callback changes alone cannot explain that difference. The timing
+within a frame and the amount of work in the room also vary.
+
+The [phone timer sampler](tools/wasm-bench/page-sample.md) captured
+8,192 interruptions each during loading and play. The two samples span
+54.193 s and 45.105 s. Percentages describe execution inside the page.
+They exclude time waiting outside the page. Forth helpers implement parts
+of both languages, including calls, object access and garbage collection.
+
+| Code at timer interrupt | Loading | In level |
+| --- | ---: | ---: |
+| Compiled Wasm | 37.81% | 32.89% |
+| Forth runtime | 35.28% | 36.32% |
+| Wasm dispatcher | 17.16% | 17.96% |
+| Forth VM | 6.34% | 8.12% |
+| Compiled JS bodies | 3.42% | 4.72% |
+
+Within those totals, `$uop_fast` accounted for 14.11% of all samples
+during loading and 7.37% in the level. The dispatcher's target lookup
+region (`Ltarget`) took 4.54% in the level. Its entry and status checks
+(`Lenter_ready`) took 3.64% and checked frame setup (`Lchecked`) took
+2.29%. This supports testing call dispatch separately from the x86
+execution loop. The [callback benchmark](tools/wasm-bench/callbacks.md)
+also separates JS imports, wrappers and exports.
+
 ### Detailed profiler counters from the earlier capture
 
 With profiling on, the two logging-enabled windows made 498,005 calls to
