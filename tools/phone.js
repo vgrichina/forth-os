@@ -39,10 +39,10 @@ async function talk(lines, limit) {
     for (;;) {
       const s = read();
       if (s) { got += s; last = Date.now(); process.stdout.write(s); }
-      // A result and prompt can share a line, followed by a page log in
-      // the same USB read. The viewer can keep logging indefinitely.
+      // A page log or a launcher notification can follow the prompt
+      // in the same USB read while a benchmark runs in another process.
       if (/( ok| \.\.)\r?\n$/.test(got) ||
-          /(?:^|\n)(?!\[(?:run|input)\] )[^\n]* ok\r?\n\[(?:run|input)\] /.test(got)) break;
+          /(?:^|\n)(?!\[(?:run|input)\] )[^\n]* ok\r?\n(?:\[(?:run|input)\] |C:>[\w./-]+\.fth\r?\n)/.test(got)) break;
       if (/\?( .*)?\r?\n$/.test(got) && Date.now() - last > 400) die(1, '\nstopped after: ' + line);
       if (Date.now() - last > limit * 1000) die(2, `\nno answer for ${limit} s after: ` + line);
       if (!s) await sleep(2);

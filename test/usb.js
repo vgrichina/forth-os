@@ -52,14 +52,17 @@ async function part(n) {                    // phone.js gives an emulator 90 sec
       heard: () => replies,
       feed(data) {
         sent += data.toString('latin1');
-        for (const c of data) if (c === 13) replies += sent.includes('SECOND')
-          ? '\r\n-7FFFFA50 1 1 -7FFFFEA0  ok\r\n[input] tap\r\n' : '\r\n ok\r\n[run] slice=1\r\n';
+        for (const c of data) if (c === 13) {
+          if (sent.includes('THIRD')) replies += '\r\n ok\r\nC:>paint.fth\r\n';
+          else if (sent.includes('SECOND')) replies += '\r\n-7FFFFA50 1 1 -7FFFFEA0  ok\r\n[input] tap\r\n';
+          else replies += '\r\n ok\r\n[run] slice=1\r\n';
+        }
       },
     });
     await run(w2.name, '', 'tools/phone.js', 'lock', 'ANN');
-    r = await run(w2.name, '', 'tools/phone.js', 'run', 'ANN', '-t', '2', 'FIRST', 'SECOND');
-    check(!r.code && /FIRST.*SECOND/s.test(sent) && /-7FFFFEA0  ok/.test(r.s),
-      'page logs can follow empty prompts and same-line results', r);
+    r = await run(w2.name, '', 'tools/phone.js', 'run', 'ANN', '-t', '2', 'FIRST', 'SECOND', 'THIRD');
+    check(!r.code && /FIRST.*SECOND.*THIRD/s.test(sent) && /-7FFFFEA0  ok/.test(r.s) && r.s.includes('C:>paint.fth'),
+      'page and launcher logs can follow empty prompts and same-line results', r);
     await run(w2.name, '', 'tools/phone.js', 'unlock', 'ANN');
     }
     if (n === 2) {
