@@ -702,8 +702,9 @@ VARIABLE N-UP                      \ the frame that called the last built-in: fo
 : MY-ENV  ( -- a ) FP@ @ 18 + @ ;
 : ARG>JS  ( i -- ) ARG >JS ;
 : ARG>N   ( i -- n ) ARG>JS POPINT ;                     \ a number from our own JavaScript: it may be a double
+VARIABLE NATIVE-ENTRY ' NATIVE-CALL NATIVE-ENTRY !
 : NEW-NATIVE ( xt n key flags -- f )
-  NEW-INFO >R  %NATIVE OR R@ C + !  R@ 20 + !  R@ 24 + !  R@ 10 + !  ['] NATIVE-CALL R@ 18 + !  R> 0 NEW-FUNC ;
+  NEW-INFO >R  %NATIVE OR R@ C + !  R@ 20 + !  R@ 24 + !  R@ 10 + !  NATIVE-ENTRY @ R@ 18 + !  R> 0 NEW-FUNC ;
 
 : PROTO-FOR ( f -- o|0 ) \ what its new objects inherit from. May run a getter
   O>V >JS $PROTOTYPE @ GETV JS> DUP %OBJ = IF DROP ELSE 2DROP 0 THEN ;
@@ -846,4 +847,6 @@ VARIABLE NAME-CONSTS               \ 100 cells: constants with names in them, so
   ['] SLOW-- C SLOW!  ['] SLOW< D SLOW!  ['] SLOW> E SLOW!  ['] SLOW<= F SLOW!  ['] SLOW>= 10 SLOW!  ['] SLOW=== 11 SLOW!
   ['] SLOW== 12 SLOW!  ['] SLOW-TRUTH 13 SLOW!  ['] SLOW-GET 14 SLOW!  ['] SLOW-METHOD 15 SLOW!  ['] SLOW-SET 16 SLOW!
   ['] SLOW-GLOBAL 17 SLOW!  ['] SLOW-AT 18 SLOW!  ['] SLOW-AT! 19 SLOW!  ['] NOT-CALLABLE 1A SLOW!  ['] TOO-DEEP 1B SLOW!
-  ['] SAFE 1C SLOW! ;
+  ['] SAFE 1C SLOW!
+  \ The ARM native entry uses the same per-engine argument and frame cells.
+  ARCH @ 2 = IF ARGC# JCTX 14 + !  N-UP JCTX 18 + !  ['] NATIVE-CALL 4 + JCTX 1C + ! THEN ;

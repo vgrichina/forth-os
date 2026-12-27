@@ -128,6 +128,8 @@ const HOSTWORDS = `VARIABLE NODE   VARIABLE ELEM   VARIABLE #GONE   VARIABLE COL
   ["files={\"/a.js\":\"export var w;export function f(){return w}w=4;import {z} from './b.js';export {z}\",\"/b.js\":\"import {f} from './a.js';export let z=f();\"};fetchModule=(u,n)=>loaded(n,files[u]);import(\"/a.js\").then(m=>print(m.f(),m.z),e=>print(e.name));0","= 0",null,["4 undefined"]],
   ['/*big*/let a=0;' + 'a+=1;'.repeat(12000) + 'function g(){return a}g()', '= 12000'], ['/*big*/(function(){var a=0;' + 'if(a>=0)a+=1;\n'.repeat(9000) + 'return a})()', '= 9000'],
   ['/*big*/async function*f(){let a=0;' + 'a+=await 1;yield a;'.repeat(1000) + '}let s=0;(async()=>{for await(const x of f())s+=x;print(s)})();0', '= 0', undefined, ['500500']],
+  ['let handle, seen=0;function child(x){if(x<0)throw RangeError("negative");seen++;return x+3}handle=keep(child);function bridge(x){try{return callkept(handle,x)}finally{seen++}}let sum=0;for(let i=0;i<80;i++)sum+=bridge(i);const e=bridge(-1);[sum,seen,e,bridge(7)].join()', '= 3400,161,RangeError: negative,10'],
+  ['let handle;function next(n){return n?callkept(handle,n-1):9}handle=keep(next);const stopped=callkept(handle,100000);[typeof stopped,String(stopped).includes("Maximum call stack size exceeded"),callkept(handle,3)].join()', '= string,true,9'],
 ].map(([src, end, lost, out], i) => ({ name: 'host ' + i, src, lost, want: out === null ? null : { out: out || [], end } }));
 // The data: how many, the number of the first, then for each its length and text. The last cell of each: 0
 const WORDS = `40000 CONSTANT GAP   VARIABLE MEM   2000000 CONSTANT MEM#   VARIABLE ROOM-NOW
