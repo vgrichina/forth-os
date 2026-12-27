@@ -1240,9 +1240,17 @@ VARIABLE WF-NEST  VARIABLE WF-ROOT
 : WF-OPEN ( result-shape -- )
   WF-NEST @ WF-NEST-MAX U< WF-ASSERT 1 WF-NEST +!
   WF-CURRENT >R R@ 4 + ! WF-DEPTH @ R@ ! 0 R@ 8 + ! 0 R@ C + ! WF-VMASK @ R> 10 + ! ;
+\ Unresolved branches form one linked list per label. Use the two
+\ alignment bits of each draft address for B, B.EQ or B.LO.
+: WF-BR-OP ( tag -- instruction )
+  DUP 0= IF DROP 14000000 EXIT THEN 1 = IF 54000000 ELSE 54000003 THEN ;
+: WF-FORWARD ( label tag -- )
+  SWAP C + WF-WRITE @ ROT OR OVER @ WF-EMIT SWAP ! ;
 : WF-CLOSE ( -- )
   WF-CURRENT DUP 4 + @ WF-ARM C + @
-  BEGIN DUP WHILE DUP @ SWAP 14000000 OVER ! WF-PATCH REPEAT DROP
+  BEGIN DUP WHILE
+    DUP 3 AND >R -4 AND DUP @ SWAP R> WF-BR-OP OVER ! WF-PATCH
+  REPEAT DROP
   -1 WF-NEST +! ;
 : WF-BACK ( dest -- )
   WF-WRITE @ - 2 RSHIFT 3FFFFFF AND 14000000 OR WF-EMIT ;
@@ -1256,7 +1264,7 @@ VARIABLE WF-NEST  VARIABLE WF-ROOT
         ELSE 10 LSHIFT AA0003E0 THEN OR OR WF-EMIT
       THEN R> DROP
     THEN
-    C + WF-WRITE @ OVER @ WF-EMIT SWAP !
+    0 WF-FORWARD
   THEN ;
 : WF-DEAD ( -- )
     \ Producers sometimes leave a constant default after the final
@@ -1269,20 +1277,37 @@ VARIABLE WF-NEST  VARIABLE WF-ROOT
     DUP @ SWAP 4 + @ DUP >R WF-SHAPE# + DUP WF-LIMIT-REGS 1+ U< WF-ASSERT WF-DEPTH !
     R> 2 = IF WF-DEPTH @ WF-VSET DROP THEN
   ;
-\ Each table slot is exactly one B instruction. An unsigned comparison
-\ sends every out-of-range selector directly to the final (default) slot.
+\ All table targets must accept the same result in its current register.
+: WF-TABLE-ARM ( shape -- shape' label )
+  WF-TARGET DUP 8 + @ IF 0 ELSE DUP 4 + @ THEN
+  ROT DUP -1 = IF DROP ELSE OVER = WF-ASSERT THEN
+  DUP IF DUP WF-SHAPE-TOP >R OVER @ 1+ R> = WF-ASSERT THEN SWAP ;
+: WF-CASE-EDGE ( shape tag -- shape' )
+  >R WF-TABLE-ARM R> OVER 8 + @ ?DUP IF
+    ROT DROP WF-WRITE @ - 2 RSHIFT 7FFFF AND 5 LSHIFT SWAP WF-BR-OP OR WF-EMIT
+  ELSE WF-FORWARD THEN ;
+\ Two consecutive cases share a comparison. The first case is below
+\ the odd immediate, the second is equal. The default is unsigned.
+VARIABLE WF-ALIGN8
+VARIABLE WF-CASE-CMP
+: WF-SHORT-TABLE ( reg n -- )
+  SWAP 5 LSHIFT 7100041F OR WF-CASE-CMP ! -1 SWAP
+  BEGIN DUP WHILE
+    WF-CASE-CMP @ WF-EMIT 800 WF-CASE-CMP +!
+    1- >R 2 WF-CASE-EDGE R>
+    DUP IF 1- >R 1 WF-CASE-EDGE R> THEN
+  REPEAT DROP WF-TABLE-ARM WF-JUMP DROP
+  \ Put alignment padding after the unconditional default branch.
+  -1 WF-ALIGN8 ! WF-WRITE @ WF-DRAFT - 4 AND IF D503201F WF-EMIT THEN WF-DEAD ;
+\ A larger table uses one branch instruction per slot.
 : WF-TABLE ( -- )
   WF-POP WF-CODE-MAX WF-LIMIT
+  DUP 5 U< IF WF-SHORT-TABLE EXIT THEN
   2DUP DUP 1000 U< IF A LSHIFT 7100001F OR ELSE 10 WF-MOV 6B10001F THEN
   SWAP 5 LSHIFT OR WF-EMIT
   DUP 4 + 5 LSHIFT 54000002 OR WF-EMIT
   10000070 WF-EMIT SWAP 10 LSHIFT 8B204A10 OR WF-EMIT D61F0200 WF-EMIT
-  -1 SWAP 1+ FOR
-    WF-TARGET DUP 8 + @ IF 0 ELSE DUP 4 + @ THEN
-    ROT DUP -1 = IF DROP ELSE OVER = WF-ASSERT THEN
-    DUP IF DUP WF-SHAPE-TOP >R OVER @ 1+ R> = WF-ASSERT THEN
-    SWAP WF-JUMP
-  NEXT DROP WF-DEAD ;
+  -1 SWAP 1+ FOR WF-TABLE-ARM WF-JUMP NEXT DROP WF-DEAD ;
 : WF-INVERT-TEST ( instruction -- opposite | 0 )
   DUP 7EFFFFE0 AND 34000000 = IF 1000000 XOR EXIT THEN    \ CBZ/CBNZ
   DUP FFFFFFF0 AND 54000000 = OVER F AND E U< AND IF 1 XOR EXIT THEN
@@ -1350,7 +1375,6 @@ VARIABLE WF-COUNTER
 \ The phone can issue the add and XOR loop faster when its first
 \ instruction starts on an eight-byte boundary. Keep the padding out
 \ of the executed path. The old decrement makes room to slide the body.
-VARIABLE WF-ALIGN8
 : WF-ENTRY-ALIGN ( addr -- aligned )
   WF-ALIGN8 @ IF 7 + -8 AND ELSE 3 + -4 AND THEN ;
 : WF-BATCH-START ( body -- aligned )

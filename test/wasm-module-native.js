@@ -26,6 +26,20 @@ for (let i = 0; i <= 257; i++) table.push(...uleb(i % 257));
 for (let i = 0; i < 257; i++) table.push(0x0b, 0x41, ...sleb(i), 0x0f);
 
 body('DISPATCH', [...Array(4200).fill(1), ...table], 1);
+// Short switches use unsigned comparisons. Mix repeated targets with
+// several distinct labels and exercise the transition to a jump table.
+const switches = [];
+for (let n = 0; n <= 6; n++) {
+  const arms = Array.from({ length: n }, (_, i) => [2, 0, 2, 1, 3, 1][i]);
+  body('SELECT-' + n, [
+    ...Array(4).fill([2, 64]).flat(), 32, 0, 14, n, ...arms, 3,
+    ...[0, 1, 2, 3].flatMap(i => [11, 65, i, 15]),
+  ], 1);
+  for (const i of [-1, 0, 1, 2, 3, 4, 5, 6, 0x80000000]) {
+    const input = '0' + (i >>> 0).toString(16);
+    switches.push('SELECT-' + n + ' ' + input + ' 0 RUN-FUNCTION 0= SWAP ' + (arms[i] ?? 3) + ' = AND CHECK');
+  }
+}
 // More targets than fit a CMP immediate. The default after the final
 // return is unreachable, but still has a signed immediate to decode.
 body('BIG-TABLE', [2,64,2,64,32,0,14,...uleb(5093),
@@ -61,6 +75,7 @@ ${fixtures.join('\n')}
 DISPATCH 0 0 RUN-FUNCTION OR 0= CHECK
 DISPATCH 80 0 RUN-FUNCTION 0= SWAP 80 = AND CHECK
 DISPATCH 100 0 RUN-FUNCTION 0= SWAP 100 = AND CHECK
+${switches.join('\n')}
 DISPATCH 101 0 RUN-FUNCTION OR 0= CHECK
 DISPATCH -1 0 RUN-FUNCTION OR 0= CHECK
 BIG-TABLE 13E4 0 RUN-FUNCTION 0= SWAP 7 = AND CHECK
