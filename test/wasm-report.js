@@ -17,7 +17,18 @@ validate(wasm);
 const [before, after] = loadPair('--sample', p.wasmSha256);
 assert.equal(after.controlOffsets[0], 0);
 assert.equal(after.samples[0].length, 32);
-const engines = ['before', 'forth', 'wasm2c', 'checked', 'ion', 'baseline', 'v8'];
+const browser = {
+  chainbase: require('../tools/wasm-bench/sample/chain-before.json'),
+  chain: require('../tools/wasm-bench/sample/chain.json'),
+};
+const { rounds, trials } = require('../tools/wasm-bench/chain');
+require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'wasm-kernels-browser.js'), '--prepare']);
+for (const record of Object.values(browser)) {
+  assert.equal(record.moduleSha256, sha256(read('chain.wasm')));
+  assert.deepEqual(record.rounds, rounds);
+  assert.ok(record.samples.every(row => row.length === trials));
+}
+const engines = ['before', 'forth', 'chainbase', 'chain', 'wasm2c', 'checked', 'ion', 'baseline', 'v8'];
 assert.deepEqual(p.engines.map(e => e.id), [...engines, 'arm', 'colon']);
 assert.deepEqual(p.kernels.map(k => k.id).sort(), cases.map(c => c.name).sort());
 
@@ -32,6 +43,8 @@ for (const k of p.kernels) {
   assert.ok(k.wasm.includes('func[' + index + ']'));
   assert.ok(k.c.includes('w2c_bench_' + k.id));
   assert.match(k.forth, /: WF-/);
+  assert.match(k.browser, /: WF-CHECK-INDEX/);
+  assert.match(k.browser, /Lcheckpoint:[\s\S]*cntvct_el0/);
   assert.deepEqual(Object.keys(k.variants), math ? [...engines, 'arm', 'colon'] : engines);
   wordBytes += k.variants.forth.bytes;
   for (const [id, v] of Object.entries(k.variants)) {
@@ -44,19 +57,21 @@ for (const k of p.kernels) {
       assert.match(row.hex, /^[0-9a-f]{8}$/, label);
       word.writeUInt32LE(parseInt(row.hex, 16), row.offset);
     }
-    if (!['before', 'forth', 'arm', 'colon'].includes(id)) {
+    if (!['before', 'forth', 'arm', 'colon'].includes(id) && !browser[id]) {
       assert.equal(v.timing, undefined, label);
       continue;
     }
-    const record = id === 'before' ? before : after;
+    const record = browser[id] || (id === 'before' ? before : after);
     const i = id === 'arm' ? 8 : id === 'colon' ? 9 : index;
     assert.equal(v.code[0].text, 'NATIVE', label);
     assert.equal(word.toString('base64'), i < 8 ? record.functions[i].code : record.controls[i - 8], label);
     assert.deepEqual(v.timing, timing(record, i), label);
   }
   if (math) {
-    const ops = k.variants.forth.code.filter(r => r.hot).map(r => r.text.split(/\s+/)[0]);
-    assert.deepEqual(ops, ['add', 'eor', 'subs', 'b.ne']);
+    for (const id of ['forth', 'chainbase', 'chain']) {
+      const ops = k.variants[id].code.filter(r => r.hot).map(r => r.text.split(/\s+/)[0]);
+      assert.deepEqual(ops, ['add', 'eor', 'subs', 'b.ne']);
+    }
     assert.deepEqual(k.calls.map(c => c.size), [9, 257]);
     for (const row of k.calls) {
       assert.ok(after.revision.startsWith(row.optimized));
@@ -76,4 +91,4 @@ assert.doesNotMatch(page, /<script\b[^>]*\bsrc=|<link\b[^>]*\bhref=/i);
 const tricky = '</script><span>example</span>';
 assert.ok(!render({ ...p, title: tricky }).includes(tricky));
 assert.throws(() => render({ ...p, kernels: [...p.kernels, p.kernels[0]] }), /Duplicate/);
-console.log('Wasm report OK. 8 kernels, 40 reference listings, ' + wordBytes + ' optimized bytes, 32 paired trials.');
+console.log('Wasm report OK. 8 kernels, 40 reference listings, ' + wordBytes + ' optimized bytes, 32 paired trials and 16 samples per browser build.');

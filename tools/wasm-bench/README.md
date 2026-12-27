@@ -152,10 +152,53 @@ gave these median times on the phone.
 A longer run of 240 arithmetic invocations covered 15,728,640 rounds
 in 46.76 ms. A counter on `'JS-PAUSE` recorded 12 scheduler calls.
 
+### Browser listings in the report
+
+Select **Compare browser** to switch the kernel list, timings and
+instruction columns to the table fixture. Open **Browser dispatch** in
+the source panel for the entry code and clock check. The arithmetic
+loop has four instructions in both captures. Its improvement comes
+from the path between batches.
+
+| Kernel | Browser before (ns) | Browser optimized (ns) | Hot instructions |
+| --- | ---: | ---: | ---: |
+| Arithmetic | 4.64 | 2.97 | 4 / 4 |
+| Arithmetic via helper | 4.64 | 2.97 | 4 / 4 |
+| Word dispatch | 105.06 | 97.95 | 65 / 58 |
+| Packed dispatch | 102.86 | 95.98 | 71 / 65 |
+| Local accumulator | 85.80 | 78.24 | 47 / 45 |
+| Address calculation | 40.03 | 37.08 | 31 / 28 |
+| Segmented scan | 31.81 | 29.96 | 31 / 31 |
+| Float dot product | 39.78 | 37.76 | 19 / 19 |
+
+These are separate captures of the browser at `6e13437` and a private
+page using the compiler and dispatcher from `c331f40`. They use the same
+Wasm bytes. Each row shows medians across 16 samples per build with the
+order rotated and reversed. Each sample covers 524,288 rounds, or
+2,621,440 for the arithmetic rows. The page uses normal code placement.
+The four-process experiments above isolate individual changes more
+closely. Neither experiment measures game frames.
+
+To capture the installed browser, load `/web.fth` at the phone prompt
+and reserve the USB line. The script creates and closes a private page.
+It uses the same temporary file as `tools/phone-js-test.js`.
+
+```sh
+node tools/phone.js lock WEB
+node tools/wasm-bench/chain.js WEB
+node tools/phone.js unlock WEB
+```
+
+`build/wasm-bench/chain.json` contains the module digest, word bytes,
+entry offsets within a 64-byte line, rounds and elapsed milliseconds.
+The capture first checks each live word against a fresh compilation in
+the same page. The offline report uses the versioned captures in
+`tools/wasm-bench/sample`.
+
 ## Rebuild the offline comparison
 
-Run from the repository root. The sample needs the git history for both
-compiler revisions. It uses saved phone samples and rebuilds the reference
+Run from the repository root. The sample needs the git history for the
+captured compiler revisions. It uses saved phone samples and rebuilds the reference
 engines locally. The phone has no runtime dependency on the host.
 
 ```sh

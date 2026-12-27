@@ -6,7 +6,7 @@ const fmt = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
 const ratioFmt = new Intl.NumberFormat("en", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const engines = new Map(profile.engines.map(engine => [engine.id, engine]));
 const kernels = new Map(profile.kernels.map(kernel => [kernel.id, kernel]));
-const sources = new Map([["wat", "WAT"], ["wasm", "Wasm"], ["forth", "Forth"], ["c", "C"]]);
+const sources = new Map([["wat", "WAT"], ["wasm", "Wasm"], ["forth", "Forth"], ["browser", "Browser dispatch"], ["c", "C"]]);
 const sections = new Set(["top", "workspace", "assembly", "timings", "sources", "method"]);
 let state;
 
@@ -173,6 +173,16 @@ function drawIntro() {
   if (list.children.length) method.append(list);
 }
 
+function browserComparison() {
+  return state.compare.includes("chain") && state.compare.includes("chainbase") &&
+    !(state.compare.includes("before") && state.compare.includes("forth"));
+}
+
+function displayedTimings(kernel) {
+  const ids = browserComparison() ? ["chainbase", "chain"] : ["before", "forth"];
+  return ids.map(id => variantFor(kernel, id)?.timing);
+}
+
 function drawKernels() {
   const query = find("kernel-search").value.toLowerCase().trim();
   const words = query.split(/\s+/);
@@ -185,8 +195,10 @@ function drawKernels() {
     const next = { ...defaults(kernel), section: "workspace" };
     const keep = state.compare.filter(id => variantFor(kernel, id));
     if (keep.length) next.compare = keep;
+    if (variantFor(kernel, state.reference)?.timing) next.reference = state.reference;
+    if (state.source && kernel[state.source]) next.source = state.source;
     const entry = link(kernel.label, "kernel-link", hashFor(next));
-    const old = kernel.variants.before?.timing, current = kernel.variants.forth?.timing;
+    const [old, current] = displayedTimings(kernel);
     if (old && current) {
       const gain = ratioFmt.format(old.median / current.median) + "×";
       const tag = node("span", "gain mono", gain);
@@ -211,6 +223,16 @@ function drawKernelHeader(kernel) {
   const title = node("div", "kernel-title");
   title.append(node("h2", "", kernel.label));
   const actions = node("div", "kernel-actions");
+  const browser = browserComparison();
+  if (kernel.variants.chain && kernel.variants.chainbase) {
+    const toggle = button(browser ? "Compare standalone" : "Compare browser", "small-button", () => {
+      const compare = browser ? ["before", "forth", "wasm2c"] : ["chainbase", "chain", "wasm2c"];
+      update({ ...state, compare, reference: compare[0], source: browser ? "forth" : "browser", at: null });
+      find("compare-path").focus({ preventScroll: true });
+    });
+    toggle.id = "compare-path";
+    actions.append(toggle);
+  }
   if ([...sources.keys()].some(id => kernel[id])) actions.append(link("Source ↓", "small-button", "#sources"));
   const share = button("Copy link", "small-button copy", () => {
     const url = new URL(location.href);
@@ -228,10 +250,10 @@ function drawKernelHeader(kernel) {
     pair.append(node("dt", "", name), node("dd", "mono", valueText(value)));
     info.append(pair);
   }
-  const old = kernel.variants.before?.timing, now = kernel.variants.forth?.timing;
+  const [old, now] = displayedTimings(kernel);
   if (old && now) {
     const pair = node("div", "info-pair timing-info");
-    pair.append(node("dt", "", "Phone"), node("dd", "mono",
+    pair.append(node("dt", "", browser ? "Browser" : "Standalone"), node("dd", "mono",
       `${old.median.toFixed(2)} → ${now.median.toFixed(2)} ns  ·  ${ratioFmt.format(old.median / now.median)}×`));
     info.append(pair);
   }
@@ -436,7 +458,8 @@ function drawResults(kernel) {
   title.append(node("h2", "", "Phone timing"), node("p", "muted", "Median and p10–p90 · ns per round"));
   timeHead.append(title);
   const refs = profile.engines.filter(({ id }) => variantFor(kernel, id)?.timing?.median > 0);
-  const ref = refs.find(({ id }) => id === state.reference) ?? refs.find(({ id }) => id === "before") ?? refs[0];
+  const fallback = browserComparison() ? "chainbase" : "before";
+  const ref = refs.find(({ id }) => id === state.reference) ?? refs.find(({ id }) => id === fallback) ?? refs[0];
   const timingById = id => variantFor(kernel, id)?.timing;
   if (ref) {
     const picker = node("label", "reference-picker", "Ratio vs");

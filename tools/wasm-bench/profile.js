@@ -35,7 +35,11 @@ const descriptions = [
 ];
 
 function timing(record, i) {
-  const samples = record.samples[i].map(ticks => ticks * 1e9 / (record.hz * 262144));
+  // Browser captures store elapsed milliseconds. The paired standalone
+  // capture stores hardware counter ticks for a fixed number of rounds.
+  const samples = record.rounds
+    ? record.samples[i].map(ms => ms * 1e6 / record.rounds[i])
+    : record.samples[i].map(ticks => ticks * 1e9 / (record.hz * 262144));
   assert.ok(samples.length >= 2 && samples.every(n => n > 0 && Number.isFinite(n)));
   const ordered = [...samples].sort((a, b) => a - b);
   const q = p => {
@@ -74,8 +78,8 @@ function phoneVariant(record, i) {
     ? 'Hand-written ARM64 uses the Forth calling convention. There is no Wasm watchdog.'
     : 'Native Forth compiles the literal operands and FOR … NEXT. Its scheduler and stack conventions differ from Wasm.');
   const hot = code.filter(row => row.hot);
-  const guard = hot.find(row => row.hex === '71000508' || row.hex === '71000610');
-  if (guard && code.some(row => row.hex === '51000508')) {
+  const guard = hot.find(row => ['71000508', '71000610', '7100079c'].includes(row.hex));
+  if (guard && code.some(row => row.hex === '51000508' || row.hex === '5100079c')) {
     guard.note = 'Decrement the remaining iterations in this batch';
     const first = hot[0];
     assert.equal(first.offset % 8, 0);
@@ -84,6 +88,9 @@ function phoneVariant(record, i) {
   } else if (guard) guard.note = 'One watchdog check per Wasm loop entry';
   const check = hot.find(row => /^ccmp\s/.test(row.text));
   if (check) check.note = 'Compare the end address with the memory length and reject overflow';
+  for (const row of hot) if (/^cmp\s+x22, w\d+, uxtw/.test(row.text)) {
+    row.note = 'Compare memory length minus four with the unsigned byte address';
+  }
   const math = hot.find(row => /^eor\s/.test(row.text));
   if ((i === 4 || i === 5) && math) math.note = 'Apply the XOR mask to the sum';
   const accesses = hot.filter(row => /^(?:ld|st)\w+\s/.test(row.text)).length;
@@ -92,7 +99,15 @@ function phoneVariant(record, i) {
   if (i === 6 && hot.some(row => /^ldur\s+s/.test(row.text))) {
     notes.push('Both loads share a bounds check. Separate FP multiply and add instructions preserve two rounding steps.');
   }
-  if (i < 8) notes.push('The slow path saves state and yields to the watchdog every 1,024 loop entries.');
+  if (record.rounds) {
+    notes.push('One table call per invocation. Each sample covers ' +
+      record.rounds[i].toLocaleString('en-US') + ' rounds including JS setup per call and result checks.');
+    const current = code[1].hex === 'aa1b03e0';
+    code[1].note = current ? 'Use the activation in X27 directly' : 'Reconstruct the activation address from X22';
+    notes.push(current
+      ? 'The dispatcher reads the clock at each checkpoint and resumes this word directly until the four-millisecond scheduler interval has elapsed.'
+      : 'Each checkpoint returns to Forth for a clock check and a fresh dispatch.');
+  } else if (i < 8) notes.push('The slow path saves state and yields to the watchdog every 1,024 loop entries.');
   return { bytes: bytes.length, code, notes, timing: timing(record, i) };
 }
 
@@ -174,16 +189,45 @@ function loadPair(tag, asm) {
   return [before, after];
 }
 
+function browserSource(record) {
+  assert.match(record.revision, /^[a-f0-9]{40}$/);
+  const at = file => execFileSync('git', ['show', record.revision + ':' + file],
+    { cwd: __dirname, encoding: 'utf8' });
+  const compiler = at('web/wasm.fth'), dispatcher = at('tools/wasm-calls.s');
+  const word = name => {
+    const start = compiler.indexOf('\n: ' + name + ' ');
+    const end = compiler.indexOf(' ;', start);
+    assert.ok(start >= 0 && end > start, name);
+    return compiler.slice(start + 1, end + 2);
+  };
+  const start = dispatcher.indexOf('Lcheckpoint:'), end = dispatcher.indexOf('Lstop:', start);
+  assert.ok(start >= 0 && end > start);
+  return [
+    '\\ Compiled browser calls at ' + record.revision.slice(0, 7),
+    '\\ X27 points to the activation. X22 holds the memory length minus four.',
+    word('WF-WORD-ENTRY'), word('WF-CHECK-INDEX'), word('WF-CHECKPOINT'),
+    '// ARM64 dispatcher in tools/wasm-calls.s', dispatcher.slice(start, end).trim(),
+  ].join('\n\n');
+}
+
 function profile(tag) {
   const { file, bytes } = assemble(root);
   const asm = sha256(bytes);
   const [before, after] = loadPair(tag, asm);
   const source = sources(file, after.compiler);
   const calls = tag === '--sample' ? require('./sample/calls.json') : {};
+  const browser = tag === '--sample' ? [
+    ['chainbase', 'Browser · before', require('./sample/chain-before.json')],
+    ['chain', 'Browser · optimized', require('./sample/chain.json')],
+  ] : [];
+  const browserText = browser.length ? browserSource(browser[1][2]) : undefined;
   const external = extract(path.join(root, 'engines'), file, memory, cases);
   const engines = [
     { id: 'before', label: 'Forth · before', detail: 'Reference Wasm compiler. Source SHA-256 ' + before.compilerSha256 },
     { id: 'forth', label: 'Forth · optimized', detail: 'Optimized Wasm compiler. Source SHA-256 ' + after.compilerSha256 },
+    ...browser.map(([id, label, record]) => ({ id, label,
+      detail: 'Phone browser at ' + record.revision.slice(0, 7) +
+        '. The loop runs in a separate compiled word reached through a Wasm table. The listing covers the callee.' })),
     ...external.map(({ id, label, detail }) => ({ id, label, detail })),
     { id: 'arm', label: 'Hand ARM64', detail: 'KB-ARM in tools/wasm-bench/reference.s. Arithmetic control only.' },
     { id: 'colon', label: 'Native Forth', detail: 'KB-FORTH compiled with NATIVE-ON. Arithmetic control only.' },
@@ -191,6 +235,10 @@ function profile(tag) {
   const kernels = [4, 5, 0, 1, 2, 7, 3, 6].map(i => {
     const { name, args, result } = cases[i], [label, logic, unit] = descriptions[i];
     const variants = { before: phoneVariant(before, i), forth: phoneVariant(after, i) };
+    for (const [id, , record] of browser) {
+      assert.equal(record.functions[i].name, name);
+      variants[id] = phoneVariant(record, i);
+    }
     for (const engine of external) {
       const buffer = engine.functions[i], code = disassemble(buffer);
       const notes = markLoops(code, engine.id, i);
@@ -205,13 +253,13 @@ function profile(tag) {
     return { id: name, label, logic, n: args[i === 3 ? 3 : 1], result: hex(result), unit,
       notes: ['Called as ' + name + '(' + args.map(hex).join(', ') + ').',
         'The Forth tab shows the relevant compiler definitions. The Wasm tab includes byte offsets in the module.'],
-      calls: calls[name], ...source(i), variants };
+      calls: calls[name], ...source(i), browser: browserText, variants };
   });
   const gains = kernels.map(k => k.variants.before.timing.median / k.variants.forth.timing.median);
   const count = after.samples[0].length;
   return {
     title: 'Wasm loops on ARM64',
-    summary: 'Eight loops, one Wasm module. The optimized Forth words ran ' +
+    summary: 'Eight Wasm loops. The optimized standalone Forth words ran ' +
       Math.min(...gains).toFixed(2) + '× to ' + Math.max(...gains).toFixed(2) +
       '× as fast on the phone. Compare the loop instructions, then open the whole word to see checks and continuations.',
     device: process.env.BENCH_DEVICE || 'Nexus 5X · Forth OS',
@@ -219,10 +267,11 @@ function profile(tag) {
     notes: [
       ...(tag === '--sample' ? [
         'This capture compares 468d42a and 1459d7d. The eight optimized browser words matched all 2,564 bytes of the standalone listings on the phone.',
-        'Address placement matters. Across separate sessions the same indirect dispatch word ranged from 92 to 134 ns. The timing ranges here describe one paired session. The hand-written control and all compiled Wasm words start on 64-byte boundaries.',
+        'Browser columns use the same loop bodies inside a larger module with table calls. The two builds ran in separate processes. Each has 16 samples per loop, timed with performance.now() including JS calls and result checks.',
+        'Address placement matters. Across separate sessions the same indirect dispatch word ranged from 92 to 134 ns. Browser entries use the normal allocator. The standalone capture uses 64-byte alignment.',
       ] : []),
-      'Both compilers ran in one isolated phone process with identical Wasm bytes, inputs, invocation code and memory. Each compiled Wasm entry is aligned to 64 bytes. No JavaScript runs inside these timed loops.',
-      count + ' trials per compiler alternate which build runs first and reverse the order of kernels. Each sample covers 262,144 rounds. The ' + (after.hz / 1e6) + ' MHz timer includes invocation, a register reset and a result check per batch. Compilation, bulk input initialization, warm-up and USB transfers are excluded.',
+      'The two standalone compilers ran in one isolated phone process with identical Wasm bytes, inputs, invocation code and memory. The timed standalone loops run entirely in native words.',
+      count + ' trials per standalone compiler alternate which build runs first and reverse the order of kernels. Each sample covers 262,144 rounds. The ' + (after.hz / 1e6) + ' MHz timer includes invocation, a register reset and a result check per batch. Compilation, bulk input initialization, warm-up and USB transfers are excluded.',
       'All eight outputs and the guest accumulator were checked on the phone and in each reference engine. Only the phone is timed. The ARM64 reference listings come from a separate Apple silicon host.',
       'The three dispatch loops use synthetic data shaped like ToyVM’s loop engine. They execute three guest instructions per round. The promoted variant assumes a known register assignment.',
       'Loop shading follows verified control flow. It includes alternate arithmetic and dispatch arms and omits ordinary exits and out-of-line slow paths. The number of highlighted lines is a static count. Unrolled loops can execute multiple rounds per backedge.',
