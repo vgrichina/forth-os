@@ -128,6 +128,30 @@ The address loop took 20% less time. The three dispatch loops took
 about 2–3% less. The absolute times depend on instruction placement.
 The standalone captures above use a different calling convention.
 
+### Loop checkpoints
+
+Every 1,024 loop entries the browser's native dispatcher reads the same
+counter as Forth's `TICKS`. If the last scheduler check was less than
+four milliseconds ago, it can resume the compiled word immediately.
+When the interval has elapsed, the dispatcher returns to `WATCH` in
+Forth to account for the time and run the scheduler. Both paths share
+the remaining budget across calls.
+
+In a second experiment with the precomputed limit in both builds, we
+changed only the checkpoint handling. The same four-process protocol
+gave these median times on the phone.
+
+| Loop through the table | Always return to Forth (ns) | Read clock in dispatcher (ns) |
+| --- | ---: | ---: |
+| Word dispatch | 102.95 | 98.06 |
+| Packed dispatch | 100.95 | 95.95 |
+| Local accumulator | 83.20 | 78.22 |
+| Address calculation | 39.59 | 37.08 |
+| Arithmetic | 4.64 | 2.97 |
+
+A longer run of 240 arithmetic invocations covered 15,728,640 rounds
+in 46.76 ms. A counter on `'JS-PAUSE` recorded 12 scheduler calls.
+
 ## Rebuild the offline comparison
 
 Run from the repository root. The sample needs the git history for both

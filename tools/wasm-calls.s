@@ -64,7 +64,7 @@ blr x16
 cmn w17,#1
 b.eq Ldone
 cmp w17,#1
-b.ne Lstop
+b.ne Lcheckpoint
 // A call yields a one-based site. Imports, cold targets, invalid table
 // entries and an exhausted work budget return to WB-DISPATCH.
 subs w28,w28,#1
@@ -442,6 +442,23 @@ mov x25,x11
 mov x21,x3
 mov x29,x2
 b Lreturn
+Lcheckpoint:
+// At a loop checkpoint perform WATCH's clock test here. Register w22
+// holds the continuation offset in this word, not an absolute address.
+// Preserve the full Forth exit for a due pause, timeout or trap.
+cmp w17,#2
+b.ne Lstop
+ldp w1,w2,[x19,#0xa0]               // T-LAST, 4 * ticks per ms
+ldr w1,[x20,w1,uxtw]
+mrs x0,cntvct_el0                   // same 32-bit elapsed time as TICKS
+sub w0,w0,w1
+cmp w0,w2
+b.hs Lstop
+ldr w16,[x21]
+add x16,x20,x16
+add x16,x16,x22
+mov w28,#1024
+b Lenter
 Lstop:
 sub x0,x26,x25
 ldr w1,[x19,#0x40]
