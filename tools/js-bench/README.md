@@ -53,15 +53,17 @@ Either group can contain multiple files. The report checks the per-batch measure
 
 ### Physical Nexus 5X results
 
-The browser code through `97f1d6d` ran in a temporary page template on the phone. QuickJS 2026-06-04 ran in a separate Forth process with a minimal host and a private allocator. Forth compiled the JS and QuickJS interpreted it. Each engine used six fresh processes with seven timed batches per workload in each process and a 40 ms calibration target. After the first three rounds per engine we alternated the order. The times below are medians of round medians in milliseconds per invocation and exclude setup and USB transfer.
+The ARM64 browser ran in a temporary page template on the phone with the typed-array changes in `8432152`. The measurements preceded the separate signed-zero correction in `0f16457` and the native frame change in `47a1aab`. QuickJS 2026-06-04 ran in a separate Forth process with a minimal host and a private allocator. Forth compiled the JS and QuickJS interpreted it. Each engine used six fresh processes with seven timed batches per workload in each process and a 40 ms calibration target. The times below are medians of round medians in milliseconds per invocation and exclude setup and USB transfer.
 
 | Workload | Forth | QuickJS | QuickJS time / Forth time |
 | --- | ---: | ---: | ---: |
-| Pixels | 8.493 | 49.759 | 5.86× |
-| Direct calls | 11.951 | 26.292 | 2.20× |
-| Rest and apply | 18.263 | 66.078 | 3.62× |
-| Dispatch | 18.174 | 38.006 | 2.09× |
-| Two object shapes | 6.671 | 30.629 | 4.59× |
+| 30,192 pixels | 8.162 | 49.760 | 6.10× |
+| 16,000 direct calls | 11.939 | 26.288 | 2.20× |
+| 16,000 rest and apply calls | 16.358 | 66.095 | 4.04× |
+| 12,000 dispatch steps | 14.582 | 38.010 | 2.61× |
+| 20,000 records of two shapes | 6.640 | 30.629 | 4.61× |
+
+At `97f1d6d` dispatch took 18.174 ms and rest forwarding took 18.263 ms. The dispatch loop reads and writes typed arrays. The new code checks the live receiver, length and backing address before using the specialized instructions.
 
 The same phone at `72f9b36` took 66.605 ms for rest and apply and 113.976 ms for the property workload across three rounds. These two kernels exercise forwarding without materializing the rest array and alternating between records with different layouts. Game response also depends on Wasm execution, event handling, graphics and presentation.
 
