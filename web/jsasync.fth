@@ -45,6 +45,9 @@ LIB: MADE-LIB                      \ things with something inside that scripts c
 : P-ISKIND 1 ARG 0 ARG>N IS-KIND? BOOL>V ;   2 M: isKind
 LIB: ASYNC-HELP
 : P-RESUME 2 ARG>JS 0 ARG DROP 1 ARG>N 0 MAX 2 MIN RESUME JS> ;   3 M: resume      \ (generator, mode, value)
+: P-AWAIT-STATE  ( -- v ) \ a Promise's state, undefined for other objects, null for primitives
+  0 ARG DUP %OBJ <> IF 2DROP NULL EXIT THEN
+  DROP DUP C@ %PROMISE = IF 10 + V@ ELSE DROP UNDEF THEN ;   1 M: awaitState
 : P-WHAT  G-WHAT @ %INT ;   0 M: what
 : P-FROMSYNC 0 ARG DROP FROM-SYNC ! UNDEF ;   1 M: setFromSync
 : P-GSTATE 0 ARG DROP 10 + @ %INT ;   1 M: genState
@@ -59,7 +62,7 @@ LIB: ASYNC-GLOBAL
 : P-SETGLOBAL 1 ARG 0 KEY-ARG GLOBAL @ SET-NEW UNDEF ;   2 M: setGlobal
 TEXT{ PROMISES
 (function ($) { "use strict";
-const { fn, must, isObj, made, held, isKind, resume, what, put, proto, methods, genState, genHold, ended } = $, KIND = 25;
+const { fn, must, isObj, made, held, isKind, resume, awaitState, what, put, proto, methods, genState, genHold, ended } = $, KIND = 25;
 
 // jobs: a function and three things for it. Those that come while some are done wait in the next list
 let now = [], at = 0, next = [], late = [];
@@ -125,7 +128,8 @@ const A = AggregateError.prototype; proto(A, Error.prototype); proto(AggregateEr
 $.setGlobal("AggregateError", AggregateError); $.define(AggregateError, "length", { value: 2 });
 
 // async functions: g goes on with what came until it waits for the next thing
-const waitFor = (x, v) => { let s; try { if (isKind(KIND, v) && v.constructor === Promise) s = held(KIND, v); } catch (e) { return x.f(x, 1, e); }
+const waitFor = (x, v) => { let s = awaitState(v); if (s === null) return job(react, x, 1, v);
+  try { if (s !== undefined && v.constructor !== Promise) s = undefined; } catch (e) { return x.f(x, 1, e); }
   if (s === undefined) { s = fresh(); resolve(s, v); } wait(s, x); };
 const step = (x, mode, v) => { let r; try { r = resume(x.g, mode, v); } catch (e) { return settle(x.s, 2, e); } if (what() === 3) resolve(x.s, r); else waitFor(x, r); };
 const start = g => { const s = fresh(); step({ f: step, ok: undefined, bad: undefined, s, c: undefined, g }, 0, undefined); return s.p; };
