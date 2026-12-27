@@ -1188,6 +1188,7 @@ VARIABLE 'WF-LEAF-INNER
   REPEAT DROP ;
 VARIABLE WF-LEAF-CONTROLS VARIABLE WF-LEAF-IFS VARIABLE 'WF-LEAF-OP
 VARIABLE WF-LEAF-BUDGET
+VARIABLE WF-LEAF-SITE0
 : WF-LEAF-END? ( opcode -- flag ) DUP B = SWAP 5 = OR ;
 : WF-LEAF-ARM ( shape -- delimiter )
   >R BEGIN
@@ -1217,9 +1218,14 @@ VARIABLE WF-LEAF-BUDGET
     WF-LEAF-DEPTH @ 1 = IF
       DUP WF-FUNC 'WF-LEAF-INNER @ EXECUTE IF DROP EXIT THEN
     THEN
-    \ Keep a slower branch's call and continuation in the enclosing
-    \ word. The ordinary spill includes its inlined caller's locals.
-    WF-LEAF-IFS @ 0= 0= WF-ASSERT
+    \ A small browser wrapper can also make a single unconditional call.
+    \ Its parameters and locals live in the enclosing word's spill slots.
+    \ Leave pure forwarders to the adapter pass, which compacts arguments.
+    WF-LEAF-IFS @ 0= IF
+      WF-RETURN-REG @ WF-SIZE @ 41 U< AND WF-ASSERT
+      WF-SITES @ WF-LEAF-SITE0 @ = WF-ASSERT
+      WF-PC @ 1+ WF-SIZE @ = 0= WF-ASSERT
+    THEN
     DUP WF-FUNC WF-YIELD-TO EXIT
   THEN
   DUP 20 = IF
@@ -1263,6 +1269,7 @@ VARIABLE WF-LEAF-BUDGET
   41 U< 0= IF
     WF-LEAF-DEPTH @ WF-LEAF-BUDGET @ 80 U< OR IF DROP 0 EXIT THEN
   THEN
+  WF-LEAF-DEPTH @ 0= IF WF-SITES @ WF-LEAF-SITE0 ! THEN
   WF-PC @ >R WF-SIZE @ >R WF-SOURCE @ >R WF-FLOOR @ >R
   WF-SITES @ >R WF-SUSPENDS @ >R
   WF-WRITE @ >R WF-DEPTH @ >R WF-MEM-EXIT @ >R WF-BRANCH-AT @ >R

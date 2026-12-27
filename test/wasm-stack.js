@@ -175,7 +175,8 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wide)} FILE# PB @ SCRIPT> . S" WB-RUNS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
-  const body=(...code)=>[...leb(code.length+2),0,...code,11];
+  const withLocals=(...code)=>[...leb(code.length+1),...code,11];
+  const body=(...code)=>withLocals(0,...code);
   // The two modules call a different body at function index zero.
   // Leave that cache entry untouched while another module uses index one
   // for 254 more bindings. The high byte of a lookup tag must wrap safely.
@@ -381,6 +382,30 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(outlinedLeafCall)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 2 3 0$/, 'outlined leaf calls preserve caller operands through exceptions and reentry');
+
+  // A wrapper keeps a computed local across an unconditional call, while
+  // its caller already has a value on the stack. Only the target needs
+  // a separate frame. Check both stacks across a throw and reentry.
+  const wrapper=[0,97,115,109,1,0,0,0,
+    ...section(1,[1,96,1,127,1,127]),...section(2,[1,1,101,1,104,0,0]),
+    ...section(3,[3,0,0,0]),...section(7,[1,1,114,0,3]),
+    ...section(10,[3,
+      ...body(3,64,11,32,0,16,0),
+      ...withLocals(1,1,127,32,0,65,3,108,33,1,32,0,16,1,32,1,106),
+      ...body(3,64,11,65,5,32,0,16,2,106)])];
+  const wrapperCall=add(`(()=>{
+    const fail={}, seen=[];
+    const {r}=new WebAssembly.Instance(${module(wrapper)},{e:{h(x){
+      seen.push(x);
+      if(x===90)throw fail;
+      return x===99?r(7):x+1;
+    }}}).exports;
+    if(r(31)!==130 || r(42)!==174)return false;
+    try{r(90);return false;}catch(e){if(e!==fail)return false;}
+    return r(99)===336 && r(31)===130 && seen.join(',')==='31,42,90,99,7,31';
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wrapperCall)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 5 6 0$/, 'an inlined wrapper resumes with its local and caller operands intact');
 
   // The larger inliner can take a few calls to this scalar helper.
   // Once their native code fills the budget, later calls need real frames.
