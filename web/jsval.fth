@@ -322,7 +322,9 @@ CREATE TSHIFTS 0 C, 0 C, 0 C, 1 C, 1 C, 2 C, 2 C, 2 C, 3 C, ALIGN
 : GET-BITS   ( a kind -- v )
   DUP 0= IF DROP C@ 18 SX %INT EXIT THEN  DUP 3 < IF DROP C@ %INT EXIT THEN
   DUP 3 = IF DROP W@ 10 SX %INT EXIT THEN  DUP 4 = IF DROP W@ %INT EXIT THEN  DUP 5 = IF DROP @ %INT EXIT THEN
-  DUP 6 = IF DROP @ DUP 0< IF U>F ELSE %INT THEN EXIT THEN  7 = IF @ 32>F ELSE V@ 0 0 F+ THEN  F>V ;
+  DUP 6 = IF DROP @ DUP 0< IF U>F ELSE %INT THEN EXIT THEN
+  \ Sanitize raw NaN payloads before returning a JS value and keep the sign of zero.
+  7 = IF @ 32>F ELSE V@ 2DUP NAN? IF 2DROP NAN THEN THEN  F>V ;
 : TYPED@  ( i o -- v ) DUP >R TYPED-AT R> 18 + @ GET-BITS ;  \ i is below its length
 : CLAMP8  ( d -- n ) \ 0 to 255, halves to the even one
   2DUP 0 0 2SWAP F< 0= IF 2DROP 0 EXIT THEN  2DUP 0 406FE000 F< 0= IF 2DROP FF EXIT THEN

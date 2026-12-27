@@ -4,7 +4,7 @@ HEX
 : FABS    ( d -- d ) 7FFFFFFF AND ;
 : NAN     ( -- d ) 0 7FF80000 ;
 : INFINITY ( -- d ) 0 7FF00000 ;
-: NAN?    ( d -- f ) 7FFFFFFF AND SWAP 0<> IF 1+ THEN 7FF00000 > ;
+: NAN?    ( d -- f ) 7FFFFFFF AND SWAP 0<> IF 1+ THEN 7FF00000 U> ;
 : FINITE? ( d -- f ) NIP 7FF00000 AND 7FF00000 <> ;
 : F0=     ( d -- f ) 7FFFFFFF AND OR 0= ;
 : F>V     ( d -- v ) 2DUP F>INT IF NIP NIP %INT THEN ;    \ integers where possible

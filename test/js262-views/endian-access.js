@@ -25,3 +25,23 @@ try {
 } catch (error) {
   print(error.name, calls.join(","));
 }
+
+const raw = new DataView(new ArrayBuffer(8));
+const double = new Float64Array(raw.buffer);
+raw.setFloat64(0, -0, true);
+print(Object.is(raw.getFloat64(0, true), -0), Object.is(double[0], -0));
+raw.setFloat64(0, -0, false);
+print(Object.is(raw.getFloat64(0, false), -0));
+
+function writeFloatBits(high, low) {
+  raw.setUint32(0, low, true);
+  raw.setUint32(4, high, true);
+}
+for (const [high, low] of [[0xfff00000, 1], [0x7fffffff, 1], [0xffffffff, 0xffffffff]]) {
+  writeFloatBits(high, low);
+  print(Number.isNaN(raw.getFloat64(0, true)), Number.isNaN(double[0]));
+}
+writeFloatBits(0xfff00000, 0);
+print(raw.getFloat64(0, true) === -Infinity, double[0] === -Infinity);
+writeFloatBits(0, 1);
+print(raw.getFloat64(0, true) === Number.MIN_VALUE, double[0] === Number.MIN_VALUE);
