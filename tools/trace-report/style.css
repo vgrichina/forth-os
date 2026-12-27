@@ -131,7 +131,7 @@ summary::marker { color: var(--accent); }
 .trace-layout { display: grid; grid-template-columns: minmax(242px, 29%) minmax(0, 1fr); gap: 15px; align-items: start; }
 .loop-index { min-width: 0; overflow: hidden; }
 .loop-filter { display: grid; gap: 10px; padding: 14px; border-bottom: 1px solid var(--line); }
-.loop-filter input, .loop-filter select { border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; min-width: 0; width: 100%; background: #fff; color: var(--ink); font-size: .85rem; }
+.loop-filter input, .loop-filter select, .evidence-filter input { border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; min-width: 0; width: 100%; background: #fff; color: var(--ink); font-size: .85rem; }
 .filter-control { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; align-items: center; }
 .filter-control label { color: var(--soft); font-size: .79rem; font-weight: 650; }
 .loop-count { margin: 0; color: var(--soft); font: .72rem var(--mono); }
@@ -230,6 +230,7 @@ summary::marker { color: var(--accent); }
 .evidence-item figcaption { margin-top: 6px; font-size: .78rem; color: var(--soft); }
 .evidence-table { max-height: 430px; overflow: auto; border-block: 1px solid var(--line-soft); margin: 10px 0; }
 .evidence-table th { background: #fff; position: sticky; top: 0; }
+.evidence-filter { display: flex; align-items: center; gap: 10px; max-width: 400px; white-space: nowrap; }
 .raw-capture > summary { font-size: .82rem; }
 footer { border-top: 1px solid var(--line); background: #fbfbfd; }
 .footer-inner { display: flex; justify-content: space-between; align-items: center; font-size: .8rem; color: var(--soft); min-height: 62px; }

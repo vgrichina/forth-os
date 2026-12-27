@@ -104,22 +104,56 @@ function renderOverview() {
   }
 }
 
+function captureCards(root, groups, label, render) {
+  const controls = [];
+  let switcher;
+  if (groups.length > 1) {
+    const panel = append(root, "div", "card cohort-panel");
+    switcher = append(panel, "div", "cohort-buttons");
+    switcher.setAttribute("role", "group");
+    switcher.setAttribute("aria-label", label);
+  }
+  function select(index) {
+    for (const [i, [control, card]] of controls.entries()) {
+      control.setAttribute("aria-pressed", String(index === i));
+      card.hidden = index !== i;
+    }
+  }
+  for (const [index, group] of groups.entries()) {
+    const card = append(root, "div", "card chart-card");
+    card.id = root.id + "-capture-" + index;
+    if (switcher) {
+      const control = button("cohort-button", group.label ?? ("Capture " + (index + 1)), () => select(index));
+      control.setAttribute("aria-controls", card.id);
+      switcher.append(control);
+      controls.push([control, card]);
+    }
+    render(card, group);
+  }
+  select(0);
+}
+
 function renderTiming() {
   const root = byId("timing");
   const timing = data.timing;
-  if (!timing?.buckets?.length) {
+  const groups = [timing, ...(timing?.groups ?? [])].filter((group) => group?.buckets?.length);
+  if (!groups.length) {
     root.hidden = true;
     return;
   }
   header(root, timing.title ?? "Where the time went", timing.description, "Wall time");
-  const card = append(root, "div", "card chart-card");
+  captureCards(root, groups, "Timing captures", (card, group) => timingGrid(card, group, groups.length > 1));
+}
+
+function timingGrid(card, timing, compare) {
   const head = append(card, "div", "chart-head");
-  append(head, "h3", "", "Exclusive wall time");
+  append(head, "h3", "", timing.label ?? "Exclusive wall time");
   const buckets = timing.buckets.filter((bucket) => Number.isFinite(bucket.value) && bucket.value >= 0);
   const sum = buckets.reduce((total, bucket) => total + bucket.value, 0);
   const total = timing.total ?? sum;
   const unit = timing.unit ?? "ms";
   append(head, "span", "subtle mono", num(total) + " " + unit + " window");
+  if (timing.note) append(card, "p", "subtle", timing.note);
   const stack = append(card, "div", "stack");
   stack.setAttribute("role", "group");
   stack.setAttribute("aria-label", "Wall time composition");
@@ -127,8 +161,8 @@ function renderTiming() {
   detail.setAttribute("aria-live", "polite");
   const rows = append(card, "div", "bucket-rows");
   const ranked = buckets.slice().sort((a, b) => b.value - a.value);
-  const max = Math.max(1, ...buckets.map((bucket) => bucket.value));
   const chartScale = Math.max(total, sum, 1);
+  const max = compare ? chartScale : Math.max(1, ...buckets.map((bucket) => bucket.value));
   const members = new Map();
   function select(bucket) {
     for (const [key, controls] of members) {
@@ -261,32 +295,7 @@ function renderFrames() {
   const longest = Math.max(1, ...lengths);
   const step = Math.pow(10, Math.floor(Math.log10(longest)));
   const max = Math.ceil(longest / step) * step;
-  let switcher;
-  if (groups.length > 1) {
-    const panel = append(root, "div", "card cohort-panel");
-    switcher = append(panel, "div", "cohort-buttons");
-    switcher.setAttribute("role", "group");
-    switcher.setAttribute("aria-label", "Frame captures");
-  }
-  const controls = [];
-  function select(index) {
-    for (const [i, [control, card]] of controls.entries()) {
-      control.setAttribute("aria-pressed", String(index === i));
-      card.hidden = index !== i;
-    }
-  }
-  for (const [index, group] of groups.entries()) {
-    const card = append(root, "div", "card chart-card");
-    card.id = "frame-capture-" + index;
-    if (switcher) {
-      const control = button("cohort-button", group.label ?? ("Capture " + (index + 1)), () => select(index));
-      control.setAttribute("aria-controls", card.id);
-      switcher.append(control);
-      controls.push([control, card]);
-    }
-    frameGrid(card, group, max);
-  }
-  select(0);
+  captureCards(root, groups, "Frame captures", (card, group) => frameGrid(card, group, max));
 }
 
 function layerRows(layer) {
@@ -810,6 +819,7 @@ function renderEvidence() {
       if (item.caption) append(figure, "figcaption", "", item.caption);
     }
     if (item.table?.columns?.length && item.table.rows?.length) {
+      const filter = item.table.rows.length > 20 && append(evidence, "div", "evidence-filter");
       const scroll = append(evidence, "div", "table-scroll evidence-table");
       scroll.tabIndex = 0;
       const table = append(scroll, "table");
@@ -820,6 +830,29 @@ function renderEvidence() {
       for (const values of item.table.rows) {
         const row = append(contents, "tr");
         for (const value of values) append(row, "td", typeof value === "number" ? "mono" : "", num(value));
+      }
+      if (filter) {
+        const search = append(filter, "input");
+        search.type = "search";
+        search.placeholder = "Filter rows";
+        search.setAttribute("aria-label", "Filter " + item.title);
+        const count = append(filter, "span", "subtle");
+        count.setAttribute("role", "status");
+        const entries = item.table.rows.map((values, i) => [
+          contents.rows[i], values.concat(values.map(num)).join(" ").toLowerCase()
+        ]);
+        function update() {
+          const term = search.value.trim().toLowerCase();
+          let shown = 0;
+          for (const [row, value] of entries) {
+            row.hidden = !value.includes(term);
+            if (!row.hidden) shown++;
+          }
+          count.textContent = num(shown) + " of " + num(entries.length);
+          scroll.scrollTop = 0;
+        }
+        search.addEventListener("input", update);
+        update();
       }
     }
     if (item.text) {

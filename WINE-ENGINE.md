@@ -271,7 +271,7 @@ handoffs by reason and the number of frames to recover compilation cost.
 ## 6. Spend less time between runs
 
 In the two profiled windows with API logging off, the browser charged
-11,289 ms to Promise jobs and 5,127 ms to ready work over 61,510 ms.
+11,289 ms to Promise jobs and 5,128 ms to ready work over 61,510 ms.
 The latter includes both timers and MessagePort delivery. In an independent
 ARM replay only 204 empty job drains occurred during seven active frames.
 Measure the work performed by the continuations before optimizing how the
