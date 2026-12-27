@@ -55,6 +55,36 @@ was 17.7 ms with logging and 17.3 ms without. A completed readback can
 contain an unchanged image. Measure changed panel frames and input latency
 separately before claiming playable FPS.
 
+### Repeat on the phone after the Wasm loop work
+
+The browser built with the Wasm compiler from `1459d7d` and JS changes
+through `6e13437` ran the public demo in a fresh RAM boot. In this
+stationary view, the default camera faced more geometry than in the
+earlier capture. Compare the settings within this run. The difference
+between the two captures does not isolate the compiler's effect.
+
+| API logging | Intervals | Mean ms | Median ms | p95 ms | Draws | GL port ms | Readbacks/s | Panel submissions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| On | 27 | 3,043.3 | 3,013 | 3,294 | 49.3 | 20.4 | 0.329 | 27/27 |
+| Off | 33 | 2,195.2 | 2,188 | 2,463 | 49.5 | 19.9 | 0.456 | 17/33 |
+
+The same on/off/off/on experiment reduced the mean interval by 27.9%.
+The phone accepted all GL calls. A panel submission here means the
+viewer submitted the buffer after a readback and before the next one.
+The counter cannot tell if two buffers contain the same pixels. The
+additional readbacks with logging off did not consistently reach the
+panel. Logging was restored after the test. The port time includes
+readback and waiting, and excludes work in Wine and the browser before
+each port call.
+
+On the same boot, the public Minesweeper page took 289 ms for the first
+group reveal. Seven further viewer taps on separate cells took 90, 96,
+96, 90, 97, 99 and 97 ms from press to a changed cell bevel on the panel.
+The median was 96 ms. This used `tools/mine-latency.fth` in the visible
+viewer and excludes the hardware touch sensor. Paint took 3–4 ms.
+
+### Detailed profiler counters from the earlier capture
+
 With profiling on, the two logging-enabled windows made 498,005 calls to
 each of `host.log` and `host.log_api_exit`. Both counts fell to zero in the
 two logging-disabled windows. The callbacks themselves accounted for 8,276 ms
