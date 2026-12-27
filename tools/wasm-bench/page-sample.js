@@ -123,7 +123,6 @@ function report(dir) {
     if (i >= 0 && i < labels.length) return ['Wasm dispatcher', labels[i]];
     if (pc >= 0xf0000000) return ['VM', 'VM'];
     if (pc >= end) return ['unmapped', '?'];
-    if (pc < start) return ['Forth runtime', 'runtime'];
     let lo = -1, hi = m.length;
     while (lo+1 < hi) {
       const mid = (lo + hi) >> 1;
@@ -131,6 +130,14 @@ function report(dir) {
       else hi = mid;
     }
     const sym = m[lo];
+    if (pc < start) {
+      // The dictionary includes primitive numbers and data words. Only
+      // name intervals bounded on both sides by nearby dictionary entries.
+      const next = m[lo+1];
+      const near = sym?.type === 'N' && sym.at >= 256 && next?.type === 'N'
+        && next.at - sym.at <= 4096;
+      return ['Forth runtime', near ? sym.name : null];
+    }
     if (!sym || sym.type === 'N' || sym.at < start) return ['unmapped', '?'];
     return [sym.type === 'J' ? 'compiled JS' : 'compiled Wasm', sym.name];
   }
@@ -153,6 +160,11 @@ function report(dir) {
     if (!list.length) continue;
     out.push('\n' + type + ' as a percentage of all page samples');
     group(list.map(row => row[1]));
+  }
+  const helpers = rows.filter(([type, name]) => type === 'Forth runtime' && name);
+  if (helpers.length) {
+    out.push('\nForth runtime by nearest dictionary entry, as a percentage of all page samples');
+    group(helpers.map(row => row[1]));
   }
   return out.join('\n') + '\n';
 }

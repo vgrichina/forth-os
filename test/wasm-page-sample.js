@@ -10,10 +10,11 @@ try {
   write('wasm-calls.s', '.text\nmov w1,w0\nLchild:\n// a label comment\nret\n');
   write('symbols.log', [
     'R64 8000 D000 7 2 A 0 ',
-    'N64A 1000 WB-FLY', 'N64A 1010 OTHER', 'F64 8020 A',
+    'N64A 1000 WB-FLY', 'N64A 1010 ALLOC', 'N64A 1150 BUFFER', 'N64A 6000 OTHER',
+    'F64 8020 A',
     'W64 9000 67B', 'J64 B000 F100 12 20 wrapper', '[run] slice=7',
   ].join('\r\n'));
-  const samples = ['1000','1004','1008','100C','801C','8028','9004','B000','E000','FFFF0080'];
+  const samples = ['1028','1004','1008','1200','801C','8028','9004','B000','E000','FFFF0080'];
   const raw = samples.map(pc => 'P64 ' + pc + ' 0 0 ').join('\r\n');
   write('sample.log', 'N64 A FF \n' + raw);
   const s = report(dir);
@@ -22,8 +23,9 @@ try {
     ['Forth runtime',2], ['Wasm dispatcher',2], ['compiled Wasm',2],
     ['compiled JS',1], ['VM',1], ['unmapped',2],
     ['Wasm[1659]',1], ['Wasm[10]',1], ['wrapper @ F100+12',1],
-    ['Lchild',1], ['entry',1],
+    ['Lchild',1], ['entry',1], ['ALLOC',1],
   ]) assert.ok(s.includes((10*count) + '.00% ' + String(count).padStart(5) + ' ' + label), s);
+  assert.doesNotMatch(s, /BUFFER|OTHER/);
   write('sample.log', 'N64 B FF \n' + raw);
   assert.throws(() => report(dir));
   console.log('PASS page samples, dispatcher boundaries, symbol groups and short captures');
