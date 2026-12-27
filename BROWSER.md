@@ -696,13 +696,12 @@ fails with ERROR_READ_FAULT. The archive is about 48 MiB, too large to
 include whole in the boot payload. This test exercises startup only.
 The offline fixture lacks the remaining game data and renderer DLL loading.
 
-For the live browser test, choose **Quake II startup test** on Start
-and select **Run app**. The link uses Wine's own `?app=quake2_demo&no-uop`
-option to turn off its micro-op compiler for that launch. To compare
-against the default, open `https://berrry.wine/?app=quake2_demo`.
-On the Nexus 5X, the default launch stalled at guest address
-`0x419aa5` while processing the archive. Disabling that tier through
-the REPL let the guest continue past the loop.
+For the live browser test, choose **Quake II demo** on Start and select
+**Run app**. The default `https://berrry.wine/?app=quake2_demo` launch
+reached the first level on the Nexus 5X with Wine's micro-op compiler
+enabled. Use `&no-uop` for a diagnostic run with that tier disabled.
+The [Wine engine proposals](WINE-ENGINE.md) cover the measured frame
+intervals, tracing overhead and the x87 multiply path.
 
 The live page requests the executable,
 gamex86.dll, ref_soft.dll and ref_gl.dll itself. A 404 on the unsplit
