@@ -502,47 +502,62 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     try{a.a(131072);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
     return a.a(0)===42 && calls===3;`, 'true',
     'a native ancestor resumes with live operands and new memory, traps, and recovers');
-  // Force the separate-word ABI with a loop. Fill the end of memory,
-  // copy it to the front and return memory.size, including after growth.
+  // A loop can have two compiled entries. Call a directly, then via b's
+  // call_indirect, and finally directly again. The chain must not consume
+  // a's resumable handle as a bounded leaf, or overwrite the direct entry.
+  const dualFunctions=[...section(3,[2,0,0]),...section(4,[1,112,0,1])];
+  const dualCode=f=>[
+    ...section(7,[3,1,97,0,0,1,98,0,1,1,109,2,0]),
+    ...section(9,[1,0,65,0,11,1,0]),
+    ...section(10,[2,...leb(f.length),...f,...body(32,0,32,1,65,0,17,0,0)])];
+  // Fill the end of memory, copy it to the front and return memory.size,
+  // including after growth.
   const copyTail=[0,3,64,11,32,0,65,42,32,1,252,11,0,
     65,0,32,0,32,1,252,10,0,0,63,0,11];
   const sizes=[0,97,115,109,1,0,0,0,...section(1,[1,96,2,127,127,1,127]),
-    ...section(3,[1,0]),...section(5,[1,1,1,2]),...section(7,[2,1,97,0,0,1,109,2,0]),
-    ...section(10,[1,...leb(copyTail.length),...copyTail])];
+    ...dualFunctions,...section(5,[1,1,1,2]),...dualCode(copyTail)];
   const bulkTest=add(`(()=>{
-    const {a,m}=new WebAssembly.Instance(${module(sizes)}).exports;
+    const mod=${module(sizes)};
+    const {a,b,m}=new WebAssembly.Instance(mod).exports;
     if(a(65520,16)!==1 || new Uint8Array(m.buffer)[15]!==42)return false;
     m.grow(1);
     const v=new Uint8Array(m.buffer);
-    v[0]=0;
-    if(a(131056,16)!==2 || v[0]!==42 || v[131071]!==42)return false;
+    for(const f of [a,b,b]) {
+      v[0]=v[131071]=0;
+      if(f(131056,16)!==2 || v[0]!==42 || v[131071]!==42)return false;
+    }
     v[131071]=17;
     for(const p of [131057,-1]){
-      try{a(p,16);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+      for(const f of [a,b])try{f(p,16);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
     }
-    return v[131071]===17 && a(131072,0)===2;
+    const other=new WebAssembly.Instance(mod).exports;
+    return other.a(0,1)===1 && new Uint8Array(other.m.buffer)[0]===42 &&
+      v[131071]===17 && a(131072,0)===2;
   })()`);
-  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(bulkTest)} FILE# PB @ SCRIPT> . S" WB-RUNS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
-    /^-1 -1\s+true\s+-1 -1 0$/, 'native bulk copies and memory.size track the current memory after growth');
-  // A loop keeps the body in the native call runner, whose pinned
-  // registers must survive the atomic retry sequence and the cold trap.
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(bulkTest)} FILE# PB @ SCRIPT> . S" WB-DIRECTS @ 0 > . WB-CHAINS @ 0 > . WB-RUNS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 -1 -1 0$/, 'native bulk copies and memory.size track the current memory after growth');
+  // The pinned registers must survive the atomic retry and cold trap
+  // through both entries. The page has one shared linear memory.
   const hot=[1,1,127,3,64,11,32,0,32,1,0xfe,0x1e,2,0,33,2,
     32,2,32,0,40,2,0,106,36,...leb(4096),
     35,...leb(4096),65,0,71,4,64,35,...leb(4096),15,11,65,0,11];
   const coreMemory=[0,97,115,109,1,0,0,0,...section(1,[1,96,2,127,127,1,127]),
-    ...section(3,[1,0]),...section(5,[1,3,1,1]),
+    ...dualFunctions,...section(5,[1,3,1,1]),
     ...section(6,[...leb(4097),...Array(4097).fill([127,1,65,0,11]).flat()]),
-    ...section(7,[2,1,97,0,0,1,109,2,0]),...section(10,[1,...leb(hot.length),...hot])];
+    ...dualCode(hot)];
   const coreTest=add(`(()=>{
-    const {a,m}=new WebAssembly.Instance(${module(coreMemory)}).exports;
-    const data=new Int32Array(m.buffer);
-    data[16383]=14;
-    if(a(65532,7)!==35 || data[16383]!==21 || a(0,0)!==0)return false;
-    for(const bad of [-4,2,65536]){
-      try{a(bad,17);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    const e=new WebAssembly.Instance(${module(coreMemory)}).exports;
+    for(const f of [e.a,e.b,e.a]){
+      const data=new Int32Array(e.m.buffer);
+      data[16383]=14;
+      if(f(65532,7)!==35 || data[16383]!==21 || f(0,0)!==0)return false;
+      for(const bad of [-4,2,65536]){
+        try{f(bad,17);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+      }
+      if(f(65532,3)!==45 || data[16383]!==24)return false;
     }
-    return a(65532,3)===45 && data[16383]===24;
+    return true;
   })()`);
-  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(coreTest)} FILE# PB @ SCRIPT> . S" WB-RUNS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
-    /^-1 -1\s+true\s+-1 -1 0$/, 'native address, global and operand registers survive atomic RMW and traps');
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(coreTest)} FILE# PB @ SCRIPT> . S" WB-DIRECTS @ 0 > . WB-CHAINS @ 0 > . WB-RUNS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 -1 -1 -1 0$/, 'native address, global and operand registers survive atomic RMW and traps');
 };

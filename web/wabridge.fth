@@ -21,8 +21,9 @@ CREATE WB-WORDLIST 1000 4 * ALLOT
 ' WB-RESET +LIB
 
 \ Module cache in a private typed array. First cell is the byte offset
-\ of free space, then (offset, records, locals) per function. Only commit
-\ after both passes. A resize between calls preserves every offset.
+\ of free space, then (offset, records, locals) per function. For a
+\ native or unlinked body the unused record count can hold a negative
+\ direct export handle. A resize between calls preserves every offset.
 : WB-DESC ( index -- desc )
   DUP WF-FUNC# @ U< WX-CHECK C * WB-MAP @ 4 + + ;
 : WB-TYPE ( type -- desc )
@@ -55,15 +56,18 @@ CREATE WB-WORDLIST 1000 4 * ALLOT
   R> WB-WORDS @ 4 * WB-WORDLIST + !
   WB-WORDS @ 80000000 OR 1 WB-WORDS +! ;
 : WB-AOT ( index -- )
-  \ Resumable words stay in the native call chain. Publishing one as
-  \ a leaf would dispatch through the Forth driver on every call.
-  1 WF-SCANNED +! DUP WF-COMPILE WF-SUSPENDS @ 0= WF-ASSERT
-  WF-INSTALL 80000000 OR DUP WB-XT !
-  SWAP 4 * WB-AHEAD @ + ! 1 WF-AOT# +! ;
+  1 WF-SCANNED +! DUP WF-COMPILE
+  WF-SUSPENDS @ IF
+    \ A top-level, import-free loop can use WF-APPLY from JS. Never
+    \ advertise it to the call chain as a bounded leaf. Internal calls
+    \ get their own chain entry in the first slot on first use.
+    WB-DEPTH @ 0= WF-ASSERT WB-DESC 4 +
+  ELSE 4 * WB-AHEAD @ + THEN
+  WF-INSTALL 80000000 OR DUP WB-XT ! SWAP ! 1 WF-AOT# +! ;
 : WB-DECODE ( index -- ready )
   DUP WB-DESC >R R@ @ IF DROP R> DROP -1 EXIT THEN
   WF-BUSY @ 0= IF
-    CODE-END @ CODE> @ - 200000 U< 0= IF
+    R@ 4 + @ 0= CODE-END @ CODE> @ - 200000 U< 0= AND IF
       DUP ['] WB-AOT CATCH ?DUP IF
         DUP -456 = 0= IF THROW THEN 2DROP
       ELSE DROP R> DROP -1 EXIT THEN
@@ -402,26 +406,35 @@ CODE WB-FLY
 \ across a call into JS.
 VARIABLE WB-EXPORT-INFO
 : WB-EXPORT-ARG ( i -- v ) MY-ENV LISTED ;
+: WB-BOUND ( i -- v ) 6 WB-EXPORT-ARG DROP LISTED ;
+: WB-EXPORTED-LOOP ( i -- tag|0 )
+  6 WB-EXPORT-ARG NULLISH? IF DROP 0 EXIT THEN
+  \ Never retain a pointer to the resizable module cache across calls.
+  DUP 1000000 U< WF-ASSERT C * 8 +
+  2 WB-BOUND %OBJ = WF-ASSERT DUP QUICK? WF-ASSERT
+  0 SWAP LISTED BYTES-OF 7 = WF-ASSERT
+  2PICK 4 + SWAP WA-U> 0= WF-ASSERT + @ DUP 0< AND ;
 : WB-EXPORT-WORD ( -- xt|0 )
   WF-BUSY @ IF 0 EXIT THEN
   4 WB-EXPORT-ARG DUP %INT = WF-ASSERT DROP 1 RSHIFT
   1 WB-EXPORT-ARG BYTES-OF 7 = WF-ASSERT 2 RSHIFT 2PICK SWAP U< WF-ASSERT
-  SWAP 4 * + @ DUP 0= IF EXIT THEN
+  OVER 4 * + @ ?DUP IF NIP ELSE WB-EXPORTED-LOOP DUP 0= IF EXIT THEN THEN
   7FFFFFFF AND DUP WF-COUNT @ U< WF-ASSERT
-  \ Only WF-AHEAD and WB-AOT publish handles in the module table.
-  \ Both reject imports. WF-AHEAD can also publish a loop with a watchdog.
+  \ Only WF-AHEAD and WB-AOT publish handles. Both reject imports.
   10 * WF-HANDLES + WF-ENTRY !
   2 WB-EXPORT-ARG BYTES-OF 6 = WF-ASSERT 2 RSHIFT WF-ENTRY @ C + @ = WF-ASSERT
   WF-LOCALS 150 + !
   3 WB-EXPORT-ARG DUP %OBJ = WF-ASSERT DROP DUP QUICK? WF-ASSERT
   DUP LENGTH 1 = WF-ASSERT 0 SWAP LISTED BYTES-OF 2 = WF-ASSERT WF-MEMORY
   0 WF-LOCALS WF-ENTRY @ 8 + @ 4 * WM-FILL
-  WF-ENTRY @ 4 + @ FOR R@ 1- DUP WF-INTEGER SWAP 4 * WF-LOCALS + ! NEXT
+  \ JS numbers can use ToInt32 without allocating or running user code.
+  \ Other values must be converted by the slow wrapper in argument order.
+  WF-ENTRY @ 4 + @ FOR R@ 1- DUP ARG DUP NUMBER? WF-ASSERT V>BITS
+    SWAP 4 * WF-LOCALS + ! NEXT
   WF-ENTRY @ @ ;
 \ Non-leaf integer exports can reuse the primary Wasm stack. Fall back
 \ for argument conversion, on first use, and during recursive imports.
 \ Enter the same native runner as drive(), with its usual rooted frame.
-: WB-BOUND ( i -- v ) 6 WB-EXPORT-ARG DROP LISTED ;
 : WB-PRIMARY ( -- stack|0 )
   1 WB-BOUND BYTES-OF DUP 0= IF EXIT THEN
   7 = WX-CHECK WB-VALUE-OFFSET 400 + U< 0= WX-CHECK ;
@@ -430,8 +443,8 @@ VARIABLE WB-EXPORT-INFO
   WB-PRIMARY DUP 0= IF EXIT THEN
   DUP 14 + @ IF DROP 0 EXIT THEN
   7 WB-EXPORT-ARG %INT = WX-CHECK DUP 41 U< WX-CHECK
-  FOR R@ 1- ARG %INT <> IF 2DROP R> DROP 0 EXIT THEN
-    OVER R@ 1- 4 LSHIFT + WB-VALUE-OFFSET + ! NEXT
+  FOR R@ 1- ARG DUP NUMBER? 0= IF DROP 2DROP R> DROP 0 EXIT THEN
+    V>BITS OVER R@ 1- 4 LSHIFT + WB-VALUE-OFFSET + ! NEXT
   1 SWAP 14 + ! -1 ;
 : WB-INDEX ( -- i ) 4 WB-EXPORT-ARG DROP 1 RSHIFT ;
 : WB-DRIVE ( -- 0 )
