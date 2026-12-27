@@ -32,6 +32,14 @@ function parse(log, runs) {
     code.forEach(([, word], i) => b.writeUInt32LE(word, i * 4));
     return { code: b.toString('base64'), compileTicks };
   });
+  const controls = [8, 9].map(id => {
+    const words = raw.filter(row => row[0] === id);
+    assert.ok(words.length > 2 && words.length <= 64);
+    assert.equal(words.at(-1)[1], 0xd65f03c0);
+    const b = Buffer.alloc(4 * words.length);
+    words.forEach(([, word], i) => b.writeUInt32LE(word, 4 * i));
+    return b.toString('base64');
+  });
   const samples = Array.from({ length: 10 }, () => []);
   const timed = rows(runs, 'RUN');
   assert.ok(timed.length && timed.length % samples.length === 0);
@@ -47,7 +55,7 @@ function parse(log, runs) {
     assert.equal(freq, hz);
     samples[id].push(ticks);
   }
-  return { hz, functions, samples };
+  return { hz, functions, controls, samples };
 }
 function capture(tag, compiler, count, reference) {
   assert.match(tag, /^[\w-]+$/);
@@ -87,9 +95,10 @@ function capture(tag, compiler, count, reference) {
     }
     // Both sets of words use the same public frame ABI, timing wrapper,
     // control words, memory, argument vector and processor in one process.
+    const controls = phone(inside('KB-CONTROLS'));
     const select = i => 'KB-SAVED' + i + ' KB-TABLE 40 MOVE ';
     for (const [i, e] of engines.entries()) {
-      e.start += phone(inside(select(i) + 'KB-CHECK 0 KB-ALL'));
+      e.start += controls + phone(inside(select(i) + 'KB-CHECK 0 KB-ALL'));
       fs.writeFileSync(e.output + '.log', e.start);
     }
     console.log(tag, 'timing', count, 'passes per compiler');

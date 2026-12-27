@@ -15,7 +15,7 @@ const script = [
   'VARIABLE CHECKS',
   ': CHECK 1 CHECKS +! 0= IF ." FAIL " CHECKS @ . CR BYE THEN ;',
   ': KB-TRIAL KB-ONE ;',
-  '0 KB-ALL',
+  'KB-CONTROLS KB-CHECK 0 KB-ALL',
 ];
 let checks = 0;
 function trial(id, args, writes = []) {
@@ -60,6 +60,11 @@ script.push('CHECKS @ ' + hex(checks) + ' = CHECK ." PASS Wasm kernels" CR BYE')
 
 run('arm', 'wasm-kernels', ['web/wasm.fth'], script.join('\n'), bytes, 90000).then(out => {
   assert.match(out, /PASS Wasm kernels/, out.slice(-1200));
+  for (const id of [8, 9]) {
+    const code = out.split('\n').filter(row => row.startsWith('ARM ' + id + ' '));
+    assert.match(code[0], / 5\s*$/);
+    assert.match(code.at(-1), / D65F03C0\s*$/);
+  }
   const runs = [...out.matchAll(/^RUN (.+)$/gm)].map(m =>
     m[1].trim().split(/\s+/).map(value => parseInt(value, 16)));
   assert.equal(runs.length, 10);
