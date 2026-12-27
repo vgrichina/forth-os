@@ -624,6 +624,32 @@ say(`${hex(damageScale)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 0 0 1 1 THEIRS
   /^128px\s+-1 -1 -1$/, 'canvas damage: settle the stretched picture and its new position');
 say(`${hex(damageOne)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . P1 @ PAGE-DAMAGE IF-DAMAGE P1 @ KILL-INSIDE`,
   /^undefined\s+-1 -1 1E 2D$/, 'canvas damage: map scaled rows and include neighboring samples');
+const repeatedStatusPage = add(`<!doctype html><style>body{margin:0}canvas{display:block}</style>
+<canvas id="picture" width="64" height="64"></canvas><input id="visible" type="checkbox">
+<div style="display:none"><input id="option" type="checkbox" checked><span id="status"></span></div>
+<script>
+  window.option = document.getElementById('option');
+  window.statusNode = document.getElementById('status');
+  window.visibleOption = document.getElementById('visible');
+  window.statusInk = document.getElementById('picture').getContext('2d');
+  window.updateStatus = () => {
+    option.checked = true;
+    statusNode.textContent = 'not isolated';
+    statusNode.title = 'No COOP/COEP in effect.';
+  };
+  updateStatus();
+</script>`);
+const updateStatus = add('updateStatus(); void 0');
+const statusPaint = add("statusInk.fillStyle='#a01040'; statusInk.fillRect(1,10,4,5); updateStatus(); void 0");
+const checkChange = add('visibleOption.checked = true; visibleOption.checked');
+say(`PAGE-BOX P1 ! ${hex(repeatedStatusPage)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 1 A 1 1 THEIRS 4 P1 @ TILE> . 3 P1 @ PAGE-WANTS DUP P1 @ PAGE-PAINTED DAMAGE-OLD !`,
+  '-1 -1 -1 -1', 'status damage: initialize the page and acknowledge its paint');
+say(`${hex(updateStatus)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-WANTS DAMAGE-OLD @ - . P1 @ PAGE-DAMAGE IF-DAMAGE`,
+  /^undefined\s+-1 -1 0 0$/, 'repeating the same status and checked state requests no repaint');
+say(`${hex(statusPaint)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-WANTS DAMAGE-OLD @ - . P1 @ PAGE-DAMAGE IF-DAMAGE`,
+  /^undefined\s+-1 -1 1 A F$/, 'repeating the same status preserves pending bounded canvas damage');
+say(`3 P1 @ PAGE-WANTS DUP P1 @ PAGE-PAINTED DAMAGE-OLD ! ${hex(checkChange)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-WANTS DAMAGE-OLD @ - . P1 @ PAGE-DAMAGE IF-DAMAGE P1 @ KILL-INSIDE`,
+  /^true\s+-1 -1 1 0$/, 'changing a visible checkbox still requests repaint');
 const blankCanvasPage = add('<!doctype html><title>scale</title>');
 const scaleRuns = add(`(() => {
   const canvas=(w,h)=>{const c=document.createElement('canvas'); c.width=w; c.height=h; return c.getContext('2d');};

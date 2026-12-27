@@ -683,7 +683,7 @@ VARIABLE GUESS
 \ --- fields: what is typed into them, and the keyboard on the glass. TYPING is 2 then ---
 VARIABLE FIELD-NODE   0 FIELD-NODE !
 S" D-VALUE!" MAYBE CONSTANT 'VALUE!   S" D-CHECK!" MAYBE CONSTANT 'CHECK!   S" D-FOCUS!" MAYBE CONSTANT 'FOCUS!
-: X-CHECK  'CHECK! IF 1 F-ARG 0 N-ARG 'CHECK! EXECUTE THEN TOUCHED UNDEF ;   2 M: check
+: X-CHECK  'CHECK! IF 1 F-ARG 0 N-ARG 'CHECK! EXECUTE THEN DOM-TOUCHED UNDEF ;   2 M: check
 
 \ --- text and bytes: a text with one character for each byte ---
 : BYTES>TEXT ( s a -- u ) \ the bytes themselves
