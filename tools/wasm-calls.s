@@ -3,15 +3,15 @@
 // CODE supplies the final ret. All addresses in the Forth context are offsets
 // from x20. Only compiler-owned descriptors supply machine code addresses.
 // x19 context, x21 current word header, x25 root frame, x26 current frame,
-// x27 activation, w28 remaining calls and loop entries, x29 caller's private descriptor.
+// x27 activation, w28 remaining calls and loop entries, x29 i32 global base.
 // x18 and w23 hold the validated linear memory base and length, and
 // x22 holds length - 4 until a chain word returns its result or site.
-// x29 holds the i32 global base on entry to a separate word. Outside
-// that call x29 is available for the private return descriptor. Each
-// nested native call saves a validated (header, descriptor) pair on
-// the private return stack, with depth given by x26 relative to x25.
-// A 32-byte saved frame has the same representation as WB-SAVE. No pointer
-// to code or native return address is placed on a page-controlled stack.
+// x12 carries a private call descriptor between separate words. Each nested
+// native call saves a validated (header, descriptor) pair on the private
+// return stack, with depth given by x26 relative to x25.
+// On an internal call, write the function ID and suspended site to the
+// ordinary frames. Lsave completes their WB-SAVE state before returning
+// to Forth. Native return pointers stay on the private stack.
 .text
 stp x18,x19,[x24,#-16]!
 stp x21,x25,[x24,#-16]!
@@ -21,9 +21,15 @@ str x30,[x24,#-8]!
 ldp w16,w19,[x23],#8
 str x23,[x24,#-8]!
 add x19,x20,x19
-// Clear the four compiled-target entries at the start of each native run.
-stp xzr,xzr,[x19,#0x80]
-stp xzr,xzr,[x19,#0x90]
+// Clear the sixteen compiled-target entries at the start of each native run.
+stp xzr,xzr,[x19,#0xb0]
+stp xzr,xzr,[x19,#0xc0]
+stp xzr,xzr,[x19,#0xd0]
+stp xzr,xzr,[x19,#0xe0]
+stp xzr,xzr,[x19,#0xf0]
+stp xzr,xzr,[x19,#0x100]
+stp xzr,xzr,[x19,#0x110]
+stp xzr,xzr,[x19,#0x120]
 ldp w18,w23,[x19,#0x30]
 add x18,x20,x18
 add x27,x20,x22
@@ -42,19 +48,17 @@ stp w3,wzr,[x26]
 stp w1,w4,[x26,#8]
 stp w4,w2,[x26,#16]
 stp w5,w6,[x26,#24]
+bl Lcapacity
 // Share a single watchdog interval across the chain. Previously every
 // call reset the loop counter and we went to Forth after just 64 calls.
 mov w28,#1024
+ldr w4,[x19,#0x38]
+add x29,x20,x4
 add x16,x20,x16
 // x16 points at the validated CODE header. Skip its NATIVE cell.
 Lenter:
 add x16,x16,#4
 Lenter_ready:
-// The chain ABI reads its memory bounds from x18/w23 and the base of
-// the wide globals from the context. No pointers in the activation,
-// even during a memory.copy or a call to a function with wide globals.
-ldr w4,[x19,#0x38]
-add x29,x20,x4
 // A chain word gets its activation from x27 directly. Keep a signed
 // last valid i32 byte address, including -4 for an empty memory.
 sub x22,x23,#4
@@ -76,8 +80,7 @@ b.hs Lstop
 // Only a separately compiled ABI word issues status 1 here. Its
 // call-site epilogue supplies the PC-relative address of the descriptor.
 // Keep w22 as the ordinary site index in case Forth has to take this call.
-mov x29,x12
-ldp w0,w1,[x29]                     // function index, argument count
+ldp w0,w1,[x12]                     // function index, argument count
 ldp w2,w3,[x19,#0x10]
 mov w8,w0
 and w0,w0,#0x3fffffff
@@ -112,8 +115,10 @@ b.lo Lempty_import
 // The compiler maps and instance metadata are fixed until we return to
 // Forth. Keep a small cache indexed by function number. Indirect targets
 // reach here only after the live table lookup and signature check above.
-and w5,w0,#3
-add x6,x19,#0x80
+// Fold high bits to distinguish function IDs that share their low bits.
+eor w5,w0,w0,lsr #4
+and w5,w5,#15
+add x6,x19,#0xb0
 add x6,x6,x5,lsl #3
 ldp w4,w3,[x6]
 add w5,w0,#1
@@ -153,73 +158,49 @@ ldr w4,[x3,#12]
 cmp w4,w1
 b.ne Lstop
 tbnz w8,#30,Ltail
-ldr w4,[x26,#8]
-ldr w5,[x26,#20]
-ldr w7,[x19,#4]
-add w6,w4,#124
-cmp w6,w7
-b.hi Lstop
-cmp w5,#4095
-b.hs Lstop
+// Lcapacity combines the value, control, private and ordinary stack limits
+// for this root. Each internal frame uses exactly one unit of each.
 sub x6,x26,x25
-// Bound the private return stack independently of the work counter.
-cmp x6,#2048                       // 64 private pairs of 16 bytes each
+ldr w7,[x19,#0xa8]
+cmp x6,x7
 b.hs Lstop
-ldr w7,[x19,#0x40]
-add w6,w7,w6,lsr #5
-cmp w6,#1024 // WB-MAX-DEPTH
-b.hs Lstop
-// Commit the caller and initialize the ordinary WB frame for the child.
-stp x21,x29,[x24,#-16]!
+// Record the caller's resume site and the child's ID in the ordinary frame.
+// The private pair retains the metadata needed to finish a suspended frame.
+stp x21,x12,[x24,#-16]!
 mov x21,x3
 str w22,[x26,#4]
-ldr w7,[x21,#16]
-add w8,w7,#62
-str w8,[x26,#16]
-add x26,x26,#32
-add w4,w4,#62
-add w5,w5,#1
-ldr w2,[x29,#8]
+stp w0,wzr,[x26,#32]!
+ldr w2,[x12,#8]
 add x2,x27,x2
 add x27,x27,#0x3e0
-b Lframe
+b Lactivate
 Ltail:
 // Reuse both frames. All saved arguments lie at or above 0x358,
 // past the final possible parameter slot in the same activation.
 ldr w7,[x3,#16]
-ldr w6,[x26,#28]
+ldr w6,[x21,#16]
 cmp w6,w7
 b.ne Lstop
 mov x21,x3
-ldr w2,[x29,#8]
+ldr w2,[x12,#8]
 add x2,x27,x2
 // A tail call needs no new base, control record or result count.
 stp w0,wzr,[x26]
-mov w6,#62
-str w6,[x26,#16]
-b Lactivate
-Lframe:
-mov w6,#62
-mov w8,#1
-stp w0,wzr,[x26]
-stp w4,w6,[x26,#8]
-stp w6,w5,[x26,#16]
-stp w8,w7,[x26,#24]
 Lactivate:
 ldr w6,[x19,#0x58]
 add w6,w6,#1
 str w6,[x19,#0x58]
 add x3,x27,#0x158
 cbz w1,Linit
-cmp w1,#1
-b.ne Largs
-ldr x4,[x2]
-str x4,[x3]
-b Linit
-Largs:
+tbz w1,#0,Largs
 ldr x4,[x2],#8
 str x4,[x3],#8
 subs w1,w1,#1
+b.eq Linit
+Largs:
+ldp x4,x5,[x2],#16
+stp x4,x5,[x3],#16
+subs w1,w1,#2
 b.ne Largs
 Linit:
 ldr w1,[x21,#8]
@@ -270,10 +251,10 @@ add x6,x6,x5,lsl #4
 ldr x6,[x6]
 cbnz x6,Lstop
 tbnz w8,#30,Lempty_tail
-add x16,x29,#16
+add x16,x12,#16
 b Lenter_ready
 Lempty_tail:
-ldr w4,[x26,#28]
+ldr w4,[x21,#16]
 cbnz w4,Lstop
 mov w22,wzr
 mov w17,#-1
@@ -292,7 +273,7 @@ b.hs Lstop
 add x5,x20,x5
 add x5,x5,x4,lsl #4
 ldr w5,[x5,#4]
-ldr w6,[x26,#28]
+ldr w6,[x21,#16]
 cmp w5,w6
 b.ne Lstop
 Lleafcheck:
@@ -315,7 +296,7 @@ cmp w7,w8
 b.ne Lstop
 ldr w22,[x19,#0x3c]
 add x0,x20,x22
-ldr w2,[x29,#8]
+ldr w2,[x12,#8]
 add x2,x27,x2
 mov x3,x0
 sub w6,w6,w1
@@ -343,6 +324,8 @@ add w4,w4,#1
 str w4,[x19,#0x5c]
 add x16,x20,x16
 add x16,x16,#4
+// A standalone leaf can clobber x12. It leaves x29 untouched.
+mov x29,x12
 blr x16
 ldr w3,[x19,#0x3c]
 add x3,x20,x3
@@ -350,7 +333,10 @@ ldr w17,[x3,#0x108]
 cmn w17,#1
 b.ne Lstop
 mov w15,w22
-ldr w2,[x29]
+mov x12,x29
+ldr w4,[x19,#0x38]
+add x29,x20,x4
+ldr w2,[x12]
 tbz w2,#30,Lreturn
 str x15,[x27]
 // The native loop cannot call out, mutate its private tables or move
@@ -361,11 +347,11 @@ b.eq Lparent
 ldr x15,[x27]
 sub x27,x27,#0x3e0
 sub x26,x26,#32
-ldp x21,x29,[x24],#16
+ldp x21,x12,[x24],#16
 Lreturn:
-ldr w2,[x29,#8]
+ldr w2,[x12,#8]
 str x15,[x27,x2]
-add x16,x29,#16
+add x16,x12,#16
 b Lenter_ready
 // A cold call or JS import can end one native run while leaving compiled
 // callers on the ordinary Wasm stack. Recover their validated continuations
@@ -440,7 +426,8 @@ sub x27,x27,#0x3e0
 mov x26,x11
 mov x25,x11
 mov x21,x3
-mov x29,x2
+mov x12,x2
+bl Lcapacity
 b Lreturn
 Lcheckpoint:
 // At a loop checkpoint perform WATCH's clock test here. Register w22
@@ -459,8 +446,65 @@ add x16,x20,x16
 add x16,x16,x22
 mov w28,#1024
 b Lenter
+// Work out how many internal calls can nest under the current live root.
+// One frame holds 62 value slots and one control record. WB-BOUNDS and
+// WB-LOAD have already checked the root itself.
+Lcapacity:
+ldr w0,[x19,#0x40]
+ldr w1,[x25,#8]
+ldr w2,[x25,#20]
+ldr w3,[x19,#4]
+sub w3,w3,w1
+subs w3,w3,#62
+csel w3,wzr,w3,lo
+mov w4,#62
+udiv w3,w3,w4
+mov w4,#4095
+subs w4,w4,w2
+csel w4,wzr,w4,lo
+cmp w3,w4
+csel w3,w3,w4,lo
+mov w4,#1024                       // WB-MAX-DEPTH
+sub w4,w4,w0
+cmp w3,w4
+csel w3,w3,w4,lo
+mov w4,#64                         // private pairs of 16 bytes each
+cmp w3,w4
+csel w3,w3,w4,lo
+lsl w3,w3,#5
+str w3,[x19,#0xa8]
+ret
 Lstop:
 sub x0,x26,x25
+// Materialize exactly the compiled frames still live on this exit. Walk
+// backward from the current frame because a caller's stack pointer includes
+// the child's result count. Tail calls preserve that count.
+cbz x0,Lstop_depth
+ldr w4,[x25,#8]
+ldr w5,[x25,#20]
+lsr w6,w0,#5
+mov w7,#62
+madd w4,w6,w7,w4
+add w5,w5,w6
+mov w8,#1
+mov x9,x26
+mov x10,x24
+ldr w6,[x21,#16]
+mov w11,w7
+Lsave:
+stp w4,w7,[x9,#8]
+stp w11,w5,[x9,#16]
+stp w8,w6,[x9,#24]
+cmp x9,x25
+b.eq Lstop_depth
+add w11,w7,w6
+ldr x12,[x10],#16
+ldr w6,[x12,#16]
+sub x9,x9,#32
+sub w4,w4,#62
+sub w5,w5,#1
+b Lsave
+Lstop_depth:
 ldr w1,[x19,#0x40]
 add w1,w1,w0,lsr #5
 str w1,[x19,#0x40]
