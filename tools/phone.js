@@ -34,7 +34,8 @@ async function talk(lines, limit) {
   await sleep(300); process.stdout.write(read());
   for (const line of lines) {
     if (line.length > 250) die(1, 'line too long: ' + line);
-    write(frame(line));                             // it runs only if it arrives whole, see port.js
+    const framed = frame(line), echo = framed.replace(/^\x01/, '').slice(0, -1);
+    write(framed);                                  // it runs only if it arrives whole, see port.js
     let got = '', last = Date.now();
     for (;;) {
       const s = read();
@@ -45,7 +46,11 @@ async function talk(lines, limit) {
       // A running game can keep the port busy forever after a Forth error.
       if (prompt && prompt[1].startsWith('?')) die(1, '\nstopped after: ' + line);
       if (prompt || /( ok| \.\.)\r?\n$/.test(got)) break;
-      if (/\?( .*)?\r?\n$/.test(got) && Date.now() - last > 400) die(1, '\nstopped after: ' + line);
+      // A slow predicate can leave the echoed command (e.g. ONLINE? .)
+      // as the last line for seconds. Only a reply can report an error.
+      if (Date.now() - last > 400 && /\?( .*)?\r?\n$/.test(got) &&
+          !got.endsWith(echo + '\r\n') && !got.endsWith(echo + '\n'))
+        die(1, '\nstopped after: ' + line);
       if (Date.now() - last > limit * 1000) die(2, `\nno answer for ${limit} s after: ` + line);
       if (!s) await sleep(2);
     }
