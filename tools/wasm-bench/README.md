@@ -1,5 +1,6 @@
 # Wasm loops on ARM64
 
+For a full berrry.wine module, see the [whole-module benchmark](whole-module.md).
 For a replay of Wine’s full `$uop_fast` function on synthetic inputs, see the
 [Nexus 5X benchmark against wasm2c](phone-wine-uop.md).
 For smaller loops, see the [paired Nexus 5X runs against wasm2c](phone-wasm2c.md)
