@@ -157,6 +157,18 @@ say(`${hex(FONT)} T 0 FONT-INSIDE . ${hex(MONO)} T 2 FONT-INSIDE .`, '-1 -1', 't
 say("VARIABLE PB  : COPY PAGE-BOX PB ! ; ' COPY TIMED  PB @ KILL-INSIDE", /^\d+ us$/, 'a copy of it');
 say(`COPY S" 'TRANSLATE @ 0= 0= ." PB @ GIVE PB @ KILL-INSIDE`, '-1',
   'the isolated page uses the ARM64 JavaScript translator');
+const formValidityPage = add('<!doctype html><form><fieldset><input id="active" required><input id="disabled" required disabled></fieldset></form><script>0</script>');
+const formValidity = add(`(() => {
+  const form = document.querySelector('form'), fieldset = document.querySelector('fieldset');
+  const active = document.getElementById('active'), disabled = document.getElementById('disabled');
+  const result = () => [document.querySelectorAll(':invalid').length, document.querySelectorAll('input:valid').length,
+    form.matches(':invalid'), fieldset.matches(':invalid'), disabled.matches(':valid,:invalid')].join(',');
+  const before = result();
+  active.value = 'ready';
+  return before + '|' + result();
+})()`);
+say(`PAGE-BOX PB ! ${hex(formValidityPage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(formValidity)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+  /^-1 -1\s+3,0,true,true,false\|0,1,false,false,false\s+-1$/, 'the isolated page updates form and control validity selectors');
 const ZERO_TEST = add(`HEX CREATE ZERO-CANARY 40 ALLOT
 : ZERO-CHECK ( n -- ok )
   40 FOR A5 ZERO-CANARY R@ 1- + C! NEXT

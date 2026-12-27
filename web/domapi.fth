@@ -291,10 +291,7 @@ VARIABLE API-FN   0 API-FN !           \ kept: this page's module fetcher, (url,
   API-FN @ 0= IF 2DROP 2DROP UNDEF EXIT THEN
   >R >R >R >R  API-FN @ KEPT >JS JUNDEF 1 INT>V >JS R> R> >JS R> R> >JS 3 JS-CALL IF JS> ELSE JS> 2DROP UNDEF THEN ;
 VARIABLE API-WAS
-\ (node, 1 invalid | 0 valid | -1 neither): the =i that :invalid and :valid of rules.fth see
-S" ATTR-SET" MAYBE CONSTANT 'ATTR-SET   S" D-ATTR-" MAYBE CONSTANT 'ATTR-
 DOM-LIB LIB !
-: X-MARK  'ATTR- IF 0 N-ARG 1 I-ARG DUP 0< IF DROP S" =i" 'ATTR- EXECUTE ELSE IF S" 1" ELSE S" 0" THEN ROT S" =i" 'ATTR-SET EXECUTE DROP THEN TOUCHED THEN UNDEF ;   2 M: mark
 : X-MODULE \ (text or undefined, url) -> a promise: a <script type=module> of domjs.fth, by jsmods.fth
   MODS-READY MOD-START @ O>V >JS JUNDEF 0 ARG >JS 1 ARG >JS 2 JS-CALL IF JS> ELSE JTHROW THEN ;   2 M: module
 : X-IMPORTMAP \ (text): register in the page's resolver
