@@ -26,20 +26,22 @@ node tools/wasm-bench/phone-wasm2c.js --read build/phone-wasm2c/phone-EXAMPLE/re
 
 ## Physical Nexus 5X results
 
-Measured with the Forth compiler from `97f1d6d`, WABT 1.0.33 and Apple Clang 16.0.0. The Clang build allows jump tables. A second build with jump tables disabled produced similar results except for promoted dispatch. The Forth timings for that kernel varied enough to reverse the ordering.
+Measured on the Nexus 5X with the Forth compiler from `4a8f2a8`, WABT 1.0.33 and Apple Clang 16.0.0 with jump tables enabled. The `guarded_scan` loop fell from 31 to 19 ARM64 instructions and from 28.74 to 17.10 ns per round. The compiler now combines a load with its consumer, a shift with its arithmetic operation and pairs of comparisons with a conditional compare. The memory range and watchdog checks still run.
+
+The range of `promoted_dispatch` crosses the Clang median. Previous runs reversed the ordering. These kernels isolate compiler behavior and exclude the browser's import handling, GL calls and frame presentation.
 
 32 paired trials, 19,200,000 Hz counter, 262,144 rounds per sample. Median ns per round (p10–p90).
 
 | Kernel | Forth Wasm | wasm2c explicit bounds |
 | --- | ---: | ---: |
-| word_dispatch | 100.16 (100.06–100.21) | 187.87 (179.65–196.14) |
-| packed_dispatch | 101.60 (101.59–101.64) | 156.79 (156.57–159.68) |
-| promoted_dispatch | 94.96 (86.90–103.89) | 91.76 (91.76–91.76) |
-| guarded_scan | 28.74 (28.71–28.75) | 21.78 (21.76–21.79) |
+| word_dispatch | 100.21 (100.08–101.37) | 187.86 (179.65–196.21) |
+| packed_dispatch | 101.60 (101.60–101.63) | 156.77 (156.60–158.68) |
+| promoted_dispatch | 87.17 (86.33–103.76) | 91.76 (91.76–91.76) |
+| guarded_scan | 17.10 (17.03–17.19) | 21.78 (21.75–21.80) |
 | arithmetic | 2.92 (2.92–2.92) | 3.03 (3.03–3.04) |
-| call_step | 2.92 (2.92–2.92) | 4.38 (4.34–4.38) |
-| dot | 34.32 (34.32–34.34) | 49.36 (49.35–49.39) |
-| address | 38.13 (38.12–38.13) | 74.86 (74.75–74.86) |
+| call_step | 2.92 (2.92–2.96) | 4.38 (4.34–4.38) |
+| dot | 34.34 (34.33–34.35) | 49.37 (49.36–49.40) |
+| address | 38.13 (38.13–38.13) | 74.83 (74.79–74.87) |
 
 ## Measurement and runtime
 
