@@ -504,8 +504,9 @@ VARIABLE LN                        \ a local
 \ --- elements ---
 : INDEX,  ( v -- r ) \ a double may be one, too: fcvtzs w1,d; scvtf d1,w1; fcmp d,d1
   DUP @ %D = IF 0 IN-D  1 OVER 1E780000 I2,  1 1 W>D,  0 SWAP 1 1E602000 I3, NE JUMPS,  1 ELSE 1 IN-W THEN ;
-: ELEMENT, ( -- ) \ VA[VB]: X11 + 8 is its place
-  VB INDEX,  VA ?OBJ  B A C LDW, B B ADDR,  0 B 4 LDW,  DUP 0 CMPW, HS JUMPS,  B B ROT 8B204C00 I3, ; \ add x11,x11,w,uxtw #3
+: ARRAY-ELEMENT, ( index -- ) \ with X10 as receiver: X11 + 8 is its place
+  B A C LDW, B B ADDR,  0 B 4 LDW,  DUP 0 CMPW, HS JUMPS,  B B ROT 8B204C00 I3, ; \ add x11,x11,w,uxtw #3
+: ELEMENT, ( -- ) VB INDEX, VA ?OBJ ARRAY-ELEMENT, ;
 : NUMBER? ( v -- f ) @ %NUM AND 0<> ;
 \ typed arrays: if a parameter was one at the first call, its elements come first. X11: where the numbers are
 : TYPED   ( v -- 0|7|8 ) PL @ ?DUP IF 1- 400 MIN EXAMPLES + C@ ELSE 0 THEN ;
@@ -517,20 +518,44 @@ VARIABLE LN                        \ a local
   1E602000 , VS JUMPS,  %ANY 1 NEW-R 0 9E660000 I2, ;   \ fcmp d0,d0
 : T!,     ( kind -- ) \ VC to it. Not frozen: a typed array with elements cannot be. The length at 10 is what it has now
   DUP TYPED, VC 0 IN-D  2PICK 7 = IF 0 SWAP 1E624000 I2, 0 B ROT BC205800 I3, DROP ELSE B ROT FC205800 I3, DROP THEN ;
+NAME: $U32-VIEW Uint32Array
+VARIABLE U32-SITES
+VARIABLE OTHER-ARRAY   VARIABLE INDEX-DONE
+: U32-CANDIDATE? ( -- f )
+  FN @ C + @ BEGIN DUP WHILE DUP .A $U32-VIEW @ = IF DROP -1 EXIT THEN 1C + @ REPEAT ;
+: U32-OR-ARRAY, ( -- index ) \ inline the common view kind, leaving other receivers to the ordinary paths
+  VB INDEX, VA ?OBJ  39400149 , 9 1E CMPI,
+  0 OTHER-ARRAY ! NE BC% OR OTHER-ARRAY LINK,
+  9 A 18 LDW, 9 6 CMPI, NE JUMPS,
+  9 A 10 LDW, DUP 9 CMPW, HS JUMPS,  B A 14 LDW, B B ADDR, ;
+: ARRAY-AT, ( -- ) VR REG @ DUP B 8 LDX, HI, 9 IS, EQ JUMPS, ;
+: ELSE-ARRAY, ( -- ) 0 INDEX-DONE ! B% INDEX-DONE LINK, OTHER-ARRAY @ LAND ;
+: U32-AT, ( -- )
+  U32-OR-ARRAY, DUP 9 B ROT B8605800 I3,                    \ ldr w9,[x11,wi,uxtw #2]
+  37F 1 NEW-R 9 BOX, 36F80069 ,                             \ tbz w9,#31: small unsigned values already have the integer tag
+  0 9 1E630000 I2, VR REG @ 0 9E660000 I2,                 \ ucvtf d0,w9; fmov result,d0
+  ELSE-ARRAY, ARRAY-ELEMENT, ARRAY-AT, INDEX-DONE @ LAND ;
 : H-AT    2OPS  VB NUMBER? VA @ %O AND AND 0= IF ['] RAT 37F BY-CALL EXIT THEN
-  BEGINS VA TYPED ?DUP IF T@, ELSE ELEMENT,  37F 1 NEW-R DUP B 8 LDX,  HI, 9 IS, EQ JUMPS, THEN  ['] RAT 2 ENDS-VR PUT2 ;   0 FOR: JAT
+  BEGINS VA TYPED ?DUP IF T@, ELSE U32-SITES @ IF U32-AT, ELSE ELEMENT, 37F 1 NEW-R DROP ARRAY-AT, THEN THEN
+  ['] RAT 2 ENDS-VR PUT2 ;   0 FOR: JAT
 : H-ARG-AT ( -- )
   ROOMY C1 DUP 2 RSHIFT DUP 800 U< 0= IF DROP PUSH-F ANY-WORD EXIT THEN
   BEGINS 8 * 4 + 9 1C ROT LDW, 8 IS, NE JUMPS,
   DUP 3 AND 2 + 8 * >R %ANY 1 NEW-R 1C R> LDX,
   IC ! 2708 0 ENDS-VR VR PUSH-V ;   1 FOR: JARG-AT
-: H-AT!   ROOMY VC POP-V VB POP-V VA POP-V  VC LOADED VB LOADED VA LOADED  BEGINS GREYING,
-  VB NUMBER? VA @ %O AND AND VA TYPED AND IF VA TYPED T!, ELSE
-  VB NUMBER? VA @ %O AND AND IF ELEMENT,
-    2 B 0 LDW, 2 0 CMPI, LT JUMPS,                         \ frozen
-    9 B 8 LDX, 9 HI, 9 IS, EQ JUMPS,                       \ a hole: there may be a setter
-    VC WHERE @ 3 = IF VC REG @ B 8 STD, ELSE VC 2 IN-X B 8 STX, THEN
-  ELSE B% NOW @ LINK, THEN THEN  ['] RAT! 3 0 0 ENDS-AS  2DONE VC PUSH-V ;   0 FOR: JAT!
+: ARRAY-AT!, ( -- )
+  2 B 0 LDW, 2 0 CMPI, LT JUMPS,                           \ frozen
+  9 B 8 LDX, 9 HI, 9 IS, EQ JUMPS,                         \ a hole: there may be a setter
+  VC WHERE @ 3 = IF VC REG @ B 8 STD, ELSE VC 2 IN-X B 8 STX, THEN ;
+: U32-AT!, ( -- )
+  U32-OR-ARRAY, DUP VC 2 IN-W B ROT B8205800 I3,             \ an unboxed numeric store has no heap pointers
+  ELSE-ARRAY, 9 1D 10 LDW, 9 0 CMPI, NE JUMPS,              \ the barrier check must keep the receiver in X10
+  ARRAY-ELEMENT, ARRAY-AT!, INDEX-DONE @ LAND ;
+: H-AT!   ROOMY VC POP-V VB POP-V VA POP-V  VC LOADED VB LOADED VA LOADED  BEGINS
+  VB NUMBER? VA @ %O AND AND IF
+    VA TYPED ?DUP IF GREYING, T!, ELSE
+      U32-SITES @ VC INT? AND IF U32-AT!, ELSE GREYING, ELEMENT, ARRAY-AT!, THEN
+    THEN ELSE B% NOW @ LINK, THEN  ['] RAT! 3 0 0 ENDS-AS  2DONE VC PUSH-V ;   0 FOR: JAT!
 
 \ --- calls ---
 : H-CALL  C1 F-REAL FLUSH  DUP PUSH-F,  SV# @ OVER 2 + - 0 MAX SV# !  DROP ['] JCALL BL, LOSE  %ANY 0 0 VR IS VR PUSH-V ;   1 FOR: JCALL
@@ -611,6 +636,7 @@ VARIABLE END                       \ of its cells
 : AS-CELLS ( -- ) CELLS0 W0 @ END @ BYTES  W0 @ END @ + DP !  SEMIS EXECUTE ;   \ a jump to nowhere: we failed, cells don't
 : ARM     ( -- ) \ what END-CELLS does for a word that starts at W0
   AT-OFF DUP CELLS#MAX U< 0= SLOT# @ LOCALS# U< 0= OR CORO? OR IF DROP SEMIS EXECUTE EXIT THEN   \ generators: TABLE, behind EXIT
+  U32-CANDIDATE? U32-SITES !
   EXAMPLES 400 JS-ZERO  FN-INFO @ EXAMPLE# @ MIN 0 MAX 3FD MIN FOR  R@ 1- 8 * EXAMPLE @ +  DUP 4 + @ -2 = IF
     @ DUP C@ 1E = IF 18 + @ DUP 7 = OVER 8 = OR IF R@ 1+ EXAMPLES + C! ELSE DROP THEN ELSE DROP THEN ELSE DROP THEN NEXT
   END !  W0 @ CELLS0 END @ BYTES  SLOT# @ N-LOCALS !  KINDS0 KINDS> !  LOCALS# FOR %ANY R@ 1- 4 * ANYS + ! NEXT  SCAN
