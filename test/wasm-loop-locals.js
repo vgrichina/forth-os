@@ -116,6 +116,26 @@ const wat = `(module
       local.get $n i32.const 1 i32.sub local.tee $n br_if $again
     end
     local.get $x)
+  ;; A packed field can feed a narrower logical immediate. Also use
+  ;; a non-encodable mask, signed shift and a full-width shifted result.
+  (func (export "fields") (param $n i32) (param $seed i32) (result i32)
+    (local $word i64) (local $high i64)
+    local.get $seed i64.extend_i32_s i64.const 29 i64.shl
+    i64.const 0x7654321 i64.or local.set $word
+    loop $again
+      local.get $word i64.const 102 i64.shr_u i32.wrap_i64
+      i32.const 65532 i32.and
+      local.get $word i64.const -29 i64.shr_s i32.wrap_i64
+      i32.const 15 i32.or i32.add
+      local.get $word i64.const 12 i64.shr_u i32.wrap_i64
+      i32.const 0x83278235 i32.xor i32.xor
+      local.get $word i64.const 77 i64.shr_s local.tee $high
+      i32.wrap_i64 i32.const 0x7fff i32.xor i32.add
+      local.get $seed i32.add local.set $seed
+      local.get $high i64.const 7 i64.add local.set $word
+      local.get $n i32.const 1 i32.sub local.tee $n br_if $again
+    end
+    local.get $seed)
 )`;
 
 function assemble(text) {
@@ -145,6 +165,7 @@ const inputs = [
   { name: 'slots', index: 8, bank: false, separate: false, args: [[3, 17], [2501, -3]] },
   { name: 'math', index: 10, bank: true, separate: true, args: [[3, 37], [2501, 65535]] },
   { name: 'fallback', index: 12, bank: true, separate: false, args: [[2, 43], [2501, -5]] },
+  { name: 'fields', index: 13, bank: true, separate: true, args: [[1, -9], [1025, 0x7fffffff], [2049, 0x80000000]] },
 ];
 const hex = n => '0' + (n >>> 0).toString(16);
 const memorySeed = 0x12345678;
@@ -236,6 +257,7 @@ function testBrowser() {
     ['indirect', 1177, 29],
     ['math', 2501, 65535],
     ['fallback', 2501, -5],
+    ['fields', 2501, -9],
   ];
   const imports = { env: { bump: x => x * 3 + 1 } };
   const vm = new WebAssembly.Instance(new WebAssembly.Module(wasm), imports).exports;
