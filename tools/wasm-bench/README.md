@@ -2,7 +2,8 @@
 
 For a full berrry.wine module, see the [whole-module benchmark](whole-module.md).
 For a replay of Wine’s full `$uop_fast` function on synthetic inputs, see the
-[Nexus 5X benchmark against wasm2c](phone-wine-uop.md).
+[Nexus 5X benchmark against wasm2c](phone-wine-uop.md) and the
+[native Apple Silicon comparison with V8 and wasm2c](mac-wine-uop.md).
 For smaller loops, see the [paired Nexus 5X runs against wasm2c](phone-wasm2c.md)
 and the [Apple Silicon engine comparison](timings.md). The [JavaScript comparison](../js-bench/README.md)
 uses separate JS workloads and includes a native QuickJS build on the phone.
