@@ -21,15 +21,6 @@ str x30,[x24,#-8]!
 ldp w16,w19,[x23],#8
 str x23,[x24,#-8]!
 add x19,x20,x19
-// Clear the sixteen compiled-target entries at the start of each native run.
-stp xzr,xzr,[x19,#0xb0]
-stp xzr,xzr,[x19,#0xc0]
-stp xzr,xzr,[x19,#0xd0]
-stp xzr,xzr,[x19,#0xe0]
-stp xzr,xzr,[x19,#0xf0]
-stp xzr,xzr,[x19,#0x100]
-stp xzr,xzr,[x19,#0x110]
-stp xzr,xzr,[x19,#0x120]
 ldp w18,w23,[x19,#0x30]
 add x18,x20,x18
 add x27,x20,x22
@@ -112,17 +103,16 @@ cmp w0,w2
 b.hs Lstop
 cmp w0,w3
 b.lo Lempty_import
-// The compiler maps and instance metadata are fixed until we return to
-// Forth. Keep a small cache indexed by function number. Indirect targets
-// reach here only after the live table lookup and signature check above.
-// Fold high bits to distinguish function IDs that share their low bits.
-eor w5,w0,w0,lsr #4
-and w5,w5,#15
-add x6,x19,#0xb0
-add x6,x6,x5,lsl #3
-ldp w4,w3,[x6]
-add w5,w0,#1
-cmp w4,w5
+// A new binding changes the high byte of the tag. WB-BIND restricts
+// function IDs to 24 bits. An indirect call has already read the live
+// table and checked its signature before reaching this point.
+ldr w7,[x19,#0xac]
+eor w5,w0,w0,lsr #8
+and w5,w5,#255
+add x6,x19,x5,lsl #3
+ldp w4,w3,[x6,#0xb0]
+orr w7,w7,w0
+cmp w4,w7
 b.eq Lcached
 ldr w2,[x19,#0xc]
 add x2,x20,x2
@@ -147,9 +137,8 @@ ldr w4,[x3,#20]
 ldr w5,[x19,#0x2c]
 cmp w4,w5
 b.ne Lstop
-add w5,w0,#1
 sub x4,x3,x20
-stp w5,w4,[x6]
+stp w7,w4,[x6,#0xb0]
 b Lchecked
 Lcached:
 add x3,x20,x3

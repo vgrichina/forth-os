@@ -176,6 +176,28 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(wide)} FILE# PB @ SCRIPT> . S" WB-RUNS @ . WB-HOSTS @ . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
   const body=(...code)=>[...leb(code.length+2),0,...code,11];
+  // The two modules call a different body at function index zero.
+  // Leave that cache entry untouched while another module uses index one
+  // for 254 more bindings. The high byte of a lookup tag must wrap safely.
+  const rebinding=(delta,slot)=>[0,97,115,109,1,0,0,0,
+    ...section(1,[1,96,1,126,1,126]),...section(3,[3,0,0,0]),
+    ...section(7,[1,1,97,0,2]),
+    ...section(10,[3,...framed(126,32,1,66,delta,124),...framed(126,32,1,66,7,124),
+      ...body(32,0,16,slot,16,slot)])];
+  const generationTest=add(`(()=>{
+    const a=new WebAssembly.Instance(${module(rebinding(1,0))}).exports.a;
+    const b=new WebAssembly.Instance(${module(rebinding(3,0))}).exports.a;
+    const other=new WebAssembly.Instance(${module(rebinding(5,1))}).exports.a;
+    a(0n); b(0n); other(0n);
+    for(let pass=0;pass<3;pass++){
+      if(a(10n)!==12n)return false;
+      for(let t=0;t<254;t++)if(other(0n)!==14n)return false;
+      if(b(20n)!==26n)return false;
+    }
+    return true;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(generationTest)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 500 U< . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 0 0$/, 'compiled target cache is private to the binding through tag wraparound');
   const hostCalls=[0,97,115,109,1,0,0,0,
     ...section(1,[2,96,2,127,127,1,127,96,1,127,1,127]),
     ...section(2,[1,1,101,1,104,0,0]),...section(3,[2,1,1]),
