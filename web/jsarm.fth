@@ -126,6 +126,7 @@ CODE THREAD 7101023F 540000C3 8B110280 B8404401 7100143F 54000041 D61F0000 B81FC
 : CMPX,   ( n m -- ) 1F -ROT EB000000 I3, ;
 : CMPW,   ( n m -- ) 1F -ROT 6B000000 I3, ;
 : CMPI,   ( n imm -- ) A LSHIFT 7100001F OR SWAP 5 LSHIFT OR , ;            \ cmp w,#imm
+: ADDI,   ( d n imm -- ) A LSHIFT 91000000 OR I2, ;
 : ADDR,   ( d w -- ) 14 SWAP 8B204000 I3, ;                \ add d,x20,w,uxtw
 : LDW,    ( t n off -- ) 8 LSHIFT B9400000 OR I2, ;
 : STW,    ( t n off -- ) 8 LSHIFT B9000000 OR I2, ;
@@ -260,6 +261,7 @@ VARIABLE LAST-R
   DUP EQ = OVER LE = OR IF DROP 31000400 , EXIT THEN    \ adds w0,w0,#1
   GE = IF 2A2003E0 , THEN 7100001F , ;                     \ mvn w0,w0 if it is >=; cmp w0,#0
 : CALL-W  ( what -- ) DUP 10000 U< IF 10 SWAP MOVW, ['] RSLOW THEN BL, ;
+: CALL-FORTH, ( xt -- ) DUP 40 < IF 0 ELSE DUP @ 5 = THEN IF BL, ELSE 11 SWAP MOVW, ['] THREAD BL, THEN ;
 : >D,     ( d x -- ) 9E670000 I2, ;   : W>D, ( d w -- ) 1E620000 I2, ;
 : D>I,    ( x d -- ) \ cut off, else to the operation's cold code: fcvtzs x,d; cmp x,#1; ccmn x,#1,#1,vc (V if not)
   OVER SWAP 9E780000 I2,  5 LSHIFT DUP F100041F OR , BA417801 OR , ;
@@ -275,7 +277,7 @@ VARIABLE LAST-R
 : DO-COLD ( a -- )
   DUP @ OVER 4 + @ OR 0= IF DROP EXIT THEN  MORE-ROOM?  DUP @ LAND  HERE OVER 4 + !
   DUP 18 + @ DUP 5 = IF DROP FROM-INT EXIT THEN  DUP 6 = IF DROP TO-BITS EXIT THEN
-  7 = IF DUP 10 + @ PUSH-F, ['] JENTER BL, BACK, EXIT THEN            \ a frame for more or fewer arguments
+  7 = IF DUP 10 + @ PUSH-F, DUP C + @ CALL-FORTH, BACK, EXIT THEN     \ a Forth call with one constant operand
   DUP ARGS-X,  DUP 10 + @ ?DUP IF 11 SWAP MOVW, THEN  DUP C + @ CALL-W
   DUP 1C + @ OVER 18 + @                                  ( a r how )
   DUP 1 = IF OVER 0 MV, THEN  DUP 2 = IF OVER 1F 0 2A000000 I3, THEN
@@ -319,7 +321,7 @@ VARIABLE THIS                      \ the word
 : C1      ( -- n ) -1 FC# +! FC# @ 4 * FC + @ ;
 : C2      ( -- a b ) C1 C1 SWAP ;
 : F-REAL  ( -- ) 0 BEGIN DUP FC# @ < WHILE DUP 4 * FC + @ PUSH-F, 1+ REPEAT DROP 0 FC# ! ;
-: ANY-WORD ( -- ) F-REAL FLUSH  THIS @ DUP 40 < IF 0 ELSE DUP @ 5 = THEN IF BL, ELSE 11 SWAP MOVW, ['] THREAD BL, THEN  LOSE 0 SV# ! ;
+: ANY-WORD ( -- ) F-REAL FLUSH  THIS @ CALL-FORTH,  LOSE 0 SV# ! ;
 : ANYS!   ( n u -- ) FOR %ANY OVER R@ 1- + LOCAL-K ! NEXT DROP ;
 : SLOT+1  FC# @ 1- 4 * FC + @ 2 ANYS! ANY-WORD ;           \ it writes to two places in the frame
 0 FOR: JITER   0 FOR: JNEXT   0 FOR: JCLOSE   0 FOR: JITEM   0 FOR: JLIST   0 FOR: JITREST
@@ -531,6 +533,12 @@ VARIABLE LN                        \ a local
 
 \ --- calls ---
 : H-CALL  C1 F-REAL FLUSH  DUP PUSH-F,  SV# @ OVER 2 + - 0 MAX SV# !  DROP ['] JCALL BL, LOSE  %ANY 0 0 VR IS VR PUSH-V ;   1 FOR: JCALL
+: H-ARGS-READ
+  C1 F-REAL FLUSH  BEGINS  16 OVER CMPI, LO JUMPS,
+  \ All indexed arguments were passed. Leave the count and skip allocating the object.
+  A ARGS-V ADRP,  9 0 %UNDEF MOVX,
+  ARGS-V FFF AND DUP 7 AND IF A A ROT ADDI, 0 THEN  9 A ROT STX,
+  IC ! ['] JARGS-READ 0 7 0 ENDS-AS  LOSE 0 SV# ! ;   1 FOR: JARGS-READ
 : H-ENTER \ how many on Forth's stack: the frame, if it is as many as declared. Else JENTER does it
   C1 DUP @ DUP FF0 8 / U< 0= IF DROP PUSH-F ANY-WORD EXIT THEN                                      ( info params )
   BEGINS  16 OVER CMPI, NE JUMPS,  B84046F6 ,             \ ldr w22,[x23],#4
@@ -539,11 +547,11 @@ VARIABLE LN                        \ a local
   3 + N-LOCALS @ SWAP - DUP IF A 0 %UNDEF MOVX, THEN
   DUP 11 U< IF DUP 1 RSHIFT FOR A8812B4A , NEXT 1 AND IF F800874A , THEN    \ stp x10,x10,[x26],#16; str x10,[x26],#8
   ELSE 9 SWAP MOVW, F800874A , 71000529 , HERE 8 - NE BC% OR TO, THEN       \ subs w9,w9,#1
-  9 DEPTH# @ 4 + 8 * MOVW, 8B090349 ,                     \ add x9,x26,x9: so far may it grow
-  A 1D 0 LDW, B 1D 4 LDW, B B ADDR,  9 B CMPX,            ( info )
+  DEPTH# @ 4 + 8 * DUP 1000 U< IF 9 1A ROT ADDI, ELSE 9 SWAP MOVW, 8B090349 , THEN   \ how far the JS stack may grow
+  29402FAA , B B ADDR,  9 B CMPX,                         \ ldp w10,w11,[x29]: watchdog and JS stack limit
   NOW @ >R BEGINS  HI JUMPS,  B 1D C LDW, B B ADDR,  18 B CMPX, LO JUMPS,  1B20 0 0 0 ENDS-AS
   BEGINS  7100054A , A 1D 0 STW, LE JUMPS,  2320 0 0 0 ENDS-AS              \ subs w10,w10,#1
-  R> NOW ! IC ! 0 0 7 0 ENDS-AS  0 LIMITS? ! ;   1 FOR: JENTER
+  R> NOW ! IC ! ['] JENTER 0 7 0 ENDS-AS  0 LIMITS? ! ;   1 FOR: JENTER
 : H-SAFE  ROOMY BEGINS  0 1D 0 LDW, 71000400 , 0 1D 0 STW, LE JUMPS,  2320 0 0 0 ENDS-AS ;   0 FOR: JSAFE
 : NOTHING ( -- ) 0 SV# ! 0 FC# ! -1 CC! USES 100 JS-ZERO LOSE ;
 : H-RET   1OP  VA 0 IN-X 1C 0 STX,  1 1C C1 4 * LDW,  9100239A , 1C 1 ADDR,  NOTHING ;   1 FOR: JRET     \ add x26,x28,#8

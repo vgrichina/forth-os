@@ -217,10 +217,19 @@ These pages use the installed browser.
 
 The three call benchmarks each run 20,000 four-argument JS calls with
 the add and XOR from the [Wasm arithmetic loop](tools/wasm-bench/README.md).
-On a Nexus 5X with `6e13437`, the best of five timed runs after warmup
-took 9.75 ms for named parameters, 11.46 ms for indexed reads and 11.80 ms
-for strict indexed reads. None of the three triggered a collection.
-These measurements exclude script loading and compilation.
+On a Nexus 5X, alternating the `6e13437` compiler and the ARM64 entry
+sequence with an inlined argument-count check gave the times below.
+We ran original, inlined, inlined, original. Each timing is the best of
+five after warmup and excludes script loading and compilation.
+
+| 20,000 calls | Original (ms) | Inlined check (ms) |
+| --- | --- | --- |
+| Named parameters | 9.716, 9.716 | 9.716, 9.716 |
+| Read `arguments[i]` | 11.443, 11.459 | 10.732, 10.731 |
+| Strict indexed reads | 11.808, 11.808 | 11.095, 11.105 |
+
+No collection occurred. Indexed reads took about 6% less time. Named
+calls showed no timing change. Missing arguments still use `JARGS-READ`.
 
 ### Emulator timings
 
