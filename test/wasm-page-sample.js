@@ -7,7 +7,10 @@ const {report} = require('../tools/wasm-bench/page-sample');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'page-sample-'));
 const write = (file, text) => fs.writeFileSync(path.join(dir, file), text);
 try {
-  write('wasm-calls.s', '.text\nmov w1,w0\nLchild:\n// a label comment\nret\n');
+  write('wasm-calls.s', [
+    '.text', '.ifdef MAC_HOST', 'mov w1,w2', 'nop', '.else', 'mov w1,w0', '.endif',
+    '.ifdef MAC_HOST', 'mov w2,w1', '.endif', 'Lchild:', '// a label comment', 'ret', ''
+  ].join('\n'));
   write('symbols.log', [
     'R64 8000 D000 7 2 A 0 ',
     'N64A 1000 WB-FLY', 'N64A 1010 ALLOC', 'N64A 1150 BUFFER', 'N64A 6000 OTHER',

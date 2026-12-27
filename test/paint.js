@@ -3,18 +3,19 @@
 //   paint.js [js|arm|x86 ..]     without: all, beside each other
 //   SEE=file.ttf paint.js js     also draws with that font; the pictures of all are in build/paint-test
 require('./ends');
+const macOS = require('../mac/build');
 const { spawn, execFileSync } = require('child_process'), fs = require('fs');
 process.chdir(__dirname + '/..');
 const DIR = 'build/paint-test'; fs.mkdirSync(DIR, { recursive: true });
-const own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
 const CPU = {
   js: { files: 'core boot js lang web-os/host text font web-os/screen console web-os/ticks web-os/tasks room source web-os/disk', data: 0x4000000 },
   x86: { files: 'core boot x86 lang text font pc console guard tasks room stitch86 stitch', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
   arm: { files: 'core boot arm64 lang virt text font console trap tasks stitch64 stitch', data: 0x4C000000,
-    qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] } };
+    qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', '-cpu', 'cortex-a53'] } };
 // Runs the words in text, which end with BYE, after files; data lies at DATA. Gives what it printed
 function run(cpu, id, files, text, data = Buffer.alloc(4), time = 90000) {
-  const c = CPU[cpu], d = `${DIR}/${cpu}-${id}`; fs.mkdirSync(d, { recursive: true });
+  const hosted = cpu === 'arm' && macOS.enabled;
+  const c = CPU[cpu], d = `${DIR}/${hosted ? 'mac' : cpu}-${id}`; fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(d + '/data', data);
   fs.writeFileSync(d + '/quiet.fth', cpu === 'arm' ? 'HEX 118000 CONSTANT VGA : CRTC 2DROP ;\n' : '');
   fs.writeFileSync(d + '/vars.fth', '0 VP !\nHEX\n' + (cpu === 'js' ? 'DISK? DROP\n' : ''));
@@ -34,14 +35,32 @@ function run(cpu, id, files, text, data = Buffer.alloc(4), time = 90000) {
     return chunks.map((chunk, i) => { const path = to + '.' + i; fs.writeFileSync(path, chunk, 'latin1'); return path; });
   });
   const img = d + '/forth.img';
-  execFileSync('node', ['tools/cross.js', img, ...c.files.split(' ').flatMap(f => [...f === 'text' && cpu === 'arm' ? [d + '/quiet.fth'] : [], f.includes('/') ? f + '.fth' : `forth/${f}.fth`]),
+  if (hosted) {
+    macOS.image(img, [d + '/vars.fth', ...files, d + '/test.fth'], {system: true});
+  } else execFileSync('node', ['tools/cross.js', img, ...c.files.split(' ').flatMap(f => [...f === 'text' && cpu === 'arm' ? [d + '/quiet.fth'] : [], f.includes('/') ? f + '.fth' : `forth/${f}.fth`]),
     d + '/vars.fth', ...files, d + '/test.fth', ...cpu === 'js' ? [] : ['forth/start.fth']]);
-  if (cpu === 'arm') { const vm = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(vm); fs.writeFileSync(img, Buffer.concat([vm, fs.readFileSync(img)])); }
-  const q = cpu === 'js' ? spawn('node', ['vm/js.js', img, d + '/data'], { stdio: ['pipe', 'pipe', 'pipe'], timeout: time }) :
+  if (cpu === 'arm' && !hosted) { const vm = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(vm); fs.writeFileSync(img, Buffer.concat([vm, fs.readFileSync(img)])); }
+  const q = hosted ? macOS.test(d, c.data, {timeout: time}) :
+    cpu === 'js' ? spawn('node', ['vm/js.js', img, d + '/data'], { stdio: ['pipe', 'pipe', 'pipe'], timeout: time }) :
     spawn(c.qemu[0], [...c.qemu.slice(1), ...cpu === 'arm' ? ['-kernel', img] : ['-kernel', 'build/bootvm', '-initrd', img],
       '-device', `loader,file=${d}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { stdio: ['pipe', 'pipe', 'pipe'], timeout: time });
-  return new Promise(done => { const b = []; let end; for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); if (end || / \?|CPU fault/.test(x)) { clearTimeout(end); end = setTimeout(() => q.kill(), 1500); } });   // an error is the last it says; some ask for one
-    q.on('close', () => { const s = Buffer.concat(b).toString('latin1').replace(/\r/g, ''); fs.writeFileSync(d + '/out', s); done(s); }); });
+  return new Promise((done, reject) => {
+    const b = []; let end;
+    // Some tests deliberately provoke a Forth error and leave the REPL waiting.
+    for (const o of [q.stdout, q.stderr]) o.on('data', x => {
+      b.push(x);
+      if (end || / \?|CPU fault/.test(x)) { clearTimeout(end); end = setTimeout(() => q.kill(), 1500); }
+    });
+    q.on('error', reject);
+    q.on('close', (status, signal) => {
+      clearTimeout(end);
+      const s = Buffer.concat(b).toString('latin1').replace(/\r/g, '');
+      fs.writeFileSync(d + '/out', s);
+      if (hosted && status !== 0 && !(end && signal === 'SIGTERM'))
+        reject(Error(`Native host exited with ${signal || status} in ${d}: ${s.slice(-160)}`));
+      else done(s);
+    });
+  });
 }
 module.exports = { run, CPU, DIR };
 

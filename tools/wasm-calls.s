@@ -14,7 +14,12 @@
 // ordinary frames. Lsave completes their WB-SAVE state before returning
 // to Forth. Native return pointers stay on the private stack.
 .text
+.ifdef MAC_HOST
+// Darwin reserves X18. The hosted words borrow X21 during execution.
+stp xzr,x19,[x24,#-16]!
+.else
 stp x18,x19,[x24,#-16]!
+.endif
 stp x21,x25,[x24,#-16]!
 stp x26,x27,[x24,#-16]!
 stp x28,x29,[x24,#-16]!
@@ -22,8 +27,12 @@ str x30,[x24,#-8]!
 ldp w16,w19,[x23],#8
 str x23,[x24,#-8]!
 add x19,x20,x19
+.ifdef MAC_HOST
+ldr w23,[x19,#0x34]
+.else
 ldp w18,w23,[x19,#0x30]
 add x18,x20,x18
+.endif
 add x27,x20,x22
 ldr w21,[x19,#0x50]
 add x21,x20,x21
@@ -55,13 +64,32 @@ Lenter_ready:
 // A chain word gets its activation from x27 directly. Keep a signed
 // last valid i32 byte address, including -4 for an empty memory.
 sub x22,x23,#4
+.ifdef MAC_HOST
+// All frame and descriptor pointers stay in the data view. Translate
+// the entry at the last possible point, including resumed continuations.
+ldur x9,[x20,#-16]
+sub x16,x16,x20
+add x16,x9,x16
+str x21,[x24,#-8]!
+ldr w21,[x19,#0x30]
+add x21,x20,x21
+.endif
 blr x16
+.ifdef MAC_HOST
+ldr x21,[x24],#8
+.endif
 // Generated chain words keep the remaining fuel in w28 and return
 // their status in w17, including traps and watchdog exits.
 cmn w17,#1
 b.eq Ldone
 cmp w17,#1
 b.ne Lcheckpoint
+.ifdef MAC_HOST
+// The callee obtained X12 with ADR in the executable view.
+ldur x9,[x20,#-16]
+sub x12,x12,x9
+add x12,x20,x12
+.endif
 // A call yields a one-based site. Imports, cold targets, invalid table
 // entries and an exhausted work budget return to WB-DISPATCH.
 subs w28,w28,#1
@@ -320,7 +348,12 @@ str w3,[x0,#0x108]
 ldr w4,[x19,#0x5c]
 add w4,w4,#1
 str w4,[x19,#0x5c]
+.ifdef MAC_HOST
+ldur x9,[x20,#-16]
+add x16,x9,x16
+.else
 add x16,x20,x16
+.endif
 add x16,x16,#4
 // A standalone leaf can clobber x12. It leaves x29 untouched.
 mov x29,x12
@@ -514,4 +547,8 @@ ldr x30,[x24],#8
 ldp x28,x29,[x24],#16
 ldp x26,x27,[x24],#16
 ldp x21,x25,[x24],#16
+.ifdef MAC_HOST
+ldp xzr,x19,[x24],#16
+.else
 ldp x18,x19,[x24],#16
+.endif

@@ -7,14 +7,15 @@
 //   TRACE=1 reports script starts, returns, errors, missing files, lifecycle and queue sizes; WAIT_LOAD=1 waits for load before timing dwell
 //   test/dom/known.json: lines of a page that we know to be otherwise, by number
 require('./ends');
+const macOS = require('../mac/build');
 const fs = require('fs'), { spawn, execFileSync } = require('child_process'); process.chdir(__dirname + '/..');
 const { entries, bytes } = require('./dom/server.js'), MINE = process.env.PAGES && require(process.env.PAGES), PAGES = MINE || require('./dom/pages.js'), HOSTILE = require('./dom/hostile.js'), CHROME = JSON.parse(fs.readFileSync('test/dom/chrome.json')), KNOWN = JSON.parse(fs.readFileSync('test/dom/known.json'));
-const args = process.argv.slice(2), only = args.filter(a => !/^(js|arm|x86)$/.test(a)), cpus = ['js', 'arm', 'x86'].filter(c => args.includes(c)), own = process.arch === 'arm64' && process.platform === 'darwin' && !process.env.TCG;
+const args = process.argv.slice(2), only = args.filter(a => !/^(js|arm|x86)$/.test(a)), cpus = ['js', 'arm', 'x86'].filter(c => args.includes(c)), own = macOS.enabled;
 const hex = n => '0' + n.toString(16).toUpperCase(), src = f => fs.readFileSync(f, 'latin1'), SLOW = own ? 1 : 3;
 const CPU = {
   js: { files: 'core boot js lang web-os/host text font web-os/screen console web-os/ticks web-os/tasks room source web-os/disk', data: 0x4000000, asm: 'jsjs', ops: 1, paint: ['canvasjs', 'canvaspl'] },
   x86: { files: 'core boot x86 lang text font pc console guard tasks room stitch86 stitch', data: 0x7000000, asm: 'js86', ops: 1, paint: ['canvas86', 'canvaspl'], qemu: ['qemu-system-i386', '-m', '256'] },
-  arm: { files: 'core boot arm64 lang virt text font console trap room tasks stitch64 stitch', data: 0x4C000000, asm: 'js64', paint: ['paint64', 'canvas64'], qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...own ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] } };
+  arm: { files: 'core boot arm64 lang virt text font console trap room tasks stitch64 stitch', data: 0x4C000000, asm: 'js64', paint: ['paint64', 'canvas64'], qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', '-cpu', 'cortex-a53'] } };
 const PRE = `HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;
 : INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;
 NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;
@@ -78,26 +79,52 @@ CR ." END " .S CR 4 EMIT BYE
 `;
 const plain = t => t && t.replace(/\x05([\x30-\x35])/g, (m, c) => String.fromCharCode(c.charCodeAt(0) - 0x30));
 function run(cpu, id, pages) { // -> what it printed
-  const c = CPU[cpu], d = `build/dom-test/${cpu}-${id}`; fs.mkdirSync(d, { recursive: true }); const w = (n, t) => (fs.writeFileSync(d + '/' + n, t), d + '/' + n);
+  const mac = cpu === 'arm' && macOS.enabled;
+  const c = CPU[cpu], d = `build/dom-test/${mac ? 'mac' : cpu}-${id}`; fs.mkdirSync(d, { recursive: true }); const w = (n, t) => (fs.writeFileSync(d + '/' + n, t), d + '/' + n);
   const blobs = []; let at = 0; const lay = b => { const a = at; blobs.push(b, Buffer.alloc(8 - b.length % 8)); at += b.length + 8 - b.length % 8; return [a, b.length]; };
   const files = [...entries([...pages, ...HOSTILE.filter(p => p.name === 'after')])].map(([n, e]) => [n, ...lay(bytes(e))]);
-  const texts = [...sources(c), ['test', loop(pages, files, cpu === 'arm' ? 1 : 4)]].map(([n, s]) => [n, ...lay(Buffer.from(s.replace(/^\\ .*\n/gm, '\n').replace(/ {3,}\\ .*$/gm, '') + '\nDECIMAL\n', 'latin1'))]);
+  const target = sources(c);
+  if (mac) {
+    for (const [after, name] of [['waops', 'wadecode'], ['dom', 'wabridge']]) {
+      target.splice(target.findIndex(([n]) => n === after) + 1, 0, [name, src('web/' + name + '.fth')]);
+    }
+    for (const part of target) part[1] = macOS.adapt(part[0], part[1]);
+  }
+  const texts = [...target, ['test', loop(pages, files, cpu === 'arm' ? 1 : 4)]].map(([n, s]) => [n, ...lay(Buffer.from(s.replace(/^\\ .*\n/gm, '\n').replace(/ {3,}\\ .*$/gm, '') + '\nDECIMAL\n', 'latin1'))]);
   w('data', Buffer.concat(blobs)); w('quiet.fth', cpu === 'arm' ? 'HEX 118000 CONSTANT VGA : CRTC 2DROP ;\n' : ''); w('vars.fth', '0 VP !\nHEX\n' + (cpu === 'js' ? 'DISK? DROP\n' : ''));
   w('load.fth', `HEX ${hex(c.data)} ${cpu === 'js' ? '' : 'PHYS '}CONSTANT DATA DECIMAL\n${texts.map(([n, a, l]) => `CR ." ${n}" DATA ${a} + ${l} EVALUATE`).join('\n')}\n`);
-  const img = d + '/forth.img'; execFileSync('node', ['tools/cross.js', img, ...c.files.split(' ').flatMap(f => [...f === 'text' && cpu === 'arm' ? [d + '/quiet.fth'] : [], f.includes('/') ? f + '.fth' : `forth/${f}.fth`]), d + '/vars.fth', d + '/load.fth', ...cpu === 'js' ? [] : ['forth/start.fth']]);
-  if (cpu === 'arm') { const vm = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(vm); fs.writeFileSync(img, Buffer.concat([vm, fs.readFileSync(img)])); }
-  const q = cpu === 'js' ? spawn('node', ['vm/js.js', img, d + '/data'], { stdio: ['pipe', 'pipe', 'pipe'] }) :
+  const img = d + '/forth.img';
+  if (mac) macOS.image(img, [d + '/vars.fth', d + '/load.fth'], {room: true});
+  else execFileSync('node', ['tools/cross.js', img, ...c.files.split(' ').flatMap(f => [...f === 'text' && cpu === 'arm' ? [d + '/quiet.fth'] : [], f.includes('/') ? f + '.fth' : `forth/${f}.fth`]), d + '/vars.fth', d + '/load.fth', ...cpu === 'js' ? [] : ['forth/start.fth']]);
+  if (cpu === 'arm' && !mac) { const vm = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(vm); fs.writeFileSync(img, Buffer.concat([vm, fs.readFileSync(img)])); }
+  const q = mac ? macOS.test(d, c.data) :
+    cpu === 'js' ? spawn('node', ['vm/js.js', img, d + '/data'], { stdio: ['pipe', 'pipe', 'pipe'] }) :
     spawn(c.qemu[0], [...c.qemu.slice(1), ...cpu === 'arm' ? ['-kernel', img] : ['-kernel', 'build/bootvm', '-initrd', img], '-device', `loader,file=${d}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
-  const stop = () => q.kill('SIGKILL'); process.on('exit', stop); const b = [], wind = setTimeout(stop, (+process.env.TIME || 100 * SLOW) * 1000); let end;
-  for (const o of [q.stdout, q.stderr]) o.on('data', x => { b.push(x); if (x.includes(4)) return stop(); if (end || / \? line \d/.test(x)) { clearTimeout(end); end = setTimeout(stop, 1500); } });
-  return new Promise(done => q.on('close', () => { clearTimeout(wind); process.off('exit', stop); const s = (cpu === 'js' ? Buffer.from(Buffer.concat(b).toString(), 'latin1') : Buffer.concat(b)).toString().replace(/\r/g, ''); w('out', s); done(s); }));
+  const stop = () => q.kill('SIGKILL'); process.on('exit', stop);
+  const dwell = pages.reduce((ms, p) => ms + (p.ms || 1500), 0) * (cpu === 'arm' ? 1 : 4);
+  const b = [], wind = setTimeout(stop, (+process.env.TIME * 1000 || 100000 * SLOW + dwell)); let end;
+  for (const o of [q.stdout, q.stderr]) o.on('data', x => {
+    b.push(x);
+    if (x.includes(4)) { if (!mac) stop(); return; }
+    if (end || / \? line \d/.test(x)) { clearTimeout(end); end = setTimeout(stop, 1500); }
+  });
+  return new Promise((done, reject) => {
+    q.on('error', reject);
+    q.on('close', (status, signal) => {
+      clearTimeout(wind); clearTimeout(end); process.off('exit', stop);
+      const s = (cpu === 'js' ? Buffer.from(Buffer.concat(b).toString(), 'latin1') : Buffer.concat(b)).toString().replace(/\r/g, '');
+      w('out', s);
+      if (mac && status !== 0) reject(Error(`Native host exited with ${signal || status} in ${d}: ${s.slice(-160)}`));
+      else done(s);
+    });
+  });
 }
 function judge(p, t) { // -> lines that say what is wrong
   if (!t) return ['did not run']; const log = [...t.matchAll(/\x01([^\x02]*)\x02/g)].map(m => plain(m[1])).filter(l => !l.startsWith('A script did not come')), tree = plain(t.match(/\x03([^\x02]*)\x02/)?.[1]), bad = [], other = t.replace(/[\x01\x03][^\x02]*\x02/g, '').replace(/\nEND \n[^]*/, '').replace(/up after \S+/, '').trim();
   if (/threw|fault|not ours| \? line \d/.test(other)) bad.push('also: ' + other.slice(0, 300)); const lines = want => { for (let k = 0; k < Math.max(want.length, log.length); k++) if (want[k] !== log[k]) bad.push(`${k} want: ${want[k]}\n    ${k} have: ${log[k]}`); };
   if (p.want && (MINE || !CHROME[p.name])) lines(p.want); else if (p.ends) { if (p.ends.length && log.slice(-p.ends.length).join('|') !== p.ends.join('|')) bad.push('ended with: ' + log.slice(-5).join(' | ')); }
   else if (CHROME[p.name]) { const W = CHROME[p.name]; lines(W.log); if (W.tree !== tree) { let k = 0; while (tree && W.tree[k] === tree[k]) k++; bad.push(`tree want: ${W.tree.slice(Math.max(0, k - 40), k + 80)}\n    tree have: ${tree?.slice(Math.max(0, k - 40), k + 80)}`); } }
-  if ((p.want || MINE && !p.ends && !CHROME[p.name]) && tree === undefined && !/\nasleep\n/.test(t)) bad.push("page did not finish");
+  if ((p.want || MINE && !p.ends && !CHROME[p.name]) && tree === undefined && !/^asleep$/m.test(t)) bad.push("page did not finish");
   return bad;
 }
 (async () => { let wrong = 0; const got = {};

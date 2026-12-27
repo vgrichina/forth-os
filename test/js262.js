@@ -16,6 +16,7 @@
 //     only=TEXT  only cases with this in their name     v    show each that fails     raw  the engine with its comments
 //     limit=MS   allowance for functional cases (5000, or 20000 for lib and 30000 for host on slow emulated CPUs; deadline tests retain 5000)
 require('./ends');
+const macOS = require('../mac/build');
 process.env.TZ = 'UTC'; process.on('unhandledRejection', () => {});
 const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
@@ -24,11 +25,11 @@ const cpus = args.filter(a => /^(js|arm|x86|phone=[\w.-]+)$/.test(a)), verbose =
 if (!cpus.length) cpus.push('js', 'arm', 'x86');
 const dirs = args.filter(a => a.includes('/'));
 
-const nativeArm = process.platform === 'darwin' && process.arch === 'arm64' && !process.env.TCG;
+const nativeArm = macOS.enabled;
 const CPU = {
   x86: { files: 'x86 lang text pc console guard room stitch86 stitch ide', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
   arm: { files: 'arm64 lang virt console trap room stitch64 stitch', data: 0x44000000,
-    qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...nativeArm ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] },
+    qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', '-cpu', 'cortex-a53'] },
   js: { data: 0x4000000 } };
 if (cpus.includes('arm') && process.env.ICOUNT) {
   if (!process.env.TCG) throw Error('Use TCG=1 with ICOUNT=1');
@@ -38,7 +39,8 @@ const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'j
 // Boots a system with the engine, runs these words, and gives lines of its output to `line`
 function boot(cpu, words, data, line, quiet = +opt("quiet", cpu === "x86" ? 120 : 20) * 1000) {
   if (cpu.startsWith('phone=')) return require('../tools/phone-js-run').boot(cpu.slice(6), FILES('arm'), words, data, line);
-  const c = CPU[cpu], dir = `build/js262-${cpu}`; fs.mkdirSync(dir, { recursive: true });
+  const mac = cpu === 'arm' && macOS.enabled;
+  const c = CPU[cpu], dir = `build/js262-${mac ? 'mac' : cpu}`; fs.mkdirSync(dir, { recursive: true });
   const w = (n, t) => (fs.writeFileSync(dir + '/' + n, t), dir + '/' + n); w('data', data);
   const vars = w('vars.fth', '0 VP ! HEX 2D00000 DP ! ' + 'FIND-ROOM NATIVE-ON\n'), silent = w('quiet.fth', ': SCREEN DROP ;\n');
   const load = cpu === 'js' ? `CODE LOAD-DATA tell("{const d=process.getBuiltinModule('fs').readFileSync('${dir}/data');new Uint8Array(mem).set(d,0x4000000);const I=new Int32Array(mem);I[0x3FFFFF0>>2]=1;Atomics.notify(I,0x3FFFFF0>>2);}"); Atomics.wait(M,0x3FFFFF0>>2,0) ; LOAD-DATA 4000000 CONSTANT DATA\n`
@@ -52,15 +54,24 @@ function boot(cpu, words, data, line, quiet = +opt("quiet", cpu === "x86" ? 120 
     const m = l.match(/(^|\s)\\(\s|$)/); if (!m) return l.replace(/\s+$/, '');
     const before = l.slice(0, m.index); return (before.match(/"/g) || []).length % 2 ? l : before.replace(/\s+$/, ''); }).filter(l => l).join('\n') + '\n'; };
   const engine = FILES(cpu).map(f => args.includes('raw') ? f : w(path.basename(f), Buffer.from(strip(fs.readFileSync(f, 'latin1')), 'latin1')));
-  execFileSync('node', ['tools/cross.js', dir + '/forth.img', 'forth/core.fth', 'forth/boot.fth', ...sys, vars, ...engine, w('test.fth', 'HEX ' + load + words + '\nBYE\n'), 'forth/start.fth']);
-  if (cpu === 'arm') { const b = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(b); fs.writeFileSync(dir + '/forth.img', Buffer.concat([b, fs.readFileSync(dir + '/forth.img')])); }
+  const body = [vars, ...engine, w('test.fth', 'HEX ' + load + words + '\nBYE\n')];
+  if (mac) {
+    macOS.image(dir + '/forth.img', body, { room: true, system: true });
+  } else execFileSync('node', ['tools/cross.js', dir + '/forth.img', 'forth/core.fth', 'forth/boot.fth', ...sys, ...body, 'forth/start.fth']);
+  if (cpu === 'arm' && !mac) { const b = Buffer.alloc(4096); fs.readFileSync('build/bootvm64').copy(b); fs.writeFileSync(dir + '/forth.img', Buffer.concat([b, fs.readFileSync(dir + '/forth.img')])); }
   const how = cpu === 'arm' ? ['-kernel', dir + '/forth.img'] : ['-kernel', 'build/bootvm', '-initrd', dir + '/forth.img'];
   const outFile = w('out', '');
-  return new Promise(done => {
-    const q = cpu === 'js' ? spawn('node', ['vm/js.js', dir + '/forth.img']) : spawn(c.qemu[0], [...c.qemu.slice(1), ...how, '-device', `loader,file=${dir}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
+  return new Promise((done, reject) => {
+    const q = mac ? macOS.test(dir, c.data) :
+      cpu === 'js' ? spawn('node', ['vm/js.js', dir + '/forth.img']) : spawn(c.qemu[0], [...c.qemu.slice(1), ...how, '-device', `loader,file=${dir}/data,addr=${c.data},force-raw=on`, '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
     let rest = '', all = '', t; const kill = () => q.kill('SIGKILL'), wind = () => { clearTimeout(t); t = setTimeout(() => { all += '\n[no sound for long]'; kill(); }, quiet); }; wind();
     const got = d => { wind(); all += d = String(d).replace(/\r/g, ''); fs.appendFileSync(outFile, d); const l = (rest + d).split('\n'); rest = l.pop(); for (const s of l) line(s); if (/forth-os \w+\n/.test(all)) setTimeout(kill, 300); };
-    q.stdout.on('data', got); q.stderr.on('data', got); q.on('close', () => { clearTimeout(t); if (rest) line(rest); fs.writeFileSync(outFile, all); done(all); });
+    q.on('error', reject);
+    q.stdout.on('data', got); q.stderr.on('data', got); q.on('close', (status, signal) => {
+      clearTimeout(t); if (rest) line(rest); fs.writeFileSync(outFile, all);
+      if (mac && status !== 0) reject(Error(`Native host exited with ${signal || status} near ${all.slice(-160)}`));
+      else done(all);
+    });
   });
 }
 // What the host cases use: nodes 1 to FFF; each knows the one above it, and lives as long as that is reached. 1 lives anyway

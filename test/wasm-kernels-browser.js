@@ -4,6 +4,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const assert = require('node:assert/strict');
+const mac = require('../mac/build').enabled;
 const { assemble, memory, cases, validate } = require('../tools/wasm-bench/fixture');
 const dir = path.resolve(__dirname, '../build/wasm-bench');
 const { bytes } = assemble(dir);
@@ -148,7 +150,27 @@ const returns = `(module
 }
 fs.writeFileSync(pages, JSON.stringify(fixtures));
 if (!process.argv.includes('--prepare')) {
+  const env = { ...process.env, PAGES: pages };
+  if (mac) {
+    // All calls are synchronous. Wait for load instead of sleeping five
+    // seconds per fixture. Record the path taken before tearing down each VM.
+    const local = fixtures.map(p => ({ ...p, waitLoad: true, ms: 250 }));
+    env.PAGES = path.join(dir, 'browser-mac.json');
+    fs.writeFileSync(env.PAGES, JSON.stringify(local));
+    env.BEFORE = (env.BEFORE || '') + `
+: MAC-COUNTS CR ." WASM-PATH " WB-CHAINS @ . WB-HOSTS @ . WB-DIRECTS @ . CR AT-END ;
+' MAC-COUNTS 'DOM-END !`;
+  }
   execFileSync(process.execPath, ['test/dom.js', 'arm', ...fixtures.map(f => f.name)], {
-    cwd: path.join(__dirname, '..'), env: { ...process.env, PAGES: pages }, stdio: 'inherit',
+    cwd: path.join(__dirname, '..'), env, stdio: 'inherit',
   });
+  if (mac) {
+    const log = fs.readFileSync(path.join(dir, '../dom-test/mac-pages/out'), 'latin1');
+    const paths = [...log.matchAll(/^WASM-PATH (\w+) (\w+) (\w+)/gm)]
+      .map(m => m.slice(1).map(x => parseInt(x, 16)));
+    assert.equal(paths.length, fixtures.length);
+    assert(paths[0][2] > 0, 'expected direct export');
+    assert(paths[2][0] > 0, 'expected native Wasm call chain');
+    assert(paths[3][1] > 0, 'expected host callback');
+  }
 }

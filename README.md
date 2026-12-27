@@ -16,8 +16,35 @@ disk, the file system, the screen, USB, a file commander, games, and Doom.
        PC (QEMU)      ARM64 (QEMU)      Nexus 5X
 ```
 
-No assembler and no C: machine code is written as hex with the assembly in a
-comment. The few tools are shell scripts and JavaScript.
+The freestanding VM is written as hex with the assembly in a comment. The
+optional Mac host uses a small C and assembly bridge for development.
+
+## On an Apple Silicon Mac
+
+Run the ARM64 VM and compiler directly with native Node.js and the Xcode
+command line tools. The first run builds a host in `build/mac`. The interactive
+console accepts `BYE` or Ctrl-D to exit.
+
+    node mac/run.js
+    node mac/run.js -e 'NATIVE-ON : SQUARE DUP * ; 23 SQUARE .'
+    node mac/run.js my-words.fth
+    node test/mac.js
+
+The following ARM tests use that host automatically on Apple Silicon. They
+can run from a fresh checkout without building a board image.
+
+    node test/js262.js arm own lib host
+    node test/jsspeed.js arm
+    node test/wasm-lookup-native.js
+    node test/wasm-kernels-browser.js   # also needs wat2wasm
+    node test/dom.js arm touch
+    node test/paint.js arm
+    node test/layout.js arm beside
+
+Use trusted local code and fixtures. The Mac host runs generated machine
+code in its own process. Its timings describe the Mac CPU. Use the phone
+for display, GPU, input latency and hardware measurements. See
+[the Mac host notes](mac/README.md) for the memory layout and test coverage.
 
 ## Try it
 

@@ -124,7 +124,9 @@ function report(dir) {
   m.sort((a,b) => a.at - b.at);
   const fly = m.find(v => v.name === 'WB-FLY' && v.type === 'N');
   assert.ok(fly, 'Missing WB-FLY symbol');
-  const assembly = read(path.join(dir, 'wasm-calls.s'));
+  // Captures refer to the freestanding build, with MAC_HOST undefined.
+  const assembly = read(path.join(dir, 'wasm-calls.s'))
+    .replace(/^\.ifdef MAC_HOST\n[\s\S]*?(?:^\.else\n([\s\S]*?))?^\.endif$/gm, '$1');
   const labels = [];
   let label = 'entry';
   for (const line of assembly.split('\n')) {
