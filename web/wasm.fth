@@ -1545,9 +1545,10 @@ VARIABLE WF-CASE-CMP
   ELSE B9410C10 WF-EMIT 71000610 WF-EMIT B9010C10 WF-EMIT THEN THEN ;
 : WF-TICK ( -- )
   WF-COUNTDOWN WF-WRITE @ >R 54000001 WF-EMIT WF-CHECKPOINT R> WF-PATCH ;
+: WF-OUTLINE-TICK? ( -- flag ) WF-BANK @ WF-CHAIN-ABI @ OR ;
 : WF-LOOP ( -- )
   WF-WRITE @ WF-CURRENT 8 + !
-  WF-BANK @ IF WF-COUNTDOWN 54000000 WF-EMIT ELSE WF-TICK THEN ;
+  WF-OUTLINE-TICK? IF WF-COUNTDOWN 54000000 WF-EMIT ELSE WF-TICK THEN ;
 \ Strip-mine a short, straight-line counted loop. The last two instructions
 \ must decrement a banked i32 local and branch back on that same local.
 \ Accept only register arithmetic that cannot see this counter, W16 or
@@ -1605,12 +1606,13 @@ VARIABLE WF-COUNTER
   4B100000 WF-COUNTER @ WF-RD-RN WF-EMIT
   34000010 WF-GO-IF R> WF-BACK R> WF-PATCH
   11000400 WF-FUEL WF-RD-RN WF-EMIT ;
-\ Banked loops fall through to the body on 1023 of 1024 entries. Put the
-\ slow path after the backedge and resume just after the countdown test.
+\ Banked loops and browser calls have a one-instruction countdown. Fall
+\ through on the hot path. Spill the loop's incoming operands on expiry
+\ and resume after the countdown, including in nested non-banked loops.
 : WF-LOOP-END ( -- )
-  WF-BANK @ 0= IF EXIT THEN
+  WF-OUTLINE-TICK? 0= IF EXIT THEN
   WF-CURRENT 8 + @ ?DUP IF
-    DUP WF-COUNTED? IF WF-COUNTED EXIT THEN
+    WF-BANK @ IF DUP WF-COUNTED? IF WF-COUNTED EXIT THEN THEN
     WF-WRITE @ >R 14000000 WF-EMIT
     4 + DUP WF-PATCH 4 +
     WF-DEPTH @ >R WF-CURRENT @ WF-DEPTH !

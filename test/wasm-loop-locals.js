@@ -246,6 +246,24 @@ function testBrowser() {
         local.get $n i32.const 1 i32.sub local.tee $n br_if $again
       end
       local.get $seed)
+    ;; Keep different values live below the two loop entries. The inner
+    ;; loop leaves a result, so a spill at its end would use the wrong
+    ;; depth. Eight slots keep this function out of the small local bank.
+    (func (export "spills") (param $n i32) (param $seed i32) (result i32)
+      (local $k i32) (local i32 i32 i32 i32 i32)
+      i32.const 0x31b1a5e2
+      loop $outer
+        i32.const 2049 local.set $k
+        local.get $n
+        loop $inner (result i32)
+          local.get $seed local.get $k i32.add local.set $seed
+          local.get $k i32.const 1 i32.sub local.tee $k br_if $inner
+          local.get $seed
+        end
+        i32.xor local.set $seed
+        local.get $n i32.const 1 i32.sub local.tee $n br_if $outer
+      end
+      local.get $seed i32.add)
   )`);
   const inputs = [
     ['preserve', 2501, 0x80000000],
@@ -255,6 +273,7 @@ function testBrowser() {
     ['host', 1250, -7],
     ['slots', 2501, -3],
     ['indirect', 1177, 29],
+    ['spills', 9, 0x76543210],
     ['math', 2501, 65535],
     ['fallback', 2501, -5],
     ['fields', 2501, -9],
