@@ -110,6 +110,41 @@ and 229 ns with both bitwise and addition changes. Inline arithmetic
 reading `target.bias` took about 99 ns in each version. Code layout and
 the surrounding functions differ from the five-workload run.
 
+### Property reads and row offsets
+
+A second Nexus 5X trial used the same RAM image throughout. The installed
+compiler, an alternative property lookup, and the same lookup with integer
+multiplication each ran in fresh browser pages. The table shows medians
+in milliseconds per invocation across five, three and five pages respectively.
+Each page ran seven measured batches with the standard checksums.
+
+| Workload | Installed | Property reads | Reads and multiplication |
+| --- | ---: | ---: | ---: |
+| 30,192 pixels | 8.062 | 8.084 | 5.930 |
+| 16,000 direct calls | 3.950 | 3.661 | 3.661 |
+| 16,000 rest and apply calls | 7.878 | 7.640 | 7.650 |
+| 12,000 dispatch steps | 12.468 | 12.437 | 12.429 |
+| 20,000 records | 6.642 | 6.401 | 6.400 |
+
+Both ordinary property reads and method lookups now handle a slot on the
+receiver, a cached prototype slot or a cached miss. The receiver's shape
+must match. Prototype reads and misses also require an unchanged epoch.
+The shorter call fixture measured 226 ns per direct iteration before and
+207 ns with either lookup variant. A plain function took 161 ns in both.
+
+In the pixel workload the width comes from an enclosing scope. Guarding
+unknown numeric products as integers keeps the row offset usable by the
+integer index and typed store paths. Overflow, negative zero and objects
+still take the general path. Known doubles use floating-point operations.
+
+[blit-paths.js](blit-paths.js) isolates a different loop with an explicit
+integer width and an optional alpha-channel setting. Run it in place of
+`call-paths.js` above. It checks every output byte before and after each
+set of 12 passes over 16,384 pixels. `BLIT` lists microseconds per pass
+for a missing setting, own true, own false and inherited true. The missing
+case took 3.663 ms with the installed compiler and 3.369 ms with both
+changes. This loop showed little sensitivity to the multiplication change.
+
 ### Combining logs with host results
 
 Import one or more raw phone logs alongside an existing host run without rerunning the host.

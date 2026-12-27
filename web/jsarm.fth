@@ -352,9 +352,13 @@ VARIABLE RK                        \ kinds of the result, if we do not know it b
 : H-      2OPS BEGINS  BIG-PAIR? IF ['] R- 30B BY-CALL EXIT THEN %NUM RK !  1 PATH ?DUP 0= IF ['] R- %NUM BY-CALL EXIT THEN
   1 = IF ['] R- 2 %LOW 6B000000 INT+- ELSE ['] R- 2 1E603800 DBL2 THEN PUT2 ;   0 FOR: J-
 : ABOVE0? ( v -- f ) DUP WHERE @ 4 = IF CON @ 0 > ELSE DROP 0 THEN ;
-: INT*    VA 1 IN-W VB 2 IN-W 9 -ROT 9B207C00 I3,  EB29C13F , NE JUMPS,     \ smull x9,..; cmp x9,w9,sxtw
-  VA ABOVE0? VB ABOVE0? OR 0= IF 9 0 CMPI, EQ JUMPS, THEN  %NUM 1 NEW-R 9 BOX,  ['] R* 2 ENDS-VR ;       \ 0 may be -0, but not here
-: H*      2OPS BEGINS  BIG-PAIR? IF ['] R* 30B BY-CALL EXIT THEN %NUM RK !  2 PATH ?DUP 0= IF ['] R* %NUM BY-CALL EXIT THEN
+: INT*    VA 1 IN-W VB 2 IN-W 2DUP 9 -ROT 9B207C00 I3, EB29C13F , NE JUMPS,  \ smull x9,..; cmp x9,w9,sxtw
+  VA ABOVE0? VB ABOVE0? OR IF 2DROP ELSE
+    \ With integer inputs a zero product is +0 unless one input is negative.
+    35000089 , 0 -ROT 2A000000 I3, 0 0 CMPI, LT JUMPS,    \ cbnz w9,+16; orr w0,a,b
+  THEN  RK @ 1 NEW-R 9 BOX, ['] R* 2 ENDS-VR ;
+: H*      2OPS BEGINS BIG-PAIR? IF 30B ELSE %NUM THEN RK !
+  1 PATH ?DUP 0= IF ['] R* RK @ BY-CALL EXIT THEN
   1 = IF INT* ELSE ['] R* 2 1E600800 DBL2 THEN PUT2 ;   0 FOR: J*
 : H/      2OPS BEGINS  BIG-PAIR? IF ['] R/ 30B BY-CALL EXIT THEN %NUM RK !  2 PATH 0= IF ['] R/ %NUM BY-CALL ELSE ['] R/ 2 1E601800 DBL2 PUT2 THEN ;   0 FOR: J/
 : H%      2OPS BEGINS  BIG-PAIR? IF 402 30B BY-CALL EXIT THEN 1 PATH 1 = 0=  VB WHERE @ 4 = VB ABOVE0? 0= AND OR IF 402 %NUM BY-CALL EXIT THEN
@@ -493,14 +497,21 @@ VARIABLE LN                        \ a local
 : IC@,    ( t offset -- ) IC @ FFF AND + B SWAP LDW, ;
 : SHAPE,  ( v -- ) \ is it an object with the property in itself, as last time? Then X0: where
   ?OBJ  9 A 4 LDW,  B IC @ ADRP,  0 1C IC@,  9 0 CMPW, NE JUMPS,  0 8 IC@, ;
+\ Inline a read from the object or a cached prototype, including a cached
+\ miss. The receiver's shape guards both cases. A prototype slot also needs
+\ its current epoch. Overflow properties stay with RGET.
+VARIABLE OWN-SLOT
+: GET-SLOT, ( -- )
+  VA ?OBJ 9 A 4 LDW, B IC @ ADRP, 0 4 IC@, 9 0 CMPW, NE JUMPS, 0 8 IC@,
+  7140401F ,  0 OWN-SLOT ! LO BC% OR OWN-SLOT LINK,    \ cmp w0,#16,lsl #12
+  0 0 CMPI, GE JUMPS, 0 10 IC@, 2 1D 8 LDW, 0 2 CMPW, NE JUMPS,
+  0 C IC@, AA1403EA ,                                  \ mov x10,x20
+  OWN-SLOT @ LAND  %ANY 1 NEW-R A 0 F8606800 I3, ;
 : GET,    ( -- ) \ VA -> VR
-  BEGINS  VA @ %O AND IF VA SHAPE,  %ANY 1 NEW-R A 0 F8606800 I3, ['] RGET 1 ENDS-VR
+  BEGINS VA @ %O AND IF GET-SLOT, ['] RGET 1 ENDS-VR
   ELSE VA 0 X, 11 IC @ MOVW, 0 IC ! ['] RGET CALL-W %ANY 1 NEW-R 0 MV, THEN ;
 : H-GET   C1 IC !  1OP GET, PUT1 ;   1 FOR: JGET
-: PROTO,  ( -- ) \ a method: in a prototype, as last time, if no prototype has changed since
-  VA ?OBJ  9 A 4 LDW,  B IC @ ADRP,  0 4 IC@,  9 0 CMPW, NE JUMPS,  0 8 IC@, 0 0 CMPI, GE JUMPS,
-  0 10 IC@,  2 1D 8 LDW,  0 2 CMPW, NE JUMPS,  0 C IC@,  %ANY 1 NEW-R 14 0 F8606800 I3, ;
-: H-GETM  C1 IC !  1OP  VA @ %O AND IF BEGINS PROTO, ['] RGET 1 ENDS-VR ELSE GET, THEN
+: H-GETM  C1 IC !  1OP GET,
   DONE VR PUSH-V VA PUSH-V ;   1 FOR: JGETM      \ the method, and the object stays
 : FROM,   ( v x-code -- reg code ) \ to store: what register, and str x or d
   OVER WHERE @ 3 = IF 4000000 OR SWAP REG @ SWAP ELSE SWAP 2 IN-X SWAP THEN ;
