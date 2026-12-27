@@ -233,6 +233,11 @@ CREATE WF-CONDITIONS 0 C, 1 C, B C, 3 C, C C, 8 C, D C, 9 C, A C, 2 C, ALIGN
 \ keep the processor flags instead of setting and testing a register.
 VARIABLE WF-BRANCH-AT VARIABLE WF-TEST-REG
 VARIABLE WF-EXPRESSIONS  -1 WF-EXPRESSIONS !
+\ Inlined helpers keep their locals on the caller's operand stack.
+\ A fused local.get must use the same register as WF-LEAF-OP.
+VARIABLE WF-LEAF-BASE VARIABLE WF-LEAF-LOCALS VARIABLE WF-LEAF-DEPTH
+: WF-LEAF-REGISTER ( -- reg )
+  WF-LEAF-LOCALS @ WF-LIMIT WF-LEAF-BASE @ 1+ + ;
 : WF-NEXT-BYTE? ( byte -- f )
   WF-PC @ WF-SIZE @ U< IF WF-SOURCE @ WF-PC @ + C@ = ELSE DROP 0 THEN ;
 : WF-SCAN ( xt -- matched? )
@@ -877,12 +882,13 @@ VARIABLE WF-CMP-SLOT VARIABLE WF-CMP-LITERAL VARIABLE WF-CMP-SECOND VARIABLE WF-
 CREATE WF-COND-TRUE  4 C, 0 C, 2 C, 0 C, 8 C, 0 C, 1 C, 0 C, 2 C, 0 C, 0 C, 8 C, 0 C, 4 C,
 CREATE WF-COND-FALSE 0 C, 4 C, 0 C, 2 C, 0 C, 8 C, 0 C, 1 C, 0 C, 2 C, 8 C, 0 C, 4 C, 0 C, ALIGN
 : WF-BOOL-SCAN ( -- )
-  WF-BYTE 20 = WF-ASSERT WF-U32 WF-SLOT WF-CMP-SLOT !
+  WF-BYTE 20 = WF-ASSERT
+  WF-LEAF-DEPTH @ IF WF-LEAF-REGISTER ELSE WF-U32 WF-SLOT THEN WF-CMP-SLOT !
   WF-BYTE 41 = WF-ASSERT WF-S32 WF-CMP-LITERAL !
   WF-COMPARE? DUP 0< 0= WF-ASSERT WF-CMP-SECOND !
   WF-BYTE DUP 71 = OVER 72 = OR WF-ASSERT 72 = WF-CMP-OR ! ;
 : WF-BOOL-SOURCE ( -- register )
-  WF-CMP-SLOT @ WF-BANK @ IF WF-SLOT-REG EXIT THEN
+  WF-CMP-SLOT @ WF-LEAF-DEPTH @ IF EXIT THEN WF-BANK @ IF WF-SLOT-REG EXIT THEN
   WF-OFFSET DUP WF-PINNED? IF DROP F EXIT THEN B9400010 OR WF-EMIT 10 ;
 : WF-BOOL-FUSE ( cond -- folded? )
   WF-EXPRESSIONS @ WF-BANK @ WF-CHAIN-ABI @ OR AND 20 WF-NEXT-BYTE? AND 0= IF DROP 0 EXIT THEN
@@ -1126,12 +1132,9 @@ CREATE WF-OFFSETS WF-SITE-MAX 4 * ALLOT
 \ Its parameters remain in the caller's registers below a temporary floor.
 \ Speculative emission is rolled back if the body or its register use
 \ exceeds the supported subset. Indirect calls always use the live table.
-VARIABLE WF-LEAF-BASE VARIABLE WF-LEAF-LOCALS
 VARIABLE WF-LEAF-RESULTS VARIABLE WF-LEAF-EXITS
 \ Permit one nested level without recursively expanding call graphs.
-VARIABLE WF-LEAF-DEPTH VARIABLE 'WF-LEAF-INNER
-: WF-LEAF-REGISTER ( -- reg )
-  WF-LEAF-LOCALS @ WF-LIMIT WF-LEAF-BASE @ 1+ + ;
+VARIABLE 'WF-LEAF-INNER
 \ Return inside a bounded guard. Leave the fallthrough stack empty
 \ and send the value, if present, to the same join as normal return.
 : WF-LEAF-RETURN ( -- )
