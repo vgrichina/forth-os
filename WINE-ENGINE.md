@@ -450,6 +450,35 @@ it, require measured coverage of x87, memory misses and indirect calls.
 Track compile time, hot code bytes, entries, operations per entry,
 handoffs by reason and the number of frames to recover compilation cost.
 
+### Native branch tables in the x86 loop
+
+The phone compiler pairs comparisons for up to four explicit
+`br_table` cases. For five or more, `WF-TABLE` emits a bounds check
+and indexes a vector of direct branch instructions. Each slot occupies
+four bytes including the default. For example, the first switch in
+function 1659 in the deployed Wasm uses the following ARM64 instructions
+at byte offset 0x68 from its Forth word header.
+
+```asm
+cmp   w1, #163
+b.hs  default_slot
+adr   x16, first_slot
+add   x16, x16, w1, uxtw #2
+br    x16
+first_slot:
+b     case_0
+```
+
+The [page sampler](tools/wasm-bench/page-sample.md) found 22 large
+tables in a 45,035 ms gameplay trace. Their dispatches and slots
+accounted for 97 of 8,192 samples (1.18%). The 163-way table in
+function 1659 took 49 dispatch and 42 slot samples. Its other 139-way
+table and the 5,093-way table in function 11390 each had zero hits in
+that window. The Wasm function-call dispatcher accounted for 1,496
+samples (18.26%). These are different mechanisms. Prioritize call
+entry, activation and return overhead. The sampled PCs cannot isolate
+pipeline stalls or the cost of a mispredicted branch.
+
 ## 6. Spend less time between runs
 
 In the two profiled windows with API logging off, the browser charged
@@ -469,6 +498,78 @@ Batch only until the nearest input, audio, sleeper, GPU or watchdog
 deadline. Measure p95 input-to-visible time, underruns and worker fairness
 alongside throughput. Holding the browser longer to increase the block
 count can make the game feel slower.
+
+### How much time is really spent waiting?
+
+On the Nexus 5X, a [page scheduling trace](tools/wasm-bench/page-schedule.md)
+in the first room of the public Quake II demo covered 10,072 ms and 4,096
+observed exits. The page and its port work accounted for 9,344 ms. Of
+728 ms between runs, 425 followed message completion, 166 followed timer
+exits, 132 followed voluntary yields and 4 followed other exits. The same
+method gave 93.2% and 93.6% active time in two level-loading windows.
+Using the entire 4 ms budget for a voluntary yield gives impossible
+totals because IDLE itself clears the remaining budget.
+
+A separate 47,772 ms instrumented gameplay window measured 3,624
+cooperative slices, 36,484 calls to the Wasm run export and 5,111,821
+x86 blocks. Time within that export, including callbacks, was 29,392 ms.
+The surrounding cooperative loop took another 4,221 ms. The remaining
+14,159 ms includes the rest of the page, scheduler gaps and probes. Of
+the slices, 3,558 hit the deadline and 66 reached the block budget.
+There were no clock park yields. This run included 200 guest clock reads.
+
+In an independent check of 45 complete consecutive readbacks, every one
+of 42 changed full-frame checksums had a panel submission. The three
+without a submission had the same checksum as the previous readback.
+Scanning 640 by 480 RGBA pixels added about 12 ms per frame and was off
+for throughput measurements. The sampled grid of panel pixels can miss
+small changes that the full-frame checksum catches.
+
+### Increasing the batch size
+
+The [live diagnostic](tools/wasm-bench/wine-quantum.js) applies a floor
+to Wine's adaptive quantum while preserving the guest clock, overall
+step budget, timer checks and original run function. The control also
+uses the getter. Both arms pay the measurement cost. After the last
+interval the probe restores the original descriptors with the latest
+adaptive value. Read the results or stop early with
+`JSON.stringify(window.wineQuantumResults())`. The reported main time
+is in microseconds. The remaining times are milliseconds. Histogram
+percentiles round up to the next millisecond, with a final 511+ bin.
+
+The first test used eight 22 second windows in the order A B B A B A A B.
+In the original view with about 50 draws per frame, a floor of 512 blocks
+increased throughput from 105,000 to 127,800 x86 blocks per second.
+Median readback interval fell from 2,300 to 1,856 ms. All four pairs
+favored the larger batch. The fraction of slices over 16.7 ms rose
+from 2.7% to 7.8%. Exclude readback intervals that span transitions,
+plus a 300 ms margin on each end. The script and GPU counters start
+on consecutive REPL commands.
+
+After alternating left and right inputs, the camera faced a lighter
+view with about 40 draws per frame. The next two comparisons held that
+view fixed. Each row pools two 16.5 second windows. The p95 columns
+show both windows individually, rounded up to the next millisecond.
+The two orders were 0, 1024, 512, 2048 and 2048, 10000, 512, 4096,
+each followed by its reverse. A zero floor uses the adaptive estimate.
+
+| Run | Minimum blocks | x86 blocks/s | Complete intervals | Median readback ms | Slice p95 ms | Slices over 16.7 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 98,300 | 16 | 1,748 | 11 / 10 | 2.4% |
+| 1 | 512 | 125,500 | 21 | 1,399 | 21 / 20 | 7.2% |
+| 1 | 1,024 | 133,300 | 21 | 1,342 | 29 / 32 | 35.1% |
+| 1 | 2,048 | 142,600 | 24 | 1,276 | 55 / 55 | 47.2% |
+| 2 | 512 | 129,100 | 21 | 1,396 | 21 / 21 | 7.5% |
+| 2 | 2,048 | 143,500 | 23 | 1,270 | 54 / 55 | 46.7% |
+| 2 | 4,096 | 150,100 | 24 | 1,168 | 97 / 97 | 42.7% |
+| 2 | 10,000 | 163,600 | 26 | 1,112 | 201 / 221 | 52.8% |
+
+Wine checks the 8 ms deadline between quanta. At 10,000 blocks a
+single quantum can use the whole step budget before the next check.
+The longest slice observed was 244 ms. These results quantify the
+throughput advantage of fewer crossings and the cost in long slices.
+The readback intervals include duplicates. Compare only rows within
+one run and measure the actual input-to-glass time independently.
 
 ## Validation and handoff
 
