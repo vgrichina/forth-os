@@ -7,7 +7,8 @@
 // x18 and w23 hold the validated linear memory base and length, and
 // x22 holds length - 4 until a chain word returns its result or site.
 // x12 carries a private call descriptor. w8 and w1 already contain
-// its tagged function index and argument count. x15 carries a scalar
+// its tagged function index and argument count. For untagged direct calls
+// x13 holds the first candidate from the binding cache. x15 carries a scalar
 // result into a browser continuation. Each nested
 // native call saves a validated (header, descriptor) pair on the private
 // return stack, with depth given by x26 relative to x25.
@@ -94,6 +95,7 @@ add x12,x20,x12
 // A call yields a one-based site. Imports, cold targets, invalid table
 // entries and an exhausted work budget return to WB-DISPATCH.
 ldr w2,[x21,#4]
+ldr w7,[x19,#0xac]
 subs w28,w28,#1
 b.eq Lstop                         // never enter a word with a zero budget
 sub w3,w22,#1
@@ -103,6 +105,83 @@ b.hs Lstop
 // Only a separately compiled ABI word issues status 1 here. Its
 // call-site epilogue supplies the PC-relative address of the descriptor.
 // Keep w22 as the ordinary site index in case Forth has to take this call.
+// A direct site can issue the primary bucket load before RET. Only a
+// full match can use its header, and only for an untagged function ID.
+// Table and tail sites use the same checked path as a primary miss.
+eor w6,w13,w8
+tst w8,#0xff000000
+b.ne Ltagged
+cmp w6,w7
+b.ne Ltarget
+add x3,x20,x13,lsr #32
+Lchecked:
+ldp w9,w4,[x3,#8]                   // locals to clear, parameter count
+ldr w16,[x3]                        // entry offset
+ldr w10,[x12,#8]                    // caller argument spill offset
+ldr x7,[x19,#0x10b0]
+cmp w4,w1
+b.ne Lstop
+tbnz w8,#30,Ltail
+// Lcapacity combines the value, control, private and ordinary stack limits
+// for this root. Each internal frame uses exactly one unit of each.
+cmp x26,x7
+b.hs Lstop
+// Record the caller's resume site and the child's ID in the ordinary frame.
+// The private pair retains the metadata needed to finish a suspended frame.
+stp x21,x12,[x24,#-16]!
+mov x21,x3
+str w22,[x26,#4]
+stp w0,wzr,[x26,#32]!
+add x2,x27,x10
+add x27,x27,#0x3e0
+Lactivate:
+ldr w6,[x19,#0x58]
+add x16,x20,x16
+add x3,x27,#0x158
+add w6,w6,#1
+str w6,[x19,#0x58]
+// Tiny calls can copy exactly the requested slots without a loop.
+// The loads and stores preserve the comparison flags for the second slot.
+cbz w1,Linit
+cmp w1,#2
+b.hi Lmany
+ldr x4,[x2]
+str x4,[x3]
+b.ne Linit
+ldr x4,[x2,#8]
+str x4,[x3,#8]
+Linit:
+cbz w9,Lenter
+mov x3,x27
+Lclear:
+stp xzr,xzr,[x3],#16
+subs w9,w9,#4
+b.hi Lclear
+b Lenter
+Lmany:
+tbz w1,#0,Largs
+ldr x4,[x2],#8
+str x4,[x3],#8
+sub w1,w1,#1
+Largs:
+ldp x4,x5,[x2],#16
+stp x4,x5,[x3],#16
+subs w1,w1,#2
+b.ne Largs
+b Linit
+Ltail:
+// Reuse both frames. All saved arguments lie at or above 0x358,
+// past the final possible parameter slot in the same activation.
+ldr w7,[x3,#16]
+ldr w6,[x21,#16]
+cmp w6,w7
+b.ne Lstop
+mov x21,x3
+add x2,x27,x10
+// A tail call needs no new base, control record or result count.
+stp w0,wzr,[x26]
+b Lactivate
+Ltagged:
 tbz w8,#31,Ltarget
 // The descriptor carries a type index. Read the current table entry
 // and compare canonical signatures exactly as WB-ELEMENT does.
@@ -147,64 +226,7 @@ b.ne Lcache_miss
 mov x10,x11
 Lcached:
 add x3,x20,x10,lsr #32
-Lchecked:
-ldp w9,w4,[x3,#8]                   // locals to clear, parameter count
-ldr w16,[x3]                        // entry offset
-ldr w10,[x12,#8]                    // caller argument spill offset
-ldr x7,[x19,#0x10b0]
-cmp w4,w1
-b.ne Lstop
-tbnz w8,#30,Ltail
-// Lcapacity combines the value, control, private and ordinary stack limits
-// for this root. Each internal frame uses exactly one unit of each.
-cmp x26,x7
-b.hs Lstop
-// Record the caller's resume site and the child's ID in the ordinary frame.
-// The private pair retains the metadata needed to finish a suspended frame.
-stp x21,x12,[x24,#-16]!
-mov x21,x3
-str w22,[x26,#4]
-stp w0,wzr,[x26,#32]!
-add x2,x27,x10
-add x27,x27,#0x3e0
-b Lactivate
-Ltail:
-// Reuse both frames. All saved arguments lie at or above 0x358,
-// past the final possible parameter slot in the same activation.
-ldr w7,[x3,#16]
-ldr w6,[x21,#16]
-cmp w6,w7
-b.ne Lstop
-mov x21,x3
-add x2,x27,x10
-// A tail call needs no new base, control record or result count.
-stp w0,wzr,[x26]
-Lactivate:
-ldr w6,[x19,#0x58]
-add x16,x20,x16
-add x3,x27,#0x158
-add w6,w6,#1
-str w6,[x19,#0x58]
-cbz w1,Linit
-tbz w1,#0,Largs
-ldr x4,[x2],#8
-str x4,[x3],#8
-subs w1,w1,#1
-b.eq Linit
-Largs:
-ldp x4,x5,[x2],#16
-stp x4,x5,[x3],#16
-subs w1,w1,#2
-b.ne Largs
-Linit:
-mov x3,x27
-cbz w9,Lchild
-Lclear:
-stp xzr,xzr,[x3],#16
-subs w9,w9,#4
-b.hi Lclear
-Lchild:
-b Lenter
+b Lchecked
 // Keep the previous target in the same bucket when publishing a new
 // one. Alternating calls to two colliding targets then stay cached.
 Lcache_miss:

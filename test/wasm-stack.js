@@ -177,6 +177,22 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     /^-1 -1\s+true\s+-1 3 2 0$/, 'compiled i64 calls preserve the high half across direct, indirect and tail calls');
   const withLocals=(...code)=>[...leb(code.length+1),...code,11];
   const body=(...code)=>withLocals(0,...code);
+  // Use every scalar operand register. The cache preload overwrites
+  // X13 after the spill. Both arguments and all thirteen live values
+  // need their high halves on cold and hot calls.
+  const pressure=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,0,0,96,2,126,126,1,126,96,1,126,1,126]),
+    ...section(3,[3,1,2,1]),...section(7,[1,1,114,0,2]),
+    ...section(10,[3,...body(...framePad,32,0,32,1,125),
+      ...body(...framePad,32,0,66,3,124),
+      ...body(...Array(13).fill([32,0]).flat(),32,0,32,1,16,0,32,0,16,1,...Array(14).fill(124))])];
+  const registerCalls=add(`(()=>{
+    const r=new WebAssembly.Instance(${module(pressure)}).exports.r;
+    return r(4294967297n,-17179869185n)===81604378643n &&
+      r(-8589934592n,21474836487n)===-150323855364n;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(registerCalls)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 2 U< . WB-CALLS @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 0 0$/, 'full operand stack keeps i64 arguments and live values through cold and hot calls');
   // The two modules call a different body at function index zero.
   // Leave that cache entry untouched while another module uses index one
   // for 254 more bindings. The high byte of a lookup tag must wrap safely.
@@ -199,6 +215,25 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(generationTest)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 500 U< . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 0 0$/, 'compiled target cache is private to the binding through tag wraparound');
+  // IDs 0 and 257 share the first bucket and 255 uses the last.
+  // A primary miss must compare the full key before entering either word.
+  const collisionTypes=Array(259).fill(0),collisionBodies=Array(259).fill(body());
+  for(const [id,delta] of [[0,3],[257,7],[255,5]]){
+    collisionTypes[id]=1;
+    collisionBodies[id]=body(...framePad,32,0,66,delta,124);
+  }
+  collisionTypes[258]=1;
+  collisionBodies[258]=body(32,0,...[0,257,255,0,257].flatMap(i=>[16,...leb(i)]));
+  const collisions=[0,97,115,109,1,0,0,0,...section(1,[2,96,0,0,96,1,126,1,126]),
+    ...section(3,[...leb(259),...collisionTypes]),...section(7,[1,1,114,0,...leb(258)]),
+    ...section(10,[...leb(259),...collisionBodies.flat()])];
+  const cacheCalls=add(`(()=>{
+    const r=new WebAssembly.Instance(${module(collisions)}).exports.r;
+    for(let i=0;i<100;i++)if(r(BigInt(i))!==BigInt(i+25))return false;
+    return true;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(cacheCalls)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 1E0 U< . WB-CALLS @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 0 0$/, 'direct calls distinguish colliding targets and reach the final bucket');
   const hostCalls=[0,97,115,109,1,0,0,0,
     ...section(1,[2,96,2,127,127,1,127,96,1,127,1,127]),
     ...section(2,[1,1,101,1,104,0,0]),...section(3,[2,1,1]),
