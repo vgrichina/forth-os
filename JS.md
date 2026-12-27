@@ -64,8 +64,14 @@ reads it.
     JS stack:   function | this | reserved argument slots | caller's frame | locals | intermediate results
                 ^ frame pointer                                                              JS stack pointer ^
 
-Ordinary calls pass the values on the JS stack and their count to `JCALL`. A spread call
-builds an array for `JAPPLY`. A rest parameter gets an array from `JREST`.
+Ordinary calls pass the values on the JS stack and their count to `JCALL`.
+A spread call builds an array for `JAPPLY`. For simple rest parameters the
+compiler reserves four slots in the frame. The garbage collector traces
+the arguments there. The rest binding records the first slot and the count.
+`fn.apply(receiver, rest)` can forward those slots directly when the method
+is still the original built-in. Reading the array or using an overridden
+`apply` materializes the array with its original length. More than four
+rest arguments, captured bindings and complex parameter lists use `JREST`.
 
 In a simple function that only reads `arguments[0]` through `arguments[3]`,
 the compiler reserves enough argument slots to cover those reads. If all

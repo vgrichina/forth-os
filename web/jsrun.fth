@@ -18,13 +18,14 @@ VARIABLE ARGS-V  0 ,   VARIABLE REST-V  0 ,               \ made before the fram
 : JREST   ( n from -- n )
   2DUP - 0 MAX 0 NEW-ARRAY >R DUP R@ 10 + !
   IF 2DUP R@ TAKE-ARGS THEN DROP R> O>V REST-V V! ;
-\ Reserve two ordinary, GC-traced parameter slots in the compiled frame.
-\ The rest local holds their address as a slot index and a count until read.
+\ The rest local names GC-traced parameter slots until it is read.
+\ The low three bits record how many of those slots were supplied.
+4 CONSTANT REST-ROOM   3 CONSTANT REST-BITS
 -A CONSTANT %VIRTUAL-REST
 : JREST-SMALL ( n from -- n )
-  2DUP - 0 MAX DUP 2 U> IF DROP JREST EXIT THEN
-  OVER 2 + 2 LSHIFT OR %VIRTUAL-REST REST-V V! DROP ;
-: REST-SLOTS ( encoded -- address n ) DUP 2 RSHIFT 8 * FP@ + SWAP 3 AND ;
+  2DUP - 0 MAX DUP REST-ROOM U> IF DROP JREST EXIT THEN
+  OVER 2 + REST-BITS LSHIFT OR %VIRTUAL-REST REST-V V! DROP ;
+: REST-SLOTS ( encoded -- address n ) DUP REST-BITS RSHIFT 8 * FP@ + SWAP 7 AND ;
 : REST-ARRAY ( encoded -- v )
   REST-SLOTS DUP NEW-ARRAY >R R@ ELEMS 8 + SWAP VCOPY R> O>V ;
 : JREST-LOCAL@ ( slot -- )

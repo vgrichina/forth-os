@@ -565,13 +565,20 @@ VARIABLE OTHER-ARRAY   VARIABLE INDEX-DONE
   A ARGS-V ADRP,  9 0 %UNDEF MOVX,
   ARGS-V FFF AND DUP 7 AND IF A A ROT ADDI, 0 THEN  9 A ROT STX,
   IC ! ['] JARGS-READ 0 7 0 ENDS-AS  LOSE 0 SV# ! ;   1 FOR: JARGS-READ
+: REST-PAD, ( from -- from )
+  \ The real count is already in REST-V. Supply undefined up to the
+  \ declared frame size so H-ENTER can also handle shorter lists.
+  0 OVER-IT ! 16 OVER REST-ROOM + CMPI, EQ BC% OR OVER-IT LINK,
+  9 0 %UNDEF MOVX, HERE >R
+  F8008749 , 110006D6 , 16 OVER REST-ROOM + CMPI, R> NE BC% OR TO,
+  OVER-IT @ LAND ;
 : H-REST-SMALL
-  FC# @ 1- 4 * FC + @ FFD U< 0= IF ANY-WORD EXIT THEN
-  C1 F-REAL FLUSH  BEGINS 16 OVER 2 + CMPI, HI JUMPS,
+  FC# @ 1- 4 * FC + @ 1000 REST-ROOM - U< 0= IF ANY-WORD EXIT THEN
+  C1 F-REAL FLUSH  BEGINS 16 OVER REST-ROOM + CMPI, HI JUMPS,
   DUP IF DUP A LSHIFT 710002C9 OR , 1A9F2129 , 9 ELSE 16 THEN >R    \ max(argc - from, 0)
-  DUP 2 + 2 LSHIFT A SWAP MOVW,  9 A R> 2A000000 I3,              \ encode the first slot and count
+  DUP 2 + REST-BITS LSHIFT A SWAP MOVW,  9 A R> 2A000000 I3,      \ encode the first slot and count
   A %VIRTUAL-REST MOVW,  B REST-V VM-ADDR,  29002969 ,              \ stp w9,w10,[x11]
-  IC ! ['] JREST-SMALL 0 7 0 ENDS-AS  LOSE 0 SV# ! ;   1 FOR: JREST-SMALL
+  REST-PAD, IC ! ['] JREST-SMALL 0 7 0 ENDS-AS  LOSE 0 SV# ! ;   1 FOR: JREST-SMALL
 : H-RESTV ROOMY  9 REST-V VM-ADDR, %ANY 1 NEW-R 9 0 LDX, VR PUSH-V ;   0 FOR: JRESTV
 : H-ENTER \ how many on Forth's stack: the frame, if it is as many as declared. Else JENTER does it
   C1 DUP @ DUP FF0 8 / U< 0= IF DROP PUSH-F ANY-WORD EXIT THEN                                      ( info params )
