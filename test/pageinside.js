@@ -776,6 +776,17 @@ const MENUOPEN = add('!document.getElementById("mobile-menu").classList.contains
 say(': MENU-TURNS 8 FOR 0 0 0 P1 @ INPUT> DROP NEXT ;', '');
 say(`PAGE-BOX P1 !  ${hex(MENU)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . ${hex(TAPMENU)} FILE# P1 @ SCRIPT> . 20 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . `, /^-1\s+-1\s+false\s+-1\s+0\s+-1\s+true\s+-1$/, 'native utility styles let a mobile menu initialize and open');
 say(`${hex(TAPMENU)} FILE# P1 @ SCRIPT> . MENU-TURNS 190 MS MENU-TURNS ${hex(MENUOPEN)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`, /^0\s+-1\s+false\s+-1$/, 'the mobile menu closes on a second tap');
+// B0 is a lexer word in a real page. A cache clear must start at byte
+// 0xB0 and must never pick up bits from the caller's data stack.
+const generation = add(`HEX
+  : TEST-GENERATION
+    1234 WB-CTX ! -1 WB-CTX 0B0 + ! -1 WB-CTX 8AC + !
+    68D0C0 SP@ >R WB-GENERATION SP@ R> = . 68D0C0 = .
+    WB-CTX 0AC + @ 1000000 = . WB-CTX @ 1234 = .
+    WB-CTX 0B0 + @ WB-CTX 8AC + @ OR 0= . WB-CTX 0A0 + @ T-LAST = . ;
+  : TEST-WRAP TEST-GENERATION 0FE FOR WB-GENERATION NEXT TEST-GENERATION ; TEST-WRAP`);
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(generation)} FILE# P1 @ GIVE P1 @ KILL-INSIDE`,
+  Array(14).fill('-1').join(' '), 'Wasm target cache clears on first binding and wrap without touching the stack or clock');
 const ahead=add(`globalThis.am=new WebAssembly.Module(new Uint8Array([${linkedBytes}]));globalThis.ai=new WebAssembly.Instance(am);0`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(ahead)} FILE# P1 @ SCRIPT> . S" WF-SCANNED @ . WF-AOT# @ ." P1 @ GIVE`,
   /^-1 -1\s+0\s+-1 2 2$/, 'both functions compiled ahead of time before the first call');

@@ -250,9 +250,10 @@ CREATE WB-CTX A0 ALLOT T-LAST , HZ 3E8 / 4 * ,
 \ before first use and before a generation can repeat. Within one binding,
 \ a compiled target stays valid through callbacks that pass WB-SAME?.
 : WB-GENERATION
-  WB-CTX AC + @ 1000000 + DUP 0= IF
-    0 0 WB-CTX B0 + 100 WA-VFILL 1000000 +
-  THEN WB-CTX AC + ! ;
+  WB-CTX 0AC + @ 1000000 + DUP 0= IF
+    \ B0 is the JS lexer's token builder. Use the numeric cache offset.
+    0 0 WB-CTX 0B0 + 100 WA-VFILL 1000000 +
+  THEN WB-CTX 0AC + ! ;
 CREATE WB-LEAF 3E0 ALLOT
 : WB-IMPORT-VIEW ( -- base count ) E ARG WB-DENSE ;
 : WB-CONTEXT! ( -- )
