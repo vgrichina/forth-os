@@ -1,25 +1,35 @@
-# Browser callbacks on the Nexus 5X
+# Browser callbacks on the Nexus 5X and Apple Silicon
 
 This test runs inside the Forth OS browser. The host builds a small module with
 `wat2wasm`, uploads the test and reads the results over USB. The phone compiles
 the module, runs JavaScript and Wasm, and times each loop with `performance.now()`.
-Use a boot with the browser loaded and its test page free.
+On Apple Silicon, `--mac` runs the same scripts in fresh Forth OS browser
+pages on the native [Mac runner](../../mac/README.md). This needs neither
+the phone nor an emulator. Compare changes within one machine because
+the processors, clocks and page scheduling differ.
 
 ```sh
 node tools/wasm-bench/callbacks.js --check
+node tools/wasm-bench/callbacks.js --mac
+```
+
+For USB, use a boot with the browser loaded and its test page free.
+
+```sh
 node tools/phone.js lock WEB
 node tools/wasm-bench/callbacks.js --phone WEB
 node tools/phone.js unlock WEB
 ```
 
-`--check` validates the workload in Node. Phone timings come from four fresh
+`--check` validates the workload in Node. Browser timings come from four fresh
 pages in the order bare, wrapped, wrapped, bare. The module has 256 extra empty
 functions to select the same packed runner as a large application. Each page
 warms up all three loops for 100 iterations, then runs 11 trials of 12,500
 iterations. The two import loops each make two callbacks per iteration.
 The test checks the accumulated results, wrapper side effects and all 550,400
-callbacks per page including warmup. It prints the capture directory and
-the median time per operation over 22 trials per configuration.
+callbacks per page including warmup. It prints the median time per operation
+over 22 trials per configuration. The phone run also saves the raw replies
+and prints the capture directory.
 
 | Column | Work included |
 | --- | --- |

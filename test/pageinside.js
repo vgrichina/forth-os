@@ -6,7 +6,8 @@
 // isolation and interrupt tests still require the freestanding kernel.
 const fs = require('fs'), { spawn } = require('child_process'); process.chdir(__dirname + '/..');
 const macOS = require('../mac/build');
-const native = process.argv.includes('--mac') || !!process.env.WINE_FIXTURE && macOS.enabled;
+const callbacks = process.argv.includes('--callbacks');
+const native = callbacks || process.argv.includes('--mac') || !!process.env.WINE_FIXTURE && macOS.enabled;
 if (native && !macOS.enabled) throw Error('--mac needs an Apple Silicon Mac and TCG unset');
 const { font } = require('./layout.js'), sleep = ms => new Promise(r => setTimeout(r, ms));
 const quake = process.env.WINE_QUAKE2 === '1';
@@ -140,7 +141,7 @@ if(process.env.WINE_WASM && process.env.WINE_EXE){
   }
   say('WBX @ KILL-INSIDE','');
 }
-if (quake || (native && process.env.WINE_FIXTURE)) lines.length = standaloneAt;
+if (callbacks || quake || (native && process.env.WINE_FIXTURE)) lines.length = standaloneAt;
 // The standalone native compiler and test words fill most of the boot
 // dictionary. Keep the page protocol in its own room, below the outside
 // renderer at 2D00000, so those two dictionaries stay live together.
@@ -154,7 +155,9 @@ say(`: WEB1> ( box -- ) DUP X ! NO-DISK ${hex(URL)} T X @ GIVE ${hex(HTML)} T X 
 say(`: WEB> ( box -- ) WEB1> ${INWEB.slice(6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' WEB> 'PAGE-TEXT !`, '');
 say(`: CANVAS> ( box -- ) X ! ${hex(file('domcanvas'))} T X @ GIVE ; ' CANVAS> 'CANVAS-TEXT !`, '');
 say(`: DOM> ( box -- ) X ! ${[file('jsarm'), ...DOM].map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' DOM> 'DOM-TEXT !`, '');
-if (quake) {
+if (callbacks) {
+  require('../tools/wasm-bench/callbacks.js')({ add, say, hex });
+} else if (quake) {
   // The WebGL driver and its host compiler tables occupy the larger room.
   say('2D00000 DP !', '');
   require('./wine-quake.js')({ add, say, hex, file });

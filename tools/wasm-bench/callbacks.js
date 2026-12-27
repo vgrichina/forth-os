@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Compare Wasm imports and exports in fresh browser pages on a booted phone.
+// Compare Wasm imports and exports in fresh browser pages on a phone or Apple Silicon.
 'use strict';
 const assert = require('node:assert/strict');
 const { holder } = require('../port');
@@ -114,6 +114,13 @@ function median(values) {
   const a = values.slice().sort((x,y) => x-y);
   return (a[a.length>>1] + a[(a.length-1)>>1])/2;
 }
+const order = ['bare', 'wrapped', 'wrapped', 'bare'];
+const markup = '<!doctype html><title>Wasm callback timing</title>';
+function collect(rows, kind, response) {
+  const count = response.match(/^COUNT ([A-F0-9]+) *\r?$/m);
+  assert.ok(count && parseInt(count[1],16) === expected, 'Wrong callback count for ' + kind);
+  rows[kind].push(...data(response, kind));
+}
 function measure(lock) {
   if (holder() !== lock) throw Error('Reserve the phone with tools/phone.js lock first');
   const root = path.resolve(__dirname, '../..');
@@ -127,7 +134,7 @@ function measure(lock) {
     forth('tools/phone-js-test.fth');
   assert.match(forth('HEX PHONE-JS-BOX @ .'), /\n0  ok/, 'An existing phone test page is in use');
   const blank = path.join(out, 'blank.htm');
-  fs.writeFileSync(blank, '<!doctype html><title>Wasm callback timing</title>');
+  fs.writeFileSync(blank, markup);
   const send = [blank + '=/web/phone-js-test.htm'];
   const rows = {bare: [], wrapped: []};
   for (const kind of Object.keys(rows)) {
@@ -137,7 +144,7 @@ function measure(lock) {
   }
   tool('send', '-n', lock, ...send);
   console.log(out);
-  for (const [i,kind] of ['bare','wrapped','wrapped','bare'].entries()) {
+  for (const [i,kind] of order.entries()) {
     let response;
     try {
       response = forth('HEX S" https://example.invalid/bench/" PHONE-JS-PAGE',
@@ -147,22 +154,47 @@ function measure(lock) {
       forth('HEX PHONE-JS-CLOSE');
     }
     fs.writeFileSync(path.join(out, i + '-' + kind + '.log'), response);
-    const count = response.match(/^COUNT ([A-F0-9]+) *\r?$/m);
-    assert.ok(count && parseInt(count[1],16) === expected, 'Wrong callback count for ' + kind);
-    rows[kind].push(...data(response, kind));
+    collect(rows, kind, response);
   }
+  report(rows);
+}
+function report(rows) {
   console.log('Median ns per operation including loop overhead');
   console.log('configuration   void import   i32 import   export');
   for (const [kind,samples] of Object.entries(rows)) {
     console.log(kind.padEnd(12), ...[0,1,2].map(i => String(median(samples.map(row => row[i]))).padStart(11)));
   }
 }
+// The native page harness provides the same Forth page protocol and script
+// entry points as the phone. Give each run a fresh page from the same mould.
+module.exports = ({ add, say, hex }) => {
+  const rows = {bare: [], wrapped: []};
+  const page = hex(add(markup));
+  say('HEX VARIABLE BENCH-PAGE : BENCH-TURN 0 0 0 BENCH-PAGE @ INPUT> . ;', '');
+  for (const [i,kind] of order.entries()) {
+    const script = hex(add(source(kind === 'wrapped')));
+    say('PAGE-BOX BENCH-PAGE ! S" https://example.invalid/bench/" BENCH-PAGE @ PAGE-ADDRESS! . ' +
+        page + ' FILE# 1 168 BENCH-PAGE @ SHOW-INSIDE . BENCH-PAGE @ WAKE-PAGE . BENCH-TURN BENCH-TURN',
+        '-1 -1 -1 -1 -1', 'fresh ' + kind + ' page');
+    say(script + ' FILE# BENCH-PAGE @ SCRIPT> . CR ." COUNT " S" HEX WB-CALLBACKS @ U. CR" BENCH-PAGE @ GIVE BENCH-PAGE @ KILL-INSIDE', {
+      test(response) {
+        assert.match(response, /^-1\s*$/m, 'Callback test script did not finish');
+        collect(rows, kind, response);
+        if (i === order.length - 1) report(rows);
+        return true;
+      }
+    });
+  }
+};
+if (require.main !== module) return;
 const [flag, owner, ...extra] = process.argv.slice(2);
-if (flag === '--phone' && owner && !extra.length) measure(owner);
+if (flag === '--mac' && !owner) {
+  execFileSync(process.execPath, [require.resolve('../../test/pageinside'), '--mac', '--callbacks'], {stdio: 'inherit'});
+} else if (flag === '--phone' && owner && !extra.length) measure(owner);
 else if (flag === '--check' && !owner) {
   for (const wrapped of [true,false]) {
     const line = run(bytes, WebAssembly, N, wrapped, REPS);
     data(line, wrapped ? 'wrapped' : 'bare');
   }
   console.log('PASS import and export checksums, wrapper effects and trial counts');
-} else throw Error('Usage: node tools/wasm-bench/callbacks.js --phone LOCK | --check');
+} else throw Error('Usage: node tools/wasm-bench/callbacks.js --phone LOCK | --mac | --check');
