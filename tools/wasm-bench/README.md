@@ -1,6 +1,8 @@
 # Wasm loops on ARM64
 
-For elapsed-time comparisons, see the [paired Nexus 5X runs against wasm2c](phone-wasm2c.md)
+For a replay of Wine’s full `$uop_fast` function on synthetic inputs, see the
+[Nexus 5X benchmark against wasm2c](phone-wine-uop.md).
+For smaller loops, see the [paired Nexus 5X runs against wasm2c](phone-wasm2c.md)
 and the [Apple Silicon engine comparison](timings.md). The [JavaScript comparison](../js-bench/README.md)
 uses separate JS workloads and includes a native QuickJS build on the phone.
 To profile a running browser page, use the [ARM64 timer sampler](page-sample.md).
