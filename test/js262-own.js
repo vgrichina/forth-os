@@ -215,4 +215,52 @@ module.exports = [
   'function recv(...a){return a}function pass(...r){return recv.apply(this,r)}const a={},b=pass(a,undefined,null,a);const first=b[0]===a&&b[3]===a&&1 in b;recv.apply=function(t,v){v[1]=7;return v};const c=pass(1,2,3,4);[first,b.length,c.length,c.join(),pass().length].join("|")',
   'function access(a,i,v){if(!a)a=new Uint32Array(2);const before=a[i];a[i]=v|0;const after=a[i];return [before,after,typeof after,after+1].join()}const bytes=new ArrayBuffer(16),u=new Uint32Array(bytes,4,2);u[0]=0x80000000;u[1]=0xfffffffe;[access(u,0,-1),access(u,1,0x80000000),access(u,-1,3),access(u,2,9),access(u,0.5,4),access(new Float64Array(2),1,-3),access(new Uint16Array(2),1,-1),access(["ordinary"],0,9)].join("|")',
   'function access(a,i,v){"use strict";if(!a)a=new Uint32Array(1);const x=a[i];a[i]=v|0;return x}let log="";const p=new Proxy({0:5},{get(t,k){log+="g"+k;return t[k]},set(t,k,v){log+="s"+k;return Reflect.set(t,k,v)}});const viaProxy=access(p,0,8);let caught;try{access(Object.freeze([1]),0,8)}catch(e){caught=e.name}const a=new Uint32Array([4294967295]);Object.setPrototypeOf(a,null);[viaProxy,p[0],log,caught,access(a,0,-2),a[0]].join()',
+  // Two receiver shapes keep independent locations at one read, write and method call.
+  `const a={x:0, m(){return this.x}}, b=Object.create({m(){return this.x+100}});
+   b.a=1; b.b=1; b.c=1; b.d=1; b.e=1; b.x=0;
+   function get(o){return o.x} function write(o,v){o.x=v} function call(o){return o.m()}
+   let sum=0;
+   for(let i=0;i<300;i++){const o=i&1?b:a;write(o,i);sum+=get(o)+call(o)}
+   [sum,a.x,b.x].join()`,
+  // Mutating either holder invalidates an inherited alternate, including misses.
+  `const p={x:2}, q={x:7}, g=Object.create(p), h=Object.create(q);
+   g.kind=1; h.other=2;
+   function get(o){return o.x}
+   for(let i=0;i<100;i++){get(g);get(h)}
+   Object.defineProperty(p,"x",{get(){return this.kind+8},configurable:true});
+   const first=[get(g),get(h)]; delete q.x;
+   for(let i=0;i<100;i++){get(g);get(h)}
+   const missing=get(h); q.x=19; Object.setPrototypeOf(g,q);
+   [first.join(),missing===undefined,get(g),get(h)].join("|")`,
+  // A cached write still respects mutation to a getter, setter, or frozen slot.
+  `const a={x:1},b={tag:0,x:2};
+   function set(o,v){"use strict";o.x=v;return o.x}
+   for(let i=0;i<100;i++){set(a,i);set(b,i+1)}
+   let logged=0;Object.defineProperty(a,"x",{get(){return logged},set(v){logged=v+3}});
+   Object.freeze(b);let error;
+   try{set(b,71)}catch(e){error=e.name}
+   [set(a,5),b.x,error].join()`,
+  // Short-lived receiver shapes, overflowing slots and live values across GC.
+  `const p={x:11}, q={x:17};function read(o){return o.x}
+   let sum=0;
+   for(let i=0;i<90;i++){
+     let a=Object.create(p), b=Object.create(q);
+     a["a"+i]=i;b["b"+i]=i;
+     sum+=read(a)+read(b)+read(a)+read(b);
+     if(i%9===0){a=null;b=null;if(typeof gc==="function")gc();for(let j=0;j<64;j++)({fresh:[i,j]})}
+   }
+   const a={x:{n:0}}, b={tag:0,x:{n:1}};
+   function store(o,v){o.x=v}
+   for(let k=0;k<85;k++){const o=k&1?a:b;store(o,{n:k});if(k%11===0&&typeof gc==="function")gc()}
+   [sum,read(a).n,read(b).n].join()`,
+  // New objects share layouts while each keeps ordinary Object.create semantics.
+  `let gets=0, p={inherited:9}, q=new Proxy(p,{get(t,k,r){gets++;return Reflect.get(t,k,r)}});
+   const parent=Object.create(q), none=Object.create(null,{x:{value:5,enumerable:true}});
+   const a=Object.create(p,{own:{get(){return this.inherited+2}}}), b=Object.create(p);
+   function read(o){return o.inherited} function method(o){return o.own}
+   for(let i=0;i<80;i++){read(parent);read(a);method(a)}
+   const old=read(b);Object.setPrototypeOf(a,none);p.inherited=12;p=null;if(typeof gc==="function")gc();
+   let invalid;try{Object.create(4)}catch(e){invalid=e.name}
+   [old,read(b),read(parent),gets,method(a)!==method(a),none.x,
+    Object.keys(none).join(),Object.getPrototypeOf(none)===null,invalid].join()`,
 ];

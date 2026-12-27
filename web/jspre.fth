@@ -2,7 +2,7 @@
 \ Each is compiled when it is first called. $ has the ones in Forth that they need; $call(f, this, ..) is a call without more.
 TEXT{ PRELUDE
 (function ($) { "use strict";
-const { own, put, acc, isObj, isArray, keys, proto, fix, fixed, toInt, toLen, toKey, methods, same, iterator, isProxy, add: quickAdd } = $;
+const { own, put, acc, isObj, isArray, keys, objectWith, proto, fix, fixed, toInt, toLen, toKey, methods, same, iterator, isProxy, add: quickAdd } = $;
 const A = Array.prototype, O = Object, big = 9007199254740991;
 const fn = f => { if (typeof f !== "function") throw new TypeError($.say(f) + " is not a function"); return f; };
 const obj = o => { if (o == null) throw new TypeError("Cannot convert undefined or null to object"); return Object(o); };
@@ -66,7 +66,7 @@ methods(O, {
   assign(to, from) { to = obj(to); for (let i = 1; i < arguments.length; i++) { const s = arguments[i]; if (s != null) { const o = Object(s);
     for (const k of keys(o, 7)) { const d = own(o, k); if (d && d[0] & 2) to[k] = o[k]; } } } return to; },
   create(p, props) { if (p !== null && !isObj(p)) throw new TypeError("Object prototype may only be an Object or null: " + $.say(p));
-    const o = {}; proto(o, p); return props === undefined ? o : defineAll(o, props); },
+    const o = objectWith(p); return props === undefined ? o : defineAll(o, props); },
   getPrototypeOf(o) { return proto(obj(o)); },
   setPrototypeOf(o, p) { if (o == null) obj(o); if (p !== null && !isObj(p)) throw new TypeError("Object prototype may only be an Object or null: " + $.say(p));
     if (isObj(o)) proto(o, p); return o; },

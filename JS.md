@@ -54,10 +54,17 @@ The collector runs only at **safe points**: a function's start, the head of a lo
 an allocation. A word in Forth may hold values on its stacks, but what is in a VARIABLE is not seen: that needs KEEP. If the
 memory is full between two safe points, that is a RangeError.
 
-Objects have a shape (names, places, prototype); equal objects share it. Each place in the code where a property is used
-remembers the last shape and the place found there. Elements 0, 1, 2.. are in a block of their own. Many names, or
-a deleted one, give the object a hash table of its own. Strings have 1 or 2 bytes a character; + makes a rope, which becomes flat when somebody
-reads it.
+Objects with the same layout and prototype can share a shape, including
+objects made with `Object.create(p)`. A named property access remembers up
+to two shapes and the data slot for each. Inherited reads and misses also
+check the prototype epoch. Getters and transitions to a new shape use only
+the first entry. The collector clears both weak shape references before
+reclaiming their storage. Each cache now occupies 48 bytes, up from 32.
+At the 12 MiB code limit this adds 192 KiB of cache space.
+
+Elements 0, 1, 2.. are in a block of their own. Many names, or a deleted
+one, give the object a hash table of its own. Strings have 1 or 2 bytes a
+character. Adding two strings makes a rope that becomes flat when read.
 
 ## Calls, exceptions, limits
 

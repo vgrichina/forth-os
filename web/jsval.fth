@@ -579,8 +579,9 @@ VARIABLE DF-K   VARIABLE DF-A   VARIABLE DF-O
 
 \ --- what a place in the code remembers: 0 key, 4 shape, 8 where, C address or new shape, 10 epoch, 14 shape if it is a getter,
 \ 18 1: it is in {a: 1}, where it does not matter what prototypes have, 1C the shape if the value is in the object itself.
+\ 20 shape, 24 where, 28 address and 2C epoch hold a second data property. It never holds a getter or a shape transition.
 \ where: the offset in the object, 10000 + the one in its OVER, 80000000 on a prototype, 40000000 + offset: it is a new one there
-20 CONSTANT IC#
+30 CONSTANT IC#
 VARIABLE IC0   VARIABLE IC>   VARIABLE IC-END
 CREATE NOTHING 0 , %UNDEF ,
 \ Share by key only within one operation. Prototype reads, shape transitions
@@ -593,7 +594,13 @@ VARIABLE NAME-ICS                  \ three banks of 100 cells each
   OVER 3 RSHIFT FF AND 4 * + NAME-ICS @ + >R  R@ @ ?DUP IF DUP @ 2PICK = OVER 18 + @ 0= AND IF NIP R> DROP EXIT THEN DROP THEN
   OWN-IC DUP R> ! ;
 : IC!     ( shape where address ic -- ) >R  R@ C + !  2DUP 10000 U< AND R@ 1C + !  R@ 8 + !  R@ 4 + !  0 R@ 14 + !  JCTX 8 + @ R> 10 + ! ;
-: FROM-PROTO ( a o ic -- ) >R CACHED-SHAPE 80000000 ROT R> IC! ;
+: PIC! ( shape where address ic -- )
+  >R  2PICK R@ 20 + @ = IF 0 R@ 20 + ! THEN
+  2PICK R@ 4 + @ ?DUP IF
+    <> R@ 8 + @ 40000000 AND 0= AND IF R@ 4 + R@ 20 + 10 MOVE THEN
+  ELSE DROP THEN
+  R> IC! ;
+: FROM-PROTO ( a o ic -- ) >R CACHED-SHAPE 80000000 ROT R> PIC! ;
 : OFFSET  ( a o -- where -1 | 0 ) \ of a value in it
   2DUP -  OVER CAP 8 * 10 + OVER U> IF NIP NIP -1 EXIT THEN DROP
   8 + @ ?DUP IF - DUP 10000 U< IF 10000 OR -1 EXIT THEN THEN DROP 0 ;
@@ -604,24 +611,31 @@ VARIABLE RM-A   VARIABLE RM-T
   RM-T ! RM-A !  2DUP UNCACHED? RM-A @ TMPV = OR IF 2DROP EXIT THEN            ( ic o )
   HOLDER @ OVER = IF
     RM-T @ %GS AND IF 2DROP EXIT THEN
-    RM-A @ OVER OFFSET IF >R CACHED-SHAPE R> ROT 0 SWAP IC! ELSE 2DROP THEN EXIT THEN
+    RM-A @ OVER OFFSET IF >R CACHED-SHAPE R> ROT 0 SWAP PIC! ELSE 2DROP THEN EXIT THEN
   DUP GUESTS? IF 2DROP EXIT THEN
-  RM-T @ %GS AND IF CACHED-SHAPE SWAP >R 0 0 RM-A @ R@ IC!  R> 14 + ! EXIT THEN
+  RM-T @ %GS AND IF CACHED-SHAPE SWAP >R 0 0 RM-A @ R@ PIC!  R> 14 + ! EXIT THEN
   RM-A @ SWAP ROT FROM-PROTO ;
+: PIC-HIT ( ic o -- a | 0 )
+  OVER 20 + @ ?DUP 0= IF 2DROP 0 EXIT THEN  OVER SHAPE <> IF 2DROP 0 EXIT THEN
+  OVER 24 + @ DUP 0< IF 2DROP DUP 2C + @ JCTX 8 + @ = IF 28 + @ ELSE DROP 0 THEN EXIT THEN
+  DUP 10000 AND IF FFFF AND SWAP 8 + @ THEN + NIP ;
 : SLOW-GET ( ic -- ) \ object -> value
   TOP V@ %OBJ = IF                                        ( ic o )
     OVER 14 + @ OVER SHAPE = IF OVER 10 + @ JCTX 8 + @ = IF DROP C + @ @ CALL-GETTER EXIT THEN THEN
+    2DUP PIC-HIT ?DUP IF V@ TOP V! 2DROP EXIT THEN
     2DUP SWAP @ SWAP LOOKUP IF
       2OVER 2OVER REMEMBER  %GS AND IF NIP NIP @ CALL-GETTER ELSE V@ TOP V! 2DROP THEN
     ELSE PX @ IF DROP @ GETV EXIT THEN  UNDEF TOP V!  2DUP UNCACHED? OVER GUESTS? OR IF 2DROP ELSE NOTHING SWAP ROT FROM-PROTO THEN THEN EXIT THEN DROP
   TOP 4 + @ %STR = IF DUP @ $LENGTH @ = 0= IF DUP @ STRING-PROTO @ LOOKUP IF                    ( ic a attr )
-    %GS AND 0= IF DUP V@ TOP V!  SWAP >R 3 80000000 ROT R> IC! EXIT THEN DROP THEN THEN THEN
+    %GS AND 0= IF DUP V@ TOP V!  SWAP >R 3 80000000 ROT R> PIC! EXIT THEN DROP THEN THEN THEN
   @ GETV ;
 : SLOW-METHOD ( ic -- ) JDUP SLOW-GET JSWAP ;
 VARIABLE OLD-SHAPE
 : SET-ANY ( ic -- ) DUP 18 + @ IF @ TOP V@ ROT %WEC 2ND @ DEFINE JNIP ELSE @ SETV THEN ;
 : STORE-HIT? ( ic o -- f ) \ JSET and RSET also come here while old pointers must be marked.
-  2DUP SHAPE SWAP 4 + @ <> IF 2DROP 0 EXIT THEN
+  2DUP SHAPE SWAP 4 + @ <> IF
+    OVER 24 + @ 0< IF 2DROP 0 EXIT THEN
+    PIC-HIT ?DUP IF TOP V@ ROT V! -1 ELSE 0 THEN EXIT THEN
   OVER 8 + @ DUP 40000000 AND IF
     \ Object literals define own properties. Assignment must still check the prototype stamp.
     2PICK 10 + @ JCTX 8 + @ <> IF 2PICK 18 + @ 0= IF 2DROP DROP 0 EXIT THEN THEN
@@ -814,7 +828,8 @@ VARIABLE CONST0   VARIABLE CONST>   VARIABLE CONST-END       \ constants of the 
   'FORGET-HOSTS @ EXECUTE  ATOMS @ FORGET-IN  SHAPES @ FORGET-IN
   IC0 @ BEGIN DUP IC> @ U< WHILE
     DUP 4 + @ GONE? OVER 14 + @ GONE? OR OVER 8 + @ 40000000 AND IF OVER C + @ GONE? OR THEN
-    IF 0 OVER 4 + ! 0 OVER 14 + ! 0 OVER 10 + ! 0 OVER 1C + ! THEN  IC# + REPEAT DROP ;
+    IF 0 OVER 4 + ! 0 OVER 14 + ! 0 OVER 10 + ! 0 OVER 1C + ! THEN
+    DUP 20 + @ GONE? IF 0 OVER 20 + ! THEN  IC# + REPEAT DROP ;
 ' MARK-ALL 'MARK-MORE !   ' FORGET-ALL 'FORGET-DEAD !   ' DROP 'MARK-CODE !   : NO-WAIT ;   ' NO-WAIT 'JS-PAUSE !
 : NEW-CONST ( v -- a ) CONST> @ DUP 8 + CONST-END @ U> IF S" too much code" JS-RANGEERROR THEN  8 CONST> +!  DUP >R V! R> ;
 : CONST-CELL? ( a -- f ) DUP 7 AND 0= SWAP CONST0 @ CONST> @ WITHIN AND ;      \ one of those? Modules keep their variables there
