@@ -301,6 +301,7 @@ VARIABLE '2D-DAMAGE  ' 2D-FULL-DAMAGE '2D-DAMAGE !
 \ Keep this geometry in step with PAINT-BOX and STEPS. Expand scaled
 \ damage by a source row on both sides to include filtered samples.
 VARIABLE 2D-DIRTY-Y   VARIABLE 2D-DIRTY-H   VARIABLE 2D-DIRTY-N
+VARIABLE 2D-DIRTY-X   VARIABLE 2D-DIRTY-W
 VARIABLE 2D-FIRST-Y   VARIABLE 2D-END-Y   VARIABLE 2D-STUCK
 \ Compare against the last report. Unacknowledged changes stay in the box protocol.
 VARIABLE 2D-PAST-W  VARIABLE 2D-PAST-H
@@ -312,7 +313,7 @@ VARIABLE '2D-SAME
 : 2D-SAME-PLAIN ( a b cells -- f ) 4 * CELLS= ;
 ' 2D-SAME-PLAIN '2D-SAME !
 NATIVE-ON
-: 2D-CELLS= ( a b -- f ) K-W '2D-SAME @ EXECUTE ;
+: 2D-CELLS= ( a b -- f ) 2D-DIRTY-W @ '2D-SAME @ EXECUTE ;
 : 2D-SEED-PAST ( -- )
   2D-GIVE-PAST DROP
   K-W K-H * 4 * K-GRAB-ONCE ?DUP IF
@@ -328,9 +329,9 @@ NATIVE-ON
 : 2D-COMPARE-ROWS ( -- )
   0 2D-HIGH !  2D-DIRTY-Y @ 2D-DIRTY-H @ + 2D-LOW !
   2D-DIRTY-H @ FOR
-    2D-DIRTY-Y @ 2D-DIRTY-H @ + R@ - DUP K-W * 4 * >R
+    2D-DIRTY-Y @ 2D-DIRTY-H @ + R@ - DUP K-W * 2D-DIRTY-X @ + 4 * >R
     K-BITS R@ + 2D-PAST-AT @ R> + 2DUP 2D-CELLS= 0= IF
-      K-W K-COPY 2D-NOTE-GAP DUP 2D-LOW @ MIN 2D-LOW ! 1+ 2D-HIGH !
+      2D-DIRTY-W @ K-COPY 2D-NOTE-GAP DUP 2D-LOW @ MIN 2D-LOW ! 1+ 2D-HIGH !
     ELSE 2DROP DROP THEN
   NEXT
   2D-LOW @ 2D-DIRTY-Y !  2D-HIGH @ 2D-LOW @ - 0 MAX 2D-DIRTY-H ! ;
@@ -380,7 +381,10 @@ VARIABLE 2D-CROP-Y  VARIABLE 2D-CROP-H
     THEN
   ELSE DROP THEN ;
 : 2D-PAINT-ROWS ( x y w h node -- y end true | false )
-  LAID-AT 2D-DIRTY-N !  2D-DIRTY-H ! DROP 2D-DIRTY-Y ! DROP
+  LAID-AT 2D-DIRTY-N !  2D-DIRTY-H ! 2D-DIRTY-W ! 2D-DIRTY-Y ! 2D-DIRTY-X !
+  \ Only columns inside the reported rectangle can differ from the snapshot.
+  2D-DIRTY-X @ K-W U< 2D-DIRTY-W @ 1 K-W 2D-DIRTY-X @ - 1+ WITHIN AND 0= IF
+    0 2D-DIRTY-X ! K-W 2D-DIRTY-W ! THEN
   D-CHANGED? D-BUSY? OR 2D-DIRTY-N @ 1 < OR IF K-NOW @ 2D-NO-PAST 0 EXIT THEN
   2D-DIRTY-N @ PAINT-TRANSPARENT? IF K-NOW @ 2D-NO-PAST 0 0 -1 EXIT THEN
   0 2D-GAP-H ! 0 2D-GAP-BEFORE ! 0 2D-GAP-AFTER ! 0 2D-RECORDS !

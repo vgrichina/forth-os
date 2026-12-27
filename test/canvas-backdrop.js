@@ -46,7 +46,7 @@ SOURCE @ K-ON FF1199EE 0 K-COLOR ${floats(0, 0, 41, 235)} K-FILL-RECT
   0 EAGER ! 0 FRAME# ! FRAME K-CHANGED IF 2DROP 2DROP THEN
   K-SCALE-CANVAS @ OUTPUT @ = CHECK
   0 FRAME# ! FRAME K-CHANGED 0= CHECK
-  FRAME K-CHANGED CHECK 1 100 WITHIN CHECK DROP 40 600 WITHIN CHECK DROP ;
+  FRAME K-CHANGED CHECK 1 100 WITHIN CHECK 1 180 WITHIN CHECK 40 600 WITHIN CHECK 1 130 WITHIN CHECK ;
 : CHECK-READS ( -- )
   OUTPUT @ K-ON FF563412 0 K-COLOR ${floats(0, 0, 1080, 1776)} K-FILL-RECT
   READ-PIXEL 0 0 1 1 K-GET READ-PIXEL @ FF563412 = CHECK
@@ -59,16 +59,33 @@ SOURCE @ K-ON FF1199EE 0 K-COLOR ${floats(0, 0, 41, 235)} K-FILL-RECT
   FF456789 READ-PIXEL ! READ-PIXEL 1 1 0 0 0 0 1 1 K-PUT
   READ-PIXEL 0 0 1 1 K-GET READ-PIXEL @ FF456789 = CHECK
   READ-PIXEL 1 0 1 1 K-GET READ-PIXEL @ FF0102FF = CHECK ;
+VARIABLE SMALL
+111 3B K-NEW SMALL !
+: RESCALE
+  SMALL @ K-ON 0 K-SMOOTH
+  ${floats(0, 0, 273, 59)} K-CLEAR-RECT MATERIALIZE
+  FF976543 0 K-COLOR ${floats(0, 0, 273, 59)} K-FILL-RECT MATERIALIZE
+  SOURCE @ K-PIXELS ${floats(7, 11, 53, 13, 3, 1, 263, 57)} K-DRAW ;
+: PATCHES ( eager -- hash )
+  EAGER ! SOURCE @ K-ON ${floats(0, 0, 154, 235)} K-CLEAR-RECT RESCALE
+  SOURCE @ K-ON 80447733 0 K-COLOR ${floats(7, 11, 1, 1)} K-FILL-RECT RESCALE
+  SMALL @ DIGEST
+  SOURCE @ K-ON FF0A2244 0 K-COLOR ${floats(59, 23, 1, 1)} K-FILL-RECT RESCALE
+  SMALL @ DIGEST XOR
+  SOURCE @ K-ON 80554132 0 K-COLOR ${floats(21, 12, 3, 8)} K-FILL-RECT
+  ${floats(45, 12, 2, 8)} K-FILL-RECT RESCALE SMALL @ DIGEST XOR
+  SOURCE @ K-ON ${floats(22, 13, 1, 1)} K-CLEAR-RECT RESCALE SMALL @ DIGEST XOR ;
 : BOTH 1 SAMPLE 0 SAMPLE 0 SAMPLE 1 SAMPLE CHECK-DAMAGE ;
 0 CROPPED ! BOTH  -1 CROPPED ! BOTH
 CHECK-READS
+1 PATCHES 0 PATCHES = CHECK
 ." backdrop passed" CR
 BYE
 `;
 
 async function test(cpu) {
-  const n = cpu === 'arm' ? 24 : 4;
-  const out = await run(cpu, 'canvas-backdrop2', sources(cpu), words(cpu, n));
+  const n = cpu === 'arm' && !process.env.TCG ? 24 : 4;
+  const out = await run(cpu, 'canvas-backdrop2', sources(cpu), words(cpu, n), undefined, 360000);
   const samples = [...out.matchAll(/^([01]) ([\dA-F]+) ([\dA-F]+)\s*$/gm)];
   if (!out.includes('backdrop passed') || samples.length !== 8 || samples[0][3] === samples[4][3])
     throw Error(out.slice(-1600));

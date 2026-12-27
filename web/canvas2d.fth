@@ -386,7 +386,7 @@ CREATE K-SCALE-NOW 40 ALLOT CREATE K-SCALE-WAS 40 ALLOT
 VARIABLE K-LAST-SCALE-ROW VARIABLE K-SCALE-ROW-DIRTY
 \ Each entry is the bottom destination row and the exact sampled source row.
 \ Collect the map during the first repeated draw so the initial draw is unchanged.
-200 CONSTANT K-SCALE-RUN-LIMIT
+400 CONSTANT K-SCALE-RUN-LIMIT
 CREATE K-SCALE-RUNS K-SCALE-RUN-LIMIT 8 * ALLOT
 VARIABLE K-SCALE-RUN#
 : K-SCALE-RUN ( i -- addr ) 8 * K-SCALE-RUNS + ;
@@ -430,13 +430,45 @@ VARIABLE K-SCALE-RUN#
     R> DROP EXIT THEN
   R@ OVER K-KEEP-SCALE-RUN
   DUP K-LAST-SCALE-ROW ! K-CHANGED-SOURCE? DUP K-SCALE-ROW-DIRTY ! IF R@ K-SCALE-COMPOSE THEN R> DROP ;
-: K-SCALE-BAND ( bottom before-top row -- )
-  K-CHANGED-SOURCE? 0= IF 2DROP EXIT THEN
-  OVER DUP K-LEFT @ SWAP K-PICK-START K-SCALE-COMPOSE
+\ Each cached nearest-neighbour band repeats one source row. Trim
+\ unchanged groups of 16 pixels before expanding the row. For a positive
+\ horizontal step the samples for a source interval are contiguous.
+VARIABLE K-BAND-X0 VARIABLE K-BAND-X1
+: K-GROUP-SAME? ( a b i -- a b f )
+  4 * >R 2DUP R@ + SWAP R> + 10 K-ROW= ;
+: K-BAND-LEFT ( a b -- a b )
+  0 K-BAND-X0 ! K-SCALE-W K-BAND-X1 !
+  BEGIN K-BAND-X0 @ 10 + K-BAND-X1 @ < WHILE
+    K-BAND-X0 @ K-GROUP-SAME? 0= IF EXIT THEN 10 K-BAND-X0 +!
+  REPEAT ;
+: K-BAND-TRIM ( a b -- a b )
+  K-BAND-LEFT
+  BEGIN K-BAND-X0 @ 10 + K-BAND-X1 @ < WHILE
+    K-BAND-X1 @ 10 - K-GROUP-SAME? 0= IF EXIT THEN -10 K-BAND-X1 +!
+  REPEAT ;
+: K-BAND-COL ( i -- x ) \ first output column sampling i or later
+  DUP 0= IF EXIT THEN K-PICKS 18 + @ + 10 LSHIFT K-PICKS @ -
+  0 MAX K-PICKS 8 + @ DUP >R 1- + R> / K-WIDE @ MIN ;
+: K-BAND-NARROW ( a b -- a b )
+  K-PICKS 28 + @ 1 = K-PICKS 8 + @ 1 10001 WITHIN AND
+  K-PICKS @ -20000000 20000000 WITHIN AND 0= IF EXIT THEN
+  K-BAND-TRIM
+  K-BAND-X1 @ K-SCALE-W = IF K-WIDE @ ELSE K-BAND-X1 @ K-BAND-COL THEN
+  K-BAND-X0 @ K-BAND-COL DUP K-LEFT +! DUP K-PICKS 8 + @ * K-PICKS +!
+  - K-WIDE ! ;
+: K-PAINT-SCALE-BAND ( bottom before-top -- )
+  K-WIDE @ 0= IF 2DROP EXIT THEN
+  OVER K-SCALE-COMPOSE
   DUP 1+ K-SCALE-TOUCHED
   OVER SWAP - 1- OVER 1- K-LEFT @ SWAP K-PIXEL
-  ROT K-LEFT @ SWAP K-PIXEL SWAP ROT                   ( from to repeat )
+  ROT K-LEFT @ SWAP K-PIXEL SWAP ROT
   FOR 2DUP K-WIDE @ K-COPY K-W 4 * - NEXT 2DROP ;
+: K-SCALE-BAND ( bottom before-top row -- )
+  K-SCALE-PAIR 2DUP K-SCALE-W K-ROW= IF 2DROP 2DROP EXIT THEN
+  K-LEFT @ >R K-WIDE @ >R
+  >R >R OVER K-LEFT @ SWAP K-PICK-START R> R>
+  K-BAND-NARROW K-SCALE-W K-COPY K-PAINT-SCALE-BAND
+  R> K-WIDE ! R> K-LEFT ! ;
 : K-SCALE-BANDS ( -- )
   K-SCALE-RUN# @ FOR K-SCALE-RUN# @ R@ - DUP K-SCALE-RUN
     DUP @ SWAP 4 + @ ROT 1+ DUP K-SCALE-RUN# @ = IF DROP K-TOP @ 1- ELSE K-SCALE-RUN @ THEN
