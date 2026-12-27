@@ -26,6 +26,20 @@ HEX
   @ DUP 0< IF 7FFFFFFF AND DUP WB-WORDS @ U< IF 4 * WB-WORDLIST + @ @ ." W64 " U. U. CR EXIT THEN THEN 2DROP ;
 : WSP-W ( start n -- ) FOR DUP WF-FUNC# @ U< 0= IF DROP R> DROP EXIT THEN
   DUP WSP-WASM 1+ NEXT DROP ;
+\ WF-TABLE emits CMP, B.HS default, ADR, ADD, BR x16, then N+1 B slots.
+\ Inspect the instruction sequence only after the timed sample has ended.
+: WSP-TABLE? ( adr -- )
+  DUP 4 - @ FF00001F AND 54000002 =
+  OVER 4 + @ FFE0FFFF AND 8B204A10 = AND OVER 8 + @ D61F0200 = AND IF
+    DUP 4 - @ 5 RSHIFT 7FFFF AND 4 -
+    DUP 5 WF-CODE-MAX WITHIN IF
+      ." BT64 " SWAP 8 - U. U. CR EXIT THEN DROP
+  THEN DROP ;
+: WSP-TABLES ( -- )
+  CODE> @ CODE0 @ - 14 U< IF EXIT THEN
+  CODE0 @ 8 + CODE> @ 8 - OVER - 4 / FOR
+    DUP @ 10000070 = IF DUP WSP-TABLE? THEN 4 +
+  NEXT DROP ;
 : WSP-N ( from count -- )
   FOR DUP 0= IF DROP R> DROP EXIT THEN ." N64A " DUP 4 + @ U.
   DUP 8 + COUNT 3F AND TYPE CR @ NEXT ." NEXT64 " U. CR ;

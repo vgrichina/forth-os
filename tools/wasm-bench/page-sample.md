@@ -18,6 +18,14 @@ The command prints the capture directory under `build/wasm-bench`. Read it again
 
 ## How to interpret a capture
 
+The large `br_table` breakdown is a subset of compiled Wasm. It looks for
+the ARM64 dispatch sequence from `WF-TABLE` in the page's generated code
+after sampling has stopped. Dispatch covers the compare through the
+indirect branch. Slots include the branch for each case and the default.
+Tables of four or fewer explicit cases use paired comparisons and do not
+appear here. Samples near a branch include pipeline effects. They do not
+give an execution count or a hardware misprediction count.
+
 The Forth runtime breakdown uses the nearest dictionary entry below a sampled PC.
 It omits primitive numbers, the last entry and gaps larger than 4 KiB because the
 dictionary can have hidden words, buffers and unrelated data between entries.

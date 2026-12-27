@@ -36,6 +36,15 @@ try {
   assert.match(attributed, /50\.00% +3 convert @ F120\+24/);
   assert.match(attributed, /33\.33% +2 wrapper @ F100\+12/);
   assert.match(attributed, /16\.67% +1 Wasm\[1659\]/);
+  // The dispatcher occupies five instructions. Include the default
+  // branch at index N, exclude the very next instruction and JS code.
+  fs.appendFileSync(path.join(dir, 'symbols.log'), 'BT64 9100 A3 \nBT64 B010 8 \nBT64 9600 4 \n');
+  const table = ['90FC','9100','9110','9114','93A0','93A4','B014','9600'];
+  write('sample.log', 'N64 8 FE \n' + table.map(pc => 'P64 ' + pc + ' 0 0 ').join('\n'));
+  const switches = report(dir);
+  assert.match(switches, /1 site, 4 samples, 50\.00% of all samples/);
+  assert.match(switches, /25\.00% +2 Wasm\[1659\] 163-way slots/);
+  assert.match(switches, /25\.00% +2 Wasm\[1659\] 163-way dispatch/);
   write('sample.log', 'N64 B FF \n' + raw);
   assert.throws(() => report(dir));
   console.log('PASS page samples, dispatcher boundaries, symbol groups and short captures');

@@ -64,6 +64,7 @@ function phone(lock) {
     const log = path.join(dir, 'symbols.log');
     write(log, ranges);
     const append = out => fs.appendFileSync(log, out, 'latin1');
+    if (wasm) append(run(inside('WSP-TABLES')));
     for (const [type, limit, stride] of [['W', wasm, 1536], ['J', js, 768]]) {
       const lines = [];
       for (let i = 0; i < limit; i += stride) {
@@ -155,8 +156,9 @@ function report(dir) {
     if (!sym || sym.type === 'N' || sym.at < start) return ['unmapped', '?'];
     return [sym.type === 'J' ? 'compiled JS' : 'compiled Wasm', sym.name];
   }
-  const rows = [...log.matchAll(/^P64 ([0-9A-F]+) ([0-9A-F]+) ([0-9A-F]+) *$/gm)]
-    .map(row => classify(num(row[1])));
+  const pcs = [...log.matchAll(/^P64 ([0-9A-F]+) ([0-9A-F]+) ([0-9A-F]+) *$/gm)]
+    .map(row => num(row[1]));
+  const rows = pcs.map(classify);
   const count = log.match(counter);
   assert.ok(count && rows.length === num(count[1]) && rows.length > 0);
   const out = [rows.length + ' timer samples in ' + num(count[2]) + ' ms through last sample'];
@@ -174,6 +176,25 @@ function report(dir) {
     if (!list.length) continue;
     out.push('\n' + type + ' as a percentage of all page samples');
     group(list.map(row => row[1]));
+  }
+  const tables = [];
+  for (const row of symbols.matchAll(/^BT64 ([0-9A-F]+) ([0-9A-F]+) *$/gm)) {
+    const at = num(row[1]), n = num(row[2]), limit = at + 20 + 4 * (n + 1);
+    const [type, name] = classify(at);
+    if (type !== 'compiled Wasm' || n < 5 || limit > end || classify(limit - 4)[1] !== name) continue;
+    tables.push({at, n, limit, name});
+  }
+  if (tables.length) {
+    const hits = [];
+    for (const pc of pcs) {
+      const t = tables.find(t => pc >= t.at && pc < t.limit);
+      if (!t) continue;
+      const part = pc < t.at + 20 ? 'dispatch' : 'slots';
+      hits.push(t.name + ' ' + t.n + '-way ' + part);
+    }
+    out.push('\nLarge br_table sites within compiled Wasm (' + tables.length + (tables.length === 1 ? ' site, ' : ' sites, ') +
+      hits.length + ' samples, ' + (100 * hits.length / pcs.length).toFixed(2) + '% of all samples)');
+    group(hits);
   }
   const helpers = rows.filter(([type, name]) => type === 'Forth runtime' && name);
   if (helpers.length) {
