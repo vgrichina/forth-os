@@ -261,7 +261,8 @@ VARIABLE GETTER
     BOX-WANTS-DO R> BOXED? 0= OR IF EXIT THEN
   THEN
   VIEW-BOX @ PAGE-INPUT-PENDING? IF EXIT THEN
-  VIEW-Y @ BOX-TOLD-Y @ = IF  TICKS BOX-TURN-AT @ - BOX-PERIOD U< IF EXIT THEN  0 0 0
+  VIEW-Y @ BOX-TOLD-Y @ = IF
+    TICKS BOX-TURN-AT @ - BOX-PERIOD U< IF VIEW-BOX @ PAGE-WAKE-DUE? 0= IF EXIT THEN THEN  0 0 0
   \ After a timeout the last turn may already have finished. Read its edits
   \ before starting more script work, even if every turn exceeds FRAME-MS.
   ELSE 0 VIEW-Y @ BOX-TOLD-Y @ -2 = IF 9 ELSE 7 THEN VIEW-Y @ BOX-TOLD-Y ! THEN

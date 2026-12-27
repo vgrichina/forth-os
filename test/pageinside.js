@@ -523,6 +523,18 @@ say(`${hex(lateState)} FILE# PB @ SCRIPT> . PB @ PAGE-INPUT-ACK 10 PB @ PAGE-INP
 say(`1E MS 0 0 0 PB @ INPUT> . ${hex(lateState)} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
   /^-1 new,1\s+-1$/, 'the next ordinary turn delivers the remaining timer exactly once');
 
+const duePage = add('<!doctype html><script>window.frameRan = 0;</script>');
+const dueFrame = add('requestAnimationFrame(() => frameRan++); 1');
+const dueResult = add('frameRan');
+say(`PAGE-BOX PB ! ${hex(duePage)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> DROP S" -1 WAKE-AT ! 0 FRAME? ! 0 #WAITS !" PB @ GIVE 0 0 9 PB @ INPUT> . PB @ PAGE-WAKE-DUE? .`,
+  '-1 -1 -1 0', 'an idle input report has no earlier deadline');
+say(`${hex(dueFrame)} FILE# PB @ SCRIPT> . S" TICKS HZ 3E8 / 20 * - FRAME-AT !" PB @ GIVE 0 0 9 PB @ INPUT> . PB @ PAGE-WAKE-DUE? . ${hex(dueResult)} FILE# PB @ SCRIPT> .`,
+  /^1\s+-1 -1 -1 0\s+-1$/, 'an overdue frame is reported without dispatching it');
+say(`0 0 0 PB @ INPUT> . 7 PB @ PAGE-WANTS . ${hex(dueResult)} FILE# PB @ SCRIPT> .`,
+  /^-1 0 1\s+-1$/, 'the next turn dispatches the reported frame once');
+say('S" : INPUT-IN 10 MS 80000000 6B0000C ! REPLIED ;" PB @ GIVE 1 PAGE-HURRY ! 0 0 0 PB @ INPUT> . 3E8 PB @ PAGE-INPUT-REPLIED? . PB @ PAGE-WAKE-DUE? . PB @ KILL-INSIDE',
+  '0 -1 -1', 'a late input reply retains its immediate deadline');
+
 const PENDING = add('window.taskRan = 0; setTimeout(() => taskRan++, 0); 1');
 const RAN = add('taskRan');
 say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 0 0 9 P1 @ INPUT> . 4 P1 @ PAGE-WANTS 0< . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,

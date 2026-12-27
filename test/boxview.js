@@ -83,6 +83,8 @@ const PAGES = {
       await line('0 PANEL-VALID ! TO-PANEL');
       return retained.equals(glass());
     };
+    await line(': PANEL-NOOP TO-PANEL PANEL-LAST-SENT >R 1 MS TO-PANEL PANEL-LAST-SENT R> = . ;');
+    say(await word('PANEL-NOOP') === '-1', 'an unchanged stationary panel does not submit another frame');
     await line('TO-PANEL FF332211 12 PANEL-INK FF665544 91 PANEL-INK TO-PANEL');
     say(px(glass(), 0, 0x12) === '17,34,51' && px(glass(), 0, 0x91) === '68,85,102' && await matchesFullPanel(),
       'stationary panel presents two separated row updates byte-for-byte');
