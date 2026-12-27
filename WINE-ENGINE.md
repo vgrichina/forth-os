@@ -207,6 +207,29 @@ region (`Ltarget`) took 4.54% in the level. Its entry and status checks
 execution loop. The [callback benchmark](tools/wasm-bench/callbacks.md)
 also separates JS imports, wrappers and exports.
 
+In a separate 16-interval capture after the movement test, each readback
+interval averaged 244.94 GL trips and 163.38 queued state operations.
+The table includes time for the state changes replayed with each trip.
+It measures elapsed time inside the host port, including any waits.
+
+| Operation | Trips per interval | Mean total ms per interval |
+| --- | ---: | ---: |
+| Buffer data | 48.63 | 8.680 |
+| Draw arrays | 49.63 | 3.816 |
+| Pixel readback | 1.00 | 2.754 |
+| Flush | 68.56 | 2.412 |
+| Uniform | 20.50 | 1.220 |
+| Context loss check | 51.00 | 1.194 |
+| Texture subimage | 2.63 | 1.125 |
+| Clear and size query | 3.00 | 0.182 |
+| Total | 244.94 | 21.384 |
+
+To repeat this, load `tools/webgl-times.fth` in the phone REPL, start
+`WPON` with the desired page visible, then load `tools/webgl-ports.fth`.
+Run `HEX 10 WPG-ON` and wait until `WPG-LEFT @` is zero. Save the output
+of `WPG.` and run `WPOFF`. Use `node tools/webgl-ports.js LOG` from the
+checkout that built the browser to decode the operation numbers.
+
 ### Detailed profiler counters from the earlier capture
 
 With profiling on, the two logging-enabled windows made 498,005 calls to
