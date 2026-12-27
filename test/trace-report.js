@@ -13,6 +13,7 @@ const fixture = {
   loopGroups: [{id:"guest", label:"Guest"}, {id:"replay", label:"Replay"}],
   loops: [
     {id:"loop", label:"Read", group:"guest", related:[{id:"load"}], layers:{
+      pseudo: {status:"explained", rows:[{id:"read", text:"value ← read32(ptr)", links:[{layer:"x86",id:"load"}]}]},
       x86: {rows:[{id:"load", text:"mov eax, [esi]", links:[{layer:"uops",id:1}]}]},
       uops: {rows:[{text:"LDX32", links:[{loop:"load",layer:"wasm",id:"w1"}]}]}
     }},
@@ -42,6 +43,11 @@ try {
   const duplicate = run({...fixture, loops:[...fixture.loops, fixture.loops[0]]});
   assert.notEqual(duplicate.status,0);
   assert.match(duplicate.stderr,/duplicate loop ID/);
+  const badStep = JSON.parse(JSON.stringify(fixture));
+  badStep.loops[0].layers.pseudo.rows[0].links[0].id = "absent";
+  const badExplanation = run(badStep);
+  assert.notEqual(badExplanation.status, 0);
+  assert.match(badExplanation.stderr,/Unknown instruction loop\/x86\/absent/);
   fixture.loops[1].layers.wasm.rows[0].id = "different";
   const missing = run(fixture);
   assert.notEqual(missing.status,0);

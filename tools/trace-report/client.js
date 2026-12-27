@@ -7,6 +7,7 @@ const percent = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const num = (value) => typeof value === "number" ? format.format(value) : (value ?? "—");
 const pct = (value) => percent.format(value) + "%";
 const visibleLayers = [
+  ...((data.loops ?? []).some((loop) => loop.layers?.pseudo) ? [["pseudo", "Pseudocode"]] : []),
   ["x86", "x86"],
   ["uops", "Wine uops"],
   ["wasm", "Wasm"],
@@ -14,7 +15,7 @@ const visibleLayers = [
   ["aarch64", "AArch64"]
 ];
 const layerNames = new Map(visibleLayers);
-const statuses = { measured: "Measured", captured: "Captured", static: "Static", missing: "Unavailable" };
+const statuses = { explained: "Explained", measured: "Measured", captured: "Captured", static: "Static", missing: "Unavailable" };
 const evidenceItems = data.evidence ?? [];
 const evidenceById = new Map(evidenceItems.map((item) => [String(item.id), item]));
 
@@ -374,6 +375,7 @@ function renderExplorer() {
   detail.id = "trace-detail";
   const intro = append(detail, "header", "trace-intro");
   const tabs = append(detail, "div", "tablist");
+  tabs.style.setProperty("--tab-count", visibleLayers.length);
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", "Translation layers");
   const body = append(detail, "div", "trace-body");
@@ -422,7 +424,8 @@ function renderExplorer() {
     const cohort = loopsByGroup.get(activeGroup);
     for (const [index, loop] of cohort.entries()) {
       if (tierFilter?.value && loop.tier !== tierFilter.value) continue;
-      if (needle && ![loop.label, loop.address, loop.module, loop.tier, loop.observed, loop.summary]
+      if (needle && ![loop.label, loop.address, loop.module, loop.tier, loop.observed, loop.summary,
+        loop.layers?.pseudo?.summary, ...layerRows(loop.layers?.pseudo).map((line) => line.text)]
         .filter(Boolean).join(" ").toLocaleLowerCase().includes(needle)) continue;
       const select = button("loop-button", null, () => selectLoop(loop));
       select.setAttribute("aria-pressed", String(loop === active));
@@ -560,6 +563,7 @@ function renderExplorer() {
     const layer = active.layers?.[key];
     const status = layerStatus(layer);
     const pane = append(panes, "div", "code-pane");
+    pane.dataset.layer = key;
     const head = append(pane, "header", "code-pane-head");
     append(head, "h4", "", layer?.title ?? layerNames.get(key));
     append(head, "span", "status", statuses[status] ?? status).dataset.status = status;

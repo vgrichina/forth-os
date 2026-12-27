@@ -156,7 +156,7 @@ summary::marker { color: var(--accent); }
 .trace-related { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
 .trace-related a { background: #f1f0f8; border: 1px solid #e1def2; border-radius: 6px; padding: 3px 7px; font-size: .76rem; font-weight: 650; text-decoration: none; }
 .trace-related a:hover { text-decoration: underline; }
-.tablist { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding-inline: 11px; border-block: 1px solid var(--line); background: #fbfbfd; }
+.tablist { display: grid; grid-template-columns: repeat(var(--tab-count), minmax(0, 1fr)); padding-inline: 11px; border-block: 1px solid var(--line); background: #fbfbfd; }
 .layer-tab { border: 0; border-bottom: 3px solid transparent; padding: 9px 6px 7px; background: transparent; cursor: pointer; text-align: center; min-width: 0; line-height: 1.24; }
 .layer-tab:hover { background: #f2f0fb; }
 .layer-tab[aria-selected=true] { border-bottom-color: var(--accent); color: var(--accent-strong); background: #f3f1fb; }
@@ -200,6 +200,9 @@ summary::marker { color: var(--accent); }
 .code-full-line summary { color: var(--accent-strong); font-size: .7rem; }
 .code-full-line pre { margin: 4px 0; padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: #fff; overflow: auto; font: .72rem/1.5 var(--mono); }
 .code-note { margin: 0 6px 4px 3px; color: #515b76; font: .68rem/1.45 var(--sans); overflow-wrap: anywhere; }
+.code-pane[data-layer=pseudo] .code-line { padding-block: 5px; }
+.code-pane[data-layer=pseudo] .code-text { color: #36325d; font-size: .8rem; font-weight: 600; }
+.code-pane[data-layer=pseudo] .code-note { font-size: .78rem; }
 .line-links { display: flex; flex-wrap: wrap; gap: 5px; margin: 3px 6px 6px 3px; }
 .row-link { font-size: .68rem; padding: 2px 5px; }
 .row-link:disabled { color: var(--soft); cursor: default; }
@@ -271,6 +274,7 @@ footer { border-top: 1px solid var(--line); background: #fbfbfd; }
   .loop-list { max-height: 258px; }
   .trace-intro { padding: 15px 13px 11px; }
   .tablist { padding-inline: 0; }
+  .tablist:has(#layer-pseudo) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .layer-tab { padding-inline: 2px; }
   .tab-label { font-size: .69rem; overflow-wrap: anywhere; }
   .tab-status { font-size: .6rem; }
