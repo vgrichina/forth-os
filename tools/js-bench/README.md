@@ -37,6 +37,42 @@ Each kernel gets three warm invocations, then calibration doubles the batch size
 
 The host report is elapsed wall time. The QEMU guest uses Forth `TICKS` through a JS host function. Shells use `performance.now` where available and `Date.now` otherwise. The batch size reduces timer quantization, especially for QuickJS's millisecond clock. Scheduling, JIT tier changes and GC can still affect individual samples. The shell configurations use their defaults. This comparison covers the listed workloads on the named host. Device timing and full-browser frame rates require their own measurements.
 
+## Native Mac and Nexus 5X baseline
+
+The M1 ran the browser at `e63ba87`, V8 15.4.49 and JavaScriptCore from
+WebKit r305473 on Darwin 23.6.0. Each entry is microseconds per invocation.
+Brackets give the range across six processes. Each process ran seven
+timed batches with a 60 ms target. All checksums agreed.
+
+```sh
+node tools/js-bench/run.js --engines jsc,v8,mac --rounds 6 --min-ms 60
+```
+
+| Workload | Forth JS | V8 | JavaScriptCore |
+| --- | ---: | ---: | ---: |
+| Pixels | 289.18 [262–471] | 41.65 [39–46] | 47.78 [44–62] |
+| Direct | 184.14 [171–216] | 22.63 [22–25] | 25.64 [23–27] |
+| Rest and apply | 381.10 [320–587] | 23.47 [22–26] | 25.26 [25–27] |
+| Dispatch | 822.06 [750–1650] | 117.78 [112–155] | 113.87 [108–159] |
+| Properties | 276.89 [249–567] | 63.55 [60–114] | 51.66 [46–65] |
+
+Rest and apply costs 2.07 times the direct loop in Forth JS, compared
+with 1.04 in V8 and 0.99 in JSC. Host load varied between rounds.
+Compare changes on the same machine with interleaved controls.
+
+The physical Nexus 5X ran the same fixture with browser code at
+`f213d53` and QuickJS 2026-06-04. Here the unit is **milliseconds** per
+invocation. Each engine ran three rounds of seven batches targeting
+40 ms. All work counts and checksums matched.
+
+| Workload | Forth JS | QuickJS |
+| --- | ---: | ---: |
+| Pixels | 5.936 | 49.756 |
+| Direct | 3.682 | 26.287 |
+| Rest and apply | 7.698 | 66.030 |
+| Dispatch | 12.493 | 40.147 |
+| Properties | 6.402 | 30.612 |
+
 ## Isolated phone browser box
 
 With the phone booted to the Forth REPL, run the following commands in the repository root. Replace `WEB` with the name you use to hold the phone. The fixture runs inside a fresh blank page of the installed browser on each round. The script prints the capture path under `build/js-bench/phone-*`.
