@@ -185,11 +185,17 @@ CODE WB-SAVE-FRAME B84046E0 8B204280 8B364281 52800082 28C11003 B8634A83 B8644A8
 CODE WB-DENSE 31000ADF 540002A1 B94002E0 8B204280 39400001 7100443F 54000201 B9400401 8B214281
   B9401C21 7200083F 54000161 29418801 8B214280 29401003 37F800E3 6B04005F 540000A8
   11002021 B90002E1 2A0203F6 D65F03C0 B90002FF 2A1F03F6 ;
-: WB-ITEM ( index arg -- v )
-  ARG WB-DENSE ROT TUCK WA-U> WX-CHECK 8 * + V@ ;
+CREATE WB-CTX A0 ALLOT T-LAST , HZ 3E8 / 4 * ,
+  0 , FF000000 , 1000 ALLOT 10 ALLOT  \ Tag, target buckets, frame ceiling and resume value.
+: WB-READ ( index base count -- v ) ROT TUCK WA-U> WX-CHECK 8 * + V@ ;
+: WB-ITEM ( index arg -- v ) ARG WB-DENSE WB-READ ;
+\ WB-CONTEXT! validates the dense imports before the first call. The
+\ view is refreshed after every JS callback, including after reentry.
+\ Read the live value, since functions can change between callbacks.
+: WB-IMPORT@ ( index -- v ) WB-CTX 78 + WA-V@ WB-READ ;
 : WB-EMPTY-IMPORT? ( -- flag )
   WB-ARGS @ WB-RET @ OR IF 0 EXIT THEN
-  WB-TARGET @ E WB-ITEM 2DUP FUNC? IF
+  WB-TARGET @ WB-IMPORT@ 2DUP FUNC? IF
     DROP DUP PROXY? IF DROP 0 EXIT THEN
     INFO IFLAGS %EMPTY-BODY AND
   ELSE 2DROP 0 THEN ;
@@ -228,11 +234,14 @@ VARIABLE WB-PACKED
 : WB-PACK-IMPORT? ( descriptor -- flag )
   DUP @ WF-NF @ U< 0= IF DROP 0 EXIT THEN
   WB-INT-SIG? 0= IF DROP 0 EXIT THEN
-  3E WB-ARGS @ + WX-CAP @ WA-U> 0= WX-CHECK
-  1 WX-FP# ! 3E WX-SP !
+  \ The suspended caller has 62 slots. Check both inputs and the
+  \ reserved result, even for a nullary call at the end of the stack.
+  WB-ARGS @ WB-RET @ MAX 3E + WX-CAP @ WA-U> 0= WX-CHECK
+  1 WX-FP# ! 3E WB-RET @ + WX-SP !
   WB-EMPTY-IMPORT? IF DROP -1 EXIT THEN
   WB-PACKED !
-  0 WB-RET @ WB-REQUEST WB-TARGET @ WB-EXIT ! 1 WB-HOSTS +! -1 ;
+  WB-BASE @ 3E + 4 * WB-HEADER-WORDS + WB-STACK @ 8 + !
+  WB-TARGET @ WB-EXIT ! 1 WB-HOSTS +! -1 ;
 : WB-DISPATCH ( -- )
   WB-SITE DUP @ DUP 3FFFFFFF AND SWAP 0< IF WX-VAL @ 110 + @ WB-ELEMENT THEN
   WB-PREP 0= IF DROP 2 WX-FP# ! EXIT THEN
@@ -246,8 +255,6 @@ VARIABLE WB-PACKED
 \ Suspend for a cold target, an import, an invalid call or a safe point.
 \ tools/wasm-calls.s is the source of WB-FLY.
 \ WB-FLY reads the same timestamp and four millisecond interval as WATCH.
-CREATE WB-CTX A0 ALLOT T-LAST , HZ 3E8 / 4 * ,
-  0 , FF000000 , 1000 ALLOT 10 ALLOT  \ Tag, target buckets, frame ceiling and resume value.
 \ Each binding starts a fresh generation, including after a nested export.
 \ The upper byte is free because WB-BIND checks the function count. Clear
 \ before first use and before a generation can repeat. Within one binding,
@@ -324,12 +331,13 @@ CODE WB-FLY
   WB-CBASE @ WB-ID @ WB-CTX 48 + WA-V!
   WB-WORD @ WB-CTX 50 + ! 0 0 WB-CTX 58 + WA-V!
   WB-CTX SWAP WX-VAL @ WB-FLY
-  WB-CTX 58 + @ DUP WB-CHAINS +! WB-RUNS +!
-  WB-CTX 5C + @ DUP WB-LEAVES +! WB-NATIVES +!
+  WB-CTX 58 + WA-V@ 2DUP + >R
+  DUP WB-LEAVES +! WB-NATIVES +!
+  DUP WB-CHAINS +! WB-RUNS +!
   WB-CTX 40 + @ DUP WB-DEPTH @ <> WB-CTX 4C + @ WB-ID @ <> OR
   IF WB-DEPTH ! WB-LOAD ELSE DROP THEN
   WB-CTX 54 + @
-  WB-CTX 58 + @ WB-CTX 5C + @ + 40 U< 0= IF WATCH THEN ;
+  R> 40 U< 0= IF WATCH THEN ;
 : WB-RESUME ( entry -- result reason )
   BEGIN WB-FAST DUP 2 = WHILE DROP WB-WORD @ @ + WATCH REPEAT ;
 : WB-EXECUTE ( -- )
@@ -414,7 +422,7 @@ CODE WB-I32-ARGS 28C102E1 8B204280 340000F6 B9400002 8B214000 B2607C42 F8008742 
   WB-ARGS @ WB-I32-ARGS ;
 : WB-CALLBACK ( -- )
   1 WB-CALLBACKS +! WB-ARGS @ 3 + JROOM
-  WB-EXIT @ E WB-ITEM >JS JUNDEF
+  WB-EXIT @ WB-IMPORT@ >JS JUNDEF
   WB-CALLBACK-ARGS
   WM-TURN @ >R GC-ALL @ >R WB-RET @ >R -1 WB-STACK @ 10 + ! WB-ARGS @ JCALL
   R@ IF TOP 4 + @ %INT <> IF 0 JINT J| THEN JS> DROP ELSE JDROP THEN
