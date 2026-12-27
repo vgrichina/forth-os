@@ -87,6 +87,13 @@ ROOT ARRAY-VALUES                  \ the built-in function that makes an array's
 : JARGS   ( n -- n )
   NEW-OBJECT 4000000 OVER FLAG! >R  DUP IF DUP 0 R@ TAKE-ARGS THEN  DUP %INT R@ $LENGTH @ %WC PUT
   ARRAY-VALUES @ O>V R@ $ITERATOR @ %WC PUT  R> O>V ARGS-V V! ;
+\ A missing argument can inherit a getter whose receiver is the arguments object.
+: JARGS-READ ( n needed -- n )
+  OVER U> IF JARGS ELSE UNDEF ARGS-V V! THEN ;
+: JARG-GET ( slot*4+index -- ) \ materialized when an indexed argument was not passed
+  DUP 2 RSHIFT LOCAL@ 3 AND JINT JAT ;
+: JARG-AT ( slot*4+index -- )
+  DUP 2 RSHIFT 8 * FP@ + 4 + @ %UNDEF = IF 3 AND 2 + LOCAL@ ELSE JARG-GET THEN ;
 : JARGSV  ( -- ) ARGS-V V@ >JS ;   : JRESTV ( -- ) REST-V V@ >JS ;
 : ARGS-OF ( -- n ) \ array -> its elements, as arguments
   JS> DROP DUP LENGTH OVER ELEMS 4 + @ UMIN  DUP 8 * JSP@ + JCTX 4 + @ > IF S" Too many arguments" JS-RANGEERROR THEN

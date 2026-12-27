@@ -378,15 +378,25 @@ VARIABLE 'FUNCTION-NAMED           \ ( flags name -- node )
   TOK @ IF S" this is not expected here" ELSE S" the script ends too early" THEN SYNTAX ;
 : DOT-NAME ( node -- node ) \ behind the point
   TOK @ 7 = IF TOKV @ PRIVATE NEXT-TOK ELSE TAKE-NAME THEN N-GET N2 ;
+: ARGUMENTS-ID? ( node -- f )
+  DUP @ N-ID = IF .A $ARGUMENTS @ = ELSE DROP 0 THEN ;
+: ARGUMENT-INDEX ( node -- i+1 | 0 )
+  DUP @ N-NUM = IF 4 + V@ %INT = IF DUP 4 U< IF 1+ EXIT THEN THEN THEN DROP 0 ;
+\ Record a possible read on the identifier it uses. Property references
+\ used as a call receiver or assignment target need the actual object.
+: INDEX-NODE ( object key -- node )
+  N-AT N2 DUP .A ARGUMENTS-ID? IF DUP .B ARGUMENT-INDEX OVER .A E! DROP THEN ;
+: AS-REFERENCE ( node -- node )
+  DUP @ N-AT = IF DUP .A DUP ARGUMENTS-ID? IF 0 SWAP E! THEN DROP THEN ;
 : TAILS   ( node calls? -- node ) \ .name [key] (arguments) `template`
   >R 0 >R BEGIN                                           ( node  R: calls? optional )
     P" ." TAKE? IF DOT-NAME -1 ELSE
-    P" [" TAKE? IF INSIDE-IT P" ]" MUST N-AT N2 -1 ELSE
-    TOK @ 4 = IF TEMPLATE-NODE N-TAGGED N2 -1 ELSE
+    P" [" TAKE? IF INSIDE-IT P" ]" MUST INDEX-NODE -1 ELSE
+    TOK @ 4 = IF AS-REFERENCE TEMPLATE-NODE N-TAGGED N2 -1 ELSE
     R> R@ SWAP >R 0= IF 0 ELSE
-      P" (" TAKE? IF ARGS N-CALL N2 -1 ELSE
+      P" (" TAKE? IF AS-REFERENCE ARGS N-CALL N2 -1 ELSE
       P" ?." TAKE? IF R> DROP 1 >R
-        P" (" TAKE? IF ARGS N-CALL N2 ELSE P" [" TAKE? IF INSIDE-IT P" ]" MUST N-AT N2 ELSE DOT-NAME THEN THEN 1 SWAP E! -1
+        P" (" TAKE? IF AS-REFERENCE ARGS N-CALL N2 ELSE P" [" TAKE? IF INSIDE-IT P" ]" MUST N-AT N2 ELSE DOT-NAME THEN THEN 1 SWAP E! -1
       ELSE 0 THEN THEN THEN THEN THEN THEN
   0= UNTIL R> IF N-CHAIN N1 THEN R> DROP ;
 : NEW-NODE ( -- node ) \ behind new
@@ -397,7 +407,7 @@ VARIABLE 'FUNCTION-NAMED           \ ( flags name -- node )
 : POSTFIX ( -- node ) JK-NEW KW? IF NEW-NODE ELSE PRIMARY THEN -1 TAILS ;   ' POSTFIX 'POSTFIX !
 
 \ --- operators ---
-: SIMPLE? ( node -- f ) DUP @ N-ID = IF DUP .A ?STRICT THEN  @ DUP N-ID = OVER N-GET = OR OVER N-AT = OR SWAP N-SUPERAT = OR ;
+: SIMPLE? ( node -- f ) AS-REFERENCE DUP @ N-ID = IF DUP .A ?STRICT THEN  @ DUP N-ID = OVER N-GET = OR OVER N-AT = OR SWAP N-SUPERAT = OR ;
 : TARGET? ( node -- f ) \ can it be assigned to? Patterns too
   DEEPER DUP SIMPLE? IF DROP -1 ELSE
     DUP @ N-ASSIGN = IF DUP .C IF DROP 0 ELSE .A RECURSE THEN ELSE  DUP @ N-SPREAD = IF .A RECURSE ELSE
@@ -415,6 +425,7 @@ VARIABLE 'FUNCTION-NAMED           \ ( flags name -- node )
       $AWAIT @ WORD? FN-FLAGS %ASYNC AND AND IF N-AWAIT ELSE 0 THEN THEN THEN THEN THEN THEN THEN THEN
   ?DUP IF >R NEXT-TOK RECURSE
     R@ N-DELETE = OVER UNQUALIFIED? AND IN-STRICT? AND IF S" Delete of an unqualified identifier in strict mode." SYNTAX THEN
+    R@ N-DELETE = IF AS-REFERENCE THEN
     R@ N-NEG = OVER @ N-NUM = AND IF R> DROP DUP 4 + V@ V>F FNEG F>V 2PICK 4 + V! ELSE R> N1 THEN HIGHER EXIT THEN
   POSTFIX  TOK-NL @ 0= IF
     P" ++" TAKE? IF MUST-BE-SIMPLE 1 0 N-UPD NODE ELSE P" --" TAKE? IF MUST-BE-SIMPLE -1 0 N-UPD NODE THEN THEN THEN HIGHER ;

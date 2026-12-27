@@ -61,12 +61,24 @@ reads it.
 
 ## Calls, exceptions, limits
 
-    JS stack:   function | this | arguments, as many as declared | caller's frame | locals | intermediate results
+    JS stack:   function | this | reserved argument slots | caller's frame | locals | intermediate results
                 ^ frame pointer                                                              JS stack pointer ^
 
 Ordinary calls pass the values on the JS stack and their count to `JCALL`. A spread call
-builds an array for `JAPPLY`. A rest parameter gets an array from `JREST`. If the function
-uses `arguments`, `JARGS` copies the actual arguments into an object before frame setup.
+builds an array for `JAPPLY`. A rest parameter gets an array from `JREST`.
+
+In a simple function that only reads `arguments[0]` through `arguments[3]`,
+the compiler reserves enough argument slots to cover those reads. If all
+the requested indices are present, `JARGS-READ` skips object allocation.
+`JARG-AT` loads the value from the frame. A non-strict parameter uses
+the same slot, so assigning to it changes the result of a subsequent read.
+Strict parameters get separate locals and leave the original values intact.
+
+A missing index may invoke an inherited getter. That case, computed
+indices, escaping references, writes, calls with `arguments` as their
+receiver and captured bindings take the ordinary `JARGS` object path.
+That path still copies the values and does not implement full non-strict
+aliasing between parameters and properties.
 
 A built-in is a Forth word with the same frame. `throw` is THROW with a number of its own, `try` is CATCH: the
 body of a try is a word that shares the frame. Ctrl-C and STOPPED go through all of it, no script can catch them.
@@ -99,7 +111,7 @@ Intl is small and English only (jsintl.fth): NumberFormat (decimal, percent, cur
 PluralRules, RelativeTimeFormat, ListFormat. BigInt (jsbig.fth) is an object of kind %BIGINT with its value as hex text; jsval.fth hands
 its operations to jsbig.fth by a code. Iterator helpers, Iterator.from, concat, zip and zipKeyed (jsiter.fth) are
 generators inside, so they are lazy. Left out on purpose: Temporal, `with`, eval that sees local variables, HTML comments, tail calls, arrays longer than
-2^31-1. `arguments` is a copy. A few syntax errors (break without a loop, `{a = 1}`) come only when the function is first called.
+2^31-1. A few syntax errors (break without a loop, `{a = 1}`) come only when the function is first called.
 
 ## What the DOM side gets
 

@@ -53,6 +53,9 @@ VARIABLE CUR-DESC                  \ what is in it: see DESCRIBE
 VARIABLE CTX                       \ what break, continue and return have to pass
 VARIABLE RESULT                    \ the place for the value of return, while something is passed
 VARIABLE CHAIN                     \ jumps to the end of a?.b
+VARIABLE DIRECT-ARGS               \ the implicit arguments binding eligible for indexed reads
+\ Strict parameters get separate locals so their original values stay in the argument slots.
+: COPY-PARAMS? ( -- f ) DIRECT-ARGS @ 0<> FN-FLAGS %STRICT AND AND ;
 : NEW-SLOT ( -- n ) SLOT> @ 1 SLOT> +!  SLOT> @ SLOT# @ MAX SLOT# ! ;
 : DEEP    ( n -- ) V-DEPTH ! V-DEPTH @ DEPTH# @ MAX DEPTH# ! ;
 : FN-PARAMS ( -- n ) FN-INFO @ ;
@@ -254,7 +257,13 @@ VARIABLE WARM-FAILED
 : LAND-ALL ( list -- ) @ BEGIN DUP WHILE EACH LANDS NEXT-ONE REPEAT DROP ;
 : G-CHAIN CHAIN @ >R LIST CHAIN !  .A EXPR  CHAIN @ LAND-ALL R> CHAIN ! ;   N-CHAIN GEN
 : G-GET   DUP .A EXPR DUP ?END .B GET-IC, ~ JGET ;   N-GET GEN
-: G-AT    DUP .A EXPR DUP ?END  DUP .B PLAIN-KEY? IF .B .A GET-IC, ~ JGET ELSE .B EXPR ~ JAT THEN ;   N-AT GEN
+: DIRECT-ARG ( receiver -- index+1 | 0 )
+  DIRECT-ARGS @ ?DUP IF
+    OVER @ N-ID = IF OVER .C = IF .E EXIT THEN ELSE DROP THEN
+  THEN DROP 0 ;
+: G-AT
+  DUP .A DIRECT-ARG ?DUP IF 1- SWAP .A .C 10 + @ 2 LSHIFT OR ~N ~ JARG-AT EXIT THEN
+  DUP .A EXPR DUP ?END  DUP .B PLAIN-KEY? IF .B .A GET-IC, ~ JGET ELSE .B EXPR ~ JAT THEN ;   N-AT GEN
 : G-SUPERAT DUP .B EXPR DUP .C EXPR .A EXPR ~ JSUPERGET ;   N-SUPERAT GEN
 : CALLEE  ( node -- ) \ function this
   DUP @ N-GET = IF DUP .A EXPR DUP ?END .B GET-IC, ~ JGETM ELSE  DUP @ N-AT = IF DUP .A EXPR DUP ?END .B EXPR ~ JATM ELSE
@@ -564,6 +573,7 @@ VARIABLE WO-T   VARIABLE WO-W
   4 + @ DUP $THIS @ = IF DROP 1 ELSE $ACTIVE @ = IF 0 ELSE -1 THEN THEN ;
 : PRE-PLACES ( -- ) \ variables that are in the frame from the start stay there, if no function inside uses them
   FN-VARS BEGIN DUP WHILE DUP CAPTURED? 0= IF DUP OWN-PLACE DUP 0< IF DROP ELSE OVER PLACED THEN THEN @ REPEAT DROP
+  COPY-PARAMS? IF EXIT THEN
   2 FN @ 2C + @ BEGIN DUP WHILE EACH DUP @ N-ID = IF .C DUP CAPTURED? IF DROP ELSE 2PICK SWAP PLACED THEN ELSE DROP THEN
     NEXT-ONE SWAP 1+ SWAP REPEAT 2DROP ;
 : SPECIALS ( -- )
@@ -575,7 +585,7 @@ VARIABLE WO-T   VARIABLE WO-W
         DUP 4 + @ OVER 8 + @ V-SELF = IF DROP 0 ~N ~ LOCAL@ ELSE SPECIAL, THEN DUP VAR!, THEN THEN THEN @ REPEAT DROP ;
 : PARAMS, ( -- )
   2 FN @ 2C + @ BEGIN DUP WHILE EACH                      ( place list node )
-    DUP @ N-ID = IF .C DUP CAPTURED? OVER 8 + @ V-FUNC = 0= AND IF 2PICK ~N ~ LOCAL@ VAR!, ELSE DROP THEN
+    DUP @ N-ID = IF .C DUP CAPTURED? COPY-PARAMS? OR OVER 8 + @ V-FUNC = 0= AND IF 2PICK ~N ~ LOCAL@ VAR!, ELSE DROP THEN
     ELSE DUP @ N-SPREAD = IF ~ JRESTV .A TARGET!, ELSE 2PICK ~N ~ LOCAL@ TARGET!, THEN THEN
     NEXT-ONE SWAP 1+ SWAP REPEAT 2DROP ;
 : GLOBALS, ( -- ) \ a script declares all of its variables first
@@ -603,12 +613,36 @@ VARIABLE WO-T   VARIABLE WO-W
     THEN
     @ N-ID <> IF DROP 0 EXIT THEN NEXT-ONE
   REPEAT ;
+10 CONSTANT %ARG-PARAM             \ this binding was already seen in the parameter scan
+: DIRECT-PARAMS? ( -- f )
+  FN @ 2C + @ BEGIN DUP WHILE EACH
+    DUP @ N-ID <> IF 2DROP 0 EXIT THEN
+    .C DUP C + @ %ARG-PARAM 21 OR AND OVER 8 + @ V-PARAM <> OR IF 2DROP 0 EXIT THEN
+    %ARG-PARAM SWAP C + FLAG! NEXT-ONE
+  REPEAT DROP -1 ;
+: NEEDS-EVAL? ( -- f )
+  FN @ 1C + @ BEGIN DUP WHILE EACH $EVAL @ = IF DROP -1 EXIT THEN NEXT-ONE REPEAT DROP 0 ;
+\ With every read supplied, the slots are private. In a simple sloppy
+\ function they are also the live parameter bindings.
+: ARGUMENT-READS ( -- n )
+  0 DIRECT-ARGS !
+  FN-KIND FN-FLAGS %GEN %ASYNC OR %CLASS OR %ARROW OR AND OR IF 0 EXIT THEN
+  $ARGUMENTS @ FN @ 8 + @ VAR-IN ?DUP 0= IF 0 EXIT THEN
+  DUP 8 + @ V-SPECIAL <> OVER CAPTURED? OR IF DROP 0 EXIT THEN
+  NEEDS-EVAL? IF DROP 0 EXIT THEN DIRECT-PARAMS? 0= IF DROP 0 EXIT THEN
+  0 FN @ C + @ BEGIN DUP WHILE                          ( var needed ref )
+    DUP .A $EVAL @ = IF 2DROP DROP 0 EXIT THEN
+    DUP .C 3PICK = IF DUP .E DUP 0= IF 2DROP 2DROP 0 EXIT THEN ROT MAX SWAP THEN
+    1C + @
+  REPEAT DROP DUP IF SWAP DIRECT-ARGS ! ELSE NIP THEN ;
 : FUNCTION-CODE ( -- )
   FN-FLAGS %DERIVED AND IF $THIS @ FN @ 8 + @ RESOLVE DROP THEN
+  ARGUMENT-READS >R
   PLAIN-PARAMS IF
     DUP ~N VIRTUAL-REST-VAR ?DUP IF 80 SWAP C + FLAG! ~ JREST-SMALL 2 + ELSE ~ JREST THEN
-  THEN FN-INFO !          \ here how many it got is on Forth's stack
-  FN-KIND 5 = FN-FLAGS %DERIVED AND AND IF 0 ~N ~ JREST THEN  $ARGUMENTS @ USES? IF ~ JARGS THEN
+  THEN R@ MAX FN-INFO !          \ keep any directly read extra arguments in the frame
+  FN-KIND 5 = FN-FLAGS %DERIVED AND AND IF 0 ~N ~ JREST THEN
+  R> ?DUP IF ~N ~ JARGS-READ ELSE $ARGUMENTS @ USES? IF ~ JARGS THEN THEN
   FN-INFO ~N ~ JENTER  FN-PARAMS 3 + DUP SLOT> ! SLOT# !  0 V-DEPTH ! 0 DEPTH# !  -1 CUR-ENV !  FN-INFO 1C + @ CUR-DESC !  0 CTX !  CORO? IF NEW-SLOT DROP THEN
   FN-KIND 5 = FN-FLAGS %DERIVED AND AND IF DERIVED-DEFAULT 0 ~N FN-PARAMS DROP ~ DROP 4 ~N ~ JRET EXIT THEN
   FN-KIND 4 = IF NEW-SLOT ELSE -1 THEN RESULT !
