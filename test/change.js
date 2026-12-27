@@ -81,6 +81,7 @@ const look = s => { const [b, l] = s.split('LINES\n'), boxes = b.split('\n').sli
   return [b.split('\n')[0], ...boxes, ...lines.map(x => x.join(' '))].join('\n'); };
 const FIXED = `<!DOCTYPE html><title>T</title><style>#w{width:200px;height:50px;padding:5px;opacity:.5;color:#123456}.g{display:grid}</style><p id=w class="Q r">Hello <b>you</b> &amp; me<p id=v style="position:absolute;left:30px;top:200px;width:80px;height:40px;background:rgba(255,0,0,.5)">x<template><i id=in>t</i></template><svg><title>q</title></svg><div style="display:none"><u id=no>n</u></div><ul class=g><li>1<li>2</ul>`;
 const ASKS = [ // [Forth, what it prints]
+  [`S" w" D-BY-ID DUP D-HANDLERS? . DUP D-HANDLERS? . S" x()" S" w" D-BY-ID S" onClick" D-ATTR! . DUP D-HANDLERS? . DUP D-HANDLERS? . DUP S" onclick" D-ATTR- D-HANDLERS? .`, '0 0 -1 -1 -1 0'],
   [`S" p[id=w][class]" D-SELECT . D-DOC 0 D-FIND S" w" D-BY-ID = . S" v" D-BY-ID D-FITS? .`, '-1 -1 0'],
   [`S" p[id]" D-SELECT . D-BODY DUP 0 D-FIND D-FIND S" v" D-BY-ID = . S" w" D-BY-ID D-FITS? .`, '-1 -1 -1'],
   [`S" p[id=z], p#w" D-SELECT . D-DOC 0 D-FIND S" w" D-BY-ID = . S" p[id=w] b" D-SELECT . D-DOC 0 D-FIND D-NAME TYPE`, '-1 -1 -1 b'],

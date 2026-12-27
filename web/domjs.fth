@@ -986,7 +986,7 @@ const compiled = new Map();
 const inlineHandler = (o, type) => { // onclick=".." in the page counts until a script sets the property
   if (o !== G && !(o instanceof Element)) return null;
   const from = o === G ? doc.body : o; if (!from || o === doc.body && "\x01load\x01error\x01resize\x01scroll\x01hashchange\x01popstate\x01message\x01".includes("\x01" + type + "\x01")) return null;
-  const s = $.attr(from, "on" + type); if (s === null) return null;
+  const s = $.onAttr(from, "on" + type); if (s === null) return null;
   let f = compiled.get(s); if (f === undefined) { try { f = $.eval("(function (event) {" + s + "\n})"); } catch (e) { report(e); f = null; } compiled.set(s, f); } return f;
 };
 const handlerOf = (o, type) => {
@@ -1566,7 +1566,7 @@ const grabs = n => {
   for (let i = 0; i < GRABBY.length; i++) {
     const k = GRABBY[i], list = listeners?.[k]?.items;
     if (list) for (let j = 0; j < list.length; j++) if (!list[j].gone && !list[j].quiet) return true;
-    if ($.attr(n, "on" + k) !== null) return true;
+    if ($.onAttr(n, "on" + k) !== null) return true;
   }
   return false;
 };
@@ -1580,7 +1580,7 @@ const inputObserved = (path, type, bubbles) => {
   const key = "on" + type, count = bubbles ? path.length : 1;
   for (let i = 0; i < count; i++) {
     const n = path[i] === G ? doc.body : path[i];
-    if (n instanceof Element && $.attr(n, key) !== null) return true;
+    if (n instanceof Element && $.onAttr(n, key) !== null) return true;
   }
   return false;
 };

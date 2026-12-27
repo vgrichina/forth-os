@@ -76,7 +76,8 @@ VARIABLE D-JOINED                  \ two texts of that tree have become one
 0 OF-PAGE !
 NATIVE-ON
 \ --- a handle's record: 1C bytes as the tree has them while it grows, then 1C the cell of D-OWN, 20 its number in the flat copy,
-\ 24 its number in the tree that is laid out or -1, 28 is it given out? ---
+\ 24 its number in the tree that is laid out or -1, 28 is it given out?
+\ 0 free, 1 in use, 2 in use with no on* attributes, 3 in use with at least one ---
 2C CONSTANT /HAND   7FF0 CONSTANT D-MOST
 : D-BACK   ( n -- a ) 4 * HANDLES @ + 160000 + ;           \ from a number in the flat copy to the record
 : D-FLAT   ( n -- a ) C * HANDLES @ + 180000 + ;           \ the flat copy: like the tree of html.fth, of the page or what a selector is for
@@ -131,7 +132,7 @@ NATIVE-ON
   0 D-SEEK !  OVER IN-PAGE? 0= IF 3 = IF TOPMOST-OF D-TOP @ = IF 0 D-TOP ! THEN ELSE DROP THEN EXIT THEN  NIP
   D-SURE  DUP 3 = IF 0 D-TOP ! THEN  D-DIRTY @ MAX D-DIRTY ! ;
 : NEW-PLACE ( place flags a -- ) \ of its tag or text, in the flat copy too
-  >R  R@ 1+ C!  R@ >PLACE !  D-TOP @ IF R@ >FLAT @ DUP D-FLAT# @ U< IF
+  >R  1 R@ 28 + !  R@ 1+ C!  R@ >PLACE !  D-TOP @ IF R@ >FLAT @ DUP D-FLAT# @ U< IF
     DUP D-BACK @ R@ = IF D-FLAT  R@ 1+ C@ OVER 1+ C!  R@ >PLACE @ OVER 4 + ! THEN THEN DROP THEN R> DROP ;
 
 \ --- texts of our own: whose, how long with these 8 bytes, the text. When there is no more room the living ones move together ---
@@ -320,6 +321,13 @@ VARIABLE T-H   VARIABLE T-NM   VARIABLE T-NM#   VARIABLE T-VAL   VARIABLE T-VAL#
 : D-TEXTS  ( node xt -- ) \ xt ( a u -- )
   >R HAND DUP IF DUP BEGIN DUP WHILE DUP C@ T #text = IF DUP TEXT@ R@ EXECUTE THEN OVER AFTER-IT REPEAT DROP THEN DROP R> DROP ;
 : D-ATTR@  ( node name u -- a u -1 | 0 ) >R >R HAND R> R> VALUE-OF ;
+: ON-ATTR? ( place -- f ) \ script dispatch checks many event names on the same path
+  DUP 0= IF EXIT THEN NAME-AT + BEGIN ATTR+ WHILE
+    AN# @ 2 > IF AN @ DUP C@ 20 OR 6F = SWAP 1+ C@ 20 OR 6E = AND IF DROP -1 EXIT THEN THEN
+  REPEAT DROP 0 ;
+: D-HANDLERS? ( node -- f )
+  HAND DUP ELEMENT? 0= IF DROP 0 EXIT THEN
+  DUP 28 + @ DUP 1 = IF DROP DUP >PLACE @ ON-ATTR? 2 SWAP - 2DUP SWAP 28 + ! THEN NIP 3 = ;
 : NEXT-ATTR ( a -- a' f ) BEGIN ATTR+ DUP IF AN @ C@ 3D = ELSE 0 THEN WHILE DROP REPEAT ;       \ not those of D-VALUE! and so on
 : D-ATTR#  ( node i -- name u a u -1 | 0 )
   SWAP HAND DUP ELEMENT? IF >PLACE @ ELSE DROP 0 THEN  DUP 0= IF NIP EXIT THEN  NAME-AT +          ( i a )

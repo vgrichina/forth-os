@@ -611,6 +611,7 @@ NATIVE-OFF
 : X-NAME   0 N-ARG D-NAME TEXT>V ;   1 M: name
 : X-SPACE  0 N-ARG D-SPACE INT>V ;   1 M: space
 : X-ATTR   0 N-ARG 1 T-ARG D-ATTR@ ?TEXT ;   2 M: attr
+: X-ONATTR 0 N-ARG DUP D-HANDLERS? IF 1 T-ARG D-ATTR@ ?TEXT ELSE DROP NULL THEN ;   2 M: onAttr
 : X-ATTRAT 0 N-ARG 1 I-ARG D-ATTR# IF 2DROP TEXT>V ELSE NULL THEN ;   2 M: attrAt
 \ Revisions used by live collections include detached and invisible edits.
 \ The viewer needs a new frame only when change.fth dirtied the page.
