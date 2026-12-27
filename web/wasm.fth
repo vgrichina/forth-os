@@ -1179,10 +1179,24 @@ VARIABLE WF-NEST  VARIABLE WF-ROOT
     DUP IF DUP WF-SHAPE-TOP >R OVER @ 1+ R> = WF-ASSERT THEN
     SWAP WF-JUMP
   NEXT DROP WF-DEAD ;
+: WF-INVERT-TEST ( instruction -- opposite | 0 )
+  DUP 7EFFFFE0 AND 34000000 = IF 1000000 XOR EXIT THEN    \ CBZ/CBNZ
+  DUP FFFFFFF0 AND 54000000 = OVER F AND E U< AND IF 1 XOR EXIT THEN
+  DROP 0 ;
+\ A loop label already has its watchdog entry address. Invert the test
+\ and branch directly when the displacement fits a signed imm19.
+: WF-BACK-IF ( site dest -- folded? )
+  OVER - DUP -100000 0 WITHIN 0= IF 2DROP 0 EXIT THEN
+  OVER @ WF-INVERT-TEST ?DUP 0= IF 2DROP 0 EXIT THEN
+  SWAP 2 RSHIFT 7FFFF AND 5 LSHIFT OR SWAP ! -1 ;
+: WF-COND-JUMP ( label -- )
+  WF-FALSE-JUMP
+  OVER 8 + @ ?DUP IF OVER SWAP WF-BACK-IF IF 2DROP EXIT THEN THEN
+  >R WF-JUMP R> WF-PATCH ;
 : WF-BRANCH ( op -- )
   DUP E = IF DROP WF-TABLE EXIT THEN
   DUP F = IF WF-ROOT @ WF-LABEL ELSE WF-TARGET THEN SWAP D =
-  IF WF-FALSE-JUMP >R WF-JUMP R> WF-PATCH
+  IF WF-COND-JUMP
   ELSE WF-JUMP WF-DEAD THEN ;
 \ Every 1024 loop entries spill live registers, return to Forth to
 \ service the watchdog, and continue at a fresh CODE entry.
