@@ -431,22 +431,25 @@ ROOT PROXY-OPS                     \ an array of functions, in jsproxy.fth
 
 \ --- conversions ---
 : SET-JIN  ARCH @ 2 = IF S" : JIN ;   : JOUT ;" EVALUATE THEN ;   SET-JIN    \ jsjs.fth measures its own stack with these, js64.fth needs none
+1F CONSTANT %BIGINT                \ a BigInt: 10 its value as text, hex, - in front if it is below 0. jsbig.fth does all
+\ A BigInt has heap storage but is a primitive, including when a conversion
+\ hook returns one. An ordinary wrapper object still needs conversion.
+: PRIMITIVE? ( v -- f ) %OBJ = IF C@ %BIGINT = ELSE DROP -1 THEN ;
 : (TOPRIM) ( hint -- )
   JDUP $TOPRIMITIVE @ GETV TOP V@ NULLISH? IF JDROP ELSE
     TOP V@ CALLABLE? 0= IF S" Symbol.toPrimitive is not a function" JS-TYPEERROR THEN
     JOVER DUP 0= IF $DEFAULT @ ELSE DUP 1 = IF $NUMBER @ ELSE $STRING @ THEN THEN S>V >JS DROP  1 CALL
-    TOP V@ OBJECT? 0= IF JNIP EXIT THEN  S" Cannot convert object to primitive value" JS-TYPEERROR THEN
+    TOP V@ PRIMITIVE? IF JNIP EXIT THEN  S" Cannot convert object to primitive value" JS-TYPEERROR THEN
   2 FOR
     JDUP DUP 2 = R@ 1 = = IF $VALUEOF @ ELSE $TOSTRING @ THEN GETV
-    TOP V@ CALLABLE? IF JOVER 0 CALL TOP V@ OBJECT? 0= IF JNIP R> 2DROP EXIT THEN THEN  JDROP
+    TOP V@ CALLABLE? IF JOVER 0 CALL TOP V@ PRIMITIVE? IF JNIP R> 2DROP EXIT THEN THEN  JDROP
   NEXT DROP S" Cannot convert object to primitive value" JS-TYPEERROR ;
-1F CONSTANT %BIGINT                \ a BigInt: 10 its value as text, hex, - in front if it is below 0. jsbig.fth does all
 ROOT BIG-OP   ROOT BIG-PROTO       \ jsbig.fth's (code, a, b) and BigInt.prototype
 : BIG?    ( v -- f ) %OBJ = IF C@ %BIGINT = ELSE DROP 0 THEN ;
 : BIG-CALL ( v v code -- ) BIG-OP @ O>V >JS JUNDEF %INT >JS 2SWAP >JS >JS 3 CALL ;   \ -> code(v, v)
 : BIG>S   ( v -- s ) UNDEF 0 BIG-CALL JS> DROP ;
 : TOPRIM  ( hint -- ) \ object -> what it is as text (2), number (1) or either (0)
-  TOP V@ OBJECT? IF TOP V@ BIG? 0= ELSE 0 THEN IF JIN JIN (TOPRIM) JOUT JOUT ELSE DROP THEN ;
+  TOP V@ PRIMITIVE? IF DROP ELSE JIN JIN (TOPRIM) JOUT JOUT THEN ;
 : PRIM>S  ( v -- s )
   DUP %STR = IF DROP EXIT THEN  2DUP %INT = SWAP A U< AND IF DROP 30 + CHAR>S EXIT THEN
   DUP NUMBER? IF DIGITS>S EXIT THEN  DUP %BOOL = IF DROP IF $TRUE @ ELSE $FALSE @ THEN EXIT THEN

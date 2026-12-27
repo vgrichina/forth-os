@@ -67,6 +67,49 @@ At `97f1d6d` dispatch took 18.174 ms and rest forwarding took 18.263 ms. The dis
 
 The same phone at `72f9b36` took 66.605 ms for rest and apply and 113.976 ms for the property workload across three rounds. These two kernels exercise forwarding without materializing the rest array and alternating between records with different layouts. Game response also depends on Wasm execution, event handling, graphics and presentation.
 
+### Measuring ordinary calls
+
+The `direct` workload calls `target.step(x, i & 15, 0x87654321, i)`. Its time
+covers the entire loop including the lookup, argument expressions,
+`this.bias`, the arithmetic and the return. The first call compiles each
+function to ARM64. For two unknown operands, the compiler previously
+sent XOR through the full runtime because both operands could be BigInts.
+The new code checks the numeric tags and preserves a tagged result if
+the slower operation returns a BigInt.
+
+On the Nexus 5X, swapping just the ARM64 translator in a fresh browser
+template gave these six-round medians using the same installed system.
+The table uses milliseconds per invocation and seven timed batches per
+round. The QuickJS column comes from a separate six-round capture on the
+same phone.
+
+| Workload | Before | Guarded numeric paths | QuickJS |
+| --- | ---: | ---: | ---: |
+| 30,192 pixels | 8.218 | 8.146 | 49.759 |
+| 16,000 method calls | 11.861 | 3.948 | 26.292 |
+| 16,000 rest and apply calls | 15.463 | 7.876 | 66.078 |
+| 12,000 dispatch steps | 13.606 | 12.476 | 38.006 |
+| 20,000 records | 6.666 | 6.638 | 30.629 |
+
+To separate call costs, run the regular phone benchmark first, then
+evaluate [call-paths.js](call-paths.js) in another blank page while still
+holding the phone lock.
+
+```sh
+node tools/send.js -n WEB tools/js-bench/call-paths.js=/web/call-paths.js
+node tools/phone.js run WEB -t 60 \
+  'HEX S" https://example.invalid/calls/" PHONE-JS-PAGE' \
+  'S" /web/call-paths.js" RESOLVE FETCH PHONE-JS-BOX @ S" SCRIPT>" PHONE-JS-WEB PHONE-JS-OK' \
+  'PHONE-JS-CLOSE'
+```
+
+`JS-CALLS` gives median ns per iteration over 12 batches with rotating order.
+Every workload must produce the same checksum. The direct method in this
+smaller fixture took 695 ns before, 250 ns with only the bitwise change
+and 229 ns with both bitwise and addition changes. Inline arithmetic
+reading `target.bias` took about 99 ns in each version. Code layout and
+the surrounding functions differ from the five-workload run.
+
 ### Combining logs with host results
 
 Import one or more raw phone logs alongside an existing host run without rerunning the host.

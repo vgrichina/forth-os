@@ -344,7 +344,10 @@ VARIABLE RK                        \ kinds of the result, if we do not know it b
   OP !  VA 0 IN-D VB 1 IN-D  RK @ %NUM = IF %D 3 NEW-R -ROT OP @ I3, ELSE 0 -ROT OP @ I3, RK @ 1 NEW-R 0 9E660000 I2, THEN ENDS-VR ;
 : PUT2    ( -- ) 2DONE VR PUSH-V ;
 : BIG-PAIR? ( -- f ) VA @ VB @ AND %O AND ;   \ both could be BigInts or become them through ToPrimitive
-: H+      2OPS BEGINS  BIG-PAIR? IF ['] R+ 30F BY-CALL EXIT THEN NUMS? IF %NUM ELSE 307 THEN RK !  1 PATH ?DUP 0= IF ['] R+ VA @ %S = VB @ %S = OR IF %S ELSE RK @ THEN BY-CALL EXIT THEN
+\ Two unknown values may both be BigInts. Check their number tags on the
+\ fast path and keep a tagged result for the other path through R+.
+: H+      2OPS BEGINS  BIG-PAIR? IF 30F ELSE NUMS? IF %NUM ELSE 307 THEN THEN RK !
+  1 PATH ?DUP 0= IF ['] R+ VA @ %S = VB @ %S = OR IF %S ELSE RK @ THEN BY-CALL EXIT THEN
   1 = IF ['] R+ 2 %BIG 2B000000 INT+- ELSE ['] R+ 2 1E602800 DBL2 THEN PUT2 ;   0 FOR: J+
 : H-      2OPS BEGINS  BIG-PAIR? IF ['] R- 30B BY-CALL EXIT THEN %NUM RK !  1 PATH ?DUP 0= IF ['] R- %NUM BY-CALL EXIT THEN
   1 = IF ['] R- 2 %LOW 6B000000 INT+- ELSE ['] R- 2 1E603800 DBL2 THEN PUT2 ;   0 FOR: J-
@@ -377,8 +380,13 @@ VARIABLE RK                        \ kinds of the result, if we do not know it b
 : MASK?   ( v -- f ) DUP WHERE @ 4 = SWAP INT? AND ;       \ an integer that we know
 : SMALL?  ( v -- f ) DUP MASK? IF CON @ 7FFFFFFF U< ELSE DROP 0 THEN ;
 : BIT-OP  ( what kinds code -- )
-  BEGINS  OP ! RK !  BIG-PAIR? IF %INTS %O OR BY-CALL EXIT THEN  2 PATH 0= IF RK @ BY-CALL EXIT THEN
-  VA 1 AS-BITS VB 2 AS-BITS  RK @ 2 NEW-R -ROT OP @ I3,  2 ENDS-VR PUT2 ;
+  BEGINS  OP ! RK !  BIG-PAIR? IF %INTS %O OR RK ! THEN
+  2 PATH 0= IF RK @ BY-CALL EXIT THEN
+  VA 1 AS-BITS VB 2 AS-BITS
+  \ AS-BITS sends objects to the original operation. A BigInt returned
+  \ there must survive the join in a full X register, including its tag.
+  RK @ %O AND IF 9 -ROT OP @ I3, RK @ 1 NEW-R 9 BOX,
+  ELSE RK @ 2 NEW-R -ROT OP @ I3, THEN  2 ENDS-VR PUT2 ;
 : SHIFT   ( what code by-a-constant kinds -- ) \ the third adds how far
   2OPS  VB MASK? VA @ %NUM AND 0<> AND IF RK ! NIP BEGINS  VA 1 AS-BITS RK @ 2 NEW-R SWAP ROT I2, 2 ENDS-VR PUT2
   ELSE DROP DROP %INTS SWAP BIT-OP THEN ;
