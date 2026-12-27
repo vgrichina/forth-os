@@ -72,16 +72,18 @@ function phone(lock) {
       }
       if (lines.length) append(run(...lines));
     }
-    let cursor = 'LATEST @';
-    const seen = new Set();
-    for (;;) {
-      assert.ok(seen.size < 64 && !seen.has(cursor), 'Bad dictionary cursor');
-      seen.add(cursor);
-      const out = run(inside(cursor + ' 400 WSP-N'));
-      append(out);
-      const next = out.match(/^NEXT64 ([0-9A-F]+) *$/m);
-      if (!next || !num(next[1])) break;
-      cursor = hex(num(next[1]));
+    for (const [head, type] of [['CODE-LATEST', 'H'], ['LATEST', 'N']]) {
+      let cursor = head + ' @';
+      const seen = new Set();
+      for (;;) {
+        assert.ok(seen.size < 64 && !seen.has(cursor), 'Bad dictionary cursor');
+        seen.add(cursor);
+        const out = run(inside(cursor + ' 400 WSP-' + type));
+        append(out);
+        const next = out.match(/^NEXT64 ([0-9A-F]+) *$/m);
+        if (!next || !num(next[1])) break;
+        cursor = hex(num(next[1]));
+      }
     }
     assert.match(run(inside('WSP-RANGES')), /^(R64 .+ 0) *$/m, 'Guest Forth reported an error');
   }
@@ -105,6 +107,18 @@ function report(dir) {
     }
     // Page-defined names can contain control characters.
     m.push({type, at, name: name.replace(/[^ -~]/g, '?').slice(0, 96)});
+  }
+  // The JS compiler emits nested words first and finishes with the
+  // enclosing function's entry. Walk the private dictionary newest first.
+  // Captures without H64 retain their original entry-based attribution.
+  const js = new Map(m.filter(s => s.type === 'J').map(s => [s.at, s]));
+  let enclosing;
+  for (const row of symbols.matchAll(/^H64 ([0-9A-F]+) *$/gm)) {
+    const at = num(row[1]);
+    // Use link order. The native entry may be elsewhere in the code area.
+    if (at < start || at >= end) { enclosing = null; continue; }
+    if (js.has(at)) enclosing = js.get(at);
+    else if (enclosing) m.push({...enclosing, at});
   }
   m.sort((a,b) => a.at - b.at);
   const fly = m.find(v => v.name === 'WB-FLY' && v.type === 'N');

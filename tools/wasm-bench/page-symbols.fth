@@ -12,6 +12,12 @@ HEX
 : WSP-J ( start n -- )
   SWAP INFO# * INFO0 @ + SWAP FOR DUP INFO> @ U< 0= IF DROP R> DROP EXIT THEN
   DUP WSP-JS INFO# + NEXT DROP ;
+\ BEGIN-CELLS puts each nested body on CODE-LATEST before the final
+\ function word. Only that last word has an INFO entry.
+: WSP-H ( from count -- )
+  FOR DUP 0= IF DROP R> DROP EXIT THEN
+    ." H64 " DUP 4 + @ U. CR @
+  NEXT ." NEXT64 " U. CR ;
 : WSP-HEAD ( ref -- xt|0 )
   DUP 0< IF 7FFFFFFF AND DUP WF-COUNT @ U< IF 10 * WF-HANDLES + @ ELSE DROP 0 THEN ELSE DROP 0 THEN ;
 : WSP-WASM ( id -- )

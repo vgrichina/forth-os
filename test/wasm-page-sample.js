@@ -26,6 +26,16 @@ try {
     ['Lchild',1], ['entry',1], ['ALLOC',1],
   ]) assert.ok(s.includes((10*count) + '.00% ' + String(count).padStart(5) + ' ' + label), s);
   assert.doesNotMatch(s, /BUFFER|OTHER/);
+  fs.appendFileSync(path.join(dir, 'symbols.log'), [
+    '', 'J64 C800 F120 24 88 convert', 'H64 C800', 'H64 C100',
+    'H64 C000', 'H64 B000', 'H64 AE00', '',
+  ].join('\r\n'));
+  const nested = ['B020','C004','C108','C808','AE10','9014'];
+  write('sample.log', 'N64 6 FF \n' + nested.map(pc => 'P64 ' + pc + ' 0 0 ').join('\n'));
+  const attributed = report(dir);
+  assert.match(attributed, /50\.00% +3 convert @ F120\+24/);
+  assert.match(attributed, /33\.33% +2 wrapper @ F100\+12/);
+  assert.match(attributed, /16\.67% +1 Wasm\[1659\]/);
   write('sample.log', 'N64 B FF \n' + raw);
   assert.throws(() => report(dir));
   console.log('PASS page samples, dispatcher boundaries, symbol groups and short captures');
