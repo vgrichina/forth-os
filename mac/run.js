@@ -27,7 +27,10 @@ try {
   // going silently into the REPL. Restore normal errors for interactive use.
   const before = source('begin', "DECIMAL ' MAC-ERR 'ERR !");
   const last = source('end', evalAt < 0 ? "' ERROR 'ERR !" : args.at(-1) + '\nCR BYE');
-  mac.image(dir + '/forth.img', [before, ...files, last]);
+  // The ROM directory uses 8.3 names. CLI files may have long paths and
+  // need a final newline to keep adjacent sources from joining tokens.
+  const inputs = files.map((file, i) => source('src' + i, fs.readFileSync(file, 'latin1')));
+  mac.image(dir + '/forth.img', [before, ...inputs, last]);
   if (tty) process.stdin.setRawMode(true);
   const run = spawnSync(mac.host, [dir + '/forth.img'], {stdio: 'inherit'});
   if (run.error) throw run.error;

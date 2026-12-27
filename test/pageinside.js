@@ -2,12 +2,21 @@
 // A page behind the wall: web/pageinside.fth on the board of the emulator. Run ./build.sh first. TCG=1: on a Cortex-A53.
 // Each page of test/layout is laid out and painted outside, and in a copy of the page mould, which gives it back in tiles:
 // the size and every pixel of 360 x 720 have to be the same.
+// --mac runs the cooperative CPU fixtures on Apple Silicon. Board-only
+// isolation and interrupt tests still require the freestanding kernel.
 const fs = require('fs'), { spawn } = require('child_process'); process.chdir(__dirname + '/..');
+const macOS = require('../mac/build');
+const native = process.argv.includes('--mac') || !!process.env.WINE_FIXTURE && macOS.enabled;
+if (native && !macOS.enabled) throw Error('--mac needs an Apple Silicon Mac and TCG unset');
 const { font } = require('./layout.js'), sleep = ms => new Promise(r => setTimeout(r, ms));
 const quake = process.env.WINE_QUAKE2 === '1';
 const texts = [], add = t => texts.push(Buffer.isBuffer(t) ? t : Buffer.from(t)) - 1, hex = n => '0' + (n >>> 0).toString(16).toUpperCase();
-const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods'.split(' ').map(f => add(fs.readFileSync(`web/${f}.fth`)));
-const file = f => add(fs.readFileSync(`web/${f}.fth`)), WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
+function file(f) {
+  const bytes = fs.readFileSync(`web/${f}.fth`);
+  return add(native ? Buffer.from(macOS.adapt(f, bytes.toString('latin1')), 'latin1') : bytes);
+}
+const ENGINE = 'js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsmods'.split(' ').map(file);
+const WEB = 'url html text letters css rules classes layout grid places get change paint paint64'.split(' ').map(file);
 const [URL, HTML, ...INWEB] = 'url html text letters css rules classes layout grid places get change paint paint64 boximage canvas64 path2d canvas2d'.split(' ').map(file);  // what a box has
 const DOM = 'wasm waops wadecode domjs dom wabridge'.split(' ').map(file);
 const OWNNET = add(fs.readFileSync('web/ownnet.fth')), NETSTUB = add("HEX VARIABLE HOME-OK  0 HOME-OK !  : HOME-HERE HOME-OK ;  VARIABLE 'HOP-OK?  VARIABLE 'DIAL-OK?  VARIABLE 'LINK-OK?  VARIABLE TCP-IP  VARIABLE ROOM-AT  VARIABLE ROOM#  VARIABLE WHY#  VARIABLE HTTP-CODE  : REGION ROOM# ! ROOM-AT ! ;  VARIABLE 'STUB-GET  : GET 'STUB-GET @ EXECUTE ;  : PAGE-URL S\" https://example.org/end\" ;");
@@ -131,7 +140,7 @@ if(process.env.WINE_WASM && process.env.WINE_EXE){
   }
   say('WBX @ KILL-INSIDE','');
 }
-if (quake) lines.length = standaloneAt;
+if (quake || (native && process.env.WINE_FIXTURE)) lines.length = standaloneAt;
 // The standalone native compiler and test words fill most of the boot
 // dictionary. Keep the page protocol in its own room, below the outside
 // renderer at 2D00000, so those two dictionaries stay live together.
@@ -149,6 +158,9 @@ if (quake) {
   // The WebGL driver and its host compiler tables occupy the larger room.
   say('2D00000 DP !', '');
   require('./wine-quake.js')({ add, say, hex, file });
+  require('./wine-home.js')({ add, say, hex });
+} else if (native && process.env.WINE_FIXTURE) {
+  say('VARIABLE P1 : MENU-TURNS 8 FOR 0 0 0 P1 @ INPUT> DROP NEXT ;', '');
   require('./wine-home.js')({ add, say, hex });
 } else {
 // TICKS is an unsigned counter. Building the page template under TCG
@@ -1249,6 +1261,7 @@ if (process.env.WINE_FIXTURE) require("./wine-home.js")({ add, say, hex });
 const RESP = add('<!doctype html><p>responsive</p><script>const q=matchMedia("(width >= 400px)"); q.onchange=e=>console.log("media",e.matches,e.isTrusted); console.log("start",q.matches);</script>');
 say(`PAGE-BOX P1 !  ${hex(RESP)} FILE# 1 168 P1 @ SHOW-INSIDE .  P1 @ WAKE-PAGE .  0 0 0 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  168 200 8 P1 @ INPUT> .  P1 @ KILL-INSIDE`, /^-1 -1\s+start false\s+-1 media true true\s+-1 -1 media false true\s+-1$/, 'isolated viewport changes only notify on a matching transition');
 
+if (!native) {
 // step 3: what a page may ask of the world is judged outside, against the address WE noted for it
 const NETPAGE = add('<!doctype html><body style="margin:0"><a href="/b?x=1&amp;y=2">first</a><br><a href="http://192.168.0.1/">second</a><script>console.log("awake")</script>');
 const ASKS = [['next.html', 'location.href = "next.html"'], ['home', 'location.href = "http://127.0.0.1:8080/"'], ['again', 'location.reload()'],
@@ -1325,28 +1338,33 @@ say('S" : TILE-IN BEGIN AGAIN ;" P1 @ GIVE  3E8 P1 @ LIMIT-INSIDE  0 0 10 10 THE
 say('P1 @ KILL-INSIDE', '');
 say('THE-PAGE-MOULD @ KILL-INSIDE .INSIDE', /^1  mould/, 'all boxes are gone but the mould of all');
 }
+}
 
 let failed = 0, good = 0;
 const head = Buffer.alloc(8 * texts.length); let at = head.length;
 const body = texts.map((t, i) => { head.writeUInt32LE(at, 8 * i); head.writeUInt32LE(t.length, 8 * i + 4); const b = Buffer.concat([t, Buffer.alloc(4 + (-t.length & 3))]); at += b.length; return b; });
 (async () => {
-  const input = quake ? 'build/wine-quake2-input.bin' : 'build/pageinside.bin';
+  if (native) console.log('macOS ARM64 cooperative page tests' + (quake ? ', software WebGL' : ''));
+  const dir = native ? fs.mkdtempSync('build/mac/page-') : '';
+  if (native) process.on('exit', () => fs.rmSync(dir, {recursive: true, force: true}));
+  const input = native ? dir + '/data' : quake ? 'build/wine-quake2-input.bin' : 'build/pageinside.bin';
   if (quake && at >= 0x10000000) throw new Error('Quake II fixture overlaps the test page pool');
   fs.writeFileSync(input, Buffer.concat([head, ...body]));
   const virt = process.env.VIRT_IMG || 'build/virt.img';
-  const kernel = quake ? require('./wine-quake.js').largePoolImage(virt) : virt;
+  const kernel = quake && !native ? require('./wine-quake.js').largePoolImage(virt) : virt;
   const cpu = process.env.TCG || process.platform !== 'darwin' || process.arch !== 'arm64' ? ['-cpu', 'cortex-a53'] : ['-cpu', 'host', '-accel', 'hvf'];
   // Let TCG count instructions for timing-sensitive functional tests
   // when host contention would consume the guest's watchdog budget.
   if (process.env.ICOUNT && !process.env.TCG) throw Error('Use TCG=1 with ICOUNT=1');
   if (process.env.ICOUNT) cpu.push('-accel', 'tcg', '-icount', 'shift=0,align=off,sleep=off');
-  const q = spawn('qemu-system-aarch64', ['-M', 'virt', '-m', quake ? '1024' : '512', ...cpu,
+  const q = native ? macOS.pages(dir, input, 0x50000000) : spawn('qemu-system-aarch64', ['-M', 'virt', '-m', quake ? '1024' : '512', ...cpu,
     '-kernel', kernel, '-device', `loader,file=${input},addr=0x50000000,force-raw=on`,
     '-display', 'none', '-no-reboot', '-monitor', 'none', '-serial', 'stdio']);
-  q.on('exit', (c, sig) => { console.log('FAIL the emulator ended:', c, sig); process.exit(1); });
+  q.on('close', (c, sig) => { console.log('FAIL the host ended', c, sig, got.slice(-280)); process.exit(1); });
   process.on('exit', () => q.kill('SIGKILL')); for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(1));
   let got = ''; q.stdout.on('data', d => got += d); q.stderr.on('data', d => got += d);
-  while (!got.includes('\n')) await sleep(5); await sleep(300);
+  while (!got.includes('\n')) await sleep(5);
+  if (!native) await sleep(300);
   // Like test/dom.js, accept TIME in seconds for slow or busy hosts.
   const max = 1000 * (+process.env.TIME || (process.env.TCG ? 300 : 60));
   const steps = [['HEX 50000000 PHYS CONSTANT AT..', ''], ...lines];

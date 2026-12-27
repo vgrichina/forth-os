@@ -19,10 +19,34 @@ _mac_start:
 // particular SYNC can publish the next definition before resuming.
 .globl _mac_service
 _mac_service:
+    cmp w0,#0x1e
+    b.eq Lswitch
     bl _mac_call
     mov w22,w0
+Lresume:
     sub x30,x25,#0xf00
     br x25
+
+// Cooperative page entry and port request. Like the other host calls,
+// this is a primitive boundary, with NEXT as the continuation. The
+// Forth stacks live in the image, and each VM owns its X19..X29.
+Lswitch:
+    ldur x4,[x20,#-24]
+    stp x19,x20,[x4]
+    stp x21,x22,[x4,#16]
+    stp x23,x24,[x4,#32]
+    stp x25,x26,[x4,#48]
+    stp x27,x28,[x4,#64]
+    str x29,[x4,#80]
+    mov w0,w3
+    bl _mac_switch
+    ldp x19,x20,[x0]
+    ldp x21,x22,[x0,#16]
+    ldp x23,x24,[x0,#32]
+    ldp x25,x26,[x0,#48]
+    ldp x27,x28,[x0,#64]
+    ldr x29,[x0,#80]
+    b Lresume
 
 .p2align 4
 .globl _mac_template
@@ -77,11 +101,16 @@ Lnext:
     b Lhost
     nop
     nop
+    // 1E ( x y port -- answer )
+    mov w0,#0x1e
+    ldp w1,w2,[x23],#8
+    b Lhost
+    nop
 Lhost:
     mov w3,w22
     ldur x16,[x20,#-8]
     br x16
-    .space 0x1000-0x2ec
+    .space 0x1000-0x2fc
     b Lnext
 .globl _mac_template_end
 _mac_template_end:

@@ -14,7 +14,7 @@ const out = 'build/mac';
 const host = out + '/forth';
 const origin = 0x40081000;
 const sources = [
-  'mac/build.js', 'mac/target.js', 'mac/vm.S', 'mac/host.c', 'mac/words.s',
+  'mac/build.js', 'mac/target.js', 'mac/vm.S', 'mac/vm.h', 'mac/host.c', 'mac/pages.c', 'mac/words.s',
   'tools/js-guard.s', 'tools/js-native-call.s', 'tools/wasm-calls.s',
   'tools/hex.sh', 'vm/arm64.hex', 'forth/arm64.fth', 'forth/stitch64.fth', 'forth/load.fth',
 ];
@@ -40,7 +40,7 @@ function build() {
     const assembled = target.assemble(tmp);
     run('sh', 'tools/hex.sh', 'vm/arm64.hex', tmp + '/arm64.bin');
     run('clang', '-arch', 'arm64', '-Wall', '-Wextra', '-Werror', '-O2',
-      '-DARM_IMAGE="' + tmp + '/arm64.bin"', 'mac/host.c', 'mac/vm.S', '-o', tmp + '/forth');
+      '-DARM_IMAGE="' + tmp + '/arm64.bin"', 'mac/host.c', 'mac/pages.c', 'mac/vm.S', '-o', tmp + '/forth');
     fs.writeFileSync(tmp + '/arm64.fth', target.arm64(), 'latin1');
     fs.writeFileSync(tmp + '/stitch64.fth', target.stitch(assembled), 'latin1');
     // Use the same dictionary index as phone/build.sh.
@@ -61,10 +61,11 @@ function adapt(name, source) {
   build();
   return target.adapt(name, source, words);
 }
-function image(dest, extra = [], { room = false, system = false } = {}) {
+function image(dest, extra = [], { room = false, system = false, page = false } = {}) {
   build();
   const boot = ['forth/core.fth', 'forth/boot.fth', out + '/arm64.fth', 'forth/lang.fth',
-    'mac/board.fth', 'forth/text.fth', 'forth/font.fth', 'forth/console.fth', 'forth/tasks.fth',
+    ...page ? ['mac/page.fth', 'forth/console.fth'] :
+      ['mac/board.fth', 'forth/text.fth', 'forth/font.fth', 'forth/console.fth', 'forth/tasks.fth'],
     ...room ? ['forth/room.fth'] : [], out + '/stitch64.fth', 'forth/stitch.fth', out + '/fastfind.fth'];
   const files = !system ? extra : extra.map((file, i) => {
     const name = path.basename(file).split('.')[0];
@@ -75,13 +76,38 @@ function image(dest, extra = [], { room = false, system = false } = {}) {
     fs.writeFileSync(temp, code, 'latin1');
     return temp;
   });
-  run(process.execPath, 'tools/cross.js', dest, ...boot, ...files, 'forth/start.fth');
+  run(process.execPath, 'tools/cross.js', dest, ...boot, ...files, page ? 'mac/listen.fth' : 'forth/start.fth');
 }
 function test(dir, addr, options) {
   return spawn(host, [dir + '/forth.img', dir + '/data', String(addr - origin)], options);
 }
 
-module.exports = { available, enabled, build, image, test, adapt, host };
+function pages(dir, data, addr, options) {
+  fs.mkdirSync(dir, {recursive: true});
+  const inside = fs.readFileSync('forth/inside.fth', 'latin1');
+  const part = (from, to) => {
+    const i = inside.indexOf('\n: ' + from + ' ');
+    const j = inside.indexOf('\n' + to, i + 1);
+    if (i < 0 || j < 0) throw Error('Missing inside.fth section ' + from);
+    return inside.slice(i, j);
+  };
+  // Keep the port interface, state machine and accounting from the phone.
+  const shared = {
+    records: part('I#', '\\ --- the pool'),
+    ports: part('ITS-NAME', ': ONCE '),
+    turns: part('GOES', ': RUN-INSIDE '),
+    messages: part('LIMIT-INSIDE', ': KILL-INSIDE '),
+    wait: part('AWAIT-INSIDE', ': KEEPS '),
+  };
+  const transport = fs.readFileSync('mac/inside.fth', 'latin1')
+    .replace(/^\\ @(\w+)$/gm, (_, name) => shared[name]);
+  fs.writeFileSync(dir + '/inside.fth', transport, 'latin1');
+  image(dir + '/forth.img', [dir + '/inside.fth'], {room: true});
+  image(dir + '/page.img', [], {room: true, page: true});
+  return spawn(host, [dir + '/forth.img', data, String(addr - origin), dir + '/page.img'], options);
+}
+
+module.exports = { available, enabled, build, image, test, pages, adapt, host };
 if (require.main === module) {
   const extras = process.argv.slice(2).map(f => path.resolve(f));
   process.chdir(root);

@@ -57,6 +57,38 @@ and compiled Forth definitions across the ARM input vectors.
 `node test/wasm-kernels-browser.js` checks results and counts direct exports,
 native call chains and host callbacks in browser fixtures.
 
+## Browser page VMs
+
+Run these checks from the root of the checkout.
+
+```sh
+node test/mac-pages.js
+node test/pageinside.js --mac
+node test/wine-home.js
+node test/wine-home.js --minesweeper
+node test/wine-home.js --quake2 --gameplay
+```
+
+The Wine commands use existing offline fixtures in `build/` or a file
+selected with `WINE_FIXTURE`. The header of `test/wine-home.js` describes
+how to capture them. The Quake II test needs the demo data. Its software
+WebGL driver checks the application, draw commands, image and input path.
+The Nexus tests cover the physical GPU.
+
+The native host gives the parent and each page separate data and executable
+views. A port request saves the page registers, returns to the parent for
+the ordinary Forth port handler and resumes the page at NEXT with the
+reply. The browser can copy a waiting page template using a copy-on-write
+snapshot of its RAM. Stacks are rebased in the saved register file and
+published code is copied to the new page's JIT slot. A page can request
+up to 1 GiB of virtual space, including 32 MiB for its dictionary.
+
+These VMs are cooperative. `MS` gives the parent a turn while it waits.
+The `--mac` run covers page compilation, layout, canvas, input and script
+execution. The freestanding suite also exercises board-specific page and
+network policy, hardware interruption and teardown. Use the board suite
+when testing those contracts.
+
 ## Scope
 
 This is a developer process for trusted programs. A Forth word can execute

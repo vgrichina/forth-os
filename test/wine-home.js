@@ -5,6 +5,8 @@
 // Add --play to exercise Game → Easy and check changing pixels.
 // Add --gameplay to verify camera movement in the original first level.
 // node test/wine-home.js            repeats the test offline.
+// On Apple Silicon the replay uses cooperative native VMs by default.
+// Only run trusted local fixtures. TCG=1 selects the full board.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');

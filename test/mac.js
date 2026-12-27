@@ -33,6 +33,9 @@ try {
   assert.match(run(mac.host, [dir + '/bad'], '', 1), /raw Forth image/);
   assert.match(run(process.execPath, ['mac/run.js', '-e', 'MISSING-NAME'], '', 1), /MISSING-NAME \?/);
   assert.match(run(process.execPath, ['mac/run.js', '-e', 'NATIVE-ON : DOUBLE DUP + ; 33 DOUBLE .']), /^66 /);
+  const long = dir + '/long-file-name-without-eol.fth';
+  fs.writeFileSync(long, ': NINE 9 ;');
+  assert.match(run(process.execPath, ['mac/run.js', long, '-e', 'NINE .']), /^9 /);
 
   // Even a sync covering the header must leave the dispatch instruction
   // in place. The exact same code pointer sees edits only after SYNC.

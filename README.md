@@ -29,6 +29,7 @@ console accepts `BYE` or Ctrl-D to exit.
     node mac/run.js -e 'NATIVE-ON : SQUARE DUP * ; 23 SQUARE .'
     node mac/run.js my-words.fth
     node test/mac.js
+    node test/mac-pages.js
 
 The following ARM tests use that host automatically on Apple Silicon. They
 can run from a fresh checkout without building a board image.
@@ -40,6 +41,7 @@ can run from a fresh checkout without building a board image.
     node test/dom.js arm touch
     node test/paint.js arm
     node test/layout.js arm beside
+    node test/pageinside.js --mac
 
 Use trusted local code and fixtures. The Mac host runs generated machine
 code in its own process. Its timings describe the Mac CPU. Use the phone
