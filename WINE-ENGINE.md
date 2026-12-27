@@ -598,6 +598,53 @@ Try 2,048 as the next gameplay experiment on this device, with shorter
 quanta as input or audio deadlines approach. Test 10,000 separately
 for loading. No new default was applied to Wine or the browser.
 
+### Minesweeper after New Game
+
+On the same Nexus 5X, the first tap during a reset was much slower
+than a tap on a settled board. These tests reset the visible game with
+the face button and press the top left cell. The short wait targets
+333 ms and the long wait targets 1500 ms. Both wait for the closed cell
+to appear, a released finger, an empty touch queue and an idle page.
+Timing starts when the viewer samples the press and ends at the first
+panel submission where the cell bevel changes from white to gray.
+
+| Run | Minimum blocks | Taps per wait | Short reset to press, median ms | Short tap, median / p95 ms | Settled tap, median / p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | Stock | 10 | 670 | 291 / 415 | 81 / 86 |
+| A | 512 | 10 | 338.5 | 83 / 137 | 84.5 / 151 |
+| A | 2048 | 10 | 336 | 83 / 86 | 81.5 / 89 |
+| B | 0 | 8 | 687.5 | 252.5 / 323 | 83 / 89 |
+| B | 64 | 8 | 373.5 | 187.5 / 193 | 82.5 / 117 |
+| B | 128 | 8 | 361.5 | 156.5 / 175 | 81 / 166 |
+| B | 256 | 8 | 351 | 107.5 / 136 | 80.5 / 85 |
+| B | 512 | 8 | 339 | 88.5 / 124 | 81 / 88 |
+
+Each group uses short, long, long, short order. The small sample makes
+p95 the largest observation. The zero floor includes the probe getter.
+At 512 blocks the median short tap was within 8 ms of the settled tap
+in both runs. The longer minimum helped little on the settled board.
+During one settled press, the viewer saw release at 13 ms. Wine started
+two slices at 21.5 and 52.2 ms. Pixel conversion of a 148 by 90 region
+took about 2.5 ms starting at 66 ms. The panel changed at 85 ms.
+
+To repeat, load [mine-latency.fth](tools/mine-latency.fth) before
+opening the portrait viewer with `?app=winmine_wep`. Reserve the phone
+under the same name used below. These commands play and reset the board.
+
+```sh
+node tools/mine-reaction.js WEB --paired 20
+MINE_QUANTUM=0 node tools/mine-reaction.js WEB --paired 16
+MINE_QUANTUM=512 node tools/mine-reaction.js WEB --paired 16
+```
+
+The [optional probe](tools/wasm-bench/mine-quantum.js) temporarily
+places a lower bound on the adaptive block estimate read by Wine.
+It keeps the latest estimate written by the app and restores the
+original property at the end. Reload the page if the USB connection
+is interrupted during a test. A busy guest can still spend a long time
+inside an individual call. Check timer and audio deadlines separately
+before adopting a floor in the host.
+
 ## Validation and handoff
 
 Use one change per comparison. Keep the module revision, camera position,

@@ -3,9 +3,13 @@
 // This presses the face (New Game) and reveals the top left cell each time.
 // node tools/mine-reaction.js WEB --reset 10 [hold-ms]
 // node tools/mine-reaction.js WEB --paired 32
+// MINE_QUANTUM=512 node tools/mine-reaction.js WEB --paired 16
 const { execFileSync } = require('child_process');
 const [owner, reset, count, hold = '0', ...extra] = process.argv.slice(2);
 const paired = reset === '--paired';
+const floor = process.env.MINE_QUANTUM;
+if (floor !== undefined && (!paired || !/^\d+$/.test(floor) || +floor > 65536))
+  throw Error('MINE_QUANTUM needs --paired and a floor of 0..65536');
 if (!owner || (!paired && reset !== '--reset') || !/^\d+$/.test(count) || +count < 1 ||
     (paired ? +count % 4 || +count > 128 || +hold : +count > 100) ||
     !/^\d+$/.test(hold) || +hold > 500 || extra.length)
@@ -52,6 +56,7 @@ function summary(samples, field) {
 }
 function report(samples, group) {
   console.log(JSON.stringify({ n: samples.length, holdMs: +hold, group,
+    minimumBlocks: floor === undefined ? undefined : +floor,
     resetToPressMs: group && summary(samples, 'delay'),
     pressToPixelMs: summary(samples, 'pixel'), releaseToPixelMs: summary(samples, 'afterUp') }));
 }
@@ -97,8 +102,26 @@ function pairs() {
   report(groups[0], 'short');
   report(groups[1], 'long');
 }
+function experiment() {
+  const script = source => run('HEX ' + source +
+    ' S" VIEW-BOX" WEB-RUN @ DUP AWAIT-INSIDE DROP S" SCRIPT>" WEB-RUN .');
+  execFileSync(process.execPath, [require.resolve('./send.js'), '-n', owner,
+    require.resolve('./wasm-bench/mine-quantum.js') + '=/web/mine-quantum.js']);
+  if (!/^installed\s*$/m.test(script('S" /web/mine-quantum.js" RESOLVE FETCH')))
+    throw Error('Could not install quantum probe');
+  try {
+    const reply = script('S" window.mineQuantum(' + (+floor) + ')"');
+    if (reply.match(/^minimum (\d+)\s*$/m)?.[1] !== String(+floor))
+      throw Error('Could not set quantum floor');
+    pairs();
+  } finally {
+    if (!/^restored\s*$/m.test(script('S" window.mineQuantum(-1)"')))
+      throw Error('Quantum probe failed to restore the setting. Reload the page.');
+  }
+}
 parked();
-if (paired) pairs();
+if (floor !== undefined) experiment();
+else if (paired) pairs();
 else {
   const samples = [];
   for (let i = 0; i < +count; i++) {

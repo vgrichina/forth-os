@@ -49,4 +49,28 @@ early.restored();
 const broken = setup(true);
 assert.throws(() => broken.wine._runCooperativeSlice(-1), /run stopped/);
 broken.restored();
+
+const mine = new vm.Script(fs.readFileSync(require.resolve('../tools/wasm-bench/mine-quantum.js'), 'utf8'));
+const key = '_cooperativeQuantumBlocks';
+for (const enumerable of [true, false]) {
+  const wine = {};
+  const descriptor = {value: 17, writable: true, configurable: true, enumerable};
+  Object.defineProperty(wine, key, descriptor);
+  const window = {}, ctx = vm.createContext({window, wineShell: {currentWine: wine}});
+  assert.equal(mine.runInContext(ctx), 'installed');
+  assert.throws(() => mine.runInContext(ctx), /another probe/);
+  assert.equal(window.mineQuantum(512), 'minimum 512');
+  assert.equal(wine[key], 512);
+  wine[key] = 717;
+  assert.equal(wine[key], 717);
+  wine[key] = 2;
+  assert.equal(wine[key], 512);
+  for (const n of [-2, 0.6, NaN, 65537]) assert.throws(() => window.mineQuantum(n), /Bad quantum/);
+  window.mineQuantum(0);
+  assert.equal(wine[key], 2);
+  window.mineQuantum(512);
+  assert.equal(window.mineQuantum(-1), 'restored');
+  assert.deepEqual(Object.getOwnPropertyDescriptor(wine, key), {...descriptor, value: 2});
+  assert.equal(window.mineQuantum, undefined);
+}
 console.log('Wine scheduling probe passed');
