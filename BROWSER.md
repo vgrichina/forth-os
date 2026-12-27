@@ -516,13 +516,22 @@ Other bodies run as decoded instructions on the same Forth stack.
 The module shares code and numeric handles across instances. Each instance
 supplies its own globals, memory, table and imports.
 
-`WB-FLY` in `tools/wasm-calls.s` follows up to 64 compiled calls at a
-time using the same frames as the dispatcher. Cold targets, indirect and
-tail calls, and loop checkpoints return to Forth. The browser calls JS
-for host imports and for storage requests such as growing memory. A
-reentrant export gets a separate stack. Suspended frames contain offsets
-so they survive resizing the decoded program. The page reserves up to
-4 MiB for 8,192 inline words and another 4 MiB for 4,096 separate words.
+`WB-FLY` in `tools/wasm-calls.s` runs compiled direct, indirect and
+tail calls. It reserves room for up to 64 nested native return pairs.
+Calls and loop entries share a budget of 1,024. A loop checkpoint can
+resume directly while less than four milliseconds have passed since
+the last watchdog check. Cold targets, a due check or a full private
+return stack transfer control to the Forth dispatcher.
+
+The dispatcher keeps 256 validated target headers in the private page
+context. Each binding gets a new tag, including after a nested export.
+The table is cleared before a tag repeats. An indirect call always
+reads the current function table and checks the signature first.
+The browser calls JS for host imports and for storage requests such as
+growing memory. A reentrant export gets a separate stack. Suspended
+frames contain offsets so they survive resizing the decoded program.
+The page reserves up to 4 MiB for 8,192 inline words and another 4 MiB
+for 4,096 separate words.
 
 For smaller modules the first instance runs a Forth compilation pass
 over the defined functions. Each supported body gets an ARM64 word.

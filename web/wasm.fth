@@ -232,8 +232,13 @@ CREATE WF-CONDITIONS 0 C, 1 C, B C, 3 C, C C, 8 C, D C, 9 C, A C, 2 C, ALIGN
 \ If the next opcode consumes a comparison's boolean as a branch,
 \ keep the processor flags instead of setting and testing a register.
 VARIABLE WF-BRANCH-AT VARIABLE WF-TEST-REG
+VARIABLE WF-EXPRESSIONS  -1 WF-EXPRESSIONS !
 : WF-NEXT-BYTE? ( byte -- f )
   WF-PC @ WF-SIZE @ U< IF WF-SOURCE @ WF-PC @ + C@ = ELSE DROP 0 THEN ;
+: WF-SCAN ( xt -- matched? )
+  WF-PC @ >R CATCH ?DUP IF
+    R> WF-PC ! DUP -456 = IF DROP 0 EXIT THEN THROW
+  THEN R> DROP -1 ;
 \ A set immediately followed by a get of the same slot behaves like a
 \ tee. Keep the store and its checks, leave the operand in its register.
 : WF-STORE-REG ( index get-op -- reg )
@@ -241,9 +246,12 @@ VARIABLE WF-BRANCH-AT VARIABLE WF-TEST-REG
     WF-PC @ >R 1 WF-PC +! WF-U32 = IF R> DROP WF-TOP EXIT THEN
     R> WF-PC !
   ELSE DROP THEN WF-POP ;
-: WF-BOOL ( cond -- )
+: WF-BOOL-EMIT ( cond -- )
   1 XOR C LSHIFT 1A9F07E0 OR WF-TOP OR WF-EMIT
   4 WF-NEXT-BYTE? D WF-NEXT-BYTE? OR IF WF-WRITE @ ELSE 0 THEN WF-BRANCH-AT ! ;
+VARIABLE 'WF-BOOL-FUSE
+: WF-BOOL ( cond -- )
+  'WF-BOOL-FUSE @ ?DUP IF OVER SWAP EXECUTE IF DROP EXIT THEN THEN WF-BOOL-EMIT ;
 : WF-FALSE-JUMP ( -- site )
   WF-POP WF-BRANCH-AT @ WF-WRITE @ = IF
     DROP -4 WF-WRITE +!  WF-WRITE @ @ C RSHIFT F AND
@@ -544,6 +552,22 @@ CREATE WF-FCONDS 0 C, 1 C, 4 C, C C, 9 C, A C, ALIGN
     ELSE 6C = IF 74 ELSE 76 THEN 1F WF-SHIFT-IMM THEN
     -1 EXIT
   THEN DROP THEN R> DROP 0 ;
+: WF-PINNED? ( offset -- f )
+  WF-PIN @ WF-FIRST @ 0= AND IF WF-PIN-OFFSET @ = ELSE DROP 0 THEN ;
+\ Emit directly into a local when a single-use ALU result is assigned.
+\ For tee followed immediately by br_if, the branch consumes that register.
+: WF-BANK-DST ( -- reg )
+  21 WF-NEXT-BYTE? IF 1 WF-PC +! WF-U32 WF-SLOT WF-SLOT-REG EXIT THEN
+  22 WF-NEXT-BYTE? IF
+    WF-PC @ >R 1 WF-PC +! WF-U32 WF-SLOT WF-SLOT-REG
+    D WF-NEXT-BYTE? IF
+      WF-PUSH DROP DUP WF-TEST-REG ! R> DROP EXIT
+    THEN DROP R> WF-PC !
+  THEN WF-PUSH ;
+: WF-BANK-UNARY ( instruction -- )
+  WF-EXPRESSIONS @ WF-BANK @ AND IF
+    WF-POP 5 LSHIFT OR WF-BANK-DST OR WF-EMIT
+  ELSE WF-UNARY THEN ;
 : WF-I32-BITS ( n -- folded? )
   WF-PC @ WF-SIZE @ U< 0= IF DROP 0 EXIT THEN
   WF-SOURCE @ WF-PC @ + C@
@@ -554,7 +578,7 @@ CREATE WF-FCONDS 0 C, 1 C, 4 C, C C, 9 C, A C, ALIGN
   DUP 74 79 WITHIN IF 1 WF-PC +! 1F WF-SHIFT-IMM -1 EXIT THEN
   DUP 71 74 WITHIN 0= IF 2DROP 0 EXIT THEN
   >R WF-MASK-BITS 0= IF R> DROP 0 EXIT THEN
-  R> 71 - 1D LSHIFT 12000000 OR OR WF-UNARY 1 WF-PC +! -1 ;
+  R> 71 - 1D LSHIFT 12000000 OR OR 1 WF-PC +! WF-BANK-UNARY -1 ;
 \ A following 32-bit logical immediate consumes the low word and
 \ already clears the high bits. Keep the explicit wrap for other uses.
 : WF-WRAP-BITS? ( -- folded? )
@@ -697,8 +721,6 @@ VARIABLE WF-FP-KIND
       1 WF-PC +! WF-SCALAR-LOAD SWAP WF-PUSH OR SWAP F WF-MEM-REG -1 EXIT
     THEN DROP
   THEN 0 ;
-: WF-PINNED? ( offset -- f )
-  WF-PIN @ WF-FIRST @ 0= AND IF WF-PIN-OFFSET @ = ELSE DROP 0 THEN ;
 \ Consecutive gets of equally wide adjacent frame slots can share an LDP.
 \ Keep the normal operand order for both ascending and descending slots.
 : WF-LOCAL-PAIR ( offset -- folded? )
@@ -711,16 +733,6 @@ VARIABLE WF-FP-KIND
   2DUP > >R MIN DUP 40000000 AND 2* SWAP 3FFFFFFF AND 5 LSHIFT OR 29400000 OR
   WF-PUSH WF-PUSH R> IF SWAP THEN A LSHIFT OR OR WF-EMIT
   R> DROP -1 ;
-\ Emit directly into a local when a single-use ALU result is assigned.
-\ For tee followed immediately by br_if, the branch consumes that register.
-: WF-BANK-DST ( -- reg )
-  21 WF-NEXT-BYTE? IF 1 WF-PC +! WF-U32 WF-SLOT WF-SLOT-REG EXIT THEN
-  22 WF-NEXT-BYTE? IF
-    WF-PC @ >R 1 WF-PC +! WF-U32 WF-SLOT WF-SLOT-REG
-    D WF-NEXT-BYTE? IF
-      WF-PUSH DROP DUP WF-TEST-REG ! R> DROP EXIT
-    THEN DROP R> WF-PC !
-  THEN WF-PUSH ;
 : WF-BANK-ALU ( -- template|0 )
   WF-PC @ WF-SIZE @ U< IF
     WF-SOURCE @ WF-PC @ + C@
@@ -730,6 +742,16 @@ VARIABLE WF-FP-KIND
   THEN 0 ;
 : WF-BANK-OP ( left right template -- )
   SWAP 10 LSHIFT OR SWAP 5 LSHIFT OR WF-BANK-DST OR WF-EMIT ;
+: WF-COMPARE? ( -- condition|-1 )
+  WF-PC @ WF-SIZE @ U< IF
+    WF-SOURCE @ WF-PC @ + C@ DUP 46 50 WITHIN IF
+      1 WF-PC +! 46 - WF-CONDITIONS + C@ EXIT
+    THEN DROP
+  THEN -1 ;
+: WF-CMP-CONSTANT ( register literal -- )
+  DUP 1000 U< IF A LSHIFT 7100001F OR SWAP
+  ELSE 10 WF-MOV 6B10001F SWAP THEN
+  5 LSHIFT OR WF-EMIT ;
 : WF-BANK-ADD ( reg -- folded? )
   WF-PC @ >R 1 WF-PC +! WF-S32
   DUP 1000 U< IF
@@ -739,6 +761,31 @@ VARIABLE WF-FP-KIND
       1 WF-PC +! WF-BANK-DST OR WF-EMIT R> DROP -1 EXIT
     THEN
   THEN 2DROP R> WF-PC ! 0 ;
+: WF-BANK-COMPARE ( reg -- folded? )
+  WF-PC @ >R 1 WF-PC +! WF-S32
+  WF-COMPARE? DUP 0< IF 2DROP DROP R> WF-PC ! 0 EXIT THEN
+  >R WF-CMP-CONSTANT WF-PUSH DROP R> WF-BOOL R> DROP -1 ;
+
+\ A shifted right operand and a memory source can feed a banked ALU
+\ directly. Recognize the complete expression before emitting code.
+VARIABLE WF-EXPR-RIGHT VARIABLE WF-EXPR-OP VARIABLE WF-EXPR-MEM
+VARIABLE WF-EXPR-MEM-AT
+: WF-EXPR-RIGHT! ( -- )
+  WF-BYTE 20 = WF-ASSERT WF-U32 WF-SLOT WF-SLOT-REG WF-EXPR-RIGHT ! ;
+: WF-SHIFT-SCAN ( -- )
+  WF-EXPR-RIGHT! WF-BYTE 41 = WF-ASSERT WF-S32 1F AND A LSHIFT
+  WF-BYTE DUP 74 77 WITHIN WF-ASSERT 74 -
+  DUP 1 = IF 1+ ELSE DUP 2 = IF 1- THEN THEN 16 LSHIFT OR
+  WF-BYTE DUP 6A 6C WITHIN OVER 71 74 WITHIN OR WF-ASSERT
+  6A - 4 * WF-ALU + @ OR WF-EXPR-OP ! ;
+: WF-LOAD-SCAN ( -- )
+  WF-EXPR-RIGHT! WF-BYTE DUP 28 2A WITHIN OVER 2C 36 WITHIN OR WF-ASSERT
+  WF-EXPR-MEM ! WF-PC @ WF-EXPR-MEM-AT ! WF-U32 DROP WF-U32 DROP
+  WF-BANK-ALU DUP WF-ASSERT WF-EXPR-OP ! ;
+: WF-BANK-LOAD-OP ( left -- )
+  WF-PC @ >R WF-EXPR-MEM-AT @ WF-PC !
+  WF-EXPR-MEM @ WF-SCALAR-LOAD SWAP WF-PUSH OR SWAP WF-EXPR-RIGHT @ WF-MEM-REG
+  R> WF-PC ! WF-POP WF-EXPR-OP @ WF-BANK-OP ;
 \ A straight-line, read-only integer leaf can use the caller's locals as
 \ arguments. Keep register numbers on the compiler stack, checked against
 \ operand depth. Only the final ALU instruction may write a caller local.
@@ -784,12 +831,19 @@ CREATE WF-INPUTS 8 ALLOT  VARIABLE WF-INPUT#
   20 WF-NEXT-BYTE? IF
     WF-PC @ >R 1 WF-PC +! WF-U32 WF-SLOT WF-SLOT-REG
     WF-BANK-ALU ?DUP IF WF-BANK-OP R> DROP EXIT THEN DROP R> WF-PC !
+    WF-EXPRESSIONS @ IF
+      ['] WF-SHIFT-SCAN WF-SCAN IF WF-EXPR-RIGHT @ WF-EXPR-OP @ WF-BANK-OP EXIT THEN
+      ['] WF-LOAD-SCAN WF-SCAN IF WF-BANK-LOAD-OP EXIT THEN
+    THEN
   THEN
   20 WF-NEXT-BYTE? 10 WF-NEXT-BYTE? OR IF
     WF-PC @ >R DUP WF-EXPR-TRY IF DROP R> DROP EXIT THEN R> WF-PC !
   THEN
   WF-BANK-ALU ?DUP IF WF-POP ROT ROT WF-BANK-OP EXIT THEN
-  41 WF-NEXT-BYTE? IF DUP WF-BANK-ADD IF DROP EXIT THEN THEN
+  41 WF-NEXT-BYTE? IF
+    DUP WF-BANK-ADD IF DROP EXIT THEN
+    WF-EXPRESSIONS @ IF DUP WF-BANK-COMPARE IF DROP EXIT THEN THEN
+  THEN
   42 WF-NEXT-BYTE? IF DUP WF-BANK-SHR IF DROP EXIT THEN THEN
   WF-PC @ WF-SIZE @ U< IF
     WF-SOURCE @ WF-PC @ + C@ DUP 28 36 WITHIN IF
@@ -817,6 +871,27 @@ CREATE WF-INPUTS 8 ALLOT  VARIABLE WF-INPUT#
   OVER WF-PINNED? IF
     SWAP 40000000 AND IF AA0003EF ELSE 2A0003EF THEN SWAP 10 LSHIFT OR
   ELSE OR B9000000 OR THEN WF-EMIT ;
+\ Two pure comparisons joined by and/or can leave one set of flags.
+\ CCMP supplies the second predicate's known flags for a short circuit.
+VARIABLE WF-CMP-SLOT VARIABLE WF-CMP-LITERAL VARIABLE WF-CMP-SECOND VARIABLE WF-CMP-OR
+CREATE WF-COND-TRUE  4 C, 0 C, 2 C, 0 C, 8 C, 0 C, 1 C, 0 C, 2 C, 0 C, 0 C, 8 C, 0 C, 4 C,
+CREATE WF-COND-FALSE 0 C, 4 C, 0 C, 2 C, 0 C, 8 C, 0 C, 1 C, 0 C, 2 C, 8 C, 0 C, 4 C, 0 C, ALIGN
+: WF-BOOL-SCAN ( -- )
+  WF-BYTE 20 = WF-ASSERT WF-U32 WF-SLOT WF-CMP-SLOT !
+  WF-BYTE 41 = WF-ASSERT WF-S32 WF-CMP-LITERAL !
+  WF-COMPARE? DUP 0< 0= WF-ASSERT WF-CMP-SECOND !
+  WF-BYTE DUP 71 = OVER 72 = OR WF-ASSERT 72 = WF-CMP-OR ! ;
+: WF-BOOL-SOURCE ( -- register )
+  WF-CMP-SLOT @ WF-BANK @ IF WF-SLOT-REG EXIT THEN
+  WF-OFFSET DUP WF-PINNED? IF DROP F EXIT THEN B9400010 OR WF-EMIT 10 ;
+: WF-BOOL-FUSE ( cond -- folded? )
+  WF-EXPRESSIONS @ WF-BANK @ WF-CHAIN-ABI @ OR AND 20 WF-NEXT-BYTE? AND 0= IF DROP 0 EXIT THEN
+  ['] WF-BOOL-SCAN WF-SCAN 0= IF DROP 0 EXIT THEN
+  WF-CMP-OR @ IF 1 XOR WF-COND-TRUE ELSE WF-COND-FALSE THEN
+  WF-CMP-SECOND @ + C@ SWAP C LSHIFT OR 7A400000 OR
+  WF-CMP-LITERAL @ DUP 20 U< IF 10 LSHIFT 800 OR ELSE 11 WF-MOV 110000 THEN OR
+  WF-BOOL-SOURCE 5 LSHIFT OR WF-EMIT WF-CMP-SECOND @ WF-BOOL-EMIT -1 ;
+' WF-BOOL-FUSE 'WF-BOOL-FUSE !
 \ SIMD temporaries live in Q1..Q15 at the same operand depths as scalar
 \ registers. Q0, Q16 and Q17 are scratch. Track vector results across
 \ blocks, but decline a live vector across a yield or call.
