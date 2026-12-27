@@ -41,8 +41,10 @@ async function talk(lines, limit) {
       if (s) { got += s; last = Date.now(); process.stdout.write(s); }
       // A page log or a launcher notification can follow the prompt
       // in the same USB read while a benchmark runs in another process.
-      if (/( ok| \.\.)\r?\n$/.test(got) ||
-          /(?:^|\n)(?!\[(?:run|input)\] )[^\n]* ok\r?\n(?:\[(?:run|input)\] |C:>[\w./-]+\.fth\r?\n)/.test(got)) break;
+      const prompt = /(?:^|\n)(?!\[(?:run|input)\] )[^\n]*( ok| \.\.|\? line \w+ ?)\r?\n(?:\[(?:run|input)\] |C:>[\w./-]+\.fth\r?\n)/.exec(got);
+      // A running game can keep the port busy forever after a Forth error.
+      if (prompt && prompt[1].startsWith('?')) die(1, '\nstopped after: ' + line);
+      if (prompt || /( ok| \.\.)\r?\n$/.test(got)) break;
       if (/\?( .*)?\r?\n$/.test(got) && Date.now() - last > 400) die(1, '\nstopped after: ' + line);
       if (Date.now() - last > limit * 1000) die(2, `\nno answer for ${limit} s after: ` + line);
       if (!s) await sleep(2);

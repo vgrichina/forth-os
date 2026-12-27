@@ -53,7 +53,9 @@ async function part(n) {                    // phone.js gives an emulator 90 sec
       feed(data) {
         sent += data.toString('latin1');
         for (const c of data) if (c === 13) {
-          if (sent.includes('THIRD')) replies += '\r\n ok\r\nC:>paint.fth\r\n';
+          if (sent.includes('BROKEN')) replies += '\r\nunknown browser word ? line 1 \r\n[run] slice=3\r\n';
+          else if (sent.includes('FOURTH')) replies += '\r\n ..\r\n[run] slice=2\r\n';
+          else if (sent.includes('THIRD')) replies += '\r\n ok\r\nC:>paint.fth\r\n';
           else if (sent.includes('SECOND')) replies += '\r\n-7FFFFA50 1 1 -7FFFFEA0  ok\r\n[input] tap\r\n';
           else replies += '\r\n ok\r\n[run] slice=1\r\n';
         }
@@ -63,6 +65,9 @@ async function part(n) {                    // phone.js gives an emulator 90 sec
     r = await run(w2.name, '', 'tools/phone.js', 'run', 'ANN', '-t', '2', 'FIRST', 'SECOND', 'THIRD');
     check(!r.code && /FIRST.*SECOND.*THIRD/s.test(sent) && /-7FFFFEA0  ok/.test(r.s) && r.s.includes('C:>paint.fth'),
       'page and launcher logs can follow empty prompts and same-line results', r);
+    r = await run(w2.name, '', 'tools/phone.js', 'run', 'ANN', '-t', '2', 'FOURTH', 'BROKEN', 'NEVER');
+    check(r.code === 1 && /stopped after: BROKEN/.test(r.s) && !sent.includes('NEVER'),
+      'game logs after a continuation or an error preserve the REPL result', r);
     await run(w2.name, '', 'tools/phone.js', 'unlock', 'ANN');
     }
     if (n === 2) {
