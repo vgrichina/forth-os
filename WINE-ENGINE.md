@@ -88,6 +88,14 @@ when nothing is printed. The dedicated guest worker already disables
 unused hooks in `lib/guest-worker.js`. The main browser path in `host.js`
 instantiates the module and installs its own logger.
 
+The empty default `log_api_exit` in `lib/host-imports.js` still incurs real
+work. In `host.js` at line 3255 the host wraps **every** function in a
+rest-argument function, tracks writes in flight, classifies the call,
+invokes its target and handles a possible Promise. The Forth browser sees
+that wrapper. Skipping it based on the name of the import would also skip
+the observer's bookkeeping. Let the host that owns the observer decide
+when the API events are unnecessary.
+
 Apply the same policy after instantiation and whenever observer state
 changes. Keep aggregate accounting through `get_api_calls()`. Explicit
 diagnostic requests take precedence. If the host cannot determine whether
