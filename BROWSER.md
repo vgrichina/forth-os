@@ -975,6 +975,27 @@ nonzero exit status, including when the cell was already open. The
 quantum is Wine's block budget at the start of each tap. The probe
 leaves that setting alone.
 
+For panel timing, load `tools/mine-latency.fth` before `SHOW-APP` and
+wait for the board to appear. The following test **starts a new game
+for each sample**. It uses the portrait winmine_wep page at 360 by 592
+CSS pixels, with the Nexus 5X panel at 1080 by 1920.
+
+```
+node tools/mine-reaction.js WEB --reset 10
+node tools/mine-reaction.js WEB --reset 10 80
+```
+
+The probe taps the face and waits for the guest to return to its idle
+message loop (yield reason 7). It presses the top left cell for one
+viewer poll or for at least the requested number of milliseconds. The
+phone times the first change to the white bevel in the display buffer.
+The JSON reports elapsed milliseconds from press and from actual
+release. It checks that each closed cell opened. A change while held
+can give a negative release time. USB round trips, sensor acquisition,
+panel scanout and completion of a group reveal are outside this measure.
+Test consecutive taps on the same board separately to see the effect
+of an unfinished redraw.
+
 ### Check what the phone actually displays
 
 To show a prepared Run app page after the REPL checks, load
