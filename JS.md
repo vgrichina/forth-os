@@ -188,6 +188,42 @@ BigInt64Array, the rest of tagged templates; eval and Function from text are lef
 `own` is in test/js262-own.js, `host` in test/js262.js itself, `lib` in test/js262-lib.txt (one script a line; node gives what is right). A folder has x.js with x.js.expected, or test262's own files; it says so if the folder is
 missing. stress=N collects at each Nth safe point and spoils what was freed. damage=N runs N scripts that were cut or mixed by chance.
 
+### Running the JS tests on a phone
+
+Start at the USB prompt of Forth OS. The runner uses the device's ARM64
+engine and the same cases, expected results and heap checks as the
+emulator. Each batch opens a private process, yields to the OS while it
+runs, and closes the process on completion or error.
+
+```sh
+node tools/phone.js lock WEB
+node test/js262.js phone=WEB own lib host
+node test/jsspeed.js phone=WEB calls arguments strictArgs
+node tools/phone.js unlock WEB
+```
+
+For a change in progress, select the local engine sources by basename.
+For example, while holding the lock, run
+`PHONE_JS_LOCAL=jsparse,jsrun,jsgen,jsarm node test/js262.js phone=WEB own`.
+The runner sends the selected files as `/web/jt-*.fth` on the phone RAM disk.
+It leaves the installed sources in place. The test harness also reuses
+`/web/jstest.dat` and `/web/jstest.fth`. The host drives the tests over
+USB. JS execution, garbage collection and timing run on the phone.
+
+To test the DOM, load `/web.fth` once on the phone and use
+`node tools/phone-js-test.js WEB tree events validity canvas` with the same
+lock. Run `node tools/phone-js-test.js --list` for the available pages.
+These pages use the installed browser.
+
+The three call benchmarks each run 20,000 four-argument JS calls with
+the add and XOR from the [Wasm arithmetic loop](tools/wasm-bench/README.md).
+On a Nexus 5X with `6e13437`, the best of five timed runs after warmup
+took 9.75 ms for named parameters, 11.46 ms for indexed reads and 11.80 ms
+for strict indexed reads. None of the three triggered a collection.
+These measurements exclude script loading and compilation.
+
+### Emulator timings
+
 Times on ARM64, in QEMU on a fast Mac; the phone takes about 10 times as long. JS-OPEN 10 ms, fib(25) 3.5 ms, loop of 1e6 14 ms,
 nbody of 1e4 steps 36 ms, 1e5 objects with an array each 19 ms with 6 collections, the longest 0.2 ms; with 4e5 cells alive a
 collection takes up to 11 ms: marking is not split yet. node's compiler is 4 to 35 times faster.

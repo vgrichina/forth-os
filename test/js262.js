@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The JavaScript engine of web/js*.fth on all three machines: scripts go in, what they print must be what node prints.
 //   test/js262.js [js] [arm] [x86] [what..]      without a machine: all three
+//   test/js262.js phone=NAME own lib host      real ARM64 phone, after node tools/phone.js lock NAME
 //     own        our own scripts, below (this is what it does if nothing is named)
 //     lib        those that try the built-in library
 //     DIR        a folder with name.js and name.expected, or with cases of test262 (its harness folder beside or above it).
@@ -17,7 +18,7 @@ process.env.TZ = 'UTC'; process.on('unhandledRejection', () => {});
 const fs = require('fs'), path = require('path'), vm = require('vm'), { spawn, execFileSync } = require('child_process');
 process.chdir(__dirname + '/..');
 const args = process.argv.slice(2), opt = (n, d) => { const a = args.find(a => a.startsWith(n + '=')); return a ? a.slice(n.length + 1) : d; };
-const cpus = args.filter(a => /^(js|arm|x86)$/.test(a)), verbose = args.includes('v'), stress = +opt('stress', 0), steps = +opt('steps', -1), barrier = opt('barrier', '1'), damage = +opt('damage', 0), fuzz = +opt('fuzz', 0), only = opt('only', '');
+const cpus = args.filter(a => /^(js|arm|x86|phone=[\w.-]+)$/.test(a)), verbose = args.includes('v'), stress = +opt('stress', 0), steps = +opt('steps', -1), barrier = opt('barrier', '1'), damage = +opt('damage', 0), fuzz = +opt('fuzz', 0), only = opt('only', '');
 if (!cpus.length) cpus.push('js', 'arm', 'x86');
 const dirs = args.filter(a => a.includes('/'));
 
@@ -28,6 +29,7 @@ const CPU = {
 const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'jsbig', 'jsintl', 'jsiter', 'js', 'jsmods', ...cpu === 'arm' ? ['jsarm'] : []].map(f => `web/${f}.fth`);
 // Boots a system with the engine, runs these words, and gives lines of its output to `line`
 function boot(cpu, words, data, line, quiet = +opt("quiet", cpu === "x86" ? 120 : 20) * 1000) {
+  if (cpu.startsWith('phone=')) return require('../tools/phone-js-run').boot(cpu.slice(6), FILES('arm'), words, data, line);
   const c = CPU[cpu], dir = `build/js262-${cpu}`; fs.mkdirSync(dir, { recursive: true });
   const w = (n, t) => (fs.writeFileSync(dir + '/' + n, t), dir + '/' + n); w('data', data);
   const vars = w('vars.fth', '0 VP ! HEX 2D00000 DP ! ' + 'FIND-ROOM NATIVE-ON\n'), silent = w('quiet.fth', ': SCREEN DROP ;\n');
@@ -144,7 +146,8 @@ async function run(cpu, cases, limit = 5000) { // -> of each: { out, end } or { 
     const body = bufs.map((b, i) => { head.writeUInt32LE(at, 8 + 4 * i); const n = (b.length + 8) & ~3, r = Buffer.alloc(4 + n); r.writeUInt32LE(b.length); b.copy(r, 4); at += r.length; return r; });
     let cur = null; const base = from;
     const mem = 0x800000, data = Buffer.concat([head, ...body]); if (data.length > mem - 0x40000) throw Error('too much for one go');
-    const out = await boot(cpu, `${stress.toString(16)} CONSTANT STRESSED ${(steps >>> 0).toString(16)} CONSTANT STEPPED${barrier === '0' ? ' 1 NO-BARRIER !' : ''}\n` + `${limit.toString(16)} CONSTANT CASE-LIMIT\n` + HOSTWORDS + WORDS.replace(': CASE1', `DATA 800000 + MEM !\n: CASE1`) + 'CASES', data, s => {
+    const space = cpu.startsWith('phone=') ? '800000' : 'DATA 800000 +';
+    const out = await boot(cpu, `${stress.toString(16)} CONSTANT STRESSED ${(steps >>> 0).toString(16)} CONSTANT STEPPED${barrier === '0' ? ' 1 NO-BARRIER !' : ''}\n` + `${limit.toString(16)} CONSTANT CASE-LIMIT\n` + HOSTWORDS + WORDS.replace(': CASE1', `${space} MEM !\n: CASE1`) + 'CASES', data, s => {
       if (s[0] === '\x01') { cur = res[base + parseInt(s.slice(1), 16) - base] = { out: [] }; from = Math.max(from, parseInt(s.slice(1), 16)); return; }
       if (!cur) return;
       if (s[0] === '\x04') { (cur.lost ||= []).push(s.slice(1)); return; }

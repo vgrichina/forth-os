@@ -1,10 +1,18 @@
 #!/usr/bin/env node
 // How fast is the JavaScript engine? Programs and frames of demos, in microseconds, best of a few calls.
 //   node test/jsspeed.js [js|arm|x86] [name ..]
+//   node test/jsspeed.js phone=NAME [name ..]     after node tools/phone.js lock NAME
 //   node test/jsspeed.js files DIR      the same for the phone: DIR/speed.fth and DIR/speed.txt, to send and INCLUDE there
 // Each script leaves a function f; it is called once to compile it, then up to 5 times by the clock. `after` says what must come out
 const { boot } = require('./js262.js'), fs = require('fs');
+// The same arithmetic as tools/wasm-bench/kernels.wat, with a JS callee.
+// Stay below the execution limit on slower targets even when allocating an object per call.
+const calls = body => [`function step(x,n,k,m){${body}}
+  function f(){let x=0x12345678;for(let i=0;i<20000;i++)x=step(x,1,17,0x87654321|0);return x}`, '305739896'];
 const PROGRAMS = {
+  calls: calls('return (x+k)^m'),
+  arguments: calls('return (arguments[0]+arguments[2])^arguments[3]'),
+  strictArgs: calls('"use strict";return (arguments[0]+arguments[2])^arguments[3]'),
   loop: ['function f(){let s=0;for(let i=0;i<1e6;i++)s+=i;return s}', '499999500000'],
   fib: ['function fib(n){return n<2?n:fib(n-1)+fib(n-2)}function f(){return fib(25)}', '75025'],
   nbody: [`function f(){const B=[[0,0,0,0,0,0,39.47],[4.84,-1.16,-.10,.6,2.8,-.02,.037],[8.34,4.12,-.4,-1.01,1.8,.008,.011],[12.89,-15.11,-.22,1.08,.86,-.01,.0017],[15.37,-25.9,.179,.979,.594,-.034,.002]]
@@ -49,11 +57,13 @@ const WORDS = `VARIABLE T-BEST   VARIABLE T-MEM
 `;
 module.exports = { PROGRAMS, WORDS };
 if (require.main === module) (async () => {
-  const args = process.argv.slice(2), phone = args[0] === 'files' && args[1], cpu = args.find(a => /^(js|arm|x86)$/.test(a)) || 'arm', names = phone ? [] : args.filter(a => a !== cpu);
+  const args = process.argv.slice(2), phone = args[0] === 'files' && args[1], cpu = args.find(a => /^(js|arm|x86|phone=[\w.-]+)$/.test(a)) || 'arm', names = phone ? [] : args.filter(a => a !== cpu);
   const list = Object.entries(PROGRAMS).filter(([n]) => !names.length || names.includes(n));
   let text = ''; const at = s => { const r = `DATA ${text.length.toString(16).toUpperCase()} + ${s.length.toString(16).toUpperCase()}`; text += s; return r; };
   const runs = list.map(([n, [src, after]]) => `: RUN-IT S" ${n}" ${at(src)} S" ${after}" SPEED ; RUN-IT`).join('\n') + '\n';
   if (phone) { fs.writeFileSync(phone + '/speed.fth', WORDS + runs); fs.writeFileSync(phone + '/speed.txt', text); return; }
-  const out = await boot(cpu, `: PET? ;\n` + WORDS + 'DATA 1000000 + T-MEM !\n' + runs, Buffer.from(text), s => { if (/ us|threw|WRONG|rror|\?/.test(s)) console.log(s.replace(/\x01|\x02/g, '')); }, 120000);
+  const space = cpu.startsWith('phone=') ? '800000' : 'DATA 1000000 +';
+  const out = await boot(cpu, `: PET? ;\n` + WORDS + space + ' T-MEM !\n' + runs, Buffer.from(text), s => { if (/ us|threw|WRONG|rror|\?/.test(s)) console.log(s.replace(/\x01|\x02/g, '')); }, 120000);
   if (!/ us/.test(out)) console.log(out.slice(-800));
+  if (/threw|WRONG/.test(out) || list.length !== (out.match(/ us, code /g) || []).length) process.exitCode = 1;
 })();
