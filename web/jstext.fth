@@ -94,7 +94,15 @@ LIB: STRING2-LIB
   THIS-S 0 TEXT-ARG  1 ARG>JS POPNUM 2DUP V>F NAN? IF 2DROP INFINITY THEN >INTEGER                 ( s t v )
   3PICK LEN 3PICK LEN - DUP 0< IF DROP 2DROP 2DROP -1 %INT EXIT THEN CLAMPED LAST-AT %INT ;   1 M: lastIndexOf
 : S-INCLUDES THIS-S 0 NO-PATTERN 1 2PICK LEN AT-MOST FIRST-AT 0< 0= BOOL>V ;   1 M: includes
-: S-STARTS THIS-S 0 NO-PATTERN 1 2PICK LEN AT-MOST                          ( s t i )
+\ The native helper returns 1 to request ordinary argument conversion.
+\ A completed comparison returns 0 or -1 and the same work count as HERE?.
+: STARTS-SLOW ( -- retry work ) 1 0 ;
+: S-STARTS ( -- v )
+  ARGC 1 = IF
+    JS-PREFER JS-STARTS1 STARTS-SLOW
+    OVER 1 <> IF WORKED BOOL>V EXIT THEN 2DROP
+  THEN
+  THIS-S 0 NO-PATTERN 1 2PICK LEN AT-MOST
   2PICK LEN 2PICK LEN - OVER < IF 2DROP DROP 0 ELSE HERE? THEN BOOL>V ;   1 M: startsWith
 : S-ENDS  THIS-S 0 NO-PATTERN 1 OPT? IF 1 2PICK LEN AT-MOST ELSE OVER LEN THEN
   OVER LEN - DUP 0< IF 2DROP DROP 0 ELSE HERE? THEN BOOL>V ;   1 M: endsWith
