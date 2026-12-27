@@ -90,12 +90,15 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     try{make(()=>{throw marker;}).n();return false;}catch(e){if(e!==marker)return false;}
     try{make(({x})=>{}).n();return false;}catch(e){if(!(e instanceof TypeError))return false;}
     if(make(()=>{seen+=pure.n();}).n()!==42 || seen!==162)return false;
-    globalThis.emptyWasmAfterGC=()=>pure.n();
+    globalThis.emptyWasmAfterGC=()=>{
+      if(pure.t()!==undefined || general.r()!==9 || seen!==166)return -1;
+      return pure.n();
+    };
     return pure.n()===42;
   })()`);
   const afterGC=add('emptyWasmAfterGC()');
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(emptyTest)} FILE# PB @ SCRIPT> . S" COLLECT" PB @ GIVE ${hex(afterGC)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ U." PB @ GIVE PB @ KILL-INSIDE`,
-    /^-1 -1\s+true\s+-1 42\s+-1 F$/, 'Wasm skips only proven empty zero-argument void imports and preserves traps and reentry');
+    /^-1 -1\s+true\s+-1 42\s+-1 10$/, 'Wasm skips only proven empty zero-argument void imports and retains instance bindings across collection');
   const indirectEmpty=[0,97,115,109,1,0,0,0,
     ...section(1,[3,96,0,0,96,1,127,1,127,96,1,127,0]),
     ...section(2,[2,1,101,1,104,0,0,1,101,1,106,0,0]),...section(3,[2,1,2]),
