@@ -4,13 +4,17 @@ Run from the repository root on the Apple ARM64 host.
 
 ```sh
 node tools/js-bench/run.js
-node tools/js-bench/run.js --engines arm,qjs,v8,sm,jsc --rounds 1 --samples 3 --min-ms 10
+node tools/js-bench/run.js --engines mac,v8,jsc
+node tools/js-bench/run.js --engines mac,qjs,v8,sm,jsc --rounds 1 --samples 3 --min-ms 10
 ```
 
-The default run starts three fresh processes per engine and rotates the order of engines across rounds. The ARM Forth run snapshots the source in its run directory and uses the existing `test/js262.js` QEMU boot with Apple HVF. Run `./build.sh` first if `build/bootvm64` is missing. The other engines run as native shell processes on the same host. Use `--engines` to select a subset.
+The default run uses the native Forth browser on Apple Silicon and four JS shells on the same host. Each engine runs in a fresh process for each of three rounds. The order rotates every round. With `mac`, the benchmark runs inside a blank browser page using `performance.now()`. The timer excludes building Forth, starting the page, loading the script and checking the results. Run from a stable checkout with `TCG` unset. This mode uses neither QEMU nor HVF.
+
+Select `arm` explicitly to reproduce the earlier HVF measurements. This mode snapshots the source in its run directory and uses the `test/js262.js` QEMU boot. Run `./build.sh` first if `build/bootvm64` is missing.
 
 | Engine ID | Executable lookup | Override |
 | --- | --- | --- |
+| `mac` | Native cooperative page in `test/pageinside.js` | |
 | `arm` | `qemu-system-aarch64` on `PATH` | |
 | `qjs` | `qjs` on `PATH`, then `~/.jsvu/bin/quickjs` | `QJS` |
 | `v8` | `d8` on `PATH`, then `~/.jsvu/bin/v8` | `D8` |

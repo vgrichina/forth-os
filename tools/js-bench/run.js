@@ -22,13 +22,14 @@ function firstAvailable(...candidates) {
   });
 }
 
-function engineInfo(selected) {
+function engineInfo(selected, revision) {
   let revisions = {};
   try { revisions = JSON.parse(fs.readFileSync(path.join(jsvu, 'status.json'), 'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   const bin = name => path.join(jsvu, 'bin', name);
   const systemJsc = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc';
   const engines = {
+    mac: { label: 'Forth JS', mode: 'native ARM64 browser page', file: process.execPath, version: revision },
     arm: { label: 'Forth JS', mode: 'ARM64 QEMU guest, Apple HVF',
       file: firstAvailable('qemu-system-aarch64'), flags: ['--version'] },
     qjs: { label: 'QuickJS', mode: 'native shell',
@@ -43,6 +44,8 @@ function engineInfo(selected) {
   for (const name of selected) {
     const entry = engines[name];
     assert(entry.file, `No executable for ${entry.label}. See tools/js-bench/README.md.`);
+    if (name === 'mac') assert(require('../../mac/build').enabled,
+      'The native Forth browser needs Apple Silicon with TCG unset.');
     if (name === 'arm') assert(process.platform === 'darwin' && process.arch === 'arm64',
       'The existing ARM Forth test boot uses QEMU HVF on Apple ARM64. Select shell engines on other hosts.');
     if (entry.flags) {
@@ -100,17 +103,18 @@ function integer(value, name, lo, hi) {
 
 async function main() {
   const { values } = parseArgs({ options: {
-    engines: { type: 'string', default: 'arm,qjs,v8,sm,jsc' },
+    engines: { type: 'string', default: 'mac,qjs,v8,sm,jsc' },
     rounds: { type: 'string', default: '3' },
     samples: { type: 'string', default: '7' },
     'min-ms': { type: 'string', default: '40' },
   } });
   const selected = values.engines.split(',');
-  assert(selected.length === new Set(selected).size && selected.every(id => ['arm', 'qjs', 'v8', 'sm', 'jsc'].includes(id)),
-    '--engines expects a comma-separated selection from arm,qjs,v8,sm,jsc');
+  assert(selected.length === new Set(selected).size && selected.every(id => ['mac', 'arm', 'qjs', 'v8', 'sm', 'jsc'].includes(id)),
+    '--engines expects a comma-separated selection from mac,arm,qjs,v8,sm,jsc');
   const rounds = integer(values.rounds, 'rounds', 1, 9);
   const options = { samples: integer(values.samples, 'samples', 3, 31), minMs: integer(values['min-ms'], 'min-ms', 5, 200) };
-  const engines = engineInfo(selected);
+  const revision = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+  const engines = engineInfo(selected, revision);
   const runsRoot = path.join(repo, 'build/js-bench');
   fs.mkdirSync(runsRoot, { recursive: true });
   const outDir = fs.mkdtempSync(path.join(runsRoot, 'run-'));
@@ -121,8 +125,9 @@ async function main() {
 
   const host = { platform: process.platform, release: os.release(), arch: process.arch, cpu: os.cpus()[0]?.model };
   const source = {
-    revision: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(),
-    trackedChanges: execFileSync('git', ['diff', '--name-only', 'HEAD', '--', 'forth', 'web', 'test/js262.js'],
+    revision,
+    trackedChanges: execFileSync('git', ['diff', '--name-only', 'HEAD', '--', 'forth', 'web', 'mac',
+      'test/js262.js', 'test/pageinside.js', 'tools/js-bench'],
       { cwd: repo, encoding: 'utf8' }).trim().split('\n').filter(Boolean),
     fixtureSha256: createHash('sha256').update(fixture).digest('hex'),
   };
@@ -140,7 +145,10 @@ async function main() {
       let output;
       if (name === 'arm') output = await runArm(mirror, script);
       else {
-        const proc = spawnSync(engines[name].file, [scriptFile], { encoding: 'utf8', cwd: repo, timeout: 120000 });
+        const args = name === 'mac'
+          ? [require.resolve('../../test/pageinside'), '--mac', '--js-bench', String(options.samples), String(options.minMs)]
+          : [scriptFile];
+        const proc = spawnSync(engines[name].file, args, { encoding: 'utf8', cwd: repo, timeout: 150000 });
         output = (proc.stdout || '') + (proc.stderr || '');
         fs.writeFileSync(path.join(outDir, `${round + 1}-${name}.log`), output);
         if (proc.error) throw proc.error;
