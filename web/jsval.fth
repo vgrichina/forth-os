@@ -210,6 +210,10 @@ VARIABLE S-P   VARIABLE S-B   VARIABLE S-K   VARIABLE S-A
 VARIABLE PX                        \ the Proxy at which a LOOKUP ended, or 0: jsproxy.fth has to be asked
 ROOT OBJECT-PROTO   ROOT ARRAY-PROTO   ROOT FUNCTION-PROTO   ROOT STRING-PROTO   ROOT NUMBER-PROTO   ROOT BOOLEAN-PROTO
 ROOT SYMBOL-PROTO   ROOT GLOBAL   ROOT LEXICALS   ROOT ARRAY-SHAPE   ROOT FUNC-SHAPE   ROOT CHARS
+ROOT REGEXP-PROTO
+\ Prototype reads cache a slot and read its current value. The RegExp
+\ shortcuts also depend on the values of exec and the flag getters.
+: VALUE-CHANGED ( o -- ) REGEXP-PROTO @ = IF BUMP THEN ;
 VARIABLE NEWT  0 ,                 \ new.target for the constructor that is called next
 NAME: $LENGTH length   NAME: $NAME name   NAME: $PROTOTYPE prototype   NAME: $CONSTRUCTOR constructor
 NAME: $VALUEOF valueOf   NAME: $TOSTRING toString   NAME: $MESSAGE message   ROOT $EMPTY   NAME: $STACK stack
@@ -526,6 +530,7 @@ VARIABLE RX   VARIABLE RD
   DUP LEN 2 = IF DUP C + 2 S" -0" BYTES= IF DROP -1 EXIT THEN THEN
   DUP TEXT>D V>DIGITS ROT DUP C + SWAP LEN BYTES= ;
 : STORE   ( key o a -- ) \ object value -> value, into a property that is there
+  OVER VALUE-CHANGED
   OVER C@ DUP %ARRAY = IF DROP 2PICK $LENGTH @ = IF DROP NIP JDUP TONUM JS> ROT SET-LENGTH JNIP EXIT THEN
   ELSE DROP THEN  NIP NIP TOP V@ ROT V! JNIP ;
 : NEW-PROP ( key o -- ) \ object value -> value
@@ -560,7 +565,7 @@ VARIABLE DF-K   VARIABLE DF-A   VARIABLE DF-O
   DF-O ! DF-A ! DF-K !
   DF-O @ ARRAY? DF-K @ $LENGTH @ = AND IF DF-O @ SET-LENGTH DF-A @ DF-K @ DF-O @ SET-ATTR EXIT THEN
   DF-K @ DF-O @ OWN IF              ( v a attr )
-    DF-A @ = IF V! EXIT THEN DROP
+    DF-A @ = IF DF-O @ VALUE-CHANGED V! EXIT THEN DROP
     DF-K @ DF-O @ IN-ELEMS ?DUP IF 0 %HOLE ROT V!  DF-O @ DF-K @ DF-A @ PUT EXIT THEN
     DF-A @ DF-K @ DF-O @ SET-ATTR  DF-K @ DF-O @ OWN IF DROP V! ELSE 2DROP THEN EXIT THEN
   DF-K @ INDEX? DF-A @ %WEC = AND IF DF-K @ KEY>I DF-O @ NEW-INDEX EXIT THEN
@@ -615,8 +620,16 @@ VARIABLE RM-A   VARIABLE RM-T
 : SLOW-METHOD ( ic -- ) JDUP SLOW-GET JSWAP ;
 VARIABLE OLD-SHAPE
 : SET-ANY ( ic -- ) DUP 18 + @ IF @ TOP V@ ROT %WEC 2ND @ DEFINE JNIP ELSE @ SETV THEN ;
+: STORE-HIT? ( ic o -- f ) \ JSET and RSET also come here while old pointers must be marked.
+  2DUP SHAPE SWAP 4 + @ <> IF 2DROP 0 EXIT THEN
+  OVER 8 + @ DUP 40000000 AND IF
+    \ Object literals define own properties. Assignment must still check the prototype stamp.
+    2PICK 10 + @ JCTX 8 + @ <> IF 2PICK 18 + @ 0= IF 2DROP DROP 0 EXIT THEN THEN
+    FFFF AND OVER + TOP V@ ROT V!  SWAP C + @ DUP GREY SWAP 4 + HP! -1 EXIT THEN
+  DUP 10000 AND IF FFFF AND SWAP 8 + @ THEN +  TOP V@ ROT V! DROP -1 ;
 : SLOW-SET ( ic -- ) \ object value -> value
   2ND V@ %OBJ = 0= IF DROP @ SETV EXIT THEN               ( ic o )
+  2DUP STORE-HIT? IF 2DROP JNIP EXIT THEN
   2DUP UNCACHED? OVER ARRAY? 2OVER DROP @ $LENGTH @ = AND OR IF DROP SET-ANY EXIT THEN
   2DUP SWAP @ SWAP OWN IF                                 ( ic o a attr )
     %GS %W OR AND %W = 0= IF 2DROP SET-ANY EXIT THEN

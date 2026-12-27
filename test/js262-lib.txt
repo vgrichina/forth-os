@@ -4,6 +4,7 @@ function pat(){return /^(read_|write_|close$)/}const a=pat();a.test("read_it");a
 function p(){return /(?<key>blue)/}const a=p();a.test("blue");a.compile("red");const b=p();[a.test("red"),b.test("blue"),b.exec("blue").groups.key,b.test("red")].join()
 function p(){return /abc/}p().test("abc");const r=p();let n=0;r.lastIndex={valueOf(){n++;return 0}};const a=r.test({toString(){n+=10;return "abc"}});r.exec=()=>null;[a,n,r.test("abc")].join()
 const r=/ok/;r.test("ok");const old=RegExp.prototype.exec;RegExp.prototype.exec=()=>null;const a=r.test("ok");RegExp.prototype.exec=old;[a,r.test("ok"),r.test("no"),RegExp.lastMatch].join()
+const r=/ok/,p=RegExp.prototype,old=p.exec;r.test("ok");Object.defineProperty(p,"exec",{value:()=>null});const first=r.test("ok");Object.defineProperty(p,"exec",{value:old});[first,r.test("ok")].join()
 let r=/abc/g;r.test("abc");let s=/abc/;[s.test("abc"),s.test("abc"),r.test("abc"),s.lastIndex,r.lastIndex,/ABC/i.test("abc"),/ABC/.test("abc")].join()
 # --- String ---
 ["abcabc".indexOf("c"),"abcabc".indexOf("c",3),"abcabc".indexOf("c",9),"abcabc".indexOf(""),"abcabc".indexOf("",99),"abc".indexOf("abcd"),"abcabc".indexOf("bc",-5),"undefined".indexOf(),"a\u20acb".indexOf("\u20ac"),"a\u20acb".indexOf("b")].join()

@@ -95,7 +95,8 @@ const ops = [
   (a, b) => { const x = big(a); return x !== undefined ? loose(x, b) : loose(big(b), a); },   // 11 ==
   (a, b) => mk(pow(two(a), two(b))), (a) => num(two(a)),                  // 12 ** 13 Number()
   (a) => { const x = parse(a, true); if (x === undefined) throw new SyntaxError("Invalid BigInt literal " + a); return mk(x); }];   // 14
-const own = v => { const x = big(v); if (x === undefined) throw new TypeError("BigInt.prototype.valueOf requires that 'this' be a BigInt"); return x; };
+const ownHex = v => { const h = $.hex(v); if (h === undefined) throw new TypeError("BigInt.prototype.valueOf requires that 'this' be a BigInt"); return h; };
+const own = v => ofHex(ownHex(v));
 const index = n => { n = Math.trunc(+n) || 0; if (n < 0 || n > 9007199254740991) throw new RangeError("Invalid value: not (convertible to) a safe integer"); return n; };
 const BigInt = { BigInt(v) { if (new.target) throw new TypeError("BigInt is not a constructor"); return mk(toBig(v)); } }.BigInt;
 $.methods(BigInt, {
@@ -103,8 +104,8 @@ $.methods(BigInt, {
   asIntN(n, v) { n = index(n); const x = toBig(v); if (!n) return mk(ZERO); const m = mask(x.s ? tc(x, Math.ceil(n / 16) + 1) : x.m, n);
     return mk(m.length * 16 >= n && m[(n - 1) >> 4] >> ((n - 1) & 15) & 1 ? add(N(0, m), N(1, shlM([1], n))) : N(0, m)); } });
 const P = {}; Object.defineProperty(BigInt, "prototype", { value: P }); Object.defineProperty(P, "constructor", { value: BigInt, writable: true, configurable: true });
-$.methods(P, { toString(radix) { const x = own(this); radix = radix === undefined ? 10 : Math.trunc(+radix);
-    if (!(radix >= 2 && radix <= 36)) throw new RangeError("toString() radix must be between 2 and 36"); return text(x, radix); },
+$.methods(P, { toString(radix) { const h = ownHex(this); radix = radix === undefined ? 10 : Math.trunc(+radix);
+    if (!(radix >= 2 && radix <= 36)) throw new RangeError("toString() radix must be between 2 and 36"); return radix === 16 ? h : text(ofHex(h), radix); },
   toLocaleString() { return text(own(this), 10).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }, valueOf() { own(this); return this; } });
 Object.defineProperty(P, Symbol.toStringTag, { value: "BigInt", configurable: true });
 

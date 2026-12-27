@@ -21,8 +21,16 @@ ROOT TX0   ROOT TX1   ROOT TX2   ROOT TX3                  \ the last four stay
     DUP 80 < IF DROP 1 ELSE DUP 800 < IF DROP 2 ELSE 10000 U< IF 3 ELSE 4 THEN THEN THEN
     + R>                                              ( bytes i )
   REPEAT DROP R> DROP ;
+: LATIN-ASCII? ( s -- f ) \ flat, one byte per character
+  DUP C + SWAP LEN BEGIN DUP 4 U< 0= WHILE
+    OVER @ 80808080 AND IF 2DROP 0 EXIT THEN  4 - SWAP 4 + SWAP
+  REPEAT FOR DUP C@ 80 AND IF R> 2DROP 0 EXIT THEN 1+ NEXT DROP -1 ;
 : S>TEXT  ( s -- a u )
-  FLAT DUP LEN 3 * 14 + DUP 400 U> IF DROP DUP UTF8-SIZE 14 + THEN  \ size large buffers from the actual text
+  FLAT DUP WIDE? 0= IF DUP LATIN-ASCII? IF
+    \ Keep the same independent, rooted buffer as for general UTF-8.
+    DUP LEN DUP 14 + %RAW ALLOC DUP STAYS 10 + SWAP
+    2DUP >R >R ROT C + -ROT BYTES R> R> EXIT THEN THEN
+  DUP LEN 3 * 14 + DUP 400 U> IF DROP DUP UTF8-SIZE 14 + THEN  \ size large buffers from the actual text
   %RAW ALLOC DUP STAYS 10 + DUP U-AT ! SWAP                                             ( a s )
   0 BEGIN 2DUP SWAP LEN U< WHILE 2DUP CHARS>U SWAP UTF8, + REPEAT 2DROP  U-AT @ OVER - ;
 : V>TEXT  ( v -- a u ) V>S S>TEXT ;

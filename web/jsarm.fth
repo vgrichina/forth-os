@@ -148,6 +148,7 @@ VARIABLE LIMITS?                   \ are X14 and X15 right?
   2DUP OR 0= IF 2DROP D2800000 OR , EXIT THEN
   D2800000 MOP !  >R DUP FFFF AND SWAP >R 0 HALF, R> 10 RSHIFT 1 HALF, R> DUP FFFF AND SWAP >R 2 HALF, R> 10 RSHIFT 3 HALF, DROP ;
 : ADRP,   ( r a -- ) C RSHIFT HERE C RSHIFT - DUP 3 AND 1D LSHIFT SWAP 2 RSHIFT 7FFFF AND 5 LSHIFT OR OR 90000000 OR , ;
+: VM-ADDR, ( r a -- ) 2DUP ADRP, FFF AND OVER SWAP ADDI, ;
 : BL,     ( xt -- ) 4 + HERE - 2 RSHIFT 3FFFFFF AND 94000000 OR , ;
 
 \ --- jumps. Until its target is known, a jump has the distance to the one before it that goes there, too ---
@@ -539,6 +540,14 @@ VARIABLE LN                        \ a local
   A ARGS-V ADRP,  9 0 %UNDEF MOVX,
   ARGS-V FFF AND DUP 7 AND IF A A ROT ADDI, 0 THEN  9 A ROT STX,
   IC ! ['] JARGS-READ 0 7 0 ENDS-AS  LOSE 0 SV# ! ;   1 FOR: JARGS-READ
+: H-REST-SMALL
+  FC# @ 1- 4 * FC + @ FFD U< 0= IF ANY-WORD EXIT THEN
+  C1 F-REAL FLUSH  BEGINS 16 OVER 2 + CMPI, HI JUMPS,
+  DUP IF DUP A LSHIFT 710002C9 OR , 1A9F2129 , 9 ELSE 16 THEN >R    \ max(argc - from, 0)
+  DUP 2 + 2 LSHIFT A SWAP MOVW,  9 A R> 2A000000 I3,              \ encode the first slot and count
+  A %VIRTUAL-REST MOVW,  B REST-V VM-ADDR,  29002969 ,              \ stp w9,w10,[x11]
+  IC ! ['] JREST-SMALL 0 7 0 ENDS-AS  LOSE 0 SV# ! ;   1 FOR: JREST-SMALL
+: H-RESTV ROOMY  9 REST-V VM-ADDR, %ANY 1 NEW-R 9 0 LDX, VR PUSH-V ;   0 FOR: JRESTV
 : H-ENTER \ how many on Forth's stack: the frame, if it is as many as declared. Else JENTER does it
   C1 DUP @ DUP FF0 8 / U< 0= IF DROP PUSH-F ANY-WORD EXIT THEN                                      ( info params )
   BEGINS  16 OVER CMPI, NE JUMPS,  B84046F6 ,             \ ldr w22,[x23],#4

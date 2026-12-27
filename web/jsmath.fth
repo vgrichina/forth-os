@@ -242,15 +242,25 @@ $.methods(Math, { log, log1p, log2, log10, exp, expm1, atan, atan2, asin, acos, 
   R> R> IF POINT @ + THEN  DUP 0< IF DROP EXIT THEN
   FOR NEXT-DIGIT +DIGIT BIG-R 1 B10* NEXT                 \ now what is left: a half?
   BIG-S 5 0 B*+  BIG-R BIG-S B-CMP 0< 0= IF ROUND-UP THEN ;
+: HEX32-TEXT ( u negative? -- a u )
+  OVER 0<> AND >R OUT 9 + SWAP
+  BEGIN OVER 1- >R DUP F AND DUP 9 > 27 AND + 30 + R@ C!
+    4 RSHIFT NIP R> SWAP DUP 0= UNTIL DROP
+  R> IF 1- 2D OVER C! THEN DUP OUT 9 + SWAP - ;
 LIB: DIGIT-LIB
 : P-SHORT 0 ARG>D 0 POINT ! SHORTEST DIGITS #DIG @ A>S S>V ;   1 M: short             \ the digits; then where the point is
 : P-EXACT 0 ARG>D 1 ARG>N 0 MAX 80 MIN 2 ARG>N EXACT DIGITS #DIG @ A>S S>V ;   3 M: exact
 : P-POINT POINT @ %INT ;   0 M: point
 : P-THISNUM 0 ARG 2DUP NIP NUMBER? IF EXIT THEN DUP %OBJ = IF OVER C@ %BOXED = IF DROP 10 + V@ DUP NUMBER? IF EXIT THEN THEN THEN
   S" this is no number" JS-TYPEERROR ;   1 M: num
+: P-HEX32
+  0 ARG DUP %INT = IF DROP DUP ABS SWAP 0< ELSE
+    DUP 0< >R FABS 2DUP 0 41F00000 F< 0= IF 2DROP R> DROP UNDEF EXIT THEN
+    2DUP F>L DROP DUP >R U>F F= R> SWAP 0= IF DROP R> DROP UNDEF EXIT THEN R>
+  THEN HEX32-TEXT A>S S>V ;   1 M: hex32
 TEXT{ NUMBERS
 (function ($) { "use strict";
-const { num, short, exact, point, toInt, fn } = $, zeros = n => "0".repeat(n);
+const { num, short, exact, point, toInt, fn, hex32 } = $, zeros = n => "0".repeat(n);
 const within = (n, a, b, what) => { n = toInt(n); if (n < a || n > b) throw new RangeError(what + "() argument must be between " + a + " and " + b); return n; };
 const plain = (d, p, f) => (p > 0 ? d.length < p ? d + zeros(p - d.length) : d.slice(0, p) : "0") + (f > 0 ? "." + ((p < 0 ? zeros(p < -f ? f : -p) : "") + (p < d.length ? d.slice(p > 0 ? p : 0) : "")).padEnd(f, "0").slice(0, f) : "");
 const sci = (d, p) => d[0] + (d.length > 1 ? "." + d.slice(1) : "") + (p > 0 ? "e+" : "e-") + Math.abs(p - 1);
@@ -259,6 +269,7 @@ $.fixedText = (x, f) => { const a = x < 0 ? -x : x, d = exact(a, f, 1), p = poin
 $.methods(Number.prototype, {
   toString(radix) { let x = num(this); radix = radix === undefined ? 10 : toInt(radix);
     if (radix < 2 || radix > 36) throw new RangeError("toString() radix must be between 2 and 36");
+    if (radix === 16) { const h = hex32(x); if (h !== undefined) return h; }
     if (radix === 10 || odd(x)) return "" + x;
     const sign = x < 0 ? "-" : ""; if (x < 0) x = -x;
     let w = Math.floor(x), f = x - w, d = w < 4503599627370496 ? 0 : 1, r = "", tail = "";

@@ -2,6 +2,7 @@
 module.exports = [
   // expressions
   'const f=Object.is,d=Object.getOwnPropertyDescriptor(Object,"is");[f.length,f.name,d.writable,d.configurable,d.enumerable,f(0,-0),f(-0,-0),f(NaN,NaN),f(1,1),f(1,"1"),f(Symbol(),Symbol()),f(42n,BigInt("42")),f()]',
+  'const f=BigInt.prototype.toString,x=-0x1234567890abcdef000000000000001n;let calls=0;const radix={valueOf(){calls++;return 16.9}};let e;try{f.call(1,radix)}catch(t){e=t.name}[e,calls,f.call(x,radix),calls,(0n).toString(16),(0xffffffffffffffffffffn).toString(16),(32n).toString(2),(123n).toString()].join()',
   'const a=[1,2,3];let log="";const p=Object.create(Array.prototype,{1:{get(){log+="g";return 7}}});const r=a.map(function(v,i,o){log+=this===p&&o===a?i:"?";if(!i){delete a[1];Object.setPrototypeOf(a,p);a.push(4)}return v+i},p);[r.join(),r.length,log]',
   'const a=[1,2,3];const r=a.map((v,i)=>{if(!i)a.length=1;return v});[r.join(),r.length,1 in r]',
   'const a=[1,2];let out={};a.constructor={[Symbol.species]:function(n){out.size=n;return out}};const r=a.map((v,i)=>v+i);[r===out,out[0],out[1],out.size]',
@@ -14,6 +15,7 @@ module.exports = [
   '[1/Math.min(+0,-0),1/Math.max(-0,+0),Math.min(1.25,2),Math.max(-2.5,-3),Math.min(),Math.max(),Math.max(1,2,3)].join()',
   'let log="";const a={valueOf(){log+="a";return NaN}},b={valueOf(){log+="b";return 4}};[Math.max(a,b),log].join()',
   '[0,-0,1,-2147483648,1.25,Number.MIN_VALUE,Number.MAX_VALUE,NaN,Infinity,-Infinity,"1",null,undefined,1n,Symbol(),new Number(1)].map(Number.isFinite).join()',
+  'let calls=0;const radix={valueOf(){calls++;return 16.9}},values=[0,-0,15,16,0x7fffffff,-0x80000000,0x80000000,0xffffffff,-0xffffffff,0x100000000,-1.25,NaN,Infinity,new Number(42)];const parts=values.map(x=>x.toString(radix));let e;try{(1).toString(1)}catch(t){e=t.name}[parts.join("/"),calls,e,(33).toString(10),(7).toString(2)].join("|")',
   '1+2*3', '(1+2)*3-4/8%3', '2**10', '-7%3', '7.5%2', '1/3', '0.1+0.2', '1e21+1', '5/0', '-5/0', '0/0', '-0', '1/-0', '0xff+0b11+0o17', '.5+5.', '1_000',
   '2147483647+1', '-2147483648-1', '65536*65536', '123456789*987654321', '1<<31', '1<<32', '-1>>>0', '-1>>>28', '-8>>1', '~5', '5&3|8^1', '3.7|0', '-3.7|0', '4294967297|0',
   '1<2', '"a"<"b"', '"10"<"9"', '10<"9"', 'null>=0', 'undefined==null', 'null==0', 'NaN==NaN', '"1"==1', 'true==1', '"x"==="x"', '1!=="1"', '({})=="[object Object]"', '[1]==1',
@@ -162,6 +164,9 @@ module.exports = [
   'let log="";const a={valueOf(){log+="a";return 12}}, b={valueOf(){log+="b";return 13}};function f(c){return (c?a:0xff000000)|b}[f(true),f(false),log].join()',
   'function weird(c,x){return ((c?(1e100):(false?0x80000000:-0))>>>0)+(x&0xffffffff)}let mixed;try{(false?0:0xffffffff)|1n}catch(e){mixed=e.name}[weird(true,1),weird(false,1),mixed,Object.is(false?1:-0,-0),(4294967295>>>0)].join()',
   // Reuse one call site while private property tables grow or change.
+  'function read(o){return o.key} const a={key:11},b={key:12},x=Object.create(a),y=Object.create(x);const r=[read(x),read(x),read(y)];Object.setPrototypeOf(x,b);r.push(read(y),read(x));const z=Object.create(a);r.push(read(z),read(z));Object.setPrototypeOf(z,b);r.push(read(z));r.join()',
+  'function set(o,x){o.k=x;return o.k} function lit(x){return {k:x}.k} const r=[set({},1),lit(2)],o={};Object.defineProperty(Object.prototype,"k",{set(x){r.push("set"+x)},get(){return 3},configurable:true});r.push(lit(4),set(o,5));delete Object.prototype.k;r.push(set({},6));r.join()',
+  'function make(i){return {a:{i},b:i,c:"s"+i,d:[i],e:i,f:i,g:i,h:i}} function set(o,i){o.a={i};o.h={i}} let r=0;for(let i=0;i<240;i++){const o=make(i);set(o,i+1);r+=o.a.i+o.b+o.h.i+o.d[0]}r',
   ...[
     'const a=make(2),b=make(5);r.push(get(a),get(b));set(a,7);r.push(get(a),get(b));delete a.x;r.push(get(a));a.x=8;r.push(get(a))',
     'const a=make(4);r.push(get(a));set(a,8);Object.defineProperty(a,"x",{get(){return 10},set(v){r.push(v+1)}});r.push(get(a));set(a,19);r.push(get(a))',
@@ -204,4 +209,6 @@ module.exports = [
   'function f(arguments){return arguments[0]}function g(a){let v=arguments[0];{const arguments=[8];return v+arguments[0]}}[f({0:7}),g(2)].join()',
   'function f(a){delete arguments[0];return arguments[0]}f(1)',
   'function f(a){[arguments[0]]=[9];return arguments[0]}function g(){for(arguments[0] of [7,8]);return arguments[0]}[f(1),g(2)].join()',
+  'function target(...values){return this.label+":"+values.join()}function wrapper(a,b,...rest){return target.apply(this,rest)}const receiver={label:"ok"};[wrapper.call(receiver),wrapper.call(receiver,1),wrapper.call(receiver,1,2),wrapper.call(receiver,1,2,3),wrapper.call(receiver,1,2,3,4),wrapper.call(receiver,1,2,3,4,5)].join("|")',
+  'let saved,count=0;function target(){return "ordinary"}function wrapper(...r){return target.apply(this,r)}const receiver={label:"seen"};const ordinary=wrapper.call(receiver,1);Object.defineProperty(target,"apply",{get(){count++;return function(t,a){saved=a;a[0]=9;return t.label}}});[ordinary,wrapper.call(receiver,2,3),count,saved.join()].join("|")',
 ];
