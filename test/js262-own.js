@@ -311,4 +311,51 @@ module.exports = [
    function offsets(a,b,n){for(let i=0;i<n;i++){const t=a[i];b[t+i]=t&7}return b.join()}
    const a=new Uint32Array([2,1,2,1,2,1,2,1]),b=new Uint32Array(10);
    [changing(a,b,8),offsets(a,b,8)].join("|")`,
+  // Strict forwarding reads the current function and apply property on every call.
+  `"use strict";(function(){
+     function target(a,b,c,d){return [this.x,arguments.length,a,b,c,d].join("-")}
+     function relay(...args){return target.apply(this,args)}
+     const r={x:9,relay}, log=[r.relay(1),r.relay(),r.relay(1,2,3,4),r.relay(1,2,3,4,5,6,7,8)];
+     const old=target;
+     target=function(){return "next"+this.x+arguments.length};
+     log.push(r.relay(1,2),r.relay(4));
+     let reads=0;Object.defineProperty(target,"apply",{configurable:true,get(){
+       reads++;return function(obj,args){return [obj.x,this===target,args.join("."),Array.isArray(args)].join("/")}
+     }});
+     log.push(r.relay(4,5),r.relay(),reads);
+     delete target.apply;log.push(r.relay(1,2,3));target=old;
+     log.push(r.relay(42));if(typeof gc==="function")gc();log.push(r.relay(8));
+     return log.join("|")
+   })()`,
+  `"use strict";(function(){
+     function target(x){if(x==="error")throw new Error("message");this.z=x;return this}
+     function relay(...a){return target.apply(this,a)}
+     let o={relay},log=[o.relay(2)===o,o.z,new relay(11).z];
+     try{o.relay("error")}catch(e){log.push(e.message)}
+     let a=Function.prototype.apply;
+     try{Function.prototype.apply=function(r,x){return this===target?x.length+12:0};
+       log.push(o.relay(3,4,5,6,7))}
+     finally{Function.prototype.apply=a}
+     log.push(o.relay(3)===o,o.z);
+     target=null;try{o.relay()}catch(e){log.push(e.name)}
+     return log.join()
+   })()`,
+  `"use strict";(function(){
+     function mk(fn){
+       const captured=fn;
+       function same(...args){return captured.apply(this,args)}
+       function bare(...args){return captured.apply(undefined,args)}
+       function empty(...args){return captured.apply(null,args)}
+       return {same,bare,empty,n:5}
+     }
+     function f(a){return [this===null?"null":this===undefined?"undefined":this.n,a,arguments.length].join("/")}
+     const o=mk(f),p=mk(function(x){return x+1});
+     let r=[o.same(13),o.same(4),o.bare(11),o.bare(21),o.empty(2),o.empty(3,4,5,6,7,8),
+       p.same(12),p.bare(20),p.empty(34),o.same(17)];
+     function uninitialized(...args){return later.apply(this,args)}
+     try{uninitialized(4)}catch(e){r.push(e.name)}
+     const later=f;
+     r.push(uninitialized(13),uninitialized(11));
+     return r.join("|");
+   })()`,
 ];

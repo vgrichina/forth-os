@@ -230,6 +230,24 @@ Run `HEX 10 WPG-ON` and wait until `WPG-LEFT @` is zero. Save the output
 of `WPG.` and run `WPOFF`. Use `node tools/webgl-ports.js LOG` from the
 checkout that built the browser to decode the operation numbers.
 
+### Public Quake II after the counted pixel loop
+
+The Nexus 5X ran `1be975d` in a temporary browser page template using
+the site's defaults. The first readback took 118.818 seconds. Selecting
+Easy to the first Outer Base readback took about 395.9 seconds. Over a
+94.689 second window in the first room, the browser counted 34 readbacks
+and 29 changed presentations. The 33 complete intervals had a median of
+2,493 ms and p95 of 4,192 ms. They averaged 50.8 draws, 241 WebGL port
+calls and 15.36 ms of port work. There were no rejected calls.
+The readback rate remained about 0.36 per second.
+
+During this window 8,192 timer samples over 45.149 seconds put 37.71%
+in compiled Wasm, 34.85% in the Forth runtime, 15.99% in the Wasm
+dispatcher, 5.94% in compiled JS and 5.51% in the VM. The x86 micro-op
+loop at Wasm function 1659 alone accounted for 9.44% of page samples.
+The compiler improvement in `rgbaRect` mostly benefits GDI windows.
+The measurements provide no evidence of an increase in Quake throughput.
+
 ### Detailed profiler counters from the earlier capture
 
 With profiling on, the two logging-enabled windows made 498,005 calls to

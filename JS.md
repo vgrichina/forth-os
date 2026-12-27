@@ -98,6 +98,18 @@ is still the original built-in. Reading the array or using an overridden
 `apply` materializes the array with its original length. More than four
 rest arguments, captured bindings and complex parameter lists use `JREST`.
 
+On ARM64 a strict wrapper whose entire body returns
+`f.apply(receiver, args)` with a captured `f` and just a rest parameter
+can reuse the incoming call. The receiver may be `this`, `undefined`
+or `null`. The compiler loads the current target from the closure
+and checks its tag, shape, inherited data slot, prototype epoch
+and the identity of `Function.prototype.apply`. A hit replaces the
+callee slot, sets the receiver and jumps to `JCALL` with the original
+arguments and count. The forwarding wrapper leaves the stack before the
+target runs. This also handles more than four arguments. The regular
+body runs for an empty cache, a changed method, a getter or a pending
+safe point. A hit still deducts one entry from the safe-point budget.
+
 In a simple function that only reads `arguments[0]` through `arguments[3]`,
 the compiler reserves enough argument slots to cover those reads. If all
 the requested indices are present, `JARGS-READ` skips object allocation.

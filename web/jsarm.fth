@@ -699,6 +699,20 @@ VARIABLE END                       \ of its cells
   LABELS0 END @ 2* 8 + JS-ZERO  0 IP ! BEGIN IP @ END @ U< WHILE
     OPERAND DUP OPERAND? IF OPERAND SWAP ['] LIT = IF DROP ELSE W0 @ - DUP IP @ 4 - CELLS0 + !  2 SWAP LABEL 4 + ! THEN ELSE DROP THEN REPEAT ;
 
+\ --- small speculative translations ---
+\ Consume at most 136 cells. Keep the emitted code inside the room
+\ reserved for one CELL. No pending register state or cold records.
+VARIABLE PAT-START   VARIABLE SKIP-FAST
+: MUST-MATCH ( flag -- ) 0= IF -479 THROW THEN ;
+: PAT-NEXT ( -- word ) IP @ END @ U< IP @ PAT-START @ - 220 U< AND MUST-MATCH OPERAND ;
+: EXPECT-XT ( word -- ) PAT-NEXT = MUST-MATCH ;
+: EXPECT-LIT  ( -- n ) ['] LIT EXPECT-XT PAT-NEXT ;
+: EXPECT-SLOT ( xt -- i ) EXPECT-LIT DUP N-LOCALS @ U< MUST-MATCH SWAP EXPECT-XT ;
+: ON-MISS, ( cc -- ) BC% OR SKIP-FAST LINK, ;
+: TRY-FAST ( xt -- ) \ A failed match rewinds the speculative code. Runtime misses reach the ordinary code.
+  0 SKIP-FAST ! IP @ >R HERE >R CATCH R> SWAP
+  ?DUP IF SWAP DP ! DUP -479 <> IF THROW THEN ELSE SKIP-FAST @ LAND THEN DROP R> IP ! ;
+
 \ --- guarded Uint32Array maps ---
 \ Recognise i < n, t = src[i], dst[base+i] = bitwise expression in t,
 \ i++. No calls, conversions of objects or other effects between checks.
@@ -706,94 +720,115 @@ VARIABLE END                       \ of its cells
 \ frame unchanged, just after the ordinary JSAFE.
 \ Input i, end and base in W1-W3. X4/X5 point at the two views. W6
 \ counts down, W7 keeps the input and W16 holds an optional boolean.
-\ At most 136 cells, no calls or cold records and less than the room
-\ reserved for one CELL. A miss while matching rolls back IP and DP.
-VARIABLE ROW-HEAD   VARIABLE ROW-END   VARIABLE ROW-MISS   VARIABLE ROW-OWN
+VARIABLE ROW-END    VARIABLE ROW-OWN
 VARIABLE ROW-I      VARIABLE ROW-T     VARIABLE ROW-SP     VARIABLE ROW-MIN
-: ROW-CHECK ( flag -- ) 0= IF -479 THROW THEN ;
-: ROW-NEXT ( -- word ) IP @ END @ U< IP @ ROW-HEAD @ - 220 U< AND ROW-CHECK OPERAND ;
-: ROW-WANT ( word -- ) ROW-NEXT = ROW-CHECK ;
-: ROW-LIT  ( -- n ) ['] LIT ROW-WANT ROW-NEXT ;
-: ROW-LOCAL ( xt -- i ) ROW-LIT DUP N-LOCALS @ U< ROW-CHECK SWAP ROW-WANT ;
-: ROW-INDEX ( -- ) ['] LOCAL@ ROW-LOCAL ROW-I @ = ROW-CHECK ;
-: ROW-INPUT ( i -- ) DUP ROW-I @ <> SWAP ROW-T @ <> AND ROW-CHECK ;
+: ROW-INDEX ( -- ) ['] LOCAL@ EXPECT-SLOT ROW-I @ = MUST-MATCH ;
+: ROW-INPUT ( i -- ) DUP ROW-I @ <> SWAP ROW-T @ <> AND MUST-MATCH ;
 : ROW-LOAD, ( r -- local|-1 )
-  ROW-LIT ROW-NEXT DUP ['] LOCAL@ = IF DROP DUP N-LOCALS @ U< ROW-CHECK TUCK 1C SWAP 8 * LDX, EXIT THEN
-  ['] LIT = ROW-CHECK DUP 8000 U< OVER 7 AND 0= AND ROW-CHECK
-  ROW-NEXT DUP 5 U< ROW-CHECK ['] JFREE@ ROW-WANT IN-OUTER 9 SWAP LDX, -1 ;
-: ROW-BAD, ( cc -- ) BC% OR ROW-MISS LINK, ;
-: ROW-NAT, ( r -- ) DUP E CMPX, LO ROW-BAD, 0 CMPI, LT ROW-BAD, ;
-: ROW-OBJ, ( r -- ) DUP HI, 2 IS, NE ROW-BAD, DUP ADDR, ;
+  EXPECT-LIT PAT-NEXT DUP ['] LOCAL@ = IF DROP DUP N-LOCALS @ U< MUST-MATCH TUCK 1C SWAP 8 * LDX, EXIT THEN
+  ['] LIT = MUST-MATCH DUP 8000 U< OVER 7 AND 0= AND MUST-MATCH
+  PAT-NEXT DUP 5 U< MUST-MATCH ['] JFREE@ EXPECT-XT IN-OUTER 9 SWAP LDX, -1 ;
+: ROW-NAT, ( r -- ) DUP E CMPX, LO ON-MISS, 0 CMPI, LT ON-MISS, ;
+: ROW-OBJ, ( r -- ) DUP HI, 2 IS, NE ON-MISS, DUP ADDR, ;
 : ROW-VIEW, ( r end -- ) \ actual Uint32Array and the whole range fits
-  >R DUP ROW-OBJ, 9 OVER 39400000 I2, 9 1E CMPI, NE ROW-BAD,
-  9 OVER 18 LDW, 9 6 CMPI, NE ROW-BAD, 9 OVER 10 LDW, R> 9 CMPW, HI ROW-BAD,
+  >R DUP ROW-OBJ, 9 OVER 39400000 I2, 9 1E CMPI, NE ON-MISS,
+  9 OVER 18 LDW, 9 6 CMPI, NE ON-MISS, 9 OVER 10 LDW, R> 9 CMPW, HI ON-MISS,
   DUP DUP 14 LDW, DUP ADDR, ;
 : ROW-OPTION, ( -- ) \ Only an IC hit for plain data or a cached miss. See GET-SLOT,.
-  A ROW-LOAD, ROW-INPUT A ROW-OBJ, ROW-LIT ['] JGET ROW-WANT B SWAP VM-ADDR,
-  9 A 4 LDW, 0 B 4 LDW, 9 0 CMPW, NE ROW-BAD, 0 B 8 LDW,
+  A ROW-LOAD, ROW-INPUT A ROW-OBJ, EXPECT-LIT ['] JGET EXPECT-XT B SWAP VM-ADDR,
+  9 A 4 LDW, 0 B 4 LDW, 9 0 CMPW, NE ON-MISS, 0 B 8 LDW,
   7140401F , 0 ROW-OWN ! LO BC% OR ROW-OWN LINK,
-  0 0 CMPI, GE ROW-BAD, 0 B 10 LDW, 11 1D 8 LDW, 0 11 CMPW, NE ROW-BAD,
+  0 0 CMPI, GE ON-MISS, 0 B 10 LDW, 11 1D 8 LDW, 0 11 CMPW, NE ON-MISS,
   0 B C LDW, AA1403EA , ROW-OWN @ LAND 10 A 0 F8606800 I3,
-  10 HI, 6 IS, 0 ROW-OWN ! EQ BC% OR ROW-OWN LINK, 8 IS, NE ROW-BAD, 10 0 MOVW, ROW-OWN @ LAND
-  ['] JTRUTH ROW-WANT ['] 0BRANCH ROW-WANT ;
+  10 HI, 6 IS, 0 ROW-OWN ! EQ BC% OR ROW-OWN LINK, 8 IS, NE ON-MISS, 10 0 MOVW, ROW-OWN @ LAND
+  ['] JTRUTH EXPECT-XT ['] 0BRANCH EXPECT-XT ;
 : ROW-OP ( xt -- op )
   DUP ['] J& = IF DROP 0A000000 EXIT THEN  DUP ['] J| = IF DROP 2A000000 EXIT THEN
   DUP ['] J^ = IF DROP 4A000000 EXIT THEN  DUP ['] J<< = IF DROP 1AC02000 EXIT THEN
-  DUP ['] J>> = IF DROP 1AC02800 EXIT THEN  ['] J>>> = ROW-CHECK 1AC02400 ;
+  DUP ['] J>> = IF DROP 1AC02800 EXIT THEN  ['] J>>> = MUST-MATCH 1AC02400 ;
 : ROW-STEP, ( xt -- ) \ expression stack in W8-W13. Keep the unmodified input in W7.
-  DUP ['] LIT = IF DROP ROW-SP @ DUP E U< ROW-CHECK ROW-NEXT ROW-NEXT
-    DUP ['] LOCAL@ = IF DROP ROW-T @ = ROW-CHECK 7 MV, ELSE ['] JINT = ROW-CHECK MOVW, THEN
+  DUP ['] LIT = IF DROP ROW-SP @ DUP E U< MUST-MATCH PAT-NEXT PAT-NEXT
+    DUP ['] LOCAL@ = IF DROP ROW-T @ = MUST-MATCH 7 MV, ELSE ['] JINT = MUST-MATCH MOVW, THEN
     1 ROW-SP +! EXIT THEN
-  ROW-OP >R ROW-SP @ ROW-MIN @ - 2 < 0= ROW-CHECK
+  ROW-OP >R ROW-SP @ ROW-MIN @ - 2 < 0= MUST-MATCH
   -1 ROW-SP +! ROW-SP @ 1- DUP DUP 1+ R> I3, ;
 : ROW-PREFIX, ( -- ) \ optional selection of two pure bitwise expressions
-  ROW-NEXT >R BEGIN ROW-NEXT DUP ['] BRANCH <> WHILE ROW-STEP, REPEAT DROP
-  ROW-SP @ 9 = ROW-CHECK ROW-NEXT R> IP @ = ROW-CHECK
-  9 ROW-MIN ! BEGIN IP @ OVER U< WHILE ROW-NEXT ROW-STEP, REPEAT
-  IP @ = ROW-CHECK ROW-SP @ A = ROW-CHECK 8 ROW-MIN ! 9 ROW-SP !
+  PAT-NEXT >R BEGIN PAT-NEXT DUP ['] BRANCH <> WHILE ROW-STEP, REPEAT DROP
+  ROW-SP @ 9 = MUST-MATCH PAT-NEXT R> IP @ = MUST-MATCH
+  9 ROW-MIN ! BEGIN IP @ OVER U< WHILE PAT-NEXT ROW-STEP, REPEAT
+  IP @ = MUST-MATCH ROW-SP @ A = MUST-MATCH 8 ROW-MIN ! 9 ROW-SP !
   7100021F , 1A891108 , ;                              \ cmp w16,#0, csel w8,w8,w9,ne
 : ROW-RANGES, ( -- )
-  ['] LOCAL@ ROW-LOCAL DUP ROW-I ! 1 1C ROT 8 * LDX, 2 ROW-LOAD,
-  ['] J< ROW-WANT ['] 0BRANCH ROW-WANT ROW-NEXT ROW-END !
-  4 ROW-LOAD, ROW-INDEX ['] JAT ROW-WANT ['] LOCAL! ROW-LOCAL DUP ROW-I @ <> ROW-CHECK ROW-T !
+  ['] LOCAL@ EXPECT-SLOT DUP ROW-I ! 1 1C ROT 8 * LDX, 2 ROW-LOAD,
+  ['] J< EXPECT-XT ['] 0BRANCH EXPECT-XT PAT-NEXT ROW-END !
+  4 ROW-LOAD, ROW-INDEX ['] JAT EXPECT-XT ['] LOCAL! EXPECT-SLOT DUP ROW-I @ <> MUST-MATCH ROW-T !
   ROW-INPUT ROW-INPUT 5 ROW-LOAD, ROW-INPUT
-  1 ROW-NAT, 2 ROW-NAT, 1 2 CMPW, GE ROW-BAD,
+  1 ROW-NAT, 2 ROW-NAT, 1 2 CMPW, GE ON-MISS,
   3 ROW-LOAD, DUP ROW-I @ = IF DROP 3 0 MOVW, ELSE \ base+i
-    ROW-INPUT 3 ROW-NAT, ROW-INDEX ['] J+ ROW-WANT THEN
+    ROW-INPUT 3 ROW-NAT, ROW-INDEX ['] J+ EXPECT-XT THEN
   4 2 ROW-VIEW, 0B030040 , 5 0 ROW-VIEW,                \ end+base fits in an unsigned word
   8B214884 , 0B030020 , 8B2048A5 , ;                   \ source+i*4, destination+(i+base)*4
 : ROW-COUNT, ( -- ) \ Process no more than the remaining JSAFE budget. This iteration was charged.
   4B010046 , 0 1D 0 LDW, 6 0 CMPW, 1A8090C6 ,          \ w6 = min(end-i, budget)
-  6 4 CMPI, LO ROW-BAD,
+  6 4 CMPI, LO ON-MISS,
   4B060000 , 11000400 , 0 1D 0 STW, 0B060021 , ;       \ budget -= count-1, i += count
 : ROW-TAIL ( -- )
-  ['] JDROP ROW-WANT ROW-INDEX ['] J++ ROW-WANT ['] LOCAL! ROW-LOCAL ROW-I @ = ROW-CHECK
-  ['] BRANCH ROW-WANT ROW-NEXT ROW-HEAD @ = ROW-CHECK IP @ ROW-END @ = ROW-CHECK ;
+  ['] JDROP EXPECT-XT ROW-INDEX ['] J++ EXPECT-XT ['] LOCAL! EXPECT-SLOT ROW-I @ = MUST-MATCH
+  ['] BRANCH EXPECT-XT PAT-NEXT PAT-START @ = MUST-MATCH IP @ ROW-END @ = MUST-MATCH ;
 : ROW-EMIT ( -- )
-  0 ROW-MISS ! ROW-RANGES,
-  IP @ 18 + END @ U< ROW-CHECK IP @ CELLS0 + 14 + @ ['] JGET = DUP IF ROW-OPTION, THEN
+  ROW-RANGES,
+  IP @ 18 + END @ U< MUST-MATCH IP @ CELLS0 + 14 + @ ['] JGET = DUP IF ROW-OPTION, THEN
   ROW-COUNT, HERE SWAP B8404487 ,                       \ ldr w7,[x4],#4
   8 ROW-SP ! 8 ROW-MIN ! IF ROW-PREFIX, THEN
-  BEGIN ROW-NEXT DUP ['] JAT! <> WHILE ROW-STEP, REPEAT DROP
-  ROW-SP @ 9 = ROW-CHECK ROW-TAIL
+  BEGIN PAT-NEXT DUP ['] JAT! <> WHILE ROW-STEP, REPEAT DROP
+  ROW-SP @ 9 = MUST-MATCH ROW-TAIL
   B80044A8 , 710004C6 , NE BC% OR TO,                   \ str w8,[x5],#4, subs w6,w6,#1; b.ne
   1 1 BOX, 1 1C ROW-I @ 8 * STX,
   8 7 BOX, 36F80067 , 1E6300E0 , 9E660008 ,             \ U32-RESULT, for the last input
-  8 1C ROW-T @ 8 * STX, ROW-HEAD @ LABEL @ B% TO,
-  ROW-MISS @ LAND ;
+  8 1C ROW-T @ 8 * STX, PAT-START @ LABEL @ B% TO, ;
 : H-ROW   ( -- )
   H-SAFE FC# @ SV# @ OR IF EXIT THEN
-  IP @ 4 - DUP ROW-HEAD ! LABEL 4 + @ 3 AND 3 <> IF EXIT THEN
+  IP @ 4 - DUP PAT-START ! LABEL 4 + @ 3 AND 3 <> IF EXIT THEN
   IP @ 20 + END @ U< 0= IF EXIT THEN IP @ CELLS0 + 8 + @ ['] LOCAL@ <> IF EXIT THEN
-  IP @ >R HERE >R ['] ROW-EMIT CATCH R> SWAP
-  ?DUP IF SWAP DP ! DUP -479 <> IF THROW THEN THEN DROP R> IP ! ;   0 FOR: JSAFE
+  ['] ROW-EMIT TRY-FAST ;   0 FOR: JSAFE
 
+\ --- proper tail call for a strict function returning f.apply(receiver, rest) ---
+\ A plain captured target, an inherited data slot and the original apply
+\ are required. Leave argc and all arguments in their incoming slots.
+\ The ordinary wrapper handles misses, user getters and pending safe points.
+: FORWARD-THIS ( -- tag|0 ) \ replace the receiver with null or undefined, or keep this
+  PAT-NEXT DUP ['] JUNDEF = IF DROP %UNDEF EXIT THEN
+  ['] LIT = MUST-MATCH PAT-NEXT PAT-NEXT DUP ['] LOCAL@ = IF DROP 1 = MUST-MATCH 0 EXIT THEN
+  ['] JCONST = MUST-MATCH V@ %NULL = SWAP 0= AND MUST-MATCH %NULL ;
+: FORWARD, ( -- )
+  EXPECT-LIT 0= MUST-MATCH ['] JREST-SMALL EXPECT-XT EXPECT-LIT FN-INFO = MUST-MATCH ['] JENTER EXPECT-XT
+  ['] JRESTV EXPECT-XT ['] LOCAL! EXPECT-SLOT FN-PARAMS 3 + = MUST-MATCH
+  EXPECT-LIT DUP 8000 U< OVER 7 AND 0= AND MUST-MATCH EXPECT-LIT DUP 5 U< MUST-MATCH ['] JFREE@ EXPECT-XT
+  CB364F4D , B85F01A9 ,                                   \ x13 addresses arg 0, w9 is the forwarding closure
+  9 9 ADDR, 9 9 18 LDW, 9 9 ADDR, FOR 9 9 4 LDW, 9 9 ADDR, NEXT
+  0 9 ROT LDX, 0 HI, 2 IS, NE ON-MISS, 1 0 ADDR, 9 1 39400000 I2, 9 12 CMPI, NE ON-MISS,
+  \ A lexical reference can have a TDZ check. The function guard also rejects a hole.
+  EXPECT-LIT PAT-NEXT DUP ['] JHOLE? = IF 2DROP EXPECT-LIT PAT-NEXT THEN
+  ['] JGETM = MUST-MATCH B SWAP VM-ADDR,
+  FORWARD-THIS EXPECT-LIT FN-PARAMS 3 + = MUST-MATCH ['] JREST-APPLY EXPECT-XT
+  EXPECT-LIT FN-PARAMS 2 + 2* = MUST-MATCH ['] JRET EXPECT-XT ['] EXIT EXPECT-XT
+  9 1 4 LDW, 2 B 4 LDW, 9 2 CMPW, NE ON-MISS, 2 B 8 LDW, 2 0 CMPI, GE ON-MISS,
+  2 B 10 LDW, 3 1D 8 LDW, 2 3 CMPW, NE ON-MISS, 2 B C LDW, 2 14 2 F8606800 I3,
+  2 HI, 2 IS, NE ON-MISS, 3 ORIGINAL-APPLY VM-ADDR, 3 3 0 LDW, 2 3 CMPW, NE ON-MISS,
+  10 1D 0 LDW, 10 1 CMPI, LE ON-MISS, 51000610 , 10 1D 0 STW,
+  ?DUP IF 2 0 ROT MOVX, F81F81A2 , THEN
+  F81F01A0 , B840471E , ['] JCALL 4 + B% TO, ;             \ replace callee and return to our caller
+: TRY-FORWARD ( -- )
+  END @ 70 U< IF EXIT THEN CELLS0 8 + @ ['] JREST-SMALL <> IF EXIT THEN
+  FN-INFO IFLAGS %STRICT AND 0= IF EXIT THEN
+  0 PAT-START ! MORE-ROOM? ['] FORWARD, TRY-FAST ;
 
 : CELL    ( xt -- ) \ one word
   DUP EATS-CC? 0= IF CC-FLAG THEN  DUP THIS !  FIND-H DUP 4 + @ ?DUP IF SWAP 8 + @ FC# @ > 0= IF EXECUTE EXIT THEN THEN DROP ANY-WORD ;
 : PASS    ( -- )
   W0 @ DP !  5 , B81FCF1E ,                                \ str w30,[x24,#-4]!
   NOTHING  0 DEAD ! 0 CHANGED ! 0 IP ! 0 HELD# ! COLD0 COLD> !  0 N-LOCALS @ ANYS!
+  TRY-FORWARD
   BEGIN IP @ END @ U< WHILE
     MORE-ROOM?  IP @ LABEL PLACE  OPERAND DEAD @ IF OPERAND? IF OPERAND DROP THEN ELSE CELL  DEAD @ IF COLDS THEN THEN REPEAT
   END @ LABEL PLACE DEAD @ 0= IF H-EXIT THEN  COLDS ;
