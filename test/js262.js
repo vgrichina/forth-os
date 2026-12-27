@@ -2,6 +2,7 @@
 // The JavaScript engine of web/js*.fth on all three machines: scripts go in, what they print must be what node prints.
 //   test/js262.js [js] [arm] [x86] [what..]      without a machine: all three
 //   test/js262.js phone=NAME own lib host      real ARM64 phone, after node tools/phone.js lock NAME
+//   TCG=1 node test/js262.js arm own            emulate a Cortex-A53 even on Apple Silicon
 //     own        our own scripts, below (this is what it does if nothing is named)
 //     lib        those that try the built-in library
 //     DIR        a folder with name.js and name.expected, or with cases of test262 (its harness folder beside or above it).
@@ -22,9 +23,11 @@ const cpus = args.filter(a => /^(js|arm|x86|phone=[\w.-]+)$/.test(a)), verbose =
 if (!cpus.length) cpus.push('js', 'arm', 'x86');
 const dirs = args.filter(a => a.includes('/'));
 
+const nativeArm = process.platform === 'darwin' && process.arch === 'arm64' && !process.env.TCG;
 const CPU = {
   x86: { files: 'x86 lang text pc console guard room stitch86 stitch ide', data: 0x4000000, qemu: ['qemu-system-i386', '-m', '256'] },
-  arm: { files: 'arm64 lang virt console trap room stitch64 stitch', data: 0x44000000, qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', '-cpu', 'host', '-accel', 'hvf'] },
+  arm: { files: 'arm64 lang virt console trap room stitch64 stitch', data: 0x44000000,
+    qemu: ['qemu-system-aarch64', '-M', 'virt', '-m', '512', ...nativeArm ? ['-cpu', 'host', '-accel', 'hvf'] : ['-cpu', 'cortex-a53']] },
   js: { data: 0x4000000 } };
 const FILES = cpu => [...{ js: ['jsjs'], arm: ['js64'], x86: ['js86'] }[cpu], 'jsheap', 'jsnum', ...cpu === 'arm' ? [] : ['jsops'], 'jsval', 'jslex', 'jsparse', 'jsrun', 'jscoro', 'jsgen', 'jslib', 'jspre', 'jshost', 'jsmath', 'jstext', 'jsbytes', 'jsjson', 'jsdate', 'jsasync', 'jsmaps', 'jsproxy', 'jsuni', 'jsregexp', 'jsuri', 'jsbig', 'jsintl', 'jsiter', 'js', 'jsmods', ...cpu === 'arm' ? ['jsarm'] : []].map(f => `web/${f}.fth`);
 // Boots a system with the engine, runs these words, and gives lines of its output to `line`
