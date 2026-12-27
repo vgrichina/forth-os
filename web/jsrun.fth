@@ -82,7 +82,9 @@ VARIABLE INCLUDES-AT VARIABLE INCLUDES-STAMP
   DUP LENGTH >R ELEMS 8 + R@ 8 * + R> FOR
     8 - 2DUP @ SAME-TEXT? IF 2DROP R> DROP -1 EXIT THEN
   NEXT 2DROP 0 ;
+: LITERAL-LIST-SLOW ( -- retry ) 1 ;
 : JSTRING-LIST-INCLUDES ( -- ) \ private blueprint and search value -> boolean
+  JS-PREFER JS-LITERAL-LIST LITERAL-LIST-SLOW 0= IF EXIT THEN
   TOP 4 + @ %STR = IF TOP @ 2ND @ STRING-LIST-INCLUDES? ELSE 0 THEN J2DROP JBOOL ;
 ROOT ARRAY-VALUES                  \ the built-in function that makes an array's iterator
 : JARGS   ( n -- n )
@@ -239,10 +241,22 @@ VARIABLE CL-A   VARIABLE 'GUARD
     DUP 4 + @ %MINE = IF DUP @ C@ %FUNC = IF
       DUP 8 - CL-A !  THROWN V@ >JS  JSP@ ['] CLOSE-IT 'GUARD @ EXECUTE DROP  JS> THROWN V! THEN THEN
   REPEAT 2DROP ;
-: GUARD   ( a xt -- n ) \ -1: it threw, THROWN has it; else what xt says. All in the JS stack from a on belongs to xt
+: GUARD-SLOW ( a xt -- n ) \ -1: it threw, THROWN has it; else what xt says. All in the JS stack from a on belongs to xt
   SWAP >R JSP@ >R FP@ >R ARGC# @ >R  CATCH DUP JS-THROWS = IF DROP
     UNDEF NEWT V!  R> ARGC# ! R> FP! R> R> CLOSE-OPEN JSP!  WANT-GC @ 1 = IF COLLECT THEN  -1   \ new.target; memory ran out: catch frees it
-  ELSE THROW  R> R> R> R> 2DROP 2DROP THEN ;   ' GUARD 'GUARD !
+  ELSE THROW  R> R> R> R> 2DROP 2DROP THEN ;
+: GUARD-RECOVER ( code boundary jsp fp argc -- -1 )
+  >R >R >R OVER JS-THROWS <> IF DROP THROW THEN
+  NIP UNDEF NEWT V!
+  R> R> R> ARGC# ! FP! SWAP CLOSE-OPEN JSP!
+  WANT-GC @ 1 = IF COLLECT THEN -1 ;
+: GUARD-THREAD-XT ( -- xt|0 ) S" JS-GUARD-RESUME" FIND DUP IF 4 + @ THEN ;
+CREATE GUARD-THREAD GUARD-THREAD-XT ,
+CREATE GUARD-CONSTANTS
+  HANDLER , SRC , SRC# , >IN , GUARD-THREAD , ' GUARD-SLOW 4 + , ' GUARD-RECOVER 4 + ,
+: GUARD-PORTABLE ( a xt constants -- n ) DROP GUARD-SLOW ;
+: GUARD ( a xt -- n ) GUARD-CONSTANTS JS-PREFER JS-GUARD-CORE GUARD-PORTABLE ;
+' GUARD 'GUARD !
 : SLOT    ( n -- a ) 8 * FP@ + ;
 : JTRY    ( slot xt -- n ) \ the body of a try shares our frame, from slot on places are its own
   SWAP SLOT SWAP GUARD DUP -1 = IF FP@ @ INFO DUP @ SWAP 4 + @ + 3 + SLOT JSP! THEN ;               \ nothing is in between there
