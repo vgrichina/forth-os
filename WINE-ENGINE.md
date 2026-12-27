@@ -1,19 +1,20 @@
 # Wine engine improvements for berrry.wine
 
-**Start with the browser host's API logging switch.** On a Nexus 5X in
-the first room of Quake II, using the existing `set_api_log(0)` export
-reduced the mean interval between completed WebGL readbacks from 2,388 to
-1,710 ms. The browser was already running with verbose output disabled.
-This is the only Wine change below with a measured phone result. The
-experiment changed a running instance and restored its original setting.
+**Start with the browser host's API logging switch.** In the
+[latest Nexus 5X test](#public-pages-after-the-dispatcher-clock-change),
+Quake II averaged 2,957 ms between WebGL readbacks in the first room.
+Calling the existing `set_api_log(0)` export reduced that to 2,147 ms.
+Verbose output was already off. The experiment changed a running
+instance and restored its original setting.
 
-At 60 FPS the entire frame has 16.67 ms. Even the faster run needs about
-103 times the throughput to reach that target. Work on both guest execution
-and presentation is necessary.
+At 60 FPS the entire frame has 16.67 ms. Even with tracing disabled,
+the latest run needs about 129 times the readback throughput. The
+screen showed fewer changes in those stationary windows. Measure
+touch response and panel updates alongside guest execution time.
 
 | Order | Change in wine-assembly | Evidence | First decision |
 | --- | --- | --- | --- |
-| 1 | Skip unused API tracing in the main browser instance | 28.4% shorter mean readback interval on the phone | Preserve every active observer and switch tracing back on at runtime |
+| 1 | Skip unused API tracing in the main browser instance | 27–28% shorter mean readback interval across three phone tests | Preserve every active observer and switch tracing back on at runtime |
 | 2 | Shorten the immediate-mode OpenGL call path | Three GL methods account for 84.3% of the named GL log entries | Measure work per vertex with API logging already off |
 | 3 | Specialize common x87 arithmetic and stack operations | 172,035 dispatches of one memory multiply encoding in five replay frames | Test a single guarded multiply before combining operations |
 | 4 | Reuse address checks and eliminate redundant register traffic | Indexed memory and stack operations account for 21.6% of mapped dispatches | Measure which consecutive operations actually share a window |
@@ -82,6 +83,73 @@ group reveal. Seven further viewer taps on separate cells took 90, 96,
 96, 90, 97, 99 and 97 ms from press to a changed cell bevel on the panel.
 The median was 96 ms. This used `tools/mine-latency.fth` in the visible
 viewer and excludes the hardware touch sensor. Paint took 3–4 ms.
+
+### Public pages after the dispatcher clock change
+
+The Nexus 5X ran the browser sources through `c331f40` in a temporary
+page image in RAM. The installed phone system stayed in place. In the
+single-player run the first Quake II menu readback took 121.758 s from
+`WPON` and reached the panel 72 ms later. The timer starts after page
+creation. From sending Enter on the difficulty menu to the first Outer
+Base panel submission took 465.7 s. This excludes time spent in the
+menus. Readback 358 was the first one with 51 draws after a series of
+four-draw loading frames. One gap between loading readbacks lasted
+165.637 s. The 2,603 GL port operations in that gap took 90 ms in total.
+
+I kept the camera still and ran the on/off/off/on comparison twice.
+The first pass caught an explosion in the room. The longest interval
+was 5,959 ms. The 24 intervals with logging on averaged 3,424.5 ms.
+The 30 with it off averaged 2,385.5 ms. The effects changed during that
+pass, so those averages mix different amounts of scene work.
+
+In the second pass, the panel probe compared 1,024 green-channel samples
+inside the view on the first submission following a fresh readback.
+It ignores the controls and the status bar. A changed sample confirms
+that the panel buffer changed. Identical samples can miss motion between
+points, and a still camera can produce the same picture repeatedly.
+This measures changes at submission, before display scanout.
+
+| API logging | Intervals | Mean ms | Median ms | p95 ms | Draws | GL port ms | Readbacks/s | Submitted | Sample changed | Changes/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| On | 28 | 2,957.0 | 2,985.5 | 3,175 | 50.5 | 20.9 | 0.338 | 26 | 26 | 0.314 |
+| Off | 34 | 2,147.3 | 2,134.5 | 2,510 | 50.5 | 20.4 | 0.466 | 15 | 12 | 0.164 |
+
+With logging off, intervals were 27.4% shorter. More readbacks did
+not consistently translate to more updates on the panel. Both settings
+averaged 2 ms inside the readback operation, included in GL port time.
+There were no rejected GL calls. The two stock windows cover 82.795 s
+and the two logging-off windows cover 73.009 s. The extra screen checks
+took 13 ms and 6 ms in total, respectively. Logging was restored.
+
+For movement, the viewer injected 120 ms presses on the visible left
+and right buttons. Each trial tracked the position of the vertical edge
+of the left wall. The timer starts when the viewer samples the press
+and ends when a submitted panel buffer first shows a sustained shift
+in the expected direction. Weapon animation can change the picture
+without moving that edge. The four blocks used left with logging on,
+right off, left off and right on. Two overlapping presses were repeated
+because the next trial started before the previous movement appeared.
+
+| API logging | Taps | Median release ms | Median viewer queue drain ms | Median movement ms | Movement range ms | Moved on readback 1 / 2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| On | 10 | 126.5 | 309.5 | 4,877 | 3,693–5,999 | 0 / 10 |
+| Off | 10 | 128 | 323 | 3,372.5 | 2,213–4,240 | 3 / 7 |
+
+All 20 isolated presses generated both key messages and shifted the
+edge in the expected direction. Most of the delay followed the viewer
+queue draining. The median of that remaining time was 4,569 ms with
+logging on and 3,015.5 ms with it off. The measurement covers the
+game and browser together. It does not assign that time to a single
+component. In particular, the faster movement response with logging
+off coexisted with fewer sampled changes in the stationary test.
+
+On [Minesweeper](https://berrry.wine/?app=winmine_wep&no-threads) the
+first group reveal took 220 ms. The next seven taps took 90, 100, 98,
+93, 100, 97 and 99 ms on the same cells as before. The 98 ms median is
+close to the prior 96 ms. Warm paints took 3–4 ms and panel submission
+took 1 ms. A separate 150 ms hold took 56 ms more from release to the
+changed bevel. The tap timings start with viewer input and exclude
+the touch sensor. Each run has only one first reveal.
 
 ### Detailed profiler counters from the earlier capture
 
@@ -354,6 +422,24 @@ settled play. Include the following checks.
   original flag. Check actual changing pixels, touch-to-camera delay,
   audio and rejected calls. Track mean, median and p95 readback intervals
   and changed panel frames separately.
+- **Visible changes.** For the portrait Nexus 5X viewport, load
+  [the panel probe](tools/webgl-changes.fth) after the timing probe.
+  Use `WPON`, then `WPV-ON` in the room. At each boundary read
+  `HEX WP. WPV. 60 WPLIST`, then start the next window with
+  `WPV-INIT`. Drop row one from the interval calculations. The probe
+  already skips it. Check that the sample count matches the remaining
+  rows with a panel submission. Divide changes by the sum of the complete
+  intervals in seconds. Finish with `WPV-OFF WPOFF`.
+- **Touch to movement.** Load [the viewer touch probe](tools/mine-latency.fth)
+  and [the strafe probe](tools/quake-input.fth) with the two probes above.
+  At the starting view in Outer Base, check that `DECIMAL Q-EDGE . HEX`
+  gives a steady positive position over several frames. With `WPV-ON`
+  active, use `DECIMAL 78 120 Q-STRAFE HEX` for left or
+  `DECIMAL 360 120 Q-STRAFE HEX` for right. Each command plays the game
+  and restarts the counters. After a few frames read `Q-INPUT.`. Check
+  the key-down and key-up messages. Compare the first persistent shift
+  of the edge with the starting x coordinate. Left should increase x.
+  Reject a lost edge (−1). Finish with `Q-STOP WPV-OFF WPOFF`.
 
 The local drill-down report is `build/quake2-profile.html`. In **x87
 multiply and shuffle**, the first pseudocode line links to the x86
