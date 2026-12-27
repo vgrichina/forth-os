@@ -778,21 +778,21 @@ class Instance {
         return wide(word,sig,args);
       } finally { depth--; }
     }
-    // A native export can enter a compiled i32 leaf without constructing
+    // A native export can enter a compiled i32 word without constructing
     // an argument array. All instances sharing a memory see the next view
     // immediately on grow, including growth from outside an export.
     let view;
-    if(raw){
+    if(raw || ($.wasmExport && m.ahead)){
       view=memory && liveViews.get(memory);
       if(!view){
         view=[u8||empty];
         if(memory)liveViews.set(memory,view);
       }
     }
-    // All native integer exports share the same rooted Wasm runner
-    // arguments. Its first invocation supplies a lazily allocated stack.
-    const entry=raw && [$.wasmRun,null,m.codeView,view,m.funcs,m.bodies,m.slots,flags,
-      indices||noTable,m.ahead,ig,wideGlobals,m.b,m.signatures,host,resume,failed];
+    // Large modules share the runner arguments and a lazy stack. Small
+    // modules only use the native entry for words compiled ahead of time.
+    const entry=raw ? [$.wasmRun,null,m.codeView,view,m.funcs,m.bodies,m.slots,flags,
+      indices||noTable,m.ahead,ig,wideGlobals,m.b,m.signatures,host,resume,failed] : null;
     function exported(i) {
       if(fun[i])return fun[i];
       const slow=function(...args) {
@@ -802,7 +802,7 @@ class Instance {
         if(memory && d.buffer!==memory.buffer)refresh();
         return call(i,args);
       };
-      if(view && $.wasmExport && i>=m.nf){
+      if(view && $.wasmExport && i>=m.nf && (raw || m.ahead[i])){
         const sig=m.signatures[m.funcs[i]];
         if((sig&127)<=64)return fun[i]=$.wasmExport([slow,m.ahead,ig,view,(i<<1)|(sig>>7),trap,entry,sig&127]);
       }

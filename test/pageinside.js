@@ -790,7 +790,9 @@ const linked=add(`(() => {
     try{run(1,address,1)}catch(e){trapped=e instanceof WebAssembly.RuntimeError}
     if(!trapped)return false;
   }
-  return new DataView(mem.buffer).getInt32(65532,true)===42 && run(1,2,-4)===-6;
+  if(mem.grow(1)!==1 || run(1,65535,22)!==46)return false;
+  const d=new DataView(mem.buffer);
+  return d.getInt32(65532,true)===42 && d.getInt32(65536,true)===46 && run(1,2,-4)===-6;
 })()`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(linked)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
   /^-1 -1\s+true\s+-1 2 0$/, 'one ARM64 word handles nested call, if/else, unaligned memory and bounds traps');
@@ -849,11 +851,14 @@ const nativeLoops=add(`(() => {
   const w=WebAssembly, loop=new w.Instance(new w.Module(new Uint8Array([${loopBytes}]))).exports.run;
   const mod=new w.Module(new Uint8Array([${globalBytes}]));
   const a=new w.Instance(mod).exports,b=new w.Instance(mod).exports;
-  return loop(4096)===8390663 && loop(-5)===-1 && loop(0)===7 &&
+  let conversions=0;
+  const value={valueOf(){ conversions++; return loop(1); }};
+  if(loop()!==7 || loop("2")!==10 || loop(2.9)!==10 || loop(value)!==43 || conversions!==1)return false;
+  return loop(4096)===8390663 && loop(-5)===-1 && loop(0, value)===7 && conversions===1 &&
     a.run(1)===5 && a.run(4096)===8197 && a.get()===8197 && b.get()===3;
 })()`);
-say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(nativeLoops)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
-  /^-1 -1\s+true\s+-1 4 0$/, 'native browser loops, branch exits and instance globals');
+say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(nativeLoops)} FILE# P1 @ SCRIPT> . S" WF-COUNT @ . WM-PC @ . WF-BOUNDED C@ . WB-DIRECTS @ . WB-ENTRIES @ ." P1 @ GIVE P1 @ KILL-INSIDE`,
+  /^-1 -1\s+true\s+-1 4 0 0 8 0$/, 'direct small exports keep the watchdog, coerce once and isolate instance globals');
 // Force the large-module lookup path. A call crosses the 256-function
 // boundary and its helper reads and writes global 4096. The caller
 // inlines that helper on first use. The other 255 bodies stay cold.
