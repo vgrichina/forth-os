@@ -6,7 +6,8 @@
 // x27 activation, w28 remaining calls and loop entries, x29 i32 global base.
 // x18 and w23 hold the validated linear memory base and length, and
 // x22 holds length - 4 until a chain word returns its result or site.
-// x12 carries a private call descriptor. x15 carries an optional scalar
+// x12 carries a private call descriptor. w8 and w1 already contain
+// its tagged function index and argument count. x15 carries a scalar
 // result into a browser continuation. Each nested
 // native call saves a validated (header, descriptor) pair on the private
 // return stack, with depth given by x26 relative to x25.
@@ -92,18 +93,16 @@ add x12,x20,x12
 .endif
 // A call yields a one-based site. Imports, cold targets, invalid table
 // entries and an exhausted work budget return to WB-DISPATCH.
+ldr w2,[x21,#4]
 subs w28,w28,#1
 b.eq Lstop                         // never enter a word with a zero budget
-sub w1,w22,#1
-ldr w2,[x21,#4]
-cmp w1,w2
+sub w3,w22,#1
+and w0,w8,#0x3fffffff
+cmp w3,w2
 b.hs Lstop
 // Only a separately compiled ABI word issues status 1 here. Its
 // call-site epilogue supplies the PC-relative address of the descriptor.
 // Keep w22 as the ordinary site index in case Forth has to take this call.
-ldp w0,w1,[x12]                     // function index, argument count
-mov w8,w0
-and w0,w0,#0x3fffffff
 tbz w8,#31,Ltarget
 // The descriptor carries a type index. Read the current table entry
 // and compare canonical signatures exactly as WB-ELEMENT does.
@@ -133,13 +132,13 @@ Ltarget:
 // binding. Reject IDs that overlap the generation field before
 // composing the key. Indirect calls still check the live table and
 // canonical signature before using this cache.
-tst w0,#0xff000000
-b.ne Lstop
-ldr w7,[x19,#0xac]
 eor w5,w0,w0,lsr #8
+ldr w7,[x19,#0xac]
 and w5,w5,#255
 add x6,x19,x5,lsl #4
 ldp x10,x11,[x6,#0xb0]
+tst w0,#0xff000000
+b.ne Lstop
 orr w7,w7,w0
 cmp w10,w7
 b.eq Lcached
@@ -152,12 +151,12 @@ Lchecked:
 ldp w9,w4,[x3,#8]                   // locals to clear, parameter count
 ldr w16,[x3]                        // entry offset
 ldr w10,[x12,#8]                    // caller argument spill offset
+ldr x7,[x19,#0x10b0]
 cmp w4,w1
 b.ne Lstop
 tbnz w8,#30,Ltail
 // Lcapacity combines the value, control, private and ordinary stack limits
 // for this root. Each internal frame uses exactly one unit of each.
-ldr x7,[x19,#0x10b0]
 cmp x26,x7
 b.hs Lstop
 // Record the caller's resume site and the child's ID in the ordinary frame.
@@ -282,7 +281,7 @@ b Lenter_ready
 Lempty_tail:
 ldr w4,[x21,#16]
 cbnz w4,Lstop
-mov w22,wzr
+mov w15,wzr
 mov w17,#-1
 b Ldone
 // Only a bounded AOT leaf can use the scratch activation. Words with
@@ -369,13 +368,11 @@ ldr w4,[x19,#0x38]
 add x29,x20,x4
 ldr w2,[x12]
 tbz w2,#30,Lreturn
-str x15,[x27]
 // The native loop cannot call out, mutate its private tables or move
 // code. The pair saved on entry remains valid until we leave WB-FLY.
 Ldone:
 cmp x26,x25
 b.eq Lparent
-ldr x15,[x27]
 sub x27,x27,#0x3e0
 sub x26,x26,#32
 ldp x21,x12,[x24],#16
@@ -387,6 +384,10 @@ b Lenter_ready
 // callers on the ordinary Wasm stack. Recover their validated continuations
 // as the completed frames unwind, without going through the Forth driver.
 Lparent:
+// Publish the scalar for WB-POP before any return to Forth. Keep X15
+// for a validated continuation found on the ordinary Wasm stack.
+str x15,[x27]
+mov w22,w15
 cmp w28,#1
 b.ls Lstop
 ldr w10,[x19,#0x40]
@@ -451,7 +452,6 @@ tbnz w1,#30,Lstop
 sub w28,w28,#1
 sub w10,w10,#1
 str w10,[x19,#0x40]
-ldr x15,[x27]
 sub x27,x27,#0x3e0
 mov x26,x11
 mov x25,x11

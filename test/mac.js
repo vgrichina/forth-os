@@ -21,6 +21,17 @@ const run = (exe, args, input = '', expected = 0) => {
   return (p.stdout + p.stderr).replaceAll('\r', '');
 };
 try {
+  // The native runner assembles the hosted variant. Check the phone's
+  // embedded word against the freestanding variant of the same source.
+  const object = dir + '/calls.o';
+  run('clang', ['-arch', 'arm64', '-c', 'tools/wasm-calls.s', '-o', object]);
+  const words = run('otool', ['-t', object]).trim().split('\n').slice(2)
+    .flatMap(line => line.trim().toUpperCase().split(/\s+/).slice(1));
+  const bridge = fs.readFileSync('web/wabridge.fth', 'latin1');
+  const embedded = bridge.match(/^CODE WB-FLY\s+([^;]+);/m);
+  assert.ok(embedded && words.length);
+  assert.deepEqual(embedded[1].trim().split(/\s+/), words, 'WB-FLY differs from tools/wasm-calls.s');
+
   mac.image(img);
   const boot = run(mac.host, [img], 'NATIVE-ON : SQUARE DUP * ;\r\n23 SQUARE . CR\nNO-SUCH-WORD\n65 1 + . CR BYE\n');
   assert.match(boot, /forth-os arm64 macOS/);
