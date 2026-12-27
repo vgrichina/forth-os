@@ -12,7 +12,8 @@ const iterate = (code, predicate, nested = false) => [1, 1, 0x7f, 0x03, 0x40,
   ...increment, ...(nested ? [0x02, 0x40] : []), ...code, ...predicate,
   0x0d, Number(nested), ...(nested ? [0x0b] : []), 0x0b, 0x20, 1, 0x0b];
 const fixtures = [
-  { kind: 'cbnz', code: iterate(decrement, []), args: [1, 2, 2500] },
+  { kind: 'cbnz', code: iterate(decrement, []),
+    args: [1, 2, 1022, 1023, 1024, 1025, 2047, 2048, 2049, 2500, 65535] },
   { kind: 'b.gt', code: iterate(decrement, [0x41, 0, 0x4a], true), args: [1, 2, 2500] },
   { kind: 'cbz', code: iterate([0x20, 0, 0x41, 1, 0x73, 0x22, 0], [0x45]), args: [0, 1] },
   // A forward conditional branch must still move the block argument down.
@@ -26,6 +27,9 @@ const fixtures = [
   // Leave only a high-half bit set before i64.eqz, so width matters.
   { kind: 'cbz', wide: true, code: iterate([0x20, 0, 0x41, 1, 0x73, 0x22, 0],
     [0xad, 0x42, 32, 0x86, 0x50]), args: [0, 1] },
+  // Reading the induction variable in the body rules out batching it.
+  { kind: 'cbnz', code: iterate([0x20, 1, 0x20, 0, 0x73, 0x21, 1, ...decrement], []),
+    args: [1, 1023, 1024, 2500] },
 ];
 const wasm = Buffer.from([
   0, 97, 115, 109, 1, 0, 0, 0,
@@ -58,7 +62,11 @@ DATA ${hex(wasm.length)} WASM-INSTANCE CONSTANT INSTANCE
 : RUN-ONCE ( xt argument result watchdog-left -- xt )
   >R >R ARG ! DUP >R ARG 1 0 0 R> WASM-RUN R> = CHECK WF-BUDGET @ R> = CHECK ;
 ${fixtures.map(({ args }, id) => `${id} PREPARE\n${args.map(value =>
-  `${hex(value)} ${hex(reference[id](value))} ${value === 2500 ? '3FE' : '400'} RUN-ONCE`).join('\n')}\nDROP`).join('\n')}
+  `${hex(value)} ${hex(reference[id](value))} ${hex(1024 - Math.floor(Math.max(0, value) / 1024))} RUN-ONCE`).join('\n')}\nDROP`).join('\n')}
+INSTANCE 0 WASM-FUNCTION CONSTANT BATCH
+: EXHAUST 0 ARG ! ARG 1 0 0 BATCH WASM-RUN DROP ;
+' EXHAUST CATCH -458 = CHECK
+BATCH 1 3 400 RUN-ONCE DROP
 ${fixtures.map((_, id) => `${id} WF-CHAIN-COMPILE ${id} 1 PRINT-CODE`).join('\n')}
 ${verifyRange}
 ." PASS Wasm loop branches" CR BYE`;
@@ -86,6 +94,21 @@ run('arm', 'wasm-loop-branch', [compiler], forth, wasm, 20000).then(out => {
   for (const [, line] of codes) {
     const [abi, id, ...words] = line.trim().split(/\s+/).map(n => Number.parseInt(n, 16));
     const backedges = decodeBackedges(words.reverse());
+    if (id === 0 && !stock) {
+      // One narrow arithmetic operation plus the batch decrement and
+      // conditional branch. The other backward jumps start a batch or
+      // take the checkpoint if no fuel remains on entry.
+      assert.deepEqual(backedges.map(row => row.kind), ['b.ne', 'cbnz', 'b']);
+      const [next, start, checkpoint] = backedges;
+      assert.equal(next.to, start.to);
+      assert.equal(next.delta, -2);
+      assert.equal(words[next.to + 1], 0x71000610, 'subs w16,w16,#1');
+      assert.equal(next.to % 2, 0, 'align first arithmetic instruction to 8 bytes');
+      const prefix = words[next.to - 1] === 0xd503201f ? 3 : 2;
+      assert.equal(words[next.to - prefix], abi ? 0x5100079c : 0x51000508, 'reserve checkpoint');
+      assert.equal(checkpoint.to, next.to + 4);
+      continue;
+    }
     const foldedKind = fixtures[id].kind;
     const kinds = id === 6 ? ['b'] : [];
     if (foldedKind) kinds.push(stock ? 'b' : foldedKind);
