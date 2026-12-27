@@ -40,6 +40,11 @@ function parse(log, runs) {
     words.forEach(([, word], i) => b.writeUInt32LE(word, 4 * i));
     return b.toString('base64');
   });
+  const placement = rows(log, 'ALIGN');
+  assert.deepEqual(placement.map(([id]) => id), [8, 9]);
+  const controlOffsets = placement.map(([, offset]) => offset);
+  assert.ok(controlOffsets.every(n => n < 64 && !(n & 3)));
+  assert.equal(controlOffsets[0], 0, 'The hand-written control must be aligned like the compiled words');
   const samples = Array.from({ length: 10 }, () => []);
   const timed = rows(runs, 'RUN');
   assert.ok(timed.length && timed.length % samples.length === 0);
@@ -55,7 +60,7 @@ function parse(log, runs) {
     assert.equal(freq, hz);
     samples[id].push(ticks);
   }
-  return { hz, functions, controls, samples };
+  return { hz, functions, controls, controlOffsets, samples };
 }
 function capture(tag, compiler, count, reference) {
   assert.match(tag, /^[\w-]+$/);

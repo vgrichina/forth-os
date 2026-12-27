@@ -47,21 +47,29 @@ VARIABLE KB-N VARIABLE KB-REPS VARIABLE KB-ID
   DUP 6 = IF DROP 5000 1000 KB-PARAM EXIT THEN
   7 = IF 0D000 ELSE 12345678 THEN 10000 KB-PARAM ;
 \ See reference.s. This arithmetic control has no watchdog.
-HERE NEGATE 3F AND ALLOT
 CODE KB-ARM
   28C106E0 B84046E2 340000A1 0B000042 4A160042 71000421 54FFFFA1 2A0203F6 ;
+\ CODE can use a different area from HERE. Copy the position-independent
+\ control to an aligned entry so its inner loop starts 16 bytes into the
+\ same cache line on every run. Time and dump that exact copy.
+: KB-ALIGNED
+  ['] KB-ARM DUP 24 + @ D65F03C0 = WF-ASSERT
+  HERE NEGATE 3F AND ALLOT HERE 28 ALLOT
+  DUP >R 28 MOVE R@ HERE WF-SYNC R> ;
+KB-ALIGNED CONSTANT KB-ARM-XT
 : KB-FORTH ( -- n ) 12345678 10000 FOR 11 + 87654321 XOR NEXT ;
 \ These two leaf controls have one RET apiece. Include their NATIVE
 \ headers so all phone listings have the same origin.
 : KB-CONTROL ( xt id -- )
-  OVER @ ['] NATIVE = WF-ASSERT SWAP
+  OVER @ ['] NATIVE = WF-ASSERT
+  CR ." ALIGN " DUP U. OVER 3F AND U. CR SWAP
   40 FOR CR ." ARM " OVER U. DUP @ DUP U. D65F03C0 = IF
     R> DROP 2DROP CR EXIT THEN 4 +
   NEXT 2DROP WF-REJECT ;
-: KB-CONTROLS ['] KB-ARM 8 KB-CONTROL ['] KB-FORTH 9 KB-CONTROL ;
+: KB-CONTROLS KB-ARM-XT 8 KB-CONTROL ['] KB-FORTH 9 KB-CONTROL ;
 : KB-ONE ( -- result )
   12345678 200 KB-!
-  KB-ID @ DUP 8 = IF DROP 12345678 10000 11 87654321 KB-ARM EXIT THEN
+  KB-ID @ DUP 8 = IF DROP 12345678 10000 11 87654321 KB-ARM-XT EXECUTE EXIT THEN
   DUP 9 = IF DROP KB-FORTH EXIT THEN
   KB-XT >R KB-ARGS R@ C - @ KB-MEM 10000 R> WASM-RUN ;
 : KB-CHECK

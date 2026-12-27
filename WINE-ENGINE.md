@@ -151,6 +151,11 @@ name alone cannot identify which backend rasterized the frame.
 
 ## 3. Specialize a common x87 multiply
 
+The [Wasm loop measurements](tools/wasm-bench/README.md) isolate the cost
+of dispatch, address calculation and floating-point arithmetic on the phone.
+The synthetic dot product uses Wasm `f32` semantics. The x87 operation below
+also has to preserve the guest stack, precision and exception behavior.
+
 Wine lowers x86 to µop records in `src/07e-uop-compiler.wat`. Forth compiles
 the **Wasm functions** that read those records. In the measured build one
 compiled function, `$uop_fast` (#1659), executes many different programs.
