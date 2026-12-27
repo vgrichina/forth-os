@@ -147,6 +147,13 @@ VARIABLE ALIVE                     \ bytes found alive
     DUP @ DUP 4 + @ ROT !  SWAP SIZE-OF SWAP THEN                          ( size a )
   SWAP 3 RSHIFT OVER >R >R >R 0 0 R> R> VFILL R>  R> OVER BLACK? IF 100 OR OVER SPACE-OF ALIVE +! THEN OVER ! ;
 
+\ The ARM allocator can use an existing free cell without going through
+\ refill, page accounting or the generic clearing loop.
+CREATE ALLOC-TABLE CLASSES , SIZES , FREES , MARKING , ALIVE , ' ALLOC 4 + ,
+: FAST-ALLOCATION ( -- )
+  S" ARM-ALLOC" FIND 0<> ['] ALLOC @ 5 = AND IF S" : ALLOC ALLOC-TABLE ARM-ALLOC ;" EVALUATE THEN ;
+FAST-ALLOCATION
+
 \ --- marking ---
 VARIABLE MS0   VARIABLE MS>   VARIABLE MS-END     \ things marked whose contents were not looked at
 : MS-TOP  ( -- a ) STRESS @ GC-STEPS @ AND IF MS0 @ 100 + ELSE MS-END @ THEN ;   \ tests in steps fill it soon, and must find again what it lost
