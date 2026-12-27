@@ -628,6 +628,18 @@ VARIABLE WF-PAIR-LOAD VARIABLE WF-PAIR-END
   THEN 0 ;
 : WF-PINNED? ( offset -- f )
   WF-PIN @ WF-FIRST @ 0= AND IF WF-PIN-OFFSET @ = ELSE DROP 0 THEN ;
+\ Consecutive gets of equally wide adjacent frame slots can share an LDP.
+\ Keep the normal operand order for both ascending and descending slots.
+: WF-LOCAL-PAIR ( offset -- folded? )
+  WF-DEPTH @ 2 + WF-LIMIT-REGS > IF DROP 0 EXIT THEN
+  20 WF-NEXT-BYTE? 0= IF DROP 0 EXIT THEN
+  WF-PC @ >R 1 WF-PC +! WF-LOCAL
+  DUP WF-PINNED? IF 2DROP R> WF-PC ! 0 EXIT THEN
+  2DUP - ABS 400 = 0= IF 2DROP R> WF-PC ! 0 EXIT THEN
+  2DUP MIN 3FFFFFFF AND 10000 U< 0= IF 2DROP R> WF-PC ! 0 EXIT THEN
+  2DUP > >R MIN DUP 40000000 AND 2* SWAP 3FFFFFFF AND 5 LSHIFT OR 29400000 OR
+  WF-PUSH WF-PUSH R> IF SWAP THEN A LSHIFT OR OR WF-EMIT
+  R> DROP -1 ;
 \ At the register limit a local can still feed an immediate expression
 \ and a binary ALU operation. W16 must be consumed here, before a branch,
 \ checkpoint or any other instruction can reuse the scratch register.
@@ -635,7 +647,7 @@ VARIABLE WF-PAIR-LOAD VARIABLE WF-PAIR-END
   WF-LOCAL DUP WF-PINNED? IF DROP
     WF-PIN-UPDATE IF EXIT THEN WF-PIN-LOAD IF EXIT THEN
     AA0F03E0
-  ELSE B9400000 OR THEN
+  ELSE DUP WF-LOCAL-PAIR IF DROP EXIT THEN B9400000 OR THEN
   WF-DEPTH @ WF-LIMIT-REGS < IF WF-PUSH OR WF-EMIT EXIT THEN
   \ The scratch form assumes depth 16 maps to W16. A pinned
   \ attempt at depth 14 must retry instead of consuming W15.
