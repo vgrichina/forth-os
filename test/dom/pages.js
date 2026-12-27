@@ -199,6 +199,27 @@ const log = console.log; for (const id of ['b', 'd', 'i']) for (const t of ['poi
 p('box', '<style>*{margin:0;padding:0}#a{width:100px;height:40px;border:2px solid;margin:10px 5px}#s{height:3000px}#n{display:none}</style><div id=a></div><div id=n></div><div id=s></div>' + js(`
 const log = console.log, r = a.getBoundingClientRect(); log(r.x, r.y, r.width, r.height, r.bottom, a.offsetWidth, a.offsetHeight, a.offsetTop, a.offsetLeft, a.clientWidth, a.clientHeight, a.clientTop); log(getComputedStyle(a).width, getComputedStyle(a).display, getComputedStyle(n).display, n.offsetWidth, n.getClientRects().length, a.offsetParent === document.body); a.style.width = '50px'; log(a.offsetWidth); a.style.display = 'none'; log(a.getBoundingClientRect().width, a.offsetParent); a.style.display = '';
 window.addEventListener('scroll', () => log('scroll', scrollY), { once: true }); new IntersectionObserver((l, o) => { for (const e of l) log('meet', e.target.id, e.isIntersecting); }).observe(a); new ResizeObserver(l => log('size', l[0].contentRect.width)).observe(a); setTimeout(() => scrollTo(0, 500), 100); setTimeout(() => { log(scrollY, a.getBoundingClientRect().top, document.documentElement.scrollTop, document.elementFromPoint(3, 3).id); }, 400);`)),
+p('port-message-record', js(`
+  const channel = new MessageChannel(), events = [];
+  channel.port1.onmessage = e => {
+    const current = events.length;
+    if (!(e instanceof MessageEvent) || e.type !== 'message' || !e.isTrusted ||
+        e.source !== null || e.origin !== '' || e.target !== channel.port1 ||
+        e.currentTarget !== channel.port1 || e.composedPath()[0] !== channel.port1 ||
+        e.ports.length !== 0 || events.includes(e)) throw Error('message metadata');
+    events.push(e);
+    if (current === 0) {
+      if (e.data !== 7) throw Error('primitive message');
+      e.ports.push('previous event only');
+    } else {
+      if (e.data.self !== e.data || e.data.n !== 4) throw Error('cyclic message');
+      console.log('fresh events and cloned cyclic payload');
+    }
+  };
+  channel.port2.postMessage(7);
+  const data = { n: 4 }; data.self = data;
+  channel.port2.postMessage(data);
+`), { want: ['fresh events and cloned cyclic payload'] }),
 { name: 'port', html: `<!DOCTYPE html><title>port</title><button id=b>b</button><script>
 const c = new MessageChannel(); c.port1.onmessage = e => { console.log('one', JSON.stringify(e.data), e.type, e instanceof MessageEvent); c.port1.close(); };
 c.port2.addEventListener('message', e => { console.log('two', e.data, event === e); c.port2.postMessage({ back: [e.data] }); }); c.port1.postMessage('waits'); console.log('sent'); setTimeout(() => { console.log('open'); c.port2.start(); }, 20);

@@ -1672,20 +1672,47 @@ let timers = [], last = 0, nested = 0, frames = [], drawing = [], drawIndex = 0,
 const readyPorts = [];
 let portTurns = 0;
 const wake = () => $.wake(readyPorts.length ? 0 : timers.length ? timers[0].at : -1);
-const later = t => { let i = timers.length; while (i && timers[i - 1].at > t.at) i--; timers.splice(i, 0, t); };
+// Keep equal deadlines in insertion order. A splice would also allocate
+// an empty array for the removed entries on every scheduled task.
+const later = t => {
+  const at = t.at;
+  let i = timers.length;
+  while (i) {
+    const earlier = timers[i - 1];
+    if (!(earlier.at > at)) break;
+    timers[i] = earlier;
+    i--;
+  }
+  timers[i] = t;
+};
 const timer = (f, ms, args, every) => { ms = Math.min(Math.max(0, Math.trunc(+ms) || 0), 2147483647); if (nested > 4) ms = Math.max(4, ms); if (every) ms = Math.max(1, ms); const id = ++last; later({ id, f, args, at: $.now() + ms, every: every ? ms : -1, deep: nested + 1 }); wake(); return id; };
 const stopTimer = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) { timers.splice(i, 1); wake(); } };
 const ring = () => { // one task, then the host drains microtasks
   if (readyPorts.length && (portTurns < 3 || !timers.length || timers[0].at > $.now())) {
     portTurns++;
     const p = readyPorts.shift();
-    try { fire(p, "message", "MessageEvent", { data: p["\x01q"].shift(), ports: [] }); }
+    try { dispatch(p, makePortMessage(p["\x01q"].shift())); }
     finally { wake(); }
     return;
   }
   portTurns = 0;
   const t = timers[0]; if (!t || t.at > $.now()) return wake(); timers.shift(); nested = t.deep; if (t.every >= 0) { t.deep++; t.at = Math.max($.now(), t.at + (nested > 4 ? Math.max(4, t.every) : t.every)); later(t); }
   try { typeof t.f === "function" ? t.f.apply(G, t.args) : $.eval(String(t.f)); } catch (e) { report(e); } finally { nested = 0; wake(); } };
+// The private template stays undispatched. A delivery gets new slots,
+// a fresh ports array and the delivery time even when data is primitive.
+const portMessage = new KINDS.MessageEvent("message");
+portMessage.isTrusted = true;
+function makePortMessage(data) {
+  const ev = $.copyRecord(portMessage);
+  if (ev === undefined) {
+    const fallback = new KINDS.MessageEvent("message", { data, ports: [] });
+    fallback.isTrusted = true; return fallback;
+  }
+  ev.data = data === undefined ? null : data;
+  ev.ports = [];
+  ev.timeStamp = $.now();
+  return ev;
+}
 const draw = () => { // the host drains microtasks after each callback
   if (!drawing.length) { drawAt = $.now(); drawing = frames; frames = []; drawIndex = 0; $.frame(0); }
   while (drawIndex < drawing.length) {
@@ -2157,7 +2184,13 @@ class TextDecoder {
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const btoa = s => { s = String(s); let r = ""; for (let i = 0; i < s.length; i += 3) { const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2); if (a > 255 || b > 255 || c > 255) fail("InvalidCharacterError", "The string to be encoded contains characters outside of the Latin1 range."); r += B64[a >> 2] + B64[(a & 3) << 4 | b >> 4] + (i + 1 < s.length ? B64[(b & 15) << 2 | c >> 6] : "=") + (i + 2 < s.length ? B64[c & 63] : "="); } return r; };
 const atob = s => { s = words(s).join(""); if (s.length % 4 === 0) s = s.endsWith("==") ? s.slice(0, -2) : s.endsWith("=") ? s.slice(0, -1) : s; if (s.length % 4 === 1) fail("InvalidCharacterError", "The string to be decoded is not correctly encoded."); let r = "", n = 0, bits = 0; for (const c of s) { const v = B64.indexOf(c); if (v < 0) fail("InvalidCharacterError", "The string to be decoded is not correctly encoded."); n = n << 6 & 0xFFFF | v; bits += 6; if (bits > 7) { bits -= 8; r += String.fromCharCode(n >> bits & 255); } } return r; };
-const clone = (v, seen = new Map()) => { if (typeof v === "function" || typeof v === "symbol" || v instanceof Node) fail("DataCloneError", show(v) + " could not be cloned."); if (typeof v !== "object" || v === null) return v; if (seen.has(v)) return seen.get(v); let r; const keep = x => { seen.set(v, x); return x; };
+const clone = (v, seen) => {
+  const type = typeof v;
+  if (type === "function" || type === "symbol") fail("DataCloneError", show(v) + " could not be cloned.");
+  if (type !== "object" || v === null) return v;
+  if (v instanceof Node) fail("DataCloneError", show(v) + " could not be cloned.");
+  if (seen === undefined) seen = new Map();
+  if (seen.has(v)) return seen.get(v); let r; const keep = x => { seen.set(v, x); return x; };
   if (Array.isArray(v)) { r = keep(new Array(v.length)); for (const k of O.keys(v)) r[k] = clone(v[k], seen); } else if (v instanceof Date) r = keep(new Date(v.getTime())); else if (v instanceof Map) { r = keep(new Map()); for (const [k, x] of v) r.set(clone(k, seen), clone(x, seen)); } else if (v instanceof Set) { r = keep(new Set()); for (const x of v) r.add(clone(x, seen)); } else if (v instanceof ArrayBuffer) r = keep(v.slice(0)); else if (ArrayBuffer.isView(v)) r = keep(v.slice()); else if (v instanceof Error) { r = keep(new v.constructor(v.message)); } else { r = keep({}); for (const k of O.keys(v)) r[k] = clone(v[k], seen); } return r; };
 all({ MessageChannel, MessagePort, PerformanceObserver, ShadowRoot, IntersectionObserver, ResizeObserver, AbortController, AbortSignal, Headers, Blob, File, FileReader, Request, Response, fetch, XMLHttpRequest, XMLHttpRequestUpload, TextEncoder, TextDecoder, atob, btoa, structuredClone: v => clone(v) });
 

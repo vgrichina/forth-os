@@ -83,6 +83,17 @@ VARIABLE DOM-ONLY#                  \ also invalidate JS collections on a nonvis
 
 \ --- what domjs.fth has as $: the tree ---
 LIB: DOM-LIB
+\ The host creates its message blueprint before page scripts run.
+\ Copy its slots, including spill slots, while sharing its immutable shape.
+: X-COPY-RECORD ( -- v )
+  0 ARG %OBJ <> IF DROP UNDEF EXIT THEN
+  DUP C@ %PLAIN <> OVER DICT? OR IF DROP UNDEF EXIT THEN
+  DUP SHAPE OVER CAP %PLAIN MADE
+  OVER 10 + OVER 10 + 3PICK CAP VCOPY
+  OVER 8 + @ ?DUP IF
+    DUP 4 + @ DUP NEW-VALUES >R
+    SWAP 8 + R@ 8 + ROT VCOPY R> OVER 8 + !
+  THEN NIP O>V ;   1 M: copyRecord
 \ Validate the internal typed-array brand before reading the backing.
 : ATOMIC-ATTACHED ( o -- o )
   DUP 28 + @ ?DUP IF 14 + @ IF EXIT THEN THEN
