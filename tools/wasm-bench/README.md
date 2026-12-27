@@ -1,6 +1,8 @@
 # Wasm loops on ARM64
 
 For a full berrry.wine module, see the [whole-module benchmark](whole-module.md).
+Use the [browser replay](browser-wine-uop.md) to compare one Wine loop
+in the native Forth browser, the phone browser, V8 and JavaScriptCore.
 For a replay of Wine’s full `$uop_fast` function on synthetic inputs, see the
 [Nexus 5X benchmark against wasm2c](phone-wine-uop.md) and the
 [native Apple Silicon comparison with V8 and wasm2c](mac-wine-uop.md).

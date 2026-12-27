@@ -87,7 +87,7 @@ function compare(left, right) {
   return lines.join('\n');
 }
 
-module.exports = { identity, parseCapture, addPhone, format, compare };
+module.exports = { identity, parseCapture, addPhone, format, compare, median };
 if (require.main === module) {
   try {
     const [hostFile, ...phoneFiles] = process.argv.slice(2);

@@ -8,7 +8,9 @@ const fs = require('fs'), { spawn } = require('child_process'); process.chdir(__
 const macOS = require('../mac/build');
 const callbacks = process.argv.includes('--callbacks');
 const jsBench = process.argv.indexOf('--js-bench');
-const native = callbacks || jsBench >= 0 || process.argv.includes('--mac') || !!process.env.WINE_FIXTURE && macOS.enabled;
+const replay = process.argv.indexOf('--wasm-replay');
+const bench = jsBench >= 0 || replay >= 0;
+const native = callbacks || bench || process.argv.includes('--mac') || !!process.env.WINE_FIXTURE && macOS.enabled;
 if (native && !macOS.enabled) throw Error('--mac needs an Apple Silicon Mac and TCG unset');
 const { font } = require('./layout.js'), sleep = ms => new Promise(r => setTimeout(r, ms));
 const quake = process.env.WINE_QUAKE2 === '1';
@@ -142,7 +144,7 @@ if(process.env.WINE_WASM && process.env.WINE_EXE){
   }
   say('WBX @ KILL-INSIDE','');
 }
-if (callbacks || jsBench >= 0 || quake || (native && process.env.WINE_FIXTURE)) lines.length = standaloneAt;
+if (callbacks || bench || quake || (native && process.env.WINE_FIXTURE)) lines.length = standaloneAt;
 // The standalone native compiler and test words fill most of the boot
 // dictionary. Keep the page protocol in its own room, below the outside
 // renderer at 2D00000, so those two dictionaries stay live together.
@@ -156,18 +158,25 @@ say(`: WEB1> ( box -- ) DUP X ! NO-DISK ${hex(URL)} T X @ GIVE ${hex(HTML)} T X 
 say(`: WEB> ( box -- ) WEB1> ${INWEB.slice(6).map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' WEB> 'PAGE-TEXT !`, '');
 say(`: CANVAS> ( box -- ) X ! ${hex(file('domcanvas'))} T X @ GIVE ; ' CANVAS> 'CANVAS-TEXT !`, '');
 say(`: DOM> ( box -- ) X ! ${[file('jsarm'), ...DOM].map(i => `${hex(i)} T X @ GIVE`).join(' ')} ; ' DOM> 'DOM-TEXT !`, '');
-if (jsBench >= 0) {
+function kernelScript() {
   const [samples, minMs] = process.argv.slice(jsBench + 1).map(Number);
   if (!Number.isInteger(samples) || samples < 3 || samples > 31 ||
       !Number.isInteger(minMs) || minMs < 5 || minMs > 200)
     throw Error('Use --js-bench SAMPLES MIN_MS with the JS benchmark settings');
   const fixture = fs.readFileSync('tools/js-bench/kernels.js', 'utf8');
-  const script = add(`globalThis.JS_BENCH_OPTIONS = ${JSON.stringify({samples, minMs})};\n${fixture}`);
+  return `globalThis.JS_BENCH_OPTIONS = ${JSON.stringify({samples, minMs})};\n${fixture}`;
+}
+if (bench) {
+  const script = add(replay >= 0 ? fs.readFileSync(process.argv[replay + 1]) : kernelScript());
   const page = add('<!doctype html><title>JS benchmark</title>');
   say('HEX VARIABLE BENCH-PAGE 1D4C0 PAGE-TIME ! PAGE-BOX BENCH-PAGE ! ' +
       `S" https://example.invalid/bench/" BENCH-PAGE @ PAGE-ADDRESS! . ${hex(page)} FILE# 1 168 BENCH-PAGE @ SHOW-INSIDE . ` +
       'BENCH-PAGE @ WAKE-PAGE . S" HEX 1D4C0 SPENT !" BENCH-PAGE @ GIVE', '-1 -1 -1', 'fresh JS benchmark page');
-  say(`${hex(script)} FILE# BENCH-PAGE @ SCRIPT> . BENCH-PAGE @ KILL-INSIDE`,
+  if (replay >= 0) {
+    say(`${hex(script)} FILE# BENCH-PAGE @ SCRIPT> . CR ." WB " ` +
+        'S" HEX WB-RUNS @ U. WB-CHAINS @ U. WB-HOSTS @ U. ERRS @ U." BENCH-PAGE @ GIVE BENCH-PAGE @ KILL-INSIDE',
+        /^WINEBENCH \{[^\n]+\}\s+-1\s+WB [0-9A-F]+ [0-9A-F]+ 0 0$/, 'Wasm replay');
+  } else say(`${hex(script)} FILE# BENCH-PAGE @ SCRIPT> . BENCH-PAGE @ KILL-INSIDE`,
       /^JSBENCH \{[^\n]+\}\s+-1$/, 'JavaScript kernels');
 } else if (callbacks) {
   require('../tools/wasm-bench/callbacks.js')({ add, say, hex });

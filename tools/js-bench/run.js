@@ -2,65 +2,14 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { execFileSync, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { identity, parseCapture, addPhone, format } = require('./report.js');
 
-const repo = path.resolve(__dirname, '../..');
-const jsvu = path.join(os.homedir(), '.jsvu');
+const { repo, engineInfo, hostInfo, git, integer, runNative } = require('./engines');
 const fixture = fs.readFileSync(path.join(__dirname, 'kernels.js'), 'utf8');
-
-function firstAvailable(...candidates) {
-  return candidates.find(file => {
-    if (!file) return false;
-    if (file.includes(path.sep)) return fs.existsSync(file);
-    return (process.env.PATH || '').split(path.delimiter).some(dir => fs.existsSync(path.join(dir, file)));
-  });
-}
-
-function engineInfo(selected, revision) {
-  let revisions = {};
-  try { revisions = JSON.parse(fs.readFileSync(path.join(jsvu, 'status.json'), 'utf8')); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const bin = name => path.join(jsvu, 'bin', name);
-  const systemJsc = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc';
-  const engines = {
-    mac: { label: 'Forth JS', mode: 'native ARM64 browser page', file: process.execPath, version: revision },
-    arm: { label: 'Forth JS', mode: 'ARM64 QEMU guest, Apple HVF',
-      file: firstAvailable('qemu-system-aarch64'), flags: ['--version'] },
-    qjs: { label: 'QuickJS', mode: 'native shell',
-      file: firstAvailable(process.env.QJS, 'qjs', bin('quickjs')), flags: ['--help'] },
-    v8: { label: 'V8', mode: 'native shell',
-      file: firstAvailable(process.env.D8, 'd8', bin('v8')), flags: ['--version'] },
-    sm: { label: 'SpiderMonkey', mode: 'native shell',
-      file: firstAvailable(process.env.SM, 'sm', bin('sm')), flags: ['--version'] },
-    jsc: { label: 'JavaScriptCore', mode: 'native shell',
-      file: firstAvailable(process.env.JSC, 'jsc', bin('jsc'), systemJsc) },
-  };
-  for (const name of selected) {
-    const entry = engines[name];
-    assert(entry.file, `No executable for ${entry.label}. See tools/js-bench/README.md.`);
-    if (name === 'mac') assert(require('../../mac/build').enabled,
-      'The native Forth browser needs Apple Silicon with TCG unset.');
-    if (name === 'arm') assert(process.platform === 'darwin' && process.arch === 'arm64',
-      'The existing ARM Forth test boot uses QEMU HVF on Apple ARM64. Select shell engines on other hosts.');
-    if (entry.flags) {
-      const probe = spawnSync(entry.file, entry.flags, { encoding: 'utf8', timeout: 10000 });
-      entry.version = (probe.stdout || probe.stderr || '').trim().split('\n')[0] || 'version unavailable';
-      delete entry.flags;
-    }
-    if (name === 'jsc') entry.version = entry.file.startsWith(jsvu + path.sep) && revisions.javascriptcore
-      ? `jsvu WebKit revision ${revisions.javascriptcore}` : 'shell does not expose a version';
-    if (name === 'sm' && entry.file.startsWith(jsvu + path.sep) && revisions.spidermonkey) {
-      entry.version += ` (jsvu ${revisions.spidermonkey})`;
-    }
-  }
-  return Object.fromEntries(selected.map(name => [name, engines[name]]));
-}
 
 function makeArmMirror(dir) {
   const mirror = path.join(dir, 'arm');
@@ -95,12 +44,6 @@ JSBENCH`;
   } finally { process.chdir(startedIn); }
 }
 
-function integer(value, name, lo, hi) {
-  const n = Number(value);
-  assert(Number.isInteger(n) && n >= lo && n <= hi, `--${name} must be an integer from ${lo} to ${hi}`);
-  return n;
-}
-
 async function main() {
   const { values } = parseArgs({ options: {
     engines: { type: 'string', default: 'mac,qjs,v8,sm,jsc' },
@@ -113,7 +56,7 @@ async function main() {
     '--engines expects a comma-separated selection from mac,arm,qjs,v8,sm,jsc');
   const rounds = integer(values.rounds, 'rounds', 1, 9);
   const options = { samples: integer(values.samples, 'samples', 3, 31), minMs: integer(values['min-ms'], 'min-ms', 5, 200) };
-  const revision = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+  const revision = git('rev-parse', '--short', 'HEAD');
   const engines = engineInfo(selected, revision);
   const runsRoot = path.join(repo, 'build/js-bench');
   fs.mkdirSync(runsRoot, { recursive: true });
@@ -123,12 +66,11 @@ async function main() {
   const scriptFile = path.join(outDir, 'shell.js');
   fs.writeFileSync(scriptFile, script + '\nif (typeof quit === "function") quit(0);\n');
 
-  const host = { platform: process.platform, release: os.release(), arch: process.arch, cpu: os.cpus()[0]?.model };
+  const host = hostInfo();
   const source = {
     revision,
-    trackedChanges: execFileSync('git', ['diff', '--name-only', 'HEAD', '--', 'forth', 'web', 'mac',
-      'test/js262.js', 'test/pageinside.js', 'tools/js-bench'],
-      { cwd: repo, encoding: 'utf8' }).trim().split('\n').filter(Boolean),
+    trackedChanges: git('diff', '--name-only', 'HEAD', '--', 'forth', 'web', 'mac',
+      'test/js262.js', 'test/pageinside.js', 'tools/js-bench').split('\n').filter(Boolean),
     fixtureSha256: createHash('sha256').update(fixture).digest('hex'),
   };
   const results = [];
@@ -148,11 +90,7 @@ async function main() {
         const args = name === 'mac'
           ? [require.resolve('../../test/pageinside'), '--mac', '--js-bench', String(options.samples), String(options.minMs)]
           : [scriptFile];
-        const proc = spawnSync(engines[name].file, args, { encoding: 'utf8', cwd: repo, timeout: 150000 });
-        output = (proc.stdout || '') + (proc.stderr || '');
-        fs.writeFileSync(path.join(outDir, `${round + 1}-${name}.log`), output);
-        if (proc.error) throw proc.error;
-        assert.equal(proc.status, 0, `${name} failed.\n${output.slice(-1500)}`);
+        output = runNative(engines[name], args, path.join(outDir, `${round + 1}-${name}.log`));
       }
       if (name === 'arm') fs.writeFileSync(path.join(outDir, `${round + 1}-${name}.log`), output);
       const captures = parseCapture(output, name);
