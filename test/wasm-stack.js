@@ -264,6 +264,41 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(forceImportGC)} FILE# PB @ GIVE ${hex(collectedImport)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . GC-ALL @ 0<> ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 9 -1$/, 'packed imports resume after collection during JS, return conversion, and reentry');
+  // Both imports have no parameters. The first one leaves an operand
+  // live, the second leaves two. Reload memory after a nested callback.
+  const zeroImports=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,0,1,127,96,0,0,96,1,127,1,127]),
+    ...section(2,[2,1,101,1,104,0,0,1,101,1,118,0,1]),
+    ...section(3,[1,2]),...section(5,[1,1,1,2]),
+    ...section(7,[2,1,114,0,2,1,109,2,0]),
+    ...section(10,[1,...body(32,0,16,0,16,1,106,65,0,40,2,0,106)])];
+  const zeroImportCalls=add(`(()=>{
+    let turn=0, voids=0;
+    const marker={};
+    const {r,m}=new WebAssembly.Instance(${module(zeroImports)},{e:{
+      h(){
+        if(++turn===1)return r(5);
+        if(turn===3)throw marker;
+        if(turn===4)return {valueOf(){collectInsideImport();return 7}};
+        return 3;
+      },
+      v(){
+        if(++voids===1){
+          m.grow(1);
+          new Int32Array(m.buffer)[0]=20;
+        }
+        if(voids===2)collectInsideImport();
+        if(voids===4)throw marker;
+      }
+    }}).exports;
+    if(r(4)!==52)return false;
+    try{r(2);return false}catch(err){if(err!==marker)return false}
+    if(r(1)!==28)return false;
+    try{r(9);return false}catch(err){if(err!==marker)return false}
+    return r(-7)===16 && turn===6 && voids===5;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(forceImportGC)} FILE# PB @ GIVE ${hex(zeroImportCalls)} FILE# PB @ SCRIPT> . S" WB-CALLBACKS @ . GC-ALL @ 0<> ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^-1 -1\s+true\s+-1 B -1$/, 'zero-argument callbacks keep operands through growth, reentry, collection and throws');
   // A parameterized adapter builds reordered arguments for its only
   // call. The enclosing expression keeps an operand live across the call.
   const adapter=[0,97,115,109,1,0,0,0,
