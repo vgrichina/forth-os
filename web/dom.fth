@@ -611,7 +611,10 @@ NATIVE-OFF
 : X-NAME   0 N-ARG D-NAME TEXT>V ;   1 M: name
 : X-SPACE  0 N-ARG D-SPACE INT>V ;   1 M: space
 : X-ATTR   0 N-ARG 1 T-ARG D-ATTR@ ?TEXT ;   2 M: attr
-: X-ONATTR 0 N-ARG DUP D-HANDLERS? IF 1 T-ARG D-ATTR@ ?TEXT ELSE DROP NULL THEN ;   2 M: onAttr
+\ Event paths include the document, the window and standalone EventTargets.
+: ON-NODE ( -- node | 0 ) 0 ARG C-NODE CLASS-AT HOST? IF DUP D-HANDLERS? IF EXIT THEN DROP THEN 0 ;
+: X-ONATTR ON-NODE ?DUP IF 1 T-ARG D-ATTR@ ?TEXT ELSE NULL THEN ;   2 M: onAttr
+: X-HANDLERS ON-NODE BOOL>V ;   1 M: hasHandlers
 : X-ATTRAT 0 N-ARG 1 I-ARG D-ATTR# IF 2DROP TEXT>V ELSE NULL THEN ;   2 M: attrAt
 \ Revisions used by live collections include detached and invisible edits.
 \ The viewer needs a new frame only when change.fth dirtied the page.

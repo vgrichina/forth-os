@@ -984,9 +984,8 @@ class EventTarget {
 const HANDLERS = words("abort animationend animationstart beforeinput blur cancel canplay canplaythrough change click close contextmenu dblclick drag dragend dragover dragstart drop durationchange ended error focus focusin focusout input invalid keydown keypress keyup load loadstart loadeddata loadedmetadata mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup reset resize scroll seeked seeking select submit timeupdate toggle touchcancel touchend touchmove touchstart transitionend waiting wheel");
 const compiled = new Map();
 const inlineHandler = (o, type) => { // onclick=".." in the page counts until a script sets the property
-  if (o !== G && !(o instanceof Element)) return null;
-  const from = o === G ? doc.body : o; if (!from || o === doc.body && "\x01load\x01error\x01resize\x01scroll\x01hashchange\x01popstate\x01message\x01".includes("\x01" + type + "\x01")) return null;
-  const s = $.onAttr(from, "on" + type); if (s === null) return null;
+  const s = $.onAttr(o === G ? doc.body : o, "on" + type);
+  if (s === null || o === doc.body && "\x01load\x01error\x01resize\x01scroll\x01hashchange\x01popstate\x01message\x01".includes("\x01" + type + "\x01")) return null;
   let f = compiled.get(s); if (f === undefined) { try { f = $.eval("(function (event) {" + s + "\n})"); } catch (e) { report(e); f = null; } compiled.set(s, f); } return f;
 };
 const handlerOf = (o, type) => {
@@ -1576,24 +1575,29 @@ const TOUCH_TYPES = ["", "touchstart", "touchmove", "touchend", "touchcancel"];
 // Trusted input may arrive in families (over, enter, down). Before making
 // an event, check for listeners along its path, including content attributes.
 const inputObserved = (path, type, bubbles) => {
-  for (let i = 0; i < path.length; i++) if (path[i][LIST]?.[type]?.items.length) return true;
-  const key = "on" + type, count = bubbles ? path.length : 1;
-  for (let i = 0; i < count; i++) {
-    const n = path[i] === G ? doc.body : path[i];
-    if (n instanceof Element && $.onAttr(n, key) !== null) return true;
-  }
+  const lists = path.lists, attrs = path.attrs;
+  for (let i = 0; i < lists.length; i++) if (lists[i][type]?.items.length) return true;
+  for (let i = 0; i < attrs.length; i++)
+    if ((bubbles || attrs[i] === path.nodes[0]) && $.onAttr(attrs[i], "on" + type) !== null) return true;
   return false;
 };
 const inputPath = o => {
-  const path = eventPath(o);
-  if (path[path.length - 1] === doc) path.push(G);
-  return path;
+  const nodes = eventPath(o), lists = [], attrs = [];
+  if (nodes[nodes.length - 1] === doc) nodes.push(G);
+  // Only reuse this snapshot until the first dispatch. A listener can
+  // change both the parent chain and the listeners for the next event.
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i], list = n[LIST], from = n === G ? doc.body : n;
+    if (list) lists.push(list);
+    if ($.hasHandlers(from)) attrs.push(from);
+  }
+  return { nodes, lists, attrs };
 };
 const pointerFire = (o, type, init, path) => {
   if (!path) path = inputPath(o);
   if (!inputObserved(path, type, init.bubbles)) return path;
   const ev = new KINDS.PointerEvent(type, init); ev.isTrusted = true;
-  dispatch(o, ev, o, path);
+  dispatch(o, ev, o, path.nodes);
   return null;                         // a listener may have reparented the target
 };
 const pointer = (kind, x, y, id) => { // 1 comes down, 2 moves, 3 goes up, 4 the page scrolls instead. -> 1: a script keeps it for itself
@@ -1625,7 +1629,7 @@ const pointer = (kind, x, y, id) => { // 1 comes down, 2 moves, 3 goes up, 4 the
       if (o.target === t.target) targetTouches.push(o);
     }
     const ev = new KINDS.TouchEvent(type, { bubbles: true, cancelable: kind < 4, composed: true, view: G, touches, targetTouches, changedTouches: [mine] });
-    ev.isTrusted = true; if (!dispatch(t.target, ev, t.target, path)) t.kept = true;
+    ev.isTrusted = true; if (!dispatch(t.target, ev, t.target, path.nodes)) t.kept = true;
   }
   return t.kept || kind < 3 && (t.grab || $.seen(t.target, "touch-action") === "none") ? 1 : 0; };
 $.warmInput(pointer);
