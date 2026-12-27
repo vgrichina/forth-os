@@ -426,7 +426,7 @@ VARIABLE WF-RMW-DEST   VARIABLE WF-RMW-VALUE   VARIABLE WF-RMW-EXPECTED
   \ MSUB xd,x16,xy,xd computes x - quotient*y.
   R> 10 LSHIFT 9B008200 OR WF-TOP A LSHIFT OR WF-TOP OR WF-EMIT ;
 \ Float operands live as bits in the same registers and spill slots as
-\ integers. Use S0/S1 or D0/D1 only for the duration of one operation.
+\ integers. Use S0/S1 or D0/D1 only within an operation or fused load pair.
 : WF-FROM-FP ( wide? -- )
   IF 9E660000 ELSE 1E260000 THEN WF-TOP OR WF-EMIT ;
 : WF-TO-FP ( reg wide? -- template ) IF 9E670000 ELSE 1E270000 THEN SWAP 5 LSHIFT OR ;
@@ -610,8 +610,46 @@ VARIABLE WF-PAIR-LOAD VARIABLE WF-PAIR-END
   BEGIN WF-PC @ >R WF-BYTE WF-RECORD-STEP WHILE R> DROP REPEAT R> WF-PC !
   \ Patch ADDS W16,W15,#extent only after finding the last field.
   WF-PAIR-END @ A LSHIFT 310001F0 OR R> ! ;
+\ For two floating loads at offsets from the same pinned local, check
+\ the larger extent once. Look ahead without emitting until both loads,
+\ any matching promotions, and a binary operation have been recognized.
+\ The kind is zero for f32, one for promoted f32, and two for f64.
+VARIABLE WF-FP-KIND
+: WF-FP-FIELD ( -- instruction extent kind )
+  WF-BYTE DUP 2A 2C WITHIN WF-ASSERT
+  DUP WF-PAIR-OPERAND DUP WF-ASSERT ROT 2B = IF 2 EXIT THEN
+  0BB WF-NEXT-BYTE? IF 1 WF-PC +! 1 ELSE 0 THEN ;
+: WF-FP-ALU? ( -- instruction|0 )
+  WF-PC @ WF-SIZE @ U< IF
+    WF-SOURCE @ WF-PC @ + C@ WF-FP-KIND @ IF 0A0 ELSE 92 THEN -
+    DUP 6 U< IF
+      1 WF-PC +! 7 + 4 * WF-FOPS + @ WF-FP-KIND @ IF 400000 OR THEN EXIT
+    THEN DROP
+  THEN 0 ;
+: WF-FP-FIELDS ( -- second op )
+  WF-FP-FIELD WF-FP-KIND ! WF-PAIR-END ! WF-PAIR-LOAD !
+  WF-BYTE 20 = WF-ASSERT WF-U32 0= WF-ASSERT
+  WF-FP-FIELD WF-FP-KIND @ = WF-ASSERT WF-PAIR-END @ MAX WF-PAIR-END !
+  WF-FP-ALU? DUP WF-ASSERT ;
+: WF-FP-PAIR ( -- folded? )
+  WF-PC @ >R ['] WF-FP-FIELDS CATCH ?DUP IF
+    R> WF-PC ! DUP -456 = IF DROP 0 EXIT THEN THROW
+  THEN R> DROP
+  WF-PAIR-END @ F WF-CHECK-END WF-BASE-ADD F0000 OR WF-EMIT
+  SWAP WF-PAIR-LOAD @ 04000000 OR WF-EMIT 04000001 OR WF-EMIT
+  WF-FP-KIND @ 1 = IF 1E22C000 WF-EMIT 1E22C021 WF-EMIT THEN
+  \ Leave the first result in FP register 1 for a following operation
+  \ with the live left operand. Keep both roundings, including mul/add.
+  WF-DEPTH @ WF-FLOOR @ > IF WF-FP-ALU? ?DUP IF
+    SWAP 1 OR WF-EMIT WF-FP-KIND @ WF-FP1 WF-EMIT
+    WF-FP-KIND @ WF-FROM-FP -1 EXIT
+  THEN THEN
+  WF-EMIT WF-PUSH DROP WF-FP-KIND @ WF-FROM-FP -1 ;
 : WF-PIN-PAIR ( -- folded? )
   WF-HAS-MEM @ WF-ASSERT
+  WF-FIRST @ 0= WF-BANK @ WF-CHAIN-ABI @ OR AND IF
+    WF-SOURCE @ WF-PC @ + C@ 2A 2C WITHIN IF WF-FP-PAIR IF -1 EXIT THEN THEN
+  THEN
   \ A read-only pair can trap on the larger end before either load.
   \ Neither access is atomic or externally observable on its own.
   WF-PC @ >R WF-BYTE WF-PAIR-OPERAND
