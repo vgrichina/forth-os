@@ -701,8 +701,11 @@ VARIABLE CODE-LATEST               \ our words are not among those that Forth fi
   0 WARM-TIMER ! TICKS WARM-TURN-AT !
   CODE> @ R> - WARM-BYTES +! R> 'NO-MEMORY ! R> 'JS-ERROR ! ;
 \ (its first word is in 'FIRST, see NEW-INFO)
-VARIABLE EXAMPLE   VARIABLE EXAMPLE#   \ the arguments of the first call: jsarm.fth may look at them. EXAMPLE# is 0 but
+VARIABLE EXAMPLE-ENV   VARIABLE EXAMPLE   VARIABLE EXAMPLE#   \ the arguments of the first call: jsarm.fth may look at them. EXAMPLE# is 0 but
 \ in that call, also when COMPILE fails, so it never counts arguments of an older stack
 : COMPILE-FIRST ( n -- ) \ the word of a function that was never called
   DUP 2 + 8 * JSP@ SWAP - @                               ( n f )
-  DUP INFO DUP 18 + @ 'FIRST @ = IF 2PICK DUP EXAMPLE# ! 8 * JSP@ SWAP - EXAMPLE !  DUP ['] COMPILE CATCH  0 EXAMPLE# !  THROW THEN  18 + @ SWAP 10 + !  JCALL ;   ' COMPILE-FIRST 'FIRST !
+  DUP INFO DUP 18 + @ 'FIRST @ = IF
+    OVER 18 + @ EXAMPLE-ENV !  2PICK DUP EXAMPLE# ! 8 * JSP@ SWAP - EXAMPLE !
+    DUP ['] COMPILE CATCH  0 EXAMPLE# !  0 EXAMPLE-ENV !  THROW
+  THEN 18 + @ SWAP 10 + !  JCALL ;   ' COMPILE-FIRST 'FIRST !

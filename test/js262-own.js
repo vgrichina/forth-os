@@ -155,6 +155,25 @@ module.exports = [
   'function sample(a,i){return a[i]}const a=new Uint32Array([0,2147483647,2147483648,4294967295]);[sample(a,0),sample(a,1),sample(a,2),sample(a,3),sample(a,-1),sample(a,4),sample(a,0.5),sample(a,"2")].join()',
   'function sample(a,i){return a[i]}const kinds=[Int8Array,Uint8Array,Uint8ClampedArray,Int16Array,Uint16Array,Int32Array,Uint32Array,Float32Array,Float64Array];kinds.map(K=>sample(new K([-1]),0)).join()',
   'function pack(a,b){for(let i=0;i<a.length;i++){const v=a[i];b[i]=0xff000000|(v&0xff00)|((v&0xff)<<16)|((v>>>16)&0xff)}return Array.from(b).join()}pack(new Uint32Array([0xff0021f0,0x80564321,0x7fabcdef,0x0080ff01]),new Uint32Array(4))',
+  // Each kind enters an independently compiled closure before switching the receiver.
+  ...['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array',
+    'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array'].map(kind => `
+    const size = ${kind}.BYTES_PER_ELEMENT;
+    const bytes = new ArrayBuffer(9 * size);
+    let view = new ${kind}(bytes, size, 7);
+    const read = i => view[i], write = (i, v) => view[i] = v, bits = (i, v) => view[i] = v | 0;
+    bits(0, -257); write(1, 4294967295); write(2, 2147483648);
+    write(3, -0); write(4, 1.5); write(5, 2.5); write(6, NaN);
+    const checks = [], say = v => Object.is(v, -0) ? '-0' : String(v);
+    for (let i = 0; i < 7; i++) checks.push(say(read(i)));
+    for (const i of [-1, '1', '-0', 4.5, NaN, Infinity, 4294967296]) checks.push(say(read(i)));
+    let coerced = 0;
+    write(7, { valueOf() { coerced++; return 8; } });
+    checks.push(write(-0, 1031), read(0), coerced);
+    view = new ${kind}(bytes, 8 * size, 1);
+    checks.push(say(read(1)), read(0));
+    checks.join('|')
+  `),
   // Direct typed-array stores keep the value of the assignment and all coercions.
   'function put(a,i,v){return a[i]=v}const a=new Uint32Array(8);const nums=[4294967295,4294967296,-4294967297,-0,2.75,1e40,NaN,Infinity];[nums.every((v,i)=>Object.is(put(a,i,v),v)),a.join()].join("|")',
   'function put(a,i,v){a[i]=v}const a=new Uint8ClampedArray(10);[0.5,1.5,2.5,253.5,254.5,255.5,-1,NaN,Infinity,-Infinity].forEach((v,i)=>put(a,i,v));a.join()',
