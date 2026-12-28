@@ -117,8 +117,8 @@ LIB: DOM-LIB
 ' WFAST-RESET +LIB
 \ A JS import can compile or run a different module before returning.
 \ Mark each entry that borrows the shared Wasm compiler or runner state.
-VARIABLE WM-TURN
-: WM-ENTER 1 WM-TURN +! ;
+VARIABLE WM-TURN   VARIABLE WM-OTHER
+: WM-ENTER 1 WM-TURN +! 1 WM-OTHER +! ;
 : WF-INTEGER ( argument -- n )
   ARG DUP %INT = WF-ASSERT DROP ;
 : WF-TABLES ( module n -- )

@@ -205,16 +205,31 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     const a=new WebAssembly.Instance(${module(rebinding(1,0))}).exports.a;
     const b=new WebAssembly.Instance(${module(rebinding(3,0))}).exports.a;
     const other=new WebAssembly.Instance(${module(rebinding(5,1))}).exports.a;
-    a(0n); b(0n); other(0n);
+    const other2=new WebAssembly.Instance(${module(rebinding(9,1))}).exports.a;
+    a(0n); b(0n); other(0n); other2(0n);
     for(let pass=0;pass<3;pass++){
       if(a(10n)!==12n)return false;
-      for(let t=0;t<254;t++)if(other(0n)!==14n)return false;
+      for(let t=0;t<254;t++)if((t&1?other2(0n):other(0n))!==14n)return false;
       if(b(20n)!==26n)return false;
     }
     return true;
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(generationTest)} FILE# PB @ SCRIPT> . S" WB-CHAINS @ 500 U< . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 0 0$/, 'compiled target cache is private to the binding through tag wraparound');
+  const stableWarm=add(`(()=>{
+    const m=${module(rebinding(4,0))};
+    window.__a=new WebAssembly.Instance(m).exports.a;
+    window.__b=new WebAssembly.Instance(m).exports.a;
+    return window.__a(1n)===9n && window.__b(2n)===10n;
+  })()`);
+  const stableLoop=add(`(()=>{
+    for(let i=0;i<20;i++)if(window.__a(BigInt(i))!==BigInt(i+8)||window.__b(BigInt(i))!==BigInt(i+8))return false;
+    return true;
+  })()`);
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(stableWarm)} FILE# PB @ SCRIPT> . S" HEX GC-FINISH" PB @ GIVE`,
+    /^-1 -1\s+true\s+-1$/, 'warm sibling Wasm instances before checking target cache reuse');
+  say(`${hex(stableLoop)} FILE# PB @ SCRIPT> . S" HEX WB-CTX 0AC + @ U." PB @ GIVE ${hex(stableLoop)} FILE# PB @ SCRIPT> . S" HEX WB-CTX 0AC + @ U. WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
+    /^true\s+-1 ([0-9A-F]+)\s+true\s+-1 \1 0$/, 'repeated calls and sibling instances of one module keep the target cache warm');
   // IDs 0 and 257 share the first bucket and 255 uses the last.
   // A primary miss must compare the full key before entering either word.
   const collisionTypes=Array(259).fill(0),collisionBodies=Array(259).fill(body());
