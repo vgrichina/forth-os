@@ -823,12 +823,71 @@ VARIABLE ROW-I      VARIABLE ROW-T     VARIABLE ROW-SP     VARIABLE ROW-MIN
   FN-INFO IFLAGS %STRICT AND 0= IF EXIT THEN
   0 PAT-START ! MORE-ROOM? ['] FORWARD, TRY-FAST ;
 
+\ --- frameless integer expressions in a strict return ---
+\ Preserve the argument stack until every guard succeeds. A miss replays
+\ the whole expression through the ordinary code, so only read data slots.
+VARIABLE RET-SP  VARIABLE RET-WRAP
+: RET-GET, ( r -- )
+  A D 8 LDX, A ROW-OBJ, EXPECT-LIT ['] JGET EXPECT-XT B SWAP VM-ADDR,
+  9 A 4 LDW, C B 4 LDW, 9 C CMPW, NE ON-MISS, C B 8 LDW,
+  7140419F , HS ON-MISS, A C F8606800 I3, ;     \ own data offset below 65536
+: BIT-OP? ( xt -- flag )
+  DUP ['] J& = OVER ['] J| = OR OVER ['] J^ = OR
+  OVER ['] J<< = OR OVER ['] J>> = OR SWAP ['] J>>> = OR ;
+: RET-NUM, ( r -- )
+  DUP 8 CMPX, IP @ END @ U< IF IP @ CELLS0 + @ BIT-OP? IF
+    \ The next instruction consumes this number as bits. Accept a double
+    \ in the same range as AS-BITS. Other additions need an exact i32.
+    HERE >R HS BC% OR , B25C6FE9 , DUP 9 CMPX, HS ON-MISS,
+    DUP 0 SWAP >D, 0 D>I, VS ON-MISS, R> LAND EXIT
+  THEN THEN DROP LO ON-MISS, ;
+: RET-LOCAL, ( r i -- )
+  DUP 1 = IF DROP DUP RET-GET, ELSE
+    DUP 2 FN-PARAMS 2 + WITHIN MUST-MATCH OVER D ROT 8 * LDX,
+  THEN RET-NUM, ;
+: RET-BINARY, ( xt -- )
+  RET-SP @ 2 < 0= MUST-MATCH -1 RET-SP +!
+  >R RET-SP @ 1- DUP DUP 1+
+  R@ ['] J+ = R@ ['] J- = OR IF
+    R> ['] J+ = IF 2B000000 ELSE 6B000000 THEN I3,
+    RET-WRAP @ 0= IF VS ON-MISS, THEN EXIT
+  THEN
+  R@ ROW-OP I3, R> ['] J>>> = RET-WRAP @ 0= AND IF RET-SP @ 1- 0 CMPI, LT ON-MISS, THEN ;
+: RET-STEP, ( -- end? )
+  PAT-NEXT DUP ['] LIT <> IF RET-BINARY, 0 EXIT THEN DROP
+  PAT-NEXT PAT-NEXT DUP ['] JRET = IF DROP FN-PARAMS 2 + 2* = MUST-MATCH -1 EXIT THEN
+  RET-SP @ 8 U< MUST-MATCH
+  DUP ['] LOCAL@ = IF DROP RET-SP @ SWAP RET-LOCAL, ELSE
+    ['] JINT = MUST-MATCH RET-SP @ SWAP MOVW,
+  THEN 1 RET-SP +! 0 ;
+: RET-EXPR, ( -- )
+  EXPECT-LIT FN-INFO = MUST-MATCH ['] JENTER EXPECT-XT
+  16 FN-PARAMS CMPI, NE ON-MISS,
+  FN-PARAMS 2 + 8 * A LSHIFT D100034D OR ,      \ sub x13,x26,#incoming bytes
+  8 1F BOX,                                    \ lower bound for a tagged i32
+  \ For a final signed bit operation the low 32 bits suffice throughout.
+  \ This bounded expression cannot add enough i32 values to lose precision.
+  \ Predict the last op from the two returns and verify its position below.
+  END @ 28 - CELLS0 + @ DUP ['] J>>> <> SWAP BIT-OP? AND RET-WRAP !
+  0 RET-SP ! BEGIN RET-STEP, UNTIL RET-SP @ 1 = MUST-MATCH ['] EXIT EXPECT-XT
+  RET-WRAP @ IF IP @ 14 + END @ = MUST-MATCH THEN
+  \ The same JS and return stack limits as H-ENTER, including its saved FP.
+  9 1A DEPTH# @ 5 + 8 * ADDI, 29402FAA , B B ADDR, 9 B CMPX, HI ON-MISS,
+  B 1D C LDW, B B ADDR, 18 B CMPX, LO ON-MISS,
+  A 1 CMPI, LE ON-MISS, 5100054A , A 1D 0 STW,
+  B84046F6 , 0 0 BOX, 0 D 0 STX, 1A D 8 ADDI, B840471E , D65F03C0 , ;
+: TRY-RET ( -- )
+  END @ 34 0B1 WITHIN 0= IF EXIT THEN CELLS0 8 + @ ['] JENTER <> IF EXIT THEN
+  FN-PARAMS 1 9 WITHIN 0= IF EXIT THEN N-LOCALS @ FN-PARAMS 3 + <> IF EXIT THEN
+  FN-INFO IFLAGS %STRICT AND 0= IF EXIT THEN
+  0 PAT-START ! MORE-ROOM? ['] RET-EXPR, TRY-FAST ;
+
 : CELL    ( xt -- ) \ one word
   DUP EATS-CC? 0= IF CC-FLAG THEN  DUP THIS !  FIND-H DUP 4 + @ ?DUP IF SWAP 8 + @ FC# @ > 0= IF EXECUTE EXIT THEN THEN DROP ANY-WORD ;
 : PASS    ( -- )
   W0 @ DP !  5 , B81FCF1E ,                                \ str w30,[x24,#-4]!
   NOTHING  0 DEAD ! 0 CHANGED ! 0 IP ! 0 HELD# ! COLD0 COLD> !  0 N-LOCALS @ ANYS!
-  TRY-FORWARD
+  TRY-FORWARD TRY-RET
   BEGIN IP @ END @ U< WHILE
     MORE-ROOM?  IP @ LABEL PLACE  OPERAND DEAD @ IF OPERAND? IF OPERAND DROP THEN ELSE CELL  DEAD @ IF COLDS THEN THEN REPEAT
   END @ LABEL PLACE DEAD @ 0= IF H-EXIT THEN  COLDS ;

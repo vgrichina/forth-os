@@ -110,6 +110,18 @@ target runs. This also handles more than four arguments. The regular
 body runs for an empty cache, a changed method, a getter or a pending
 safe point. A hit still deducts one entry from the safe-point budget.
 
+On ARM64 a small strict function returning an integer expression can
+compute in registers before building a frame. The entry checks the
+argument count, both stack limits and the safe-point budget. It can read
+integer arguments and cached own data properties of `this`. A double
+can enter a bitwise operation directly when the normal conversion fits.
+For a final signed bitwise operation, intermediate sums and differences
+need only the low 32 bits. The expression length bounds the exact sum
+well within the precision of a JS number. Otherwise overflow or an
+unsigned result above INT32_MAX takes the ordinary path. All guards
+precede changes to the argument stack, so a miss can run the original
+function, including any getters and object conversions, exactly once.
+
 In a simple function that only reads `arguments[0]` through `arguments[3]`,
 the compiler reserves enough argument slots to cover those reads. If all
 the requested indices are present, `JARGS-READ` skips object allocation.

@@ -358,4 +358,41 @@ module.exports = [
      r.push(uninitialized(13),uninitialized(11));
      return r.join("|");
    })()`,
+  // Short returns may bypass frame setup only for checks that cannot invoke user code.
+  `"use strict";(function(){
+     function sum(x,y){return x+y}
+     function sub(x,y){return x-y}
+     function bits(x,y,k,t){return ((x+y+this.bias)^k)+t|0}
+     function shr(x,n){return x>>>n}
+     let a={bias:41,bits}, calls=0, log=[sum(4,3),sub(4,3),sum(2147483647,1),sub(-2147483648,1),
+       sum(1,0.75),sum(7,"x"),sum(4),sub(9,1,3),shr(-1,0),shr(-2,1),shr(1,32)];
+     for(let k of [42,0x87654321,0xffffffff,-2.9,1e30,Infinity,NaN])
+       log.push(a.bits(19,7,k,12));
+     const key={valueOf(){calls++;return 0xffffffff}};
+     log.push(a.bits(1,2,key,3),calls,a.bits(1,2,3,4));
+     Object.defineProperty(a,"bias",{get(){calls++;return 42},configurable:true});
+     log.push(a.bits(1,2,3,4),calls);
+     delete a.bias;Object.setPrototypeOf(a,{bias:43});
+     log.push(a.bits(1,2,3,4),a.bits(6,3,0x87654321,8));
+     return log.join("|")
+   })()`,
+  `"use strict";(function(){
+     function mix(a,b,c,d){return ((a+b)^c)+d|0}
+     function shift(a,b,c){return ((a<<b)&255)|(c>>1)}
+     function higher(a,b){return a+b+2}
+     function asBits(a,b){return ((a>>>0)+b-5)|0}
+     function asNumber(a,b){return (a>>>0)+b-5}
+     function asUnsigned(a,b){return (a+b)>>>0}
+     function early(a,b){return a+b; return a|b}
+     const log=[];
+     for(let i=0;i<3;i++){
+       log.push(mix(0x7fffffff,1,3,1),mix(0,0,0xffffffff,-2147483648));
+       log.push(shift(127,-1,-9),shift(3,2.7,160),higher(4,5),higher("x",5));
+       log.push(asBits(-1,6),asNumber(-1,6),asUnsigned(2147483647,5),early(2147483647,1));
+       log.push(asBits(-2,1.8),asBits(-2,"4"),asNumber(-2,"4"),mix(2,1.6,-0.2,3.9));
+     }
+     try{mix(1,2,Symbol(),4)}catch(e){log.push(e.name)}
+     try{shift(1n,2,3)}catch(e){log.push(e.name)}
+     return log.join(",")
+   })()`,
 ];
