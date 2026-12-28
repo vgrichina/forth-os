@@ -230,18 +230,18 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     /^-1 -1\s+true\s+-1$/, 'warm sibling Wasm instances before checking target cache reuse');
   say(`${hex(stableLoop)} FILE# PB @ SCRIPT> . S" HEX WB-CTX 0AC + @ U." PB @ GIVE ${hex(stableLoop)} FILE# PB @ SCRIPT> . S" HEX WB-CTX 0AC + @ U. WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^true\s+-1 ([0-9A-F]+)\s+true\s+-1 \1 0$/, 'repeated calls and sibling instances of one module keep the target cache warm');
-  // IDs 0 and 257 share the first bucket and 255 uses the last.
+  // IDs 0 and 1025 share the first bucket and 1023 uses the last.
   // A primary miss must compare the full key before entering either word.
-  const collisionTypes=Array(259).fill(0),collisionBodies=Array(259).fill(body());
-  for(const [id,delta] of [[0,3],[257,7],[255,5]]){
+  const collisionTypes=Array(1027).fill(0),collisionBodies=Array(1027).fill(body());
+  for(const [id,delta] of [[0,3],[1025,7],[1023,5]]){
     collisionTypes[id]=1;
     collisionBodies[id]=body(...framePad,32,0,66,delta,124);
   }
-  collisionTypes[258]=1;
-  collisionBodies[258]=body(32,0,...[0,257,255,0,257].flatMap(i=>[16,...leb(i)]));
+  collisionTypes[1026]=1;
+  collisionBodies[1026]=body(32,0,...[0,1025,1023,0,1025].flatMap(i=>[16,...leb(i)]));
   const collisions=[0,97,115,109,1,0,0,0,...section(1,[2,96,0,0,96,1,126,1,126]),
-    ...section(3,[...leb(259),...collisionTypes]),...section(7,[1,1,114,0,...leb(258)]),
-    ...section(10,[...leb(259),...collisionBodies.flat()])];
+    ...section(3,[...leb(1027),...collisionTypes]),...section(7,[1,1,114,0,...leb(1026)]),
+    ...section(10,[...leb(1027),...collisionBodies.flat()])];
   const cacheCalls=add(`(()=>{
     const r=new WebAssembly.Instance(${module(collisions)}).exports.r;
     for(let i=0;i<100;i++)if(r(BigInt(i))!==BigInt(i+25))return false;

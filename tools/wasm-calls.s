@@ -52,7 +52,7 @@ stp w1,w4,[x26,#8]
 stp w4,w2,[x26,#16]
 stp w5,w6,[x26,#24]
 bl Lcapacity
-ldr x15,[x19,#0x10b8]              // scalar after a cold call or host exit
+ldr x15,[x19,#0x40b8]              // scalar after a cold call or host exit
 // Share a single watchdog interval across the chain. Previously every
 // call reset the loop counter and we went to Forth after just 64 calls.
 mov w28,#1024
@@ -113,12 +113,13 @@ tst w8,#0xff000000
 b.ne Ltagged
 cmp w6,w7
 b.ne Ltarget
+tbnz x13,#63,Lleaf_x13
 add x3,x20,x13,lsr #32
 Lchecked:
 ldp w9,w4,[x3,#8]                   // locals to clear, parameter count
 ldr w16,[x3]                        // entry offset
 ldr w10,[x12,#8]                    // caller argument spill offset
-ldr x7,[x19,#0x10b0]
+ldr x7,[x19,#0x40b0]
 cmp w4,w1
 b.ne Lstop
 tbnz w8,#30,Ltail
@@ -152,7 +153,14 @@ ldr x4,[x2,#8]
 str x4,[x3,#8]
 Linit:
 cbz w9,Lenter
-mov x3,x27
+stp xzr,xzr,[x27]
+cmp w9,#4
+b.ls Lenter
+stp xzr,xzr,[x27,#16]
+cmp w9,#8
+b.ls Lenter
+add x3,x27,#32
+sub w9,w9,#8
 Lclear:
 stp xzr,xzr,[x3],#16
 subs w9,w9,#4
@@ -211,9 +219,9 @@ Ltarget:
 // binding. Reject IDs that overlap the generation field before
 // composing the key. Indirect calls still check the live table and
 // canonical signature before using this cache.
-eor w5,w0,w0,lsr #8
+eor w5,w0,w0,lsr #10
 ldr w7,[x19,#0xac]
-and w5,w5,#255
+and w5,w5,#1023
 add x6,x19,x5,lsl #4
 ldp x10,x11,[x6,#0xb0]
 tst w0,#0xff000000
@@ -225,8 +233,17 @@ cmp w11,w7
 b.ne Lcache_miss
 mov x10,x11
 Lcached:
+tbnz x10,#63,Lleaf_hit
 add x3,x20,x10,lsr #32
 b Lchecked
+Lleaf_x13:
+ubfx x4,x13,#32,#31
+add x4,x20,x4
+b Lleaf_cached
+Lleaf_hit:
+ubfx x4,x10,#32,#31
+add x4,x20,x4
+b Lleaf_tailcheck
 // Keep the previous target in the same bucket when publishing a new
 // one. Alternating calls to two colliding targets then stay cached.
 Lcache_miss:
@@ -356,21 +373,6 @@ b Lstop
 // Only a bounded AOT leaf can use the scratch activation. Words with
 // loop/bulk safe points and all host calls stay with the Forth driver.
 Lleaf:
-tbz w8,#30,Lleafcheck
-// Check a tail target's result count before any side effects.
-ldp w4,w5,[x19,#0x6c]
-add x4,x20,x4
-ldr w4,[x4,x0,lsl #2]
-ldr w6,[x19,#0x74]
-cmp w4,w6
-b.hs Lstop
-add x5,x20,x5
-add x5,x5,x4,lsl #4
-ldr w5,[x5,#4]
-ldr w6,[x21,#16]
-cmp w5,w6
-b.ne Lstop
-Lleafcheck:
 and w3,w3,#0x7fffffff
 ldp w4,w5,[x19,#0x20]
 cmp w3,w5
@@ -381,13 +383,35 @@ ldrb w5,[x5,x3]
 cbz w5,Lstop
 add x4,x20,x4
 add x4,x4,x3,lsl #4
+ldr w9,[x4,#12]
+ldr w11,[x19,#0x2c]
+cmp w9,w11
+b.ne Lstop
+// Publish validated bounded leaf handle in target cache with bit 63 set.
+sub x5,x4,x20
+orr x5,x5,#0x80000000
+orr x5,x7,x5,lsl #32
+stp x5,x10,[x6,#0xb0]
+Lleaf_tailcheck:
+tbz w8,#30,Lleaf_cached
+// Check a tail target's result count before any side effects.
+ldp w5,w6,[x19,#0x6c]
+add x5,x20,x5
+ldr w5,[x5,x0,lsl #2]
+ldr w7,[x19,#0x74]
+cmp w5,w7
+b.hs Lstop
+add x6,x20,x6
+add x6,x6,x5,lsl #4
+ldr w5,[x6,#4]
+ldr w6,[x21,#16]
+cmp w5,w6
+b.ne Lstop
+Lleaf_cached:
 ldp w16,w5,[x4]
 cmp w1,w5
 b.ne Lstop
-ldp w6,w7,[x4,#8]
-ldr w8,[x19,#0x2c]
-cmp w7,w8
-b.ne Lstop
+ldr w6,[x4,#8]
 ldr w22,[x19,#0x3c]
 add x0,x20,x22
 ldr w2,[x12,#8]
@@ -571,7 +595,7 @@ mov w4,#64                         // private pairs of 16 bytes each
 cmp w3,w4
 csel w3,w3,w4,lo
 add x3,x25,x3,lsl #5
-str x3,[x19,#0x10b0]
+str x3,[x19,#0x40b0]
 ret
 Lstop:
 sub x0,x26,x25
