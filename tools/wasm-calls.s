@@ -265,38 +265,38 @@ b Lchecked
 // entry. There is no JS execution, heap move or metadata change until
 // WB-FLY returns. Verify both the live JS function and the Wasm signature.
 Lempty_import:
-cbnz w1,Lstop
+cbnz w1,Lfast_import
 ldp w4,w5,[x19,#0x78]
 cmp w0,w5
 b.hs Lstop
-add x4,x20,x4
-add x4,x4,x0,lsl #3
-ldp w4,w5,[x4]
+add x6,x20,x4
+add x6,x6,x0,lsl #3
+ldp w4,w5,[x6]
 cmn w5,#2                           // %OBJ
-b.ne Lstop
-add x4,x20,x4
-ldrb w5,[x4]
-cmp w5,#0x12                        // %FUNC
-b.ne Lstop
-ldr w6,[x4,#0x14]                   // INFO
+b.ne Lfast_import_loaded
+add x6,x20,x4
+ldrb w7,[x6]
+cmp w7,#0x12                        // %FUNC
+b.ne Lfast_import_loaded
+ldr w7,[x6,#0x14]                   // INFO
+add x7,x20,x7
+ldr w7,[x7,#0xc]
+tbz w7,#12,Lfast_import_loaded      // %EMPTY-BODY
+ldr w7,[x6,#4]
+add x7,x20,x7
+ldr w7,[x7,#0x1c]                   // SFLAGS
+tbnz w7,#5,Lfast_import_loaded      // PROXY?
+ldp w6,w7,[x19,#0x6c]
 add x6,x20,x6
-ldr w5,[x6,#0xc]
-tbz w5,#12,Lstop                    // %EMPTY-BODY
-ldr w5,[x4,#4]
-add x5,x20,x5
-ldr w5,[x5,#0x1c]                   // SFLAGS
-tbnz w5,#5,Lstop                    // PROXY?
-ldp w5,w6,[x19,#0x6c]
-add x5,x20,x5
-ldr w5,[x5,x0,lsl #2]
-ldr w7,[x19,#0x74]
-cmp w5,w7
+ldr w6,[x6,x0,lsl #2]
+ldr w9,[x19,#0x74]
+cmp w6,w9
 b.hs Lstop
-add x6,x20,x6
+add x7,x20,x7
 // The canonical type entry has 32-bit argument and result counts.
-add x6,x6,x5,lsl #4
-ldr x6,[x6]
-cbnz x6,Lstop
+add x7,x7,x6,lsl #4
+ldr x7,[x7]
+cbnz x7,Lfast_import_loaded
 tbnz w8,#30,Lempty_tail
 add x16,x12,#16
 b Lenter_ready
@@ -306,6 +306,53 @@ cbnz w4,Lstop
 mov w15,wzr
 mov w17,#-1
 b Ldone
+Lfast_import:
+ldp w4,w5,[x19,#0x78]
+cmp w0,w5
+b.hs Lstop
+add x6,x20,x4
+add x6,x6,x0,lsl #3
+ldp w4,w5,[x6]
+Lfast_import_loaded:
+tbnz w8,#30,Lstop
+ldr w6,[x19,#0x6c]                  // WF-TYPEIDS
+add x6,x20,x6
+ldr w6,[x6,x0,lsl #2]
+ldr w7,[x19,#0x74]                  // WA-NT
+cmp w6,w7
+b.hs Lstop
+ldr w7,[x19,#0x80]                  // WF-SIGS
+add x7,x20,x7
+ldrb w6,[x7,x6]
+and w7,w6,#0x7f
+cmp w7,#0x41
+b.hs Lstop
+cmp w7,w1
+b.ne Lstop
+lsr w7,w6,#7
+sub x9,x26,x25
+ldr w10,[x25,#8]
+lsr w9,w9,#5
+mov w11,#62
+madd w10,w9,w11,w10
+cmp w1,w7
+csel w9,w1,w7,hs
+add w10,w10,w9
+add w10,w10,#62
+ldr w11,[x19,#4]                    // WB-SLOTS
+cmp w10,w11
+b.hi Lstop
+stp w0,w1,[x19,#0x84]               // import_idx, args
+ldr w9,[x12,#8]
+add x9,x27,x9
+sub x9,x9,x20                       // spill addr offset
+stp w7,w9,[x19,#0x8c]               // ret, spill_addr
+sub x10,x12,x20                     // desc offset
+str w10,[x19,#0x94]
+stp w4,w5,[x19,#0x98]               // live JS import value
+str w22,[x26,#4]                    // 1-based site for resume
+mov w17,#3
+b Lstop
 // Only a bounded AOT leaf can use the scratch activation. Words with
 // loop/bulk safe points and all host calls stay with the Forth driver.
 Lleaf:
