@@ -384,6 +384,7 @@ VARIABLE K-HELP                    \ a copy, if a canvas is drawn on itself
 VARIABLE K-P-A VARIABLE K-P-W VARIABLE K-P-H
 CREATE K-SCALE-NOW 40 ALLOT CREATE K-SCALE-WAS 40 ALLOT
 VARIABLE K-LAST-SCALE-ROW VARIABLE K-SCALE-ROW-DIRTY
+VARIABLE K-SCALE-GAP-Y VARIABLE K-SCALE-GAP-H
 \ Each entry is the bottom destination row and the exact sampled source row.
 \ Collect the map during the first repeated draw so the initial draw is unchanged.
 400 CONSTANT K-SCALE-RUN-LIMIT
@@ -404,6 +405,7 @@ VARIABLE K-SCALE-RUN#
 : K-SCALE-PAIR ( row -- source saved )
   DUP K-PICKS 14 + @ * K-PICKS 10 + @ + SWAP K-SCALE-W * 4 * K-SCALE-PIXELS @ + ;
 : K-REMEMBER-SCALE ( -- )
+  0 K-SCALE-GAP-H !
   K-SCALE-COUNT 4 * K-SCALE-CAP @ OVER U< IF
     K-DROP-SCALE DUP K-GRAB-ONCE DUP K-SCALE-PIXELS ! IF K-SCALE-CAP ! ELSE DROP THEN
   ELSE DROP THEN
@@ -418,6 +420,13 @@ VARIABLE K-SCALE-RUN#
   K-SCALE-PAIR 2DUP K-SCALE-W K-ROW= IF 2DROP 0 EXIT THEN
   K-SCALE-W K-COPY -1 ;
 : K-SCALE-TOUCHED ( y -- )
+  \ Changed runs arrive from bottom to top. Pending damage from earlier
+  \ draws is already in K-NEWS. Only count gaps with y < its current minimum.
+  K-NEWS C + @ IF
+    DUP 1+ K-NEWS 4 + @ OVER - DUP K-SCALE-GAP-H @ > IF
+      K-SCALE-GAP-H ! K-SCALE-GAP-Y !
+    ELSE 2DROP THEN
+  THEN
   DUP K-NEWS 4 + K-MIN! 1+ K-NEWS C + K-MAX!
   K-LEFT @ K-NEWS K-MIN! K-LEFT @ K-WIDE @ + K-NEWS 8 + K-MAX! ;
 : K-SCALE-COMPOSE ( y -- )
@@ -459,7 +468,7 @@ VARIABLE K-BAND-X0 VARIABLE K-BAND-X1
 : K-PAINT-SCALE-BAND ( bottom before-top -- )
   K-WIDE @ 0= IF 2DROP EXIT THEN
   OVER K-SCALE-COMPOSE
-  DUP 1+ K-SCALE-TOUCHED
+  DUP 1+ K-NEWS 4 + K-MIN!   \ whole run is painted, no gap inside it
   OVER SWAP - 1- OVER 1- K-LEFT @ SWAP K-PIXEL
   ROT K-LEFT @ SWAP K-PIXEL SWAP ROT
   FOR 2DUP K-WIDE @ K-COPY K-W 4 * - NEXT 2DROP ;
@@ -476,6 +485,7 @@ VARIABLE K-BAND-X0 VARIABLE K-BAND-X1
   NEXT ;
 : K-REPEAT-SCALE? ( -- f )
   K-NOW @ K-SCALE-CANVAS @ = K-SCALE-NOW K-SCALE-WAS F K-ROW= AND 0= IF 0 EXIT THEN
+  0 K-SCALE-GAP-H !
   0 3C K-C ! 40 K-C K-NEWS 4 K-COPY -1 K-LAST-SCALE-ROW !
   K-SCALE-RUN# @ 1- K-SCALE-RUN-LIMIT 1- U< IF K-SCALE-BANDS
   ELSE K-ROWS @ FOR K-TOP @ R@ 1- + K-SCALE-ROW NEXT THEN -1 ;

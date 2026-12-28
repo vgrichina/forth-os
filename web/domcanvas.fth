@@ -337,6 +337,11 @@ NATIVE-ON
   2D-LOW @ 2D-DIRTY-Y !  2D-HIGH @ 2D-LOW @ - 0 MAX 2D-DIRTY-H ! ;
 : 2D-TIGHTEN ( -- )
   2D-CHECKED @ IF EXIT THEN  -1 2D-CHECKED !
+  \ A repeated nearest-neighbor scale already compared the source rows.
+  \ A pending solid fill can still replace the whole destination.
+  K-NOW @ K-SCALE-CANVAS @ = 3C K-C @ 0= AND IF
+    K-NOW @ 2D-NO-PAST K-SCALE-GAP-Y @ 2D-GAP-Y ! K-SCALE-GAP-H @ 2D-GAP-H ! EXIT
+  THEN
   K-W K-H * 4 * 2D-PAST-ROOM @ U< 0= IF K-NOW @ 2D-NO-PAST EXIT THEN
   K-NOW @ 2D-PAST @ = IF
     K-W 2D-PAST-W @ = K-H 2D-PAST-H @ = AND IF 2D-COMPARE-ROWS ELSE 2D-SEED-PAST THEN EXIT THEN

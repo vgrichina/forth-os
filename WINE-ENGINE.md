@@ -685,6 +685,26 @@ roughly 12 ms of painting. Increasing the minimum in a separate run
 let the guest finish drawing the new board before the short press. The
 browser leaves the page's quantum and button policy unchanged.
 
+### Reusing damage from nearest-neighbor scaling
+
+During 24 New Game and cell taps on the phone, the 1080 by 1776 canvas
+reported 433 updates covering 184 million pixels. Checking those updates
+against a second RGBA copy took 1.08 seconds. The scaler already tracks
+changes in the smaller source. It now carries the widest untouched run of
+rows through to the viewer, including outstanding damage from prior draws.
+This freed a 7.32 MiB destination snapshot on the public Minesweeper page.
+
+Two groups of 16 early and 16 settled taps used the same JS compiler and
+stock Wine settings. Times measure the first changed panel pixel in ms.
+
+| Damage tracking | Early median / p95 | Settled median / p95 |
+| --- | ---: | ---: |
+| Compare scaled pixels again | 223 / 355 | 80.5 / 102 |
+| Reuse the changed source rows | 197.5 / 334 | 77 / 107 |
+
+With 16 trials the p95 is the largest observation. An early tap can
+still wait for the guest to finish painting a new board.
+
 ### Button hold and message delivery
 
 Wine's renderer keeps a release queued until the guest has polled an
