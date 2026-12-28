@@ -748,4 +748,51 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   })()`);
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(coreTest)} FILE# PB @ SCRIPT> . S" WB-DIRECTS @ 0 > . WB-CHAINS @ 0 > . WB-RUNS @ 0 > . WB-DECODED @ ." PB @ GIVE PB @ KILL-INSIDE`,
     /^-1 -1\s+true\s+-1 -1 -1 -1 0$/, 'native address, global and operand registers survive atomic RMW and traps');
+  // Direct BL links forward, backward and self-recursive calls, and
+  // unwinds cleanly through host growth/reentry, JS throws, traps and
+  // watchdog budget limits.
+  const blSelf=[1,1,127,...framePad,
+    32,0,65,0,70,4,64,32,1,15,11,
+    32,0,65,1,107,32,1,65,1,106,16,3,11];
+  const blDeep=[0,...framePad,
+    32,0,65,1,70,4,64,32,1,16,0,32,1,40,2,0,106,15,11,
+    32,0,65,2,70,4,64,32,1,40,2,0,15,11,
+    32,0,32,1,16,3,11];
+  const blEntry=[0,...framePad,
+    32,0,32,1,16,2,65,10,106,11];
+  const blMod=[0,97,115,109,1,0,0,0,
+    ...section(1,[2,96,1,127,1,127,96,2,127,127,1,127]),
+    ...section(2,[1,1,101,1,104,0,0]),
+    ...section(3,[3,1,1,1]),
+    ...section(5,[1,1,1,2]),
+    ...section(7,[4,1,101,0,1,1,100,0,2,1,115,0,3,1,109,2,0]),
+    ...section(10,[3,...leb(blEntry.length),...blEntry,...leb(blDeep.length),...blDeep,...leb(blSelf.length),...blSelf])];
+  const blTest=add(`(()=>{
+    const marker=new TypeError('bl-host');
+    let calls=0, reentered=false;
+    const a=new WebAssembly.Instance(${module(blMod)},{e:{h(p){
+      calls++;
+      if(p===65536){
+        a.m.grow(1);
+        new Int32Array(a.m.buffer)[16384]=77;
+        if(!reentered){reentered=true;if(a.e(5,3)!==18)throw new Error('reentry');}
+      }
+      if(p===-1)throw marker;
+      return 11;
+    }}}).exports;
+    if(a.e(20,5)!==35)return false;
+    if(a.e(1,65536)!==98 || !reentered)return false;
+    try{a.e(1,-1);return false;}catch(e){if(e!==marker)return false;}
+    try{a.e(2,131072);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    for(let i=0;i<100;i++)if(a.e(400,1)!==411)return false;
+    return calls===2;
+  })()`);
+  // Verify all three direct call sites in the compiled words were patched to NOP+BL.
+  const def1='HEX : BL1 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 + @ DUP 8 * 84 + NEGATE 2PICK + @ D503201F = SWAP 4 * 54 + NEGATE ROT + @ FC000000 AND 94000000 = AND ;';
+  const def2='HEX : BLN 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + BL1 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; BLN U. WB-DECODED @ U.';
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(blTest)} FILE# PB @ SCRIPT> .`,
+    /^-1 -1\s+true\s+-1$/, 'direct BL links forward, backward and recursive calls and unwinds through host growth, throws, traps and budget');
+  say(`S" ${def1}" PB @ GIVE`, /^$/, 'define direct BL site inspector');
+  say(`S" ${def2}" PB @ GIVE PB @ KILL-INSIDE`,
+    /^3 0$/, 'all direct call sites patch to NOP plus BL without decoding');
 };

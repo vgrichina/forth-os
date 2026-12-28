@@ -66,6 +66,7 @@ Lenter_ready:
 // A chain word gets its activation from x27 directly. Keep a signed
 // last valid i32 byte address, including -4 for an empty memory.
 sub x22,x23,#4
+str x26,[x19,#0x98]
 .ifdef MAC_HOST
 // All frame and descriptor pointers stay in the data view. Translate
 // the entry at the last possible point, including resumed continuations.
@@ -84,6 +85,10 @@ ldr x21,[x24],#8
 // their status in w17, including traps and watchdog exits.
 cmn w17,#1
 b.eq Ldone
+ldr x9,[x19,#0x98]
+cmp x26,x9
+b.ne Lunwind_direct
+Lunwind_ready:
 cmp w17,#1
 b.ne Lcheckpoint
 .ifdef MAC_HOST
@@ -112,7 +117,6 @@ tbnz x13,#63,Lleaf_cached
 add x3,x20,x13,lsr #32
 Lchecked:
 lsr x4,x14,#48                      // parameter count
-ubfx x9,x14,#32,#16                 // locals to clear
 mov w16,w14                         // entry offset + 4
 ldr w10,[x12,#8]                    // caller argument spill offset
 ldr x7,[x19,#0xb0]                  // frame ceiling
@@ -139,28 +143,14 @@ add w6,w6,#1
 str w6,[x19,#0x58]
 // Tiny calls can copy exactly the requested slots without a loop.
 // The loads and stores preserve the comparison flags for the second slot.
-cbz w1,Linit
+cbz w1,Lenter_ready
 cmp w1,#2
 b.hi Lmany
 ldr x4,[x2]
 str x4,[x3]
-b.ne Linit
+b.ne Lenter_ready
 ldr x4,[x2,#8]
 str x4,[x3,#8]
-Linit:
-cbz w9,Lenter_ready
-stp xzr,xzr,[x27]
-cmp w9,#4
-b.ls Lenter_ready
-stp xzr,xzr,[x27,#16]
-cmp w9,#8
-b.ls Lenter_ready
-add x3,x27,#32
-sub w9,w9,#8
-Lclear:
-stp xzr,xzr,[x3],#16
-subs w9,w9,#4
-b.hi Lclear
 b Lenter_ready
 Lmany:
 tbz w1,#0,Largs
@@ -172,7 +162,7 @@ ldp x4,x5,[x2],#16
 stp x4,x5,[x3],#16
 subs w1,w1,#2
 b.ne Largs
-b Linit
+b Lenter_ready
 Ltail:
 // Reuse both frames. All saved arguments lie at or above 0x358,
 // past the final possible parameter slot in the same activation.
@@ -602,6 +592,87 @@ csel w3,w3,w4,lo
 add x3,x25,x3,lsl #5
 str x3,[x19,#0xb0]
 ret
+// Direct BL callees unwound into WB-FLY on a suspension or trap.
+// Materialize any pending WB-FLY frames up to x9, then materialize the
+// direct-BL frames from x9+32 through x26, and resume normal dispatch.
+Lunwind_direct:
+sub x10,x9,x25
+stp x1,x8,[x24,#-16]!
+stp x12,x13,[x24,#-16]!
+stp x14,x17,[x24,#-16]!
+stp x22,x10,[x24,#-16]!
+cbz x10,Lunwind_direct_bl
+ldr w4,[x25,#8]
+ldr w5,[x25,#20]
+lsr w6,w10,#5
+mov w7,#62
+madd w4,w6,w7,w4
+add w5,w5,w6
+mov w8,#1
+mov x11,x9
+add x12,x24,#64
+ldr w6,[x21,#16]
+mov w13,w7
+Lunwind_fly_loop:
+stp w4,w7,[x11,#8]
+stp w13,w5,[x11,#16]
+stp w8,w6,[x11,#24]
+cmp x11,x25
+b.eq Lunwind_fly_done
+add w13,w7,w6
+ldr x14,[x12],#16
+ldr w6,[x14,#16]
+sub x11,x11,#32
+sub w4,w4,#62
+sub w5,w5,#1
+b Lunwind_fly_loop
+Lunwind_fly_done:
+ldr w1,[x19,#0x40]
+add w1,w1,w10,lsr #5
+str w1,[x19,#0x40]
+mov x25,x9
+Lunwind_direct_bl:
+ldr w4,[x25,#8]
+ldr w5,[x25,#20]
+mov x11,x25
+mov w7,#62
+mov w8,#1
+Lunwind_bl_loop:
+add x11,x11,#32
+add w4,w4,#62
+add w5,w5,#1
+ldr w0,[x11]
+ldr w2,[x19,#8]
+add x2,x20,x2
+add w3,w0,w0,lsl #1
+add x2,x2,x3,lsl #2
+ldr w3,[x2,#4]
+and w3,w3,#0x7fffffff
+ldr w1,[x19,#0x18]
+add x1,x20,x1
+ldr w3,[x1,x3,lsl #2]
+add x3,x20,x3
+ldr w6,[x3,#16]
+add w12,w7,w6
+str w12,[x11,#-16]
+stp w4,w7,[x11,#8]
+stp w7,w5,[x11,#16]
+stp w8,w6,[x11,#24]
+cmp x11,x26
+b.ne Lunwind_bl_loop
+sub x0,x26,x25
+ldr w1,[x19,#0x40]
+add w1,w1,w0,lsr #5
+str w1,[x19,#0x40]
+mov x25,x26
+mov x21,x3
+bl Lcapacity
+ldp x22,x10,[x24],#16
+ldp x14,x17,[x24],#16
+ldp x12,x13,[x24],#16
+ldp x1,x8,[x24],#16
+add x24,x24,x10,lsr #1
+b Lunwind_ready
 Lstop:
 sub x0,x26,x25
 // Materialize exactly the compiled frames still live on this exit. Walk
