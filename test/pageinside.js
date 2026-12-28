@@ -582,6 +582,13 @@ const PENDING = add('window.taskRan = 0; setTimeout(() => taskRan++, 0); 1');
 const RAN = add('taskRan');
 say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 0 0 9 P1 @ INPUT> . 4 P1 @ PAGE-WANTS 0< . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,
   /^1\s+-1 -1 0 0\s+-1 -1 1\s+-1$/, 'a viewer recovering from a missed deadline reads pending work without starting it');
+const SCROLL_WANT = add('window.scrollTo(0, 40); 1');
+say(`${hex(SCROLL_WANT)} FILE# P1 @ SCRIPT> . 0 0 9 P1 @ INPUT> . 0 P1 @ PAGE-WANTS . 0 0 9 P1 @ INPUT> . 0 P1 @ PAGE-WANTS .`,
+  /^1\s+-1 -1 28 -1 -1$/, 'what=9 reports a pending scroll request once instead of clobbering it');
+const INFLIGHT = add('window.batchCount = 0; setTimeout(() => batchCount++, 0); setTimeout(() => batchCount++, 0); setTimeout(() => batchCount++, 0); 1');
+const BATCHED = add('batchCount');
+say(`${hex(INFLIGHT)} FILE# P1 @ SCRIPT> . S" 2 REQ !" P1 @ GIVE 0 0 0 P1 @ INPUT> . S" 0 REQ !" P1 @ GIVE ${hex(BATCHED)} FILE# P1 @ SCRIPT> .`,
+  /^1\s+-1 -1 3\s+-1$/, 'RUN-READY keeps batching ready tasks while an earlier fetch is already in flight');
 say(`${hex(PENDING)} FILE# P1 @ SCRIPT> . 14 14 1 P1 @ INPUT> . 14 14 3 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> . 0 0 0 P1 @ INPUT> . ${hex(RAN)} FILE# P1 @ SCRIPT> .`,
   /^1\s+-1 -1 -1 0\s+-1 -1 1\s+-1$/, 'down and up precede a pending timer, which runs on the next ordinary turn');
 const coldBody = add('window.warmCalls = 0; window.warmTarget = function(a) { let sum = 0; '

@@ -64,8 +64,7 @@ VARIABLE ANIMATION-DIRTY                     \ a canvas changed since the last c
   TICKS >R >R
   R@ THERE? IF 0 R@ .IMAGE @ GL-LEVEL 2DROP DROP ELSE 0 THEN OLD-TILE-AT !
   0 R@ .ZOOM !                              \ an error on the way leaves it empty
-  0 R@ .IMAGE @ GL-LEVEL ROT ROT  COL @ TILE-W *  ROW @ TILE-H *  PAINT-PAGE
-  0 OLD-TILE-AT !
+  0 R@ .IMAGE @ GL-LEVEL ROT ROT  COL @ TILE-W *  ROW @ TILE-H *  ['] PAINT-PAGE CATCH  0 OLD-TILE-AT !  THROW
   0 R@ .IMAGE @ GL-LEVEL 2DROP DROP @ PAPER !
   COL @ R@ .COL !  ROW @ R@ .ROW !  PAGE# @ R@ .PAGE !  R@ STAMP  0 R@ .STALE !  ZOOM @ R> .ZOOM !
   ON-GLASS? IF 1 FPS-TILE-MADE ! THEN  1 MADE +!  1 ALL-MADE +!  TICKS R> - TILE-TIME ! ;

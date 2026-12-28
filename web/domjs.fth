@@ -983,9 +983,11 @@ class EventTarget {
     ev.isTrusted = false; return dispatch(this || G, ev); } }
 const HANDLERS = words("abort animationend animationstart beforeinput blur cancel canplay canplaythrough change click close contextmenu dblclick drag dragend dragover dragstart drop durationchange ended error focus focusin focusout input invalid keydown keypress keyup load loadstart loadeddata loadedmetadata mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup reset resize scroll seeked seeking select submit timeupdate toggle touchcancel touchend touchmove touchstart transitionend waiting wheel");
 const compiled = new Map();
+const BODY_WIN = "\x01load\x01error\x01resize\x01scroll\x01hashchange\x01popstate\x01message\x01";
 const inlineHandler = (o, type) => { // onclick=".." in the page counts until a script sets the property
-  const s = $.onAttr(o === G ? doc.body : o, "on" + type);
-  if (s === null || o === doc.body && "\x01load\x01error\x01resize\x01scroll\x01hashchange\x01popstate\x01message\x01".includes("\x01" + type + "\x01")) return null;
+  const win = BODY_WIN.includes("\x01" + type + "\x01");
+  if (o === G ? !win : o === doc.body && win) return null;
+  const s = $.onAttr(o === G ? doc.body : o, "on" + type); if (s === null) return null;
   let f = compiled.get(s); if (f === undefined) { try { f = $.eval("(function (event) {" + s + "\n})"); } catch (e) { report(e); f = null; } compiled.set(s, f); } return f;
 };
 const handlerOf = (o, type) => {
@@ -1587,9 +1589,9 @@ const inputPath = o => {
   // Only reuse this snapshot until the first dispatch. A listener can
   // change both the parent chain and the listeners for the next event.
   for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i], list = n[LIST], from = n === G ? doc.body : n;
+    const n = nodes[i], list = n[LIST];
     if (list) lists.push(list);
-    if ($.hasHandlers(from)) attrs.push(from);
+    if ($.hasHandlers(n)) attrs.push(n);
   }
   return { nodes, lists, attrs };
 };

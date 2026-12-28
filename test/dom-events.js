@@ -89,4 +89,9 @@ module.exports = ({ add, say, hex }) => {
     /^-1 -1\s+true\s+-1 -1$/, 'install listener and attribute changes on a canvas path');
   say(`A A 1 PB @ INPUT> . A A 3 PB @ INPUT> . A A 1 PB @ INPUT> . A A 3 PB @ INPUT> . ${changed} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
     /^-1 -1 -1 -1\s+true\s+-1$/, 'only reuse listener and attribute checks until a callback can change them');
+
+  const bodyCanvas = hex(add('<!doctype html><body style="margin:0" onload="window.loaded=1" onpointerdown="window.bodyDown=(window.bodyDown||0)+1"><canvas width="200" height="150"></canvas></body>'));
+  const bodyCheck = hex(add('window.bodyDown===1'));
+  say(`PAGE-BOX PB ! ${bodyCanvas} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . 0 0 0 PB @ INPUT> . A A 1 PB @ INPUT> . A A 3 PB @ INPUT> . ${bodyCheck} FILE# PB @ SCRIPT> . PB @ KILL-INSIDE`,
+    /^-1 -1 -1 -1 -1\s+true\s+-1$/, 'body inline pointer handlers fire once without duplicate path checks');
 };

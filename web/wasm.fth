@@ -1153,9 +1153,9 @@ CREATE WF-OFFSETS WF-SITE-MAX 4 * ALLOT
   WF-CHAIN-ABI @ IF
     \ Issue LDR X13,[X19,#0xB0+16*bucket] after the operand spill.
     \ Match Ltarget's index. WB-FLY verifies the generation and full ID.
-    WF-RETURN-REG @ IF DUP 1000000 U< IF
+    DUP 1000000 U< IF
       DUP DUP 8 RSHIFT XOR FF AND B LSHIFT F9405A6D + WF-EMIT
-    THEN THEN
+    THEN
     \ Read the private call descriptor before returning to WB-FLY.
     \ ADR X12, .+20 then LDP W8, W1, [X12]. Status and site are each
     \ one MOVZ (WF-SITE-MAX is 2048), then RET and the descriptor.
