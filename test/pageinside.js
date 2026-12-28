@@ -842,10 +842,10 @@ say(`${hex(TAPMENU)} FILE# P1 @ SCRIPT> . MENU-TURNS 190 MS MENU-TURNS ${hex(MEN
 // 0xB0 and must never pick up bits from the caller's data stack.
 const generation = add(`HEX
   : TEST-GENERATION
-    1234 WB-CTX ! -1 WB-CTX 0B0 + ! -1 WB-CTX 10AC + !
+    1234 WB-CTX ! -1 WB-CTX 0C0 + ! -1 WB-CTX 80BC + !
     68D0C0 SP@ >R WB-GENERATION SP@ R> = . 68D0C0 = .
     WB-CTX 0AC + @ 1000000 = . WB-CTX @ 1234 = .
-    WB-CTX 0B0 + @ WB-CTX 10AC + @ OR 0= . WB-CTX 0A0 + @ T-LAST = . ;
+    WB-CTX 0C0 + @ WB-CTX 80BC + @ OR 0= . WB-CTX 0A0 + @ T-LAST = . ;
   : TEST-WRAP TEST-GENERATION 0FE FOR WB-GENERATION NEXT TEST-GENERATION ; TEST-WRAP`);
 say(`PAGE-BOX P1 ! ${hex(WB)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . ${hex(generation)} FILE# P1 @ GIVE P1 @ KILL-INSIDE`,
   Array(14).fill('-1').join(' '), 'Wasm target cache clears on first binding and wrap without touching the stack or clock');

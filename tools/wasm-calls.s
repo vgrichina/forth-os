@@ -52,7 +52,7 @@ stp w1,w4,[x26,#8]
 stp w4,w2,[x26,#16]
 stp w5,w6,[x26,#24]
 bl Lcapacity
-ldr x15,[x19,#0x40b8]              // scalar after a cold call or host exit
+ldr x15,[x19,#0xb8]                // scalar after a cold call or host exit
 // Share a single watchdog interval across the chain. Previously every
 // call reset the loop counter and we went to Forth after just 64 calls.
 mov w28,#1024
@@ -94,32 +94,28 @@ add x12,x20,x12
 .endif
 // A call yields a one-based site. Imports, cold targets, invalid table
 // entries and an exhausted work budget return to WB-DISPATCH.
-ldr w2,[x21,#4]
 ldr w7,[x19,#0xac]
 subs w28,w28,#1
 b.eq Lstop                         // never enter a word with a zero budget
-sub w3,w22,#1
 and w0,w8,#0x3fffffff
-cmp w3,w2
-b.hs Lstop
 // Only a separately compiled ABI word issues status 1 here. Its
 // call-site epilogue supplies the PC-relative address of the descriptor.
 // Keep w22 as the ordinary site index in case Forth has to take this call.
-// A direct site can issue the primary bucket load before RET. Only a
-// full match can use its header, and only for an untagged function ID.
-// Table and tail sites use the same checked path as a primary miss.
+// A direct site preloads primary cache words into x13 (key|hdr) and
+// x14 (entry+4|locals|params) before RET.
 eor w6,w13,w8
 tst w8,#0xff000000
 b.ne Ltagged
 cmp w6,w7
 b.ne Ltarget
-tbnz x13,#63,Lleaf_x13
+tbnz x13,#63,Lleaf_cached
 add x3,x20,x13,lsr #32
 Lchecked:
-ldp w9,w4,[x3,#8]                   // locals to clear, parameter count
-ldr w16,[x3]                        // entry offset
+lsr x4,x14,#48                      // parameter count
+ubfx x9,x14,#32,#16                 // locals to clear
+mov w16,w14                         // entry offset + 4
 ldr w10,[x12,#8]                    // caller argument spill offset
-ldr x7,[x19,#0x40b0]
+ldr x7,[x19,#0xb0]                  // frame ceiling
 cmp w4,w1
 b.ne Lstop
 tbnz w8,#30,Ltail
@@ -152,20 +148,20 @@ b.ne Linit
 ldr x4,[x2,#8]
 str x4,[x3,#8]
 Linit:
-cbz w9,Lenter
+cbz w9,Lenter_ready
 stp xzr,xzr,[x27]
 cmp w9,#4
-b.ls Lenter
+b.ls Lenter_ready
 stp xzr,xzr,[x27,#16]
 cmp w9,#8
-b.ls Lenter
+b.ls Lenter_ready
 add x3,x27,#32
 sub w9,w9,#8
 Lclear:
 stp xzr,xzr,[x3],#16
 subs w9,w9,#4
 b.hi Lclear
-b Lenter
+b Lenter_ready
 Lmany:
 tbz w1,#0,Largs
 ldr x4,[x2],#8
@@ -223,28 +219,23 @@ eor w5,w0,w0,lsr #10
 ldr w7,[x19,#0xac]
 and w5,w5,#1023
 add x6,x19,x5,lsl #4
-ldp x10,x11,[x6,#0xb0]
+ldp x10,x14,[x6,#0xc0]
 tst w0,#0xff000000
 b.ne Lstop
 orr w7,w7,w0
 cmp w10,w7
 b.eq Lcached
+add x5,x6,#0x4000
+ldp x11,x13,[x5,#0xc0]
 cmp w11,w7
 b.ne Lcache_miss
 mov x10,x11
+mov x14,x13
 Lcached:
-tbnz x10,#63,Lleaf_hit
+tbnz x10,#63,Lleaf_tailcheck
 add x3,x20,x10,lsr #32
 b Lchecked
-Lleaf_x13:
-ubfx x4,x13,#32,#31
-add x4,x20,x4
-b Lleaf_cached
-Lleaf_hit:
-ubfx x4,x10,#32,#31
-add x4,x20,x4
-b Lleaf_tailcheck
-// Keep the previous target in the same bucket when publishing a new
+// Keep the previous target in the secondary bucket when publishing a new
 // one. Alternating calls to two colliding targets then stay cached.
 Lcache_miss:
 ldp w2,w3,[x19,#0x10]
@@ -274,9 +265,16 @@ ldr w4,[x3,#20]
 ldr w5,[x19,#0x2c]
 cmp w4,w5
 b.ne Lstop
+add x5,x6,#0x4000
+stp x10,x14,[x5,#0xc0]
 sub x4,x3,x20
 orr x4,x7,x4,lsl #32
-stp x4,x10,[x6,#0xb0]
+ldr w14,[x3]
+add w14,w14,#4
+ldp w9,w11,[x3,#8]
+orr x14,x14,x9,lsl #32
+orr x14,x14,x11,lsl #48
+stp x4,x14,[x6,#0xc0]
 b Lchecked
 // The context contains the actual dense JS import array as checked at
 // entry. There is no JS execution, heap move or metadata change until
@@ -387,11 +385,18 @@ ldr w9,[x4,#12]
 ldr w11,[x19,#0x2c]
 cmp w9,w11
 b.ne Lstop
-// Publish validated bounded leaf handle in target cache with bit 63 set.
-sub x5,x4,x20
-orr x5,x5,#0x80000000
-orr x5,x7,x5,lsl #32
-stp x5,x10,[x6,#0xb0]
+// Publish validated bounded leaf handle and metadata with bit 63 set.
+add x5,x6,#0x4000
+stp x10,x14,[x5,#0xc0]
+sub x11,x4,x20
+orr x11,x11,#0x80000000
+orr x11,x7,x11,lsl #32
+ldp w14,w9,[x4]
+add w14,w14,#4
+ldr w2,[x4,#8]
+orr x14,x14,x2,lsl #32
+orr x14,x14,x9,lsl #48
+stp x11,x14,[x6,#0xc0]
 Lleaf_tailcheck:
 tbz w8,#30,Lleaf_cached
 // Check a tail target's result count before any side effects.
@@ -408,10 +413,11 @@ ldr w6,[x21,#16]
 cmp w5,w6
 b.ne Lstop
 Lleaf_cached:
-ldp w16,w5,[x4]
+lsr x5,x14,#48
 cmp w1,w5
 b.ne Lstop
-ldr w6,[x4,#8]
+ubfx x6,x14,#32,#16
+mov w16,w14
 ldr w22,[x19,#0x3c]
 add x0,x20,x22
 ldr w2,[x12,#8]
@@ -446,7 +452,6 @@ add x16,x9,x16
 .else
 add x16,x20,x16
 .endif
-add x16,x16,#4
 // A standalone leaf can clobber x12. It leaves x29 untouched.
 mov x29,x12
 blr x16
@@ -595,7 +600,7 @@ mov w4,#64                         // private pairs of 16 bytes each
 cmp w3,w4
 csel w3,w3,w4,lo
 add x3,x25,x3,lsl #5
-str x3,[x19,#0x40b0]
+str x3,[x19,#0xb0]
 ret
 Lstop:
 sub x0,x26,x25
