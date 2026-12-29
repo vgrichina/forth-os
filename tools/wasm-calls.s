@@ -508,6 +508,26 @@ ldr w6,[x21,#16]
 add w6,w6,#62
 cmp w4,w6
 b.ne Lstop
+// Fast path: look up caller header in primary target cache bucket.
+eor w5,w0,w0,lsr #10
+ldr w7,[x19,#0xac]
+and w5,w5,#1023
+add x6,x19,x5,lsl #4
+ldr x2,[x6,#0xc0]
+tst w0,#0xff000000
+b.ne Lparent_slow
+orr w7,w7,w0
+cmp w2,w7
+b.eq Lparent_hit
+add x9,x6,#0x4000
+ldr x2,[x9,#0xc0]
+cmp w2,w7
+b.ne Lparent_slow
+Lparent_hit:
+tbnz x2,#63,Lstop
+add x3,x20,x2,lsr #32
+b Lparent_hdr
+Lparent_slow:
 ldp w2,w3,[x19,#0x10]
 cmp w0,w2
 b.hs Lstop
@@ -530,6 +550,19 @@ ldr w4,[x3,#20]
 ldr w5,[x19,#0x2c]
 cmp w4,w5
 b.ne Lstop
+// Publish validated compiled word into primary cache for future Lparent/Lunwind.
+ldp x4,x5,[x6,#0xc0]
+add x9,x6,#0x4000
+stp x4,x5,[x9,#0xc0]
+sub x4,x3,x20
+orr x4,x7,x4,lsl #32
+ldr w5,[x3]
+add w5,w5,#4
+ldp w9,w12,[x3,#8]
+orr x5,x5,x9,lsl #32
+orr x5,x5,x12,lsl #48
+stp x4,x5,[x6,#0xc0]
+Lparent_hdr:
 sub w1,w1,#1
 ldr w2,[x3,#4]
 cmp w1,w2
@@ -581,8 +614,14 @@ ldr w3,[x19,#4]
 sub w3,w3,w1
 subs w3,w3,#62
 csel w3,wzr,w3,lo
+cmp w3,#3968                       // 64 * 62: slots do not limit below 64
+b.hs Lcap_64
 mov w4,#62
 udiv w3,w3,w4
+b Lcap_ctrl
+Lcap_64:
+mov w3,#64
+Lcap_ctrl:
 mov w4,#4095
 subs w4,w4,w2
 csel w4,wzr,w4,lo
@@ -643,11 +682,23 @@ ldr w5,[x25,#20]
 mov x11,x25
 mov w7,#62
 mov w8,#1
+ldr w9,[x19,#0xac]
 Lunwind_bl_loop:
 add x11,x11,#32
 add w4,w4,#62
 add w5,w5,#1
 ldr w0,[x11]
+eor w2,w0,w0,lsr #10
+and w2,w2,#1023
+add x2,x19,x2,lsl #4
+ldr x10,[x2,#0xc0]
+orr w3,w9,w0
+cmp w10,w3
+b.ne Lunwind_bl_slow
+tbnz x10,#63,Lunwind_bl_leaf
+add x3,x20,x10,lsr #32
+b Lunwind_bl_hdr
+Lunwind_bl_slow:
 ldr w2,[x19,#8]
 add x2,x20,x2
 add w3,w0,w0,lsl #1
@@ -659,6 +710,7 @@ ldr w1,[x19,#0x18]
 add x1,x20,x1
 ldr w3,[x1,x3,lsl #2]
 add x3,x20,x3
+Lunwind_bl_hdr:
 mov x21,x3
 ldr w6,[x3,#16]
 add w12,w7,w6
@@ -740,9 +792,15 @@ Lstop_depth:
 ldr w1,[x19,#0x40]
 add w1,w1,w0,lsr #5
 str w1,[x19,#0x40]
+ldr w2,[x26,#8]
+ldr w3,[x26,#20]
+stp w2,w3,[x19,#0x44]                // WB-BASE, WB-CBASE
 ldr w2,[x26]                         // a tail call can change ID at equal depth
-str w2,[x19,#0x4c]
+sub x3,x21,x20
+stp w2,w3,[x19,#0x4c]                // WB-ID, WB-WORD
 str w17,[x19,#0x54]
+sub x3,x27,x20
+str w3,[x19,#0xa8]                   // WX-VAL
 add x24,x24,x0,lsr #1
 ldr x23,[x24],#8
 ldr x30,[x24],#8

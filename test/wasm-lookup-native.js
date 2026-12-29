@@ -49,9 +49,9 @@ const bodies = [
   [0, 0x20, 0, 0x10, 6, 0x0b],
   // Keep checking real calls as well as the new scalar inline fallback.
   // Repeated cases preserve the result but exceed the small-body limit.
-  [0, ...guarded, ...guarded, ...equality([200], 9), ...int(-6), 0x0b],
+  [0, ...guarded, ...guarded, ...guarded, ...guarded, ...equality([200], 9), ...int(-6), 0x0b],
   [0, 0x20, 0, 0x10, 8, 0x0b],
-  [0, ...guarded, ...guarded, ...key(3, 0x4f), ...arm(55), ...equality([8], 6), ...int(4), 0x0b],
+  [0, ...guarded, ...guarded, ...guarded, ...guarded, ...key(3, 0x4f), ...arm(55), ...equality([8], 6), ...int(4), 0x0b],
   [0, 0x20, 0, 0x10, 10, 0x0b],
   ...ranges.flatMap((base, i) => [
     [0, ...biased(base), ...int(-77), 0x0b],

@@ -6,20 +6,21 @@
     cmp w28, #1
     b.ls .Lt_slow
     ldp w8, w1, [x12]
-    and w0, w8, #0x3fffffff
-    ldr w2, [x19, #0x10]
     ldr w4, [x27, #0x110]
     ldp w5, w6, [x19, #0x64]
+    and w0, w8, #0x3fffffff
+    ldr w2, [x19, #0x10]
     cmp w4, w6
     b.hs .Lt_slow
     add x5, x20, w5, uxtw
     ldr w4, [x5, w4, uxtw #2]
+    ldr w5, [x19, #0x74]
     cmp w4, w2
     b.hs .Lt_slow
-    ldr w5, [x19, #0x74]
     cmp w0, w5
     b.hs .Lt_slow
     ldp w5, w6, [x19, #0x6c]
+    ldr w7, [x19, #0xac]
     add x5, x20, w5, uxtw
     ldr w5, [x5, w4, uxtw #2]
     add x6, x20, w6, uxtw
@@ -29,12 +30,9 @@
     b.ne .Lt_slow
     mov w0, w4
     eor w5, w0, w0, lsr #10
-    ldr w7, [x19, #0xac]
     and w5, w5, #1023
     add x6, x19, x5, lsl #4
     ldp x10, x14, [x6, #0xc0]
-    tst w0, #0xff000000
-    b.ne .Lt_slow
     orr w7, w7, w0
     cmp w10, w7
     b.eq .Lt_hit
@@ -49,19 +47,10 @@
     cmp w4, w1
     b.ne .Lt_slow
     tbnz x10, #63, .Lt_leaf
-    sub w28, w28, #1
     ldr w10, [x12, #8]
-    add x2, x27, w10, uxtw
-    add x3, x27, #0x158
-    cbz w1, .Lt_args_done
-.Lt_args:
-    ldr x4, [x2], #8
-    str x4, [x3], #8
-    subs w1, w1, #1
-    b.ne .Lt_args
-.Lt_args_done:
-    str w0, [x26]
     ldr w6, [x19, #0x58]
+    sub w28, w28, #1
+    str w0, [x26]
     add w6, w6, #1
     str w6, [x19, #0x58]
     mov w16, w14
@@ -71,6 +60,28 @@
 .else
     add x16, x20, w16, uxtw
 .endif
+    cbz w1, .Lt_go
+    add x2, x27, w10, uxtw
+    add x3, x27, #0x158
+    cmp w1, #2
+    b.hi .Lt_many
+    ldr x4, [x2]
+    str x4, [x3]
+    b.ne .Lt_go
+    ldr x4, [x2, #8]
+    str x4, [x3, #8]
+    br x16
+.Lt_many:
+    tbz w1, #0, .Lt_args
+    ldr x4, [x2], #8
+    str x4, [x3], #8
+    sub w1, w1, #1
+.Lt_args:
+    ldp x4, x5, [x2], #16
+    stp x4, x5, [x3], #16
+    subs w1, w1, #2
+    b.ne .Lt_args
+.Lt_go:
     br x16
 .Lt_leaf:
     sub w28, w28, #1

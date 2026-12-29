@@ -106,11 +106,17 @@ VARIABLE PAGE-LOW                       \ no page below it is free
 : SPOIL   ( a class -- ) STRESS @ IF SIZE-OF 3 RSHIFT 1- >R 8 + >R BADBAD BADBAD R> R> VFILL ELSE 2DROP THEN ;
 VARIABLE SW-P   VARIABLE SW-C   VARIABLE SW-SIZE   VARIABLE SW-LIVE
 : DEAD    ( a -- ) 0 OVER !  DUP SW-C @ SPOIL  SW-C @ THREAD-ON ;
+S" SWEEP-FAST" FIND CONSTANT SWEEP-FAST?
 : SWEEP-PAGE ( p class -- ) \ dead cells go to the list of their size; if none is alive the page is free
   DUP SW-C ! SIZE-OF SW-SIZE !  SW-P !  0 SW-LIVE !  SW-C @ 4 * FREES + @ >R
-  SW-P @ >PAGE 1000 SW-SIZE @ U/MOD NIP FOR
-    DUP @ DUP 100 AND IF 100 - OVER ! 1 SW-LIVE +! ELSE DROP DUP DEAD THEN  SW-SIZE @ +
-  NEXT DROP
+  SWEEP-FAST? STRESS @ 0= AND IF
+    SW-P @ >PAGE SW-SIZE @ 1000 OVER U/MOD NIP R@ SWEEP-FAST? 4 + @ EXECUTE
+    SW-LIVE ! SW-C @ 4 * FREES + !
+  ELSE
+    SW-P @ >PAGE 1000 SW-SIZE @ U/MOD NIP FOR
+      DUP @ DUP 100 AND IF 100 - OVER ! 1 SW-LIVE +! ELSE DROP DUP DEAD THEN  SW-SIZE @ +
+    NEXT DROP
+  THEN
   SW-LIVE @ IF R> DROP  SW-C @ 4 * DONE + DUP @ SW-P @ PNEXT !  SW-P @ 1+ SWAP !  SW-C @ 1+ SW-P @ PT !
     1000 SW-LIVE @ SW-SIZE @ * - COUNT-IT
   ELSE R> SW-C @ 4 * FREES + !  0 SW-P @ PT !  SW-P @ PAGE-LOW @ UMIN PAGE-LOW ! THEN ;

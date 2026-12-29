@@ -143,6 +143,16 @@ VARIABLE K-ODD
 : K-COPY    ( from to n -- ) FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;                  \ n pixels, upwards
 : K-ROW= ( a b n -- f )
   FOR 2DUP @ SWAP @ = 0= IF 2DROP R> DROP 0 EXIT THEN 4 + SWAP 4 + SWAP NEXT 2DROP -1 ;
+: K-DIFF-SPAN ( a b n -- x0 x1 )
+  K-J ! K-B ! K-A ! 0 K-I !
+  BEGIN K-I @ K-J @ < IF K-A @ K-I @ 4 * + @ K-B @ K-I @ 4 * + @ = ELSE 0 THEN WHILE
+    1 K-I +!
+  REPEAT
+  K-I @ K-J @ = IF 0 0 EXIT THEN
+  BEGIN K-I @ K-J @ < IF K-A @ K-J @ 1- 4 * + @ K-B @ K-J @ 1- 4 * + @ = ELSE 0 THEN WHILE
+    -1 K-J +!
+  REPEAT
+  K-I @ K-J @ ;
 : K-OPAQUE-ROW? ( pixels n -- f )
   FOR DUP @ FF000000 U< IF DROP R> DROP 0 EXIT THEN 4 + NEXT DROP -1 ;
 : K-PRE     ( from to n -- ) \ n pixels of an ImageData to ours

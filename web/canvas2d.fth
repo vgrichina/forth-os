@@ -416,9 +416,14 @@ VARIABLE K-SCALE-RUN#
   3C K-C @ K-OP @ 0= AND K-SHARE @ FF = AND K-HELP @ 0= AND 0= IF 0 EXIT THEN
   K-SOURCE @ ['] K-REPEAT-ROW = K-SCALE-W 0 > AND K-SCALE-H 0 > AND
   K-SCALE-COUNT 44000 U< AND ;       \ cap the optional source snapshot at just over 1 MiB
+VARIABLE K-SCALE-OPAQUE
+: K-OPAQUE-SPAN? ( src x0 x1 -- f )
+  K-PICKS 28 + @ 1 = IF OVER - >R 4 * + R> K-OPAQUE-ROW? ELSE DROP 2DROP 0 THEN ;
+: K-COPY-SPAN ( src saved x0 x1 -- src )
+  OVER - >R 4 * >R OVER R@ + SWAP R> + R> K-COPY ;
 : K-CHANGED-SOURCE? ( row -- f )
-  K-SCALE-PAIR 2DUP K-SCALE-W K-ROW= IF 2DROP 0 EXIT THEN
-  K-SCALE-W K-COPY -1 ;
+  K-SCALE-PAIR 2DUP K-SCALE-W K-DIFF-SPAN DUP 0= IF 2DROP 2DROP 0 EXIT THEN
+  K-COPY-SPAN 0 K-SCALE-W K-OPAQUE-SPAN? K-SCALE-OPAQUE ! -1 ;
 : K-SCALE-TOUCHED ( y -- )
   \ Changed runs arrive from bottom to top. Pending damage from earlier
   \ draws is already in K-NEWS. Only count gaps with y < its current minimum.
@@ -430,8 +435,12 @@ VARIABLE K-SCALE-RUN#
   DUP K-NEWS 4 + K-MIN! 1+ K-NEWS C + K-MAX!
   K-LEFT @ K-NEWS K-MIN! K-LEFT @ K-WIDE @ + K-NEWS 8 + K-MAX! ;
 : K-SCALE-COMPOSE ( y -- )
-  >R K-LEFT @ R@ K-PIXEL DUP 38 K-C @ SWAP K-WIDE @ K-FLOOD
-  K-WIDE @ K-SAMPLED K-WIDE @ K-OVER R> K-SCALE-TOUCHED ;
+  >R K-LEFT @ R@ K-PIXEL K-SCALE-OPAQUE @ IF
+    K-WIDE @ K-PICKS K-PICK
+  ELSE
+    DUP 38 K-C @ SWAP K-WIDE @ K-FLOOD
+    K-WIDE @ K-SAMPLED K-WIDE @ K-OVER
+  THEN R> K-SCALE-TOUCHED ;
 : K-SCALE-ROW ( y -- )
   DUP >R K-LEFT @ SWAP K-PICK-START
   K-PICKS 4 + @ 10 K-ASR K-PICKS 1C + @ - 0 MAX K-SCALE-H 1- MIN DUP K-LAST-SCALE-ROW @ = IF
@@ -439,32 +448,21 @@ VARIABLE K-SCALE-RUN#
     R> DROP EXIT THEN
   R@ OVER K-KEEP-SCALE-RUN
   DUP K-LAST-SCALE-ROW ! K-CHANGED-SOURCE? DUP K-SCALE-ROW-DIRTY ! IF R@ K-SCALE-COMPOSE THEN R> DROP ;
-\ Each cached nearest-neighbour band repeats one source row. Trim
-\ unchanged groups of 16 pixels before expanding the row. For a positive
+\ Each cached nearest-neighbour band repeats one source row. Narrow to
+\ the differing source columns before expanding the row. For a positive
 \ horizontal step the samples for a source interval are contiguous.
 VARIABLE K-BAND-X0 VARIABLE K-BAND-X1
-: K-GROUP-SAME? ( a b i -- a b f )
-  4 * >R 2DUP R@ + SWAP R> + 10 K-ROW= ;
-: K-BAND-LEFT ( a b -- a b )
-  0 K-BAND-X0 ! K-SCALE-W K-BAND-X1 !
-  BEGIN K-BAND-X0 @ 10 + K-BAND-X1 @ < WHILE
-    K-BAND-X0 @ K-GROUP-SAME? 0= IF EXIT THEN 10 K-BAND-X0 +!
-  REPEAT ;
-: K-BAND-TRIM ( a b -- a b )
-  K-BAND-LEFT
-  BEGIN K-BAND-X0 @ 10 + K-BAND-X1 @ < WHILE
-    K-BAND-X1 @ 10 - K-GROUP-SAME? 0= IF EXIT THEN -10 K-BAND-X1 +!
-  REPEAT ;
 : K-BAND-COL ( i -- x ) \ first output column sampling i or later
   DUP 0= IF EXIT THEN K-PICKS 18 + @ + 10 LSHIFT K-PICKS @ -
   0 MAX K-PICKS 8 + @ DUP >R 1- + R> / K-WIDE @ MIN ;
-: K-BAND-NARROW ( a b -- a b )
+: K-BAND-NARROW ( src -- )
   K-PICKS 28 + @ 1 = K-PICKS 8 + @ 1 10001 WITHIN AND
-  K-PICKS @ -20000000 20000000 WITHIN AND 0= IF EXIT THEN
-  K-BAND-TRIM
+  K-PICKS @ -20000000 20000000 WITHIN AND 0= IF
+    0 K-SCALE-W K-OPAQUE-SPAN? K-SCALE-OPAQUE ! EXIT
+  THEN
   K-BAND-X1 @ K-SCALE-W = IF K-WIDE @ ELSE K-BAND-X1 @ K-BAND-COL THEN
   K-BAND-X0 @ K-BAND-COL DUP K-LEFT +! DUP K-PICKS 8 + @ * K-PICKS +!
-  - K-WIDE ! ;
+  - DUP K-WIDE ! IF K-BAND-X0 @ K-BAND-X1 @ K-OPAQUE-SPAN? ELSE DROP 0 THEN K-SCALE-OPAQUE ! ;
 : K-PAINT-SCALE-BAND ( bottom before-top -- )
   K-WIDE @ 0= IF 2DROP EXIT THEN
   OVER K-SCALE-COMPOSE
@@ -473,10 +471,11 @@ VARIABLE K-BAND-X0 VARIABLE K-BAND-X1
   ROT K-LEFT @ SWAP K-PIXEL SWAP ROT
   FOR 2DUP K-WIDE @ K-COPY K-W 4 * - NEXT 2DROP ;
 : K-SCALE-BAND ( bottom before-top row -- )
-  K-SCALE-PAIR 2DUP K-SCALE-W K-ROW= IF 2DROP 2DROP EXIT THEN
+  K-SCALE-PAIR 2DUP K-SCALE-W K-DIFF-SPAN DUP 0= IF 2DROP 2DROP 2DROP EXIT THEN
+  2DUP K-BAND-X1 ! K-BAND-X0 ! K-COPY-SPAN
   K-LEFT @ >R K-WIDE @ >R
-  >R >R OVER K-LEFT @ SWAP K-PICK-START R> R>
-  K-BAND-NARROW K-SCALE-W K-COPY K-PAINT-SCALE-BAND
+  >R OVER K-LEFT @ SWAP K-PICK-START R>
+  K-BAND-NARROW K-PAINT-SCALE-BAND
   R> K-WIDE ! R> K-LEFT ! ;
 : K-SCALE-BANDS ( -- )
   K-SCALE-RUN# @ FOR K-SCALE-RUN# @ R@ - DUP K-SCALE-RUN
