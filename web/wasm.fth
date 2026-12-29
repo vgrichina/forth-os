@@ -1179,10 +1179,12 @@ VARIABLE WF-DS-LIVE VARIABLE WF-DS-SITE
   WF-DEPTH @ 8 * 358 + WF-EMIT
   R> 4 + @
   WF-WORD-ENTRY F941A800 WF-SPILL
-  IF WF-PUSH AA0F03E0 OR WF-EMIT THEN ;
+  IF WF-PUSH AA0F03E0 OR WF-EMIT THEN
+  WF-PIN-RESTORE ;
 : WF-YIELD-TO ( target sig -- )
   WF-BANK @ 0= WF-ASSERT WF-NOV
   -1 WF-SUSPENDS !
+  WF-PIN-SAVE
   WF-INLINE @ 1 = WF-RETURN-REG @ AND WF-CHAIN-ABI @ AND IF
     OVER DUP 1000000 U< SWAP WF-NF @ U< 0= AND OVER WF-SCALARS D U< AND IF
       WF-DIRECT-SITE EXIT
@@ -1220,7 +1222,7 @@ VARIABLE WF-DS-LIVE VARIABLE WF-DS-SITE
     \ lower registers and cannot overwrite the result before this move.
     WF-INLINE @ 1 = WF-RETURN-REG @ AND IF AA0F03E0 OR WF-EMIT
     ELSE DUP A LSHIFT WF-INLINE @ 1 = IF F941A800 ELSE B9410C00 THEN + OR WF-EMIT THEN
-  THEN ;
+  THEN WF-PIN-RESTORE ;
 : WF-HOST ( index -- ) DUP WF-FUNC DUP @ 41 U< WF-ASSERT WF-YIELD-TO ;
 \ Inline a short straight-line scalar leaf in a separately compiled word.
 \ Its parameters remain in the caller's registers below a temporary floor.
@@ -1475,7 +1477,7 @@ VARIABLE WF-ADAPTER-DIRECT VARIABLE WF-ADAPTER-JOIN
 \ Bit 31 selects the live table and bit 30 marks a tail call. The index
 \ in the guest table stays a function number, including after a JS call.
 : WF-CALL-SITE ( op -- )
-  WF-PIN @ WF-BANK @ OR 0= WF-ASSERT
+  WF-BANK @ 0= WF-ASSERT
   WF-NOV 0 WF-ADAPTER-JOIN !
   DUP 2 AND 0= WF-ADAPTER-DIRECT !
   DUP 2 AND IF 40000000 ELSE 0 THEN >R
@@ -1842,16 +1844,18 @@ VARIABLE WF-BULK-COPY?   VARIABLE WF-BULK-BACK? VARIABLE WF-BULK-LOOP-AT
   NEXT DROP 0 ;
 CREATE WF-ORIGINAL 10 ALLOT
 : WF-PIN-BUILD ( signature -- )
-  \ Try the smaller operand bank once. Fall back on any rejected body,
-  \ including functions with call instructions or full register pressure.
-  DUP WF-SCALARS 0= 0= OVER C + @ 800 U< 0= AND WF-PIN !
-  DUP WF-SMALL-LOOP? WF-BANK !
-  WF-PIN @ WF-BANK @ OR IF
-    \ An indexed inline call reuses WF-TEMP. Keep this entry's signature
-    \ intact for a retry after a later instruction exhausts the registers.
-    DUP WF-TEMP = IF WF-ORIGINAL 10 MOVE WF-ORIGINAL THEN
+  \ Try the smaller operand bank first, then pin local 0 in X15 across
+  \ calls and loops, and fall back to the full 15-register operand stack.
+  DUP WF-TEMP = IF WF-ORIGINAL 10 MOVE WF-ORIGINAL THEN
+  DUP WF-SMALL-LOOP? DUP WF-BANK ! IF
+    0 WF-PIN !
     DUP ['] WF-SIGNATURE-BUILD CATCH ?DUP
-    IF DUP -456 = 0= IF THROW THEN 2DROP 0 WF-PIN ! 0 WF-BANK !
+    IF DUP -456 = 0= IF THROW THEN 2DROP 0 WF-BANK !
+    ELSE DROP EXIT THEN
+  THEN
+  DUP WF-SCALARS 0= 0= OVER C + @ 40 U< 0= AND DUP WF-PIN ! IF
+    DUP ['] WF-SIGNATURE-BUILD CATCH ?DUP
+    IF DUP -456 = 0= IF THROW THEN 2DROP 0 WF-PIN !
     ELSE DROP EXIT THEN
   THEN WF-SIGNATURE-BUILD ;
 : WF-COMPILE ( index -- )
