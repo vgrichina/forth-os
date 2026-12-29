@@ -6,7 +6,7 @@ HEX NATIVE-ON
 F CONSTANT WF-STACK-MAX
 2000 CONSTANT WF-HANDLE-MAX
 400000 CONSTANT WF-ARENA-MAX
-28000 CONSTANT WF-DRAFT-MAX
+1C000 CONSTANT WF-DRAFT-MAX
 CREATE WF-DRAFT WF-DRAFT-MAX ALLOT
 \ The i32 call interface stays packed. Wide locals occupy 158..357 and
 \ full-width operand spills occupy 358..3CF, separate from host arguments.
