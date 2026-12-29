@@ -415,7 +415,7 @@ VARIABLE K-SCALE-RUN#
 : K-SCALE-READY? ( -- f )
   3C K-C @ K-OP @ 0= AND K-SHARE @ FF = AND K-HELP @ 0= AND 0= IF 0 EXIT THEN
   K-SOURCE @ ['] K-REPEAT-ROW = K-SCALE-W 0 > AND K-SCALE-H 0 > AND
-  K-SCALE-COUNT 44000 U< AND ;       \ cap the optional source snapshot at just over 1 MiB
+  K-SCALE-COUNT 80000 U< AND ;       \ cap the optional source snapshot at 2 MiB (covers 640x480 and 800x600)
 VARIABLE K-SCALE-OPAQUE
 : K-OPAQUE-SPAN? ( src x0 x1 -- f )
   K-PICKS 28 + @ 1 = IF OVER - >R 4 * + R> K-OPAQUE-ROW? ELSE DROP 2DROP 0 THEN ;

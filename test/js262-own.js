@@ -459,4 +459,46 @@ module.exports = [
        ["ab","cd"].includes(("a"+"b").repeat(1))
      ].join("|")
    })()`,
+  // startsWith literal specialization, 10..15-arg virtual rest/array apply, Latin-1 indexOf, OWN/LOOKUP fast paths.
+  `"use strict";(function(){
+     const sw = x => x.startsWith("math_");
+     const swEmpty = x => x.startsWith("");
+     const swWide = x => x.startsWith("αβ");
+     const custom = { startsWith(p){ return "custom:" + p } };
+     let nullErr = 0;
+     try { sw(null) } catch(e) { nullErr = 1 }
+     const origSW = String.prototype.startsWith;
+     let overridden;
+     try {
+       String.prototype.startsWith = function(p){ return "ov:" + this + ":" + p };
+       overridden = sw("math_sin");
+     } finally { String.prototype.startsWith = origSW }
+     const sum = (...xs) => xs.reduce((a,b)=>a+b, 0);
+     function fwd(fn, ...args){ return fn.apply(null, args) }
+     const arr15 = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];
+     const arr16 = arr15.concat([16]);
+     const hay = "hello_math_sin_world_math_cos";
+     const base = { a: 1, get g(){ return 77 } };
+     for (let i = 0; i < 16; i++) base["p" + i] = i * 3;
+     delete base.p5;
+     const mid = Object.create(base);
+     mid.m = 42;
+     const leaf = Object.create(mid);
+     const boxed = new String("abcd");
+     function uncomp(){}
+     const pxy = new Proxy({ k: 9 }, { get(t, k){ return t[k] + 1 } });
+     return [
+       sw("math_sin"), sw("math_"), sw("mat"), sw("xmath_"), sw(("ma"+"th_").repeat(1)+"cos"),
+       swEmpty("abc"), swEmpty(""), swWide("αβγ"), swWide("α"+"βγ"),
+       sw(custom), nullErr, overridden, sw("math_cos"),
+       (null)?.startsWith("a"),
+       fwd(sum, 1,2,3,4,5,6,7,8,9,10),
+       fwd(sum, 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15),
+       fwd(sum, 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16),
+       sum.apply(null, arr15), sum.apply(null, arr16),
+       hay.indexOf("math_"), hay.indexOf("math_", 7), hay.indexOf("missing"), hay.indexOf("", 5), hay.indexOf("x", 99),
+       "αβγδ".indexOf("βγ"),
+       leaf.a, leaf.m, leaf.p12, leaf.p5, leaf.g, boxed.length, typeof uncomp.prototype, pxy.k
+     ].join("|")
+   })()`,
 ];

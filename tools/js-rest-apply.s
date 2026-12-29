@@ -27,7 +27,7 @@ arm_rest_apply:
     cmn w2, #10                    // %VIRTUAL-REST
     b.ne Lmiss
     checked_apply -24, -16, Lmiss
-    and w3, w1, #7
+    and w3, w1, #15
     sub x9, x26, #8
     add x9, x9, x3, lsl #3
     ldr w10, [x29, #4]
@@ -38,8 +38,8 @@ arm_rest_apply:
     sub x26, x26, #8
     mov w22, w3
     cbz w3, Ldone
-    and w1, w1, #0xfffffff8        // REST-BITS = log2(slot size)
-    add x1, x28, x1
+    lsr w1, w1, #4                 // REST-BITS = 4
+    add x1, x28, w1, uxtw #3
     mov x9, #0xfffffff800000000     // undefined
 Lcopy:
     ldr x0, [x1], #8
@@ -81,7 +81,7 @@ arm_pair_apply:
     tst w3, #7
     b.ne Lpair_miss
     ldp w1, w4, [x1, #12]          // ELEMS and LENGTH
-    cmp w4, #12
+    cmp w4, #15
     b.hi Lpair_miss
     add x1, x20, w1, uxtw
     ldp w3, w5, [x1]

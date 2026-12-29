@@ -260,6 +260,10 @@ VARIABLE RS-AT   -1 RS-AT !         \ the next page of a search in steps for wha
 \ V! from here on: all files after this one store values with the barrier. Only into the pages: what a value in a block
 \ is, is right. The JS stack and the constants were roots when it began; a place above JSP may hold an old address
 : V!      ( v a -- ) GREYING @ IF DUP IN-PAGES? IF DUP 4 + @ POINTER? IF DUP @ ?MARK THEN THEN THEN V! ;
+CREATE V!-TABLE GREYING , ' V! 4 + ,
+: FAST-V! ( -- )
+  S" ARM-V!" FIND 0<> ['] V! @ 5 = AND IF S" : V! V!-TABLE ARM-V! ;" EVALUATE THEN ;
+FAST-V!
 : GREY-VALUES ( a n -- ) GREYING @ IF MARK-VALUES ELSE 2DROP THEN ; \ before they are overwritten
 VARIABLE GC-WORST   VARIABLE GC-ALL     \ TICKS the longest stop took, and all together
 : GC-TIMED   ( xt -- ) TICKS >R EXECUTE  TICKS R> - DUP GC-ALL +!  GC-WORST @ MAX GC-WORST ! ;

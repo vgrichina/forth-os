@@ -96,8 +96,9 @@ VARIABLE T-HASH   \ ( thing -- n )
     100 BEGIN 2DUP SWAP 3 * < WHILE 2* REPEAT NIP TABLE                    ( var new )
     OVER @ DUP 4 + @ FOR DUP R@ 4 * C + + @ DUP 1 > IF 2PICK PUT-IN ELSE DROP THEN NEXT DROP
     SWAP ! ELSE DROP THEN ;
-: FORGET-IN ( table -- ) \ what was not marked
+: FORGET-IN-SLOW ( table -- ) \ what was not marked
   ?DUP IF DUP 4 + @ FOR DUP R@ 4 * C + + DUP @ DUP 1 > IF @ 100 AND ELSE DROP -1 THEN IF DROP ELSE 1 SWAP ! THEN NEXT DROP THEN ;
+: FORGET-IN ( table -- ) JS-PREFER JS-FORGET-IN FORGET-IN-SLOW ;
 : >LATIN  ( s -- s ) \ if it need not be wide
   DUP C@ %WIDE = IF
     DUP LEN FOR DUP R@ 1- CHAR@ FF > IF R> DROP EXIT THEN NEXT
@@ -356,17 +357,29 @@ VARIABLE TMPV   0 ,                \ where a value lies that is made on demand
 VARIABLE 'HOST-GET                 \ ( key o -- v -1 | 0 )
 VARIABLE 'HOST-SET                 \ ( key o -- f ) value: on the JS stack
 : ASKS?   ( o -- f ) SHAPE SFLAGS @ 10 AND ;               \ jshost.fth is asked first
-: OWN     ( key o -- a attr -1 | 0 )
+: OWN-RETRY ( key o -- 0 0 1 ) 2DROP 0 0 1 ;
+: OWN-SLOW ( key o -- a attr -1 | 0 )
   DUP ASKS? IF 2DUP 'HOST-GET @ EXECUTE IF TMPV V! 2DROP TMPV %WEC -1 EXIT THEN THEN
   OVER INDEX? IF SWAP KEY>I SWAP OWN-INDEX EXIT THEN
   2DUP SHAPE FIND-IN IF ROT DROP DUP ROT PLACE>A SWAP 18 RSHIFT -1 EXIT THEN
   DUP C@ %BOXED = IF OVER $LENGTH @ = OVER 14 + @ %STR = AND IF NIP 10 + @ LEN %INT TMPV V! TMPV 0 -1 EXIT THEN THEN
   2DUP COMPLETE? IF RECURSE ELSE 2DROP 0 THEN ;
+: OWN     ( key o -- a attr -1 | 0 )
+  2DUP JS-PREFER JS-OWN-FAST OWN-RETRY
+  DUP 0< IF >R 2SWAP 2DROP R> EXIT THEN
+  0= IF 2DROP 2DROP 0 EXIT THEN
+  2DROP OWN-SLOW ;
 VARIABLE HOLDER                    \ who had it
 : PRIVATE? ( key -- f ) DUP 1 AND IF DROP 0 EXIT THEN  DUP C@ %SYMBOL = IF DROP 0 ELSE @ 4000000 AND 0<> THEN ;
 : NOT-DECLARED ( -- ) S" Cannot read private member from an object whose class did not declare it" JS-TYPEERROR ;
+: LOOKUP-RETRY ( key o -- o 0 0 1 ) NIP 0 0 1 ;
 : LOOKUP  ( key o|0 -- a attr -1 | 0 ) \ it, or its prototype ..
-  0 PX !  BEGIN DUP WHILE  DUP PROXY? IF OVER PRIVATE? IF NOT-DECLARED THEN PX ! DROP 0 EXIT THEN
+  0 PX !
+  2DUP JS-PREFER JS-LOOKUP-FAST LOOKUP-RETRY
+  DUP 0< IF >R >R >R HOLDER ! 2DROP R> R> R> EXIT THEN
+  0= IF 2DROP 2DROP DROP 0 EXIT THEN
+  2DROP NIP
+  BEGIN DUP WHILE  DUP PROXY? IF OVER PRIVATE? IF NOT-DECLARED THEN PX ! DROP 0 EXIT THEN
     2DUP OWN IF >R >R HOLDER ! DROP R> R> -1 EXIT THEN  SHAPE PROTO @ REPEAT NIP ;
 
 \ --- elements ---

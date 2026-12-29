@@ -74,7 +74,10 @@ VARIABLE WORK
   OVER LEN 0 BEGIN 2DUP > WHILE                           ( s t i n k )
     >R >R  2PICK OVER R> R@ SWAP >R + CHAR@  2PICK R> R@ SWAP >R CHAR@ = 0= IF R> R> WORKED 2DROP 2DROP 0 EXIT THEN
     R> R> 1+ REPEAT  WORKED DROP 2DROP DROP -1 ;
+: FIRST-AT-SLOW ( s t from -- idx work ) 2DROP DROP -2 0 ;
 : FIRST-AT ( s t from -- i ) \ the first one from there on, or -1. Both flat
+  3DUP JS-PREFER JS-FIRST-AT FIRST-AT-SLOW
+  OVER -2 <> IF WORKED NIP NIP NIP EXIT THEN 2DROP
   BEGIN 2PICK LEN 2PICK LEN - OVER < 0= WHILE
     3DUP HERE? IF NIP NIP EXIT THEN 1 WORKED 1+ REPEAT  2DROP DROP -1 ;
 : LAST-AT ( s t from -- i ) \ the last one from there down

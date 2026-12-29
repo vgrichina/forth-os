@@ -122,3 +122,46 @@ r_literal_list:
     ldr w9, [x29, #184]
     add x9, x20, x9
     br x9
+
+// Register variant for jsarm.fth: x0 = receiver, x1 = literal prefix.
+// Returns tagged %BOOL in x0, or 0 to request the Forth fallback.
+// Clobbers only x2, x3, x9-x11, x16, x17.
+r_starts_literal:
+    lsr x16, x0, #32
+    cmn w16, #3                      // %STR
+    b.ne .Ls_retry
+    add x2, x20, w0, uxtw
+    add x3, x20, w1, uxtw
+    ldrb w16, [x2]
+    ldrb w17, [x3]
+    cmp w16, #1                      // %LATIN
+    ccmp w17, #1, #0, eq
+    b.ne .Ls_retry
+    ldr w9, [x2, #4]
+    ldr w10, [x3, #4]
+    cmp w9, w10
+    b.lo .Ls_no
+    cbz w10, .Ls_yes
+    add x2, x2, #12
+    add x3, x3, #12
+    mov w11, #0
+.Ls_cmp:
+    ldrb w16, [x2, w11, uxtw]
+    ldrb w17, [x3, w11, uxtw]
+    cmp w16, w17
+    b.ne .Ls_no
+    add w11, w11, #1
+    cmp w11, w10
+    b.lo .Ls_cmp
+.Ls_yes:
+    mov x0, #-6
+    lsl x0, x0, #32
+    orr x0, x0, #1
+    ret
+.Ls_no:
+    mov x0, #-6
+    lsl x0, x0, #32
+    ret
+.Ls_retry:
+    mov x0, #0
+    ret
