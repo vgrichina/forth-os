@@ -795,4 +795,30 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`S" ${def1}" PB @ GIVE`, /^$/, 'define direct BL site inspector');
   say(`S" ${def2}" PB @ GIVE PB @ KILL-INSIDE`,
     /^3 0$/, 'all direct call sites patch to NOP plus BL without decoding');
+  // Direct BL also links bounded AOT leaves via trampolines and unwinds
+  // cleanly if a linked bounded leaf traps at depth.
+  const blLeaf=[1,2,127,...framePad,32,0,40,2,0,32,1,106,11];
+  const blCaller=[0,...framePad,32,0,65,99,70,4,64,32,1,16,0,26,11,32,0,32,1,16,1,65,5,106,11];
+  const blTop=[0,...framePad,32,0,65,99,70,4,64,32,1,16,0,26,11,32,0,32,1,16,2,65,1,106,11];
+  const blLeafMod=[0,97,115,109,1,0,0,0,
+    ...section(1,[2,96,1,127,1,127,96,2,127,127,1,127]),
+    ...section(2,[1,1,101,1,104,0,0]),
+    ...section(3,[3,1,1,1]),
+    ...section(5,[1,1,1,1]),
+    ...section(7,[2,1,116,0,3,1,109,2,0]),
+    ...section(10,[3,...leb(blLeaf.length),...blLeaf,...leb(blCaller.length),...blCaller,...leb(blTop.length),...blTop])];
+  const blLeafTest=add(`(()=>{
+    const {t,m}=new WebAssembly.Instance(${module(blLeafMod)},{e:{h:x=>x}}).exports;
+    new Int32Array(m.buffer)[4]=30;
+    for(let i=0;i<20;i++)if(t(16,i)!==36+i)return false;
+    try{t(65536,1);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    return t(16,4)===40;
+  })()`);
+  const defLeaf1='HEX : BL2 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 + @ DUP 8 * 84 + NEGATE 2PICK + @ D503201F = SWAP 4 * 54 + NEGATE ROT + @ FC000000 AND 94000000 = AND ;';
+  const defLeaf2='HEX : BLL 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + BL2 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; BLL U. WB-LEAVES @ 14 U< . WB-DECODED @ U.';
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(blLeafTest)} FILE# PB @ SCRIPT> .`,
+    /^-1 -1\s+true\s+-1$/, 'direct BL links bounded AOT leaves and unwinds cleanly on a leaf trap');
+  say(`S" ${defLeaf1}" PB @ GIVE`, /^$/, 'define bounded leaf BL site inspector');
+  say(`S" ${defLeaf2}" PB @ GIVE PB @ KILL-INSIDE`,
+    /^2 0 0$/, 'direct calls to bounded leaves patch to NOP plus BL and count WB-LEAVES');
 };

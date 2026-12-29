@@ -647,11 +647,13 @@ add x2,x20,x2
 add w3,w0,w0,lsl #1
 add x2,x2,x3,lsl #2
 ldr w3,[x2,#4]
+tbz w3,#31,Lunwind_bl_leaf
 and w3,w3,#0x7fffffff
 ldr w1,[x19,#0x18]
 add x1,x20,x1
 ldr w3,[x1,x3,lsl #2]
 add x3,x20,x3
+mov x21,x3
 ldr w6,[x3,#16]
 add w12,w7,w6
 str w12,[x11,#-16]
@@ -665,7 +667,6 @@ ldr w1,[x19,#0x40]
 add w1,w1,w0,lsr #5
 str w1,[x19,#0x40]
 mov x25,x26
-mov x21,x3
 bl Lcapacity
 ldp x22,x10,[x24],#16
 ldp x14,x17,[x24],#16
@@ -673,6 +674,19 @@ ldp x12,x13,[x24],#16
 ldp x1,x8,[x24],#16
 add x24,x24,x10,lsr #1
 b Lunwind_ready
+Lunwind_bl_leaf:
+sub x26,x11,#32
+sub x0,x26,x25
+ldr w1,[x19,#0x40]
+add w1,w1,w0,lsr #5
+str w1,[x19,#0x40]
+mov x25,x26
+ldp x22,x10,[x24],#16
+ldp x14,x17,[x24],#16
+ldp x12,x13,[x24],#16
+ldp x1,x8,[x24],#16
+add x24,x24,x10,lsr #1
+b Lstop
 Lstop:
 sub x0,x26,x25
 // Materialize exactly the compiled frames still live on this exit. Walk
