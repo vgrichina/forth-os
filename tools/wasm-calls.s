@@ -67,6 +67,8 @@ Lenter_ready:
 // last valid i32 byte address, including -4 for an empty memory.
 sub x22,x23,#4
 str x26,[x19,#0x98]
+ldr w0,[x26]
+str w0,[x19,#0x4c]
 .ifdef MAC_HOST
 // All frame and descriptor pointers stay in the data view. Translate
 // the entry at the last possible point, including resumed continuations.
@@ -88,6 +90,10 @@ b.eq Ldone
 ldr x9,[x19,#0x98]
 cmp x26,x9
 b.ne Lunwind_direct
+ldr w0,[x26]
+ldr w9,[x19,#0x4c]
+cmp w0,w9
+b.ne Ltail_reload_x21
 Lunwind_ready:
 cmp w17,#1
 b.ne Lcheckpoint
@@ -687,6 +693,19 @@ ldp x12,x13,[x24],#16
 ldp x1,x8,[x24],#16
 add x24,x24,x10,lsr #1
 b Lstop
+Ltail_reload_x21:
+ldr w2,[x19,#8]
+add x2,x20,w2,uxtw
+add w3,w0,w0,lsl #1
+add x2,x2,w3,uxtw #2
+ldr w3,[x2,#4]
+tbz w3,#31,Lstop
+and w3,w3,#0x7fffffff
+ldr w4,[x19,#0x18]
+add x4,x20,w4,uxtw
+ldr w3,[x4,w3,uxtw #2]
+add x21,x20,w3,uxtw
+b Lunwind_ready
 Lstop:
 sub x0,x26,x25
 // Materialize exactly the compiled frames still live on this exit. Walk

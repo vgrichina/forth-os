@@ -788,7 +788,7 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     return calls===2;
   })()`);
   // Verify all three direct call sites in the compiled words were patched to NOP+BL.
-  const def1='HEX : BL1 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 + @ DUP 8 * 84 + NEGATE 2PICK + @ D503201F = SWAP 4 * 54 + NEGATE ROT + @ FC000000 AND 94000000 = AND ;';
+  const def1='HEX : BL1 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 + @ DUP 8 * 80 + NEGATE 2PICK + @ D503201F = SWAP 4 * 48 + NEGATE ROT + @ FC000000 AND 94000000 = AND ;';
   const def2='HEX : BLN 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + BL1 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; BLN U. WB-DECODED @ U.';
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(blTest)} FILE# PB @ SCRIPT> .`,
     /^-1 -1\s+true\s+-1$/, 'direct BL links forward, backward and recursive calls and unwinds through host growth, throws, traps and budget');
@@ -814,11 +814,121 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     try{t(65536,1);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
     return t(16,4)===40;
   })()`);
-  const defLeaf1='HEX : BL2 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 + @ DUP 8 * 84 + NEGATE 2PICK + @ D503201F = SWAP 4 * 54 + NEGATE ROT + @ FC000000 AND 94000000 = AND ;';
+  const defLeaf1='HEX : BL2 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 + @ DUP 8 * 80 + NEGATE 2PICK + @ D503201F = SWAP 4 * 48 + NEGATE ROT + @ FC000000 AND 94000000 = AND ;';
   const defLeaf2='HEX : BLL 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + BL2 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; BLL U. WB-LEAVES @ 14 U< . WB-DECODED @ U.';
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(blLeafTest)} FILE# PB @ SCRIPT> .`,
     /^-1 -1\s+true\s+-1$/, 'direct BL links bounded AOT leaves and unwinds cleanly on a leaf trap');
   say(`S" ${defLeaf1}" PB @ GIVE`, /^$/, 'define bounded leaf BL site inspector');
   say(`S" ${defLeaf2}" PB @ GIVE PB @ KILL-INSIDE`,
     /^2 0 0$/, 'direct calls to bounded leaves patch to NOP plus BL and count WB-LEAVES');
+  // Zero-unwind call_indirect links to WB-IND for both chain targets and
+  // bounded AOT leaves, and unwinds cleanly on host reentry, throws, leaf
+  // traps, signature mismatches, and out-of-bounds table entries.
+  const indLeaf=[1,2,127,...framePad,32,0,40,2,0,32,1,106,11];
+  const indChain=[0,...framePad,
+    32,0,65,1,70,4,64,32,1,16,0,32,1,40,2,0,106,15,11,
+    32,0,65,2,74,4,64,32,0,65,1,107,32,1,65,1,106,65,1,17,1,0,15,11,
+    32,0,32,1,106,11];
+  const indWrong=[0,...framePad,32,0,65,7,106,11];
+  const indEntry=[0,...framePad,65,10,32,1,32,2,32,0,17,1,0,106,11];
+  const indMod=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,1,127,1,127,96,2,127,127,1,127,96,3,127,127,127,1,127]),
+    ...section(2,[1,1,101,1,104,0,0]),
+    ...section(3,[4,1,1,0,2]),
+    ...section(4,[1,112,0,4]),
+    ...section(5,[1,1,1,2]),
+    ...section(7,[2,1,101,0,4,1,109,2,0]),
+    ...section(9,[1,0,65,0,11,3,1,2,3]),
+    ...section(10,[4,...leb(indLeaf.length),...indLeaf,...leb(indChain.length),...indChain,
+      ...leb(indWrong.length),...indWrong,...leb(indEntry.length),...indEntry])];
+  const indTest=add(`(()=>{
+    const marker=new TypeError('ind-host');
+    let calls=0, reentered=false;
+    const {e,m}=new WebAssembly.Instance(${module(indMod)},{e:{h(p){
+      calls++;
+      if(p===65536){
+        m.grow(1);
+        new Int32Array(m.buffer)[16384]=77;
+        if(!reentered){reentered=true;if(e(0,16,2)!==42)throw new Error('reentry');}
+      }
+      if(p===-1)throw marker;
+      return 11;
+    }}}).exports;
+    new Int32Array(m.buffer)[4]=30;
+    for(let i=0;i<25;i++)if(e(0,16,i)!==40+i)return false;
+    for(let i=0;i<25;i++)if(e(1,8,i)!==18+i)return false;
+    if(e(1,1,65536)!==98 || !reentered)return false;
+    try{e(1,1,-1);return false;}catch(err){if(err!==marker)return false;}
+    try{e(0,131072,1);return false;}catch(err){if(!(err instanceof WebAssembly.RuntimeError))return false;}
+    for(const bad of [2,3,99]){
+      try{e(bad,1,1);return false;}catch(err){if(!(err instanceof WebAssembly.RuntimeError))return false;}
+    }
+    return e(0,16,4)===44 && e(1,6,2)===18 && calls===2;
+  })()`);
+  const defInd1='HEX : IND1 DUP @ C0000000 AND 80000000 = 0= IF DROP 0 EXIT THEN DUP 50 - @ D503201F = SWAP 44 - @ FC000000 AND 94000000 = AND ;';
+  const defInd2='HEX : INDN 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + IND1 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; INDN U. WB-LEAVES @ 14 U< . WB-DECODED @ U.';
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(indTest)} FILE# PB @ SCRIPT> .`,
+    /^-1 -1\s+true\s+-1$/, 'zero-unwind call_indirect handles chain targets, bounded leaves, reentry, throws, leaf traps and table errors');
+  say(`S" ${defInd1}" PB @ GIVE`, /^$/, 'define indirect BL site inspector');
+  say(`S" ${defInd2}" PB @ GIVE PB @ KILL-INSIDE`,
+    /^2 0 0$/, 'indirect call sites patch to NOP plus BL WB-IND without decoding');
+  // Direct return_call and indirect return_call_indirect link directly via
+  // B / B WB-IND-TAIL without unwinding callers, and still unwind cleanly
+  // on host reentry, throws, leaf traps, watchdog budget, and table errors.
+  const tLeaf=[1,2,127,...framePad,32,0,40,2,0,32,1,106,11];
+  const tPing=[0,...framePad,
+    32,0,65,1,70,4,64,32,1,16,0,32,1,40,2,0,106,15,11,
+    32,0,65,0,70,4,64,32,1,15,11,
+    32,0,65,1,107,32,1,65,2,106,18,3,11];
+  const tPong=[0,...framePad,
+    32,0,65,0,70,4,64,32,1,15,11,
+    32,0,65,1,107,32,1,65,3,106,65,1,19,1,0,11];
+  const tTop=[0,...framePad,
+    32,0,65,10,70,4,64,32,1,32,2,65,0,19,1,0,11,
+    32,0,65,20,70,4,64,32,1,32,2,18,2,11,
+    32,1,32,2,32,0,19,1,0,11];
+  const tWrap=[0,...framePad,65,5,32,0,32,1,32,2,16,4,106,11];
+  const tMod=[0,97,115,109,1,0,0,0,
+    ...section(1,[3,96,1,127,1,127,96,2,127,127,1,127,96,3,127,127,127,1,127]),
+    ...section(2,[1,1,101,1,104,0,0]),
+    ...section(3,[5,1,1,1,2,2]),
+    ...section(4,[1,112,0,4]),
+    ...section(5,[1,1,1,2]),
+    ...section(7,[3,1,119,0,5,1,116,0,4,1,109,2,0]),
+    ...section(9,[1,0,65,0,11,3,1,2,3]),
+    ...section(10,[5,...leb(tLeaf.length),...tLeaf,...leb(tPing.length),...tPing,
+      ...leb(tPong.length),...tPong,...leb(tTop.length),...tTop,...leb(tWrap.length),...tWrap])];
+  const tTest=add(`(()=>{
+    const marker=new TypeError('tail-host');
+    let calls=0, reentered=false;
+    const {w,t,m}=new WebAssembly.Instance(${module(tMod)},{e:{h(p){
+      calls++;
+      if(p===65536){
+        m.grow(1);
+        new Int32Array(m.buffer)[16384]=77;
+        if(!reentered){reentered=true;if(w(10,16,4)!==39)throw new Error('reentry');}
+      }
+      if(p===-1)throw marker;
+      return 11;
+    }}}).exports;
+    new Int32Array(m.buffer)[4]=30;
+    for(let i=0;i<20;i++)if(w(10,16,i)!==35+i || t(10,16,i)!==30+i)return false;
+    if(w(20,6,1)!==21 || t(20,6,1)!==16)return false;
+    if(w(20,1000,0)!==2505 || t(20,1000,0)!==2500)return false;
+    if(w(20,1,65536)!==93 || !reentered)return false;
+    try{w(20,1,-1);return false;}catch(err){if(err!==marker)return false;}
+    try{w(10,131072,1);return false;}catch(err){if(!(err instanceof WebAssembly.RuntimeError))return false;}
+    try{t(10,131072,1);return false;}catch(err){if(!(err instanceof WebAssembly.RuntimeError))return false;}
+    try{w(3,1,1);return false;}catch(err){if(!(err instanceof WebAssembly.RuntimeError))return false;}
+    return w(20,4,2)===17 && calls===2;
+  })()`);
+  const defTail1='HEX : TD1 DUP 4 + @ DUP 8 * 3C + NEGATE 2PICK + @ D503201F = SWAP 4 * 1C + NEGATE ROT + @ FC000000 AND 14000000 = AND ;';
+  const defTail2='HEX : T1 DUP @ C0000000 AND DUP 40000000 = IF DROP TD1 EXIT THEN C0000000 = IF DUP 20 - @ D503201F = SWAP 18 - @ FC000000 AND 14000000 = AND EXIT THEN DROP 0 ;';
+  const defTail3='HEX : TN 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + T1 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; TN U. WB-DECODED @ U.';
+  say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(tTest)} FILE# PB @ SCRIPT> .`,
+    /^-1 -1\s+true\s+-1$/, 'direct and indirect return_call stay linked across deep recursion, host reentry, throws, leaf traps and table errors');
+  say(`S" ${defTail1}" PB @ GIVE`, /^$/, 'define direct tail B site inspector');
+  say(`S" ${defTail2}" PB @ GIVE`, /^$/, 'define indirect tail B site inspector');
+  say(`S" ${defTail3}" PB @ GIVE PB @ KILL-INSIDE`,
+    /^5 0$/, 'all direct and indirect tail sites patch to NOP plus B without decoding');
 };

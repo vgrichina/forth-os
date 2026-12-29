@@ -14,7 +14,7 @@ function assemble(dir) {
   assert(text.length && text.every(op => /^[0-9A-F]{8}$/.test(op)));
   const symbols = Object.fromEntries([...read('nm', '-n').matchAll(/^([0-9a-f]+) t (\w+)$/gm)]
     .map(([, at, label]) => [label, parseInt(at, 16) / 4]));
-  const entries = ['js_guard_core', 'js_guard_resume', 'native_call', 'mac_thread', 'mac_fly'];
+  const entries = ['js_guard_core', 'js_guard_resume', 'native_call', 'mac_thread', 'mac_fly', 'mac_ind', 'mac_ind_tail'];
   return Object.fromEntries(entries.map((name, i) => {
     assert(Number.isInteger(symbols[name]), 'Missing mac/words.s symbol ' + name);
     const ops = text.slice(symbols[name], symbols[entries[i + 1]]);
@@ -91,7 +91,11 @@ function adapt(name, s, words) {
   if (name === 'native64') s = change(s, '0B160280 79C00016', '8B36C280 79C00016');
   if (name === 'js64' || name === 'jsarm') s = javascript(name, s, words);
   if (name === 'wasm') s = wasm(s);
-  if (name === 'wabridge') s = change(s, /^CODE WB-FLY\b[^;]*;/m, 'CODE WB-FLY ' + words.mac_fly + ' ;');
+  if (name === 'wabridge') {
+    s = change(s, /^CODE WB-FLY\b[^;]*;/m, 'CODE WB-FLY ' + words.mac_fly + ' ;');
+    s = change(s, /^CODE WB-IND\b[^;]*;/m, 'CODE WB-IND ' + words.mac_ind + ' ;');
+    s = change(s, /^CODE WB-IND-TAIL\b[^;]*;/m, 'CODE WB-IND-TAIL ' + words.mac_ind_tail + ' ;');
+  }
   if (name === 'test') {
     // Two low-level Wasm fixtures supply their own chain entry.
     s = s.replace(/^CODE [LW]C-CALL\b[^;]*;/gm, body => body.replace('A9BF4F12', 'A9BF4F1F')

@@ -25,3 +25,7 @@ mac_thread:
 2:  .long 0
 mac_fly:
 .include "tools/wasm-calls.s"
+mac_ind:
+.include "tools/wasm-ind.s"
+mac_ind_tail:
+.include "tools/wasm-ind-tail.s"
