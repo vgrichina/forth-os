@@ -56,8 +56,12 @@ CREATE WB-LTRAMP 200 8 * ALLOT
 \ Compile a whole caller even if its callees are too large to inline.
 \ A private header records the validated entry, narrow local count, signature,
 \ global count and descriptor offsets. Only a handle reaches the cache.
-: WB-BUILD ( index -- handle )
+: WB-DRAFT-RESET ( -- ) WF-SMALL-DRAFT WF-DRAFT-AT ! WF-SMALL-DRAFT-MAX WF-DRAFT-MAX ! ;
+: WB-BUILD-BODY ( index -- handle )
   WB-WORDS @ 1000 U< WF-ASSERT
+  CODE-END @ CODE> @ - 200000 U< 0= IF
+    CODE-END @ 100000 - WF-DRAFT-AT !  100000 WF-DRAFT-MAX !
+  THEN
   WF-BROWSER-COMPILE
   CODE> @ 3 + -4 AND DUP >R 18 + WF-SITES @ 4 * + WF-ENTRY-ALIGN
   DUP WF-BYTES + DUP 200000 + CODE-END @ WA-U> 0= WF-ASSERT
@@ -68,6 +72,8 @@ CREATE WB-LTRAMP 200 8 * ALLOT
   WF-OFFSETS R@ 18 + WF-SITES @ 4 * WA-BYTES
   R> WB-WORDS @ 4 * WB-WORDLIST + !
   WB-WORDS @ 80000000 OR 1 WB-WORDS +! ;
+: WB-BUILD ( index -- handle )
+  ['] WB-BUILD-BODY CATCH WB-DRAFT-RESET ?DUP IF THROW THEN ;
 : WB-AOT ( index -- )
   1 WF-SCANNED +! DUP WF-COMPILE
   WF-SUSPENDS @ IF
