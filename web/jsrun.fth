@@ -20,7 +20,7 @@ VARIABLE ARGS-V  0 ,   VARIABLE REST-V  0 ,               \ made before the fram
   IF 2DUP R@ TAKE-ARGS THEN DROP R> O>V REST-V V! ;
 \ The rest local names GC-traced parameter slots until it is read.
 \ The low three bits record how many of those slots were supplied.
-4 CONSTANT REST-ROOM   3 CONSTANT REST-BITS
+7 CONSTANT REST-ROOM   3 CONSTANT REST-BITS
 -A CONSTANT %VIRTUAL-REST
 : JREST-SMALL ( n from -- n )
   2DUP - 0 MAX DUP REST-ROOM U> IF DROP JREST EXIT THEN
@@ -51,7 +51,7 @@ ROOT ORIGINAL-APPLY
 : JPAIR-APPLY ( -- ) \ method, target, receiver, array -> result
   JS> ORIGINAL-APPLY? IF
     2DUP NULLISH? IF 2DROP JROT JDROP 0 JCALL EXIT THEN
-    DUP %OBJ = IF OVER ARRAY? IF OVER LENGTH 4 U> 0= IF
+    DUP %OBJ = IF OVER ARRAY? IF OVER LENGTH C U> 0= IF
       OVER DENSE-ARGS? IF DROP JROT JDROP DUP ELEMS 8 + SWAP LENGTH REST-ARGUMENTS JCALL EXIT THEN
     THEN THEN THEN
   THEN >JS 2 JCALL ;

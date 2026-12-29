@@ -28,8 +28,6 @@ arm_rest_apply:
     b.ne Lmiss
     checked_apply -24, -16, Lmiss
     and w3, w1, #7
-    cmp w3, #4
-    b.hi Lmiss
     sub x9, x26, #8
     add x9, x9, x3, lsl #3
     ldr w10, [x29, #4]
@@ -83,7 +81,7 @@ arm_pair_apply:
     tst w3, #7
     b.ne Lpair_miss
     ldp w1, w4, [x1, #12]          // ELEMS and LENGTH
-    cmp w4, #4
+    cmp w4, #12
     b.hi Lpair_miss
     add x1, x20, w1, uxtw
     ldp w3, w5, [x1]
