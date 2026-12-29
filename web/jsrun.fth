@@ -258,8 +258,9 @@ CREATE GUARD-CONSTANTS
 : GUARD ( a xt -- n ) GUARD-CONSTANTS JS-PREFER JS-GUARD-CORE GUARD-PORTABLE ;
 ' GUARD 'GUARD !
 : SLOT    ( n -- a ) 8 * FP@ + ;
+: JTRY-RESET ( -- ) FP@ @ INFO DUP @ SWAP 4 + @ + 3 + SLOT JSP! ;
 : JTRY    ( slot xt -- n ) \ the body of a try shares our frame, from slot on places are its own
-  SWAP SLOT SWAP GUARD DUP -1 = IF FP@ @ INFO DUP @ SWAP 4 + @ + 3 + SLOT JSP! THEN ;               \ nothing is in between there
+  SWAP SLOT SWAP GUARD DUP -1 = IF JTRY-RESET THEN ;               \ nothing is in between there
 : JITER   ( slot -- ) SLOT IT-START ;
 : JNEXT   ( slot -- f ) SLOT IT-NEXT ;
 : JITEM   ( slot -- ) JNEXT 0= IF JUNDEF THEN ;

@@ -395,4 +395,68 @@ module.exports = [
      try{shift(1n,2,3)}catch(e){log.push(e.name)}
      return log.join(",")
    })()`,
+  // Primitive prototype IC hits, misses, and epoch invalidation across numbers, booleans, and strings.
+  `"use strict";(function(){
+     function getThen(v){return v.then}
+     function getMethod(v){return v.toFixed}
+     const log=[];
+     for(const v of [1, 2, 1.5, NaN, true, false, "hi", "world", {then:7}, {a:1}])
+       log.push(getThen(v));
+     log.push(typeof getMethod(12), typeof getMethod(3.5));
+     Number.prototype.then=42; Boolean.prototype.then=99; String.prototype.then="s";
+     log.push(getThen(1), getThen(2.5), getThen(true), getThen("abc"));
+     Object.defineProperty(Number.prototype,"then",{configurable:true,get(){return this+1}});
+     log.push(getThen(5));
+     delete Number.prototype.then; delete Boolean.prototype.then; delete String.prototype.then;
+     log.push(getThen(5), getThen(false), getThen("abc"), "abc".length, "abc"[1]);
+     return log.join("|")
+   })()`,
+  // Specialized typeof-literal comparisons cover all 8 tags, negation, reversed operands, and undeclared globals.
+  `"use strict";(function(){
+     const vals=[undefined,null,true,0,1.5,"s",Symbol("k"),()=>{},{},[],10n];
+     const tags=["undefined","boolean","number","string","symbol","function","object","bigint","other"];
+     function check(v){
+       return [
+         typeof v==="undefined", typeof v==="boolean", typeof v==="number", typeof v==="string",
+         typeof v==="symbol", typeof v==="function", typeof v==="object", typeof v==="bigint",
+         "function"===typeof v, typeof v!=="object", typeof v=="number", typeof v!="string",
+         typeof v==="other"
+       ].map(b=>b?1:0).join("");
+     }
+     const r=vals.map(check);
+     r.push(typeof neverDeclaredXYZ==="undefined", "undefined"===typeof neverDeclaredXYZ, typeof neverDeclaredXYZ!=="function");
+     return r.join("|")
+   })()`,
+  // Postfix property/element updates in statement and expression position, plus BigInt and try/catch recovery.
+  `"use strict";(function(){
+     const o={n:10,b:3n}, a=[5,2n];
+     function dec(x){x.n--;x.b--;return [x.n,x.b].join("/")}
+     function post(x){const old=x.n--, oldb=x.b++; return [old,x.n,oldb,x.b].join("/")}
+     function elem(arr,i){arr[i]--;return arr[i]}
+     function guarded(fn,x){
+       let r=0;
+       try{
+         o.n++;
+         r=fn(x);
+         if(r&&typeof r.then==="function")return "thenable";
+         o.n--;
+         return r;
+       }catch(e){
+         o.n--;
+         return "caught:"+e.message;
+       }
+     }
+     const list=s=>["gpu_gl_call","dx_trace","gdi_surface_create","gdi_surface_upload","gdi_surface_attach","get_ticks"].includes(s);
+     const names=["gpu_gl_call","get_ticks","gdi_surface_attach","gdi_surface_update","mem_read","win_event","dx_trace","αβγ",""];
+     return [
+       dec(o), post(o), elem(a,0), elem(a,1),
+       guarded(v=>v*2, 21),
+       guarded(v=>{throw new Error("boom"+v)}, 7),
+       guarded(()=>({then(){}}), 0),
+       o.n,
+       names.map(n=>list(n)?1:0).join(""),
+       ["αβ","cd"].includes("α"+"β"),
+       ["ab","cd"].includes(("a"+"b").repeat(1))
+     ].join("|")
+   })()`,
 ];

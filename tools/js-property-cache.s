@@ -23,9 +23,21 @@ rget:
     cmn w2, #2
     b.eq .Lrget_object
     cmn w2, #3
+    b.eq .Lrget_str
+    cmn w2, #1
+    b.eq .Lrget_num
+    cmn w2, #16
+    b.lo .Lrget_num
+    cmn w2, #6
+    b.ne .Lrget_slow
+    mov w2, #2
+    b .Lrget_entry
+.Lrget_str:
     mov w2, #3
-    b.eq .Lrget_entry
-    b .Lrget_slow
+    b .Lrget_entry
+.Lrget_num:
+    mov w2, #1
+    b .Lrget_entry
 .Lrget_object:
     ldr w2, [x3, #4]
 .Lrget_entry:
@@ -105,9 +117,21 @@ rset:
     cmn w2, #2
     b.eq .L\name\()_object
     cmn w2, #3
+    b.eq .L\name\()_str
+    cmn w2, #1
+    b.eq .L\name\()_num
+    cmn w2, #16
+    b.lo .L\name\()_num
+    cmn w2, #6
+    b.ne .L\name\()_slow
+    mov w2, #2
+    b .L\name\()_entry
+.L\name\()_str:
     mov w2, #3
-    b.eq .L\name\()_entry
-    b .L\name\()_slow
+    b .L\name\()_entry
+.L\name\()_num:
+    mov w2, #1
+    b .L\name\()_entry
 .L\name\()_object:
     ldr w2, [x0, #4]
 .L\name\()_entry:
