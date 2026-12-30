@@ -176,11 +176,15 @@ VARIABLE KF
 : SH-MIX  ( before key attr -- h ) ROT 4 RSHIFT XOR 1F * XOR DUP 9 RSHIFT XOR 9E3779B1 * DUP F RSHIFT XOR ;
 : SH-HASH ( sh -- h ) DUP BEFORE @ ?DUP 0= IF DUP PROTO @ THEN  OVER NEWKEY @ ROT PLACE @ 18 RSHIFT SH-MIX ;
 VARIABLE S-P   VARIABLE S-B   VARIABLE S-K   VARIABLE S-A
-: SHAPE-WITH ( proto before key attr -- sh -1 | 0 )
-  S-A ! S-K ! S-B ! S-P !  S-B @ ?DUP 0= IF S-P @ THEN S-K @ S-A @ SH-MIX
+: SHAPE-WITH-SLOW ( proto before key attr shapes -- sh -1 | 0 )
+  DROP S-A ! S-K ! S-B ! S-P !  S-B @ ?DUP 0= IF S-P @ THEN S-K @ S-A @ SH-MIX
   BEGIN SHAPES @ 4 + @ 1- AND  DUP 4 * SHAPES @ + 10 + @ DUP WHILE          ( h x )
     DUP 1 > IF DUP NEWKEY @ S-K @ =  OVER BEFORE @ S-B @ = AND  OVER PROTO @ S-P @ = AND  OVER PLACE @ 18 RSHIFT S-A @ = AND
-      IF NIP DUP GREY -1 EXIT THEN THEN DROP 1+ REPEAT NIP ;   \ GREY: SHAPES does not keep it
+      IF NIP -1 EXIT THEN THEN DROP 1+ REPEAT NIP ;
+: SHAPE-WITH ( proto before key attr -- sh -1 | 0 )
+  2OVER 2OVER SHAPES @ JS-PREFER JS-SHAPE-WITH SHAPE-WITH-SLOW
+  IF >R 2DROP 2DROP R> DUP GREY -1 EXIT THEN
+  S-A ! S-K ! S-B ! S-P ! 0 ;   \ GREY: SHAPES does not keep it
 : NEW-SHAPE ( -- sh ) \ from S-P S-B S-K S-A
   20 %SHAPE ALLOC  S-P @ OVER PROTO !  S-B @ OVER BEFORE !  S-K @ OVER NEWKEY !  S-A @ 18 LSHIFT OVER PLACE ! ;
 : KNOW    ( sh -- ) ['] SH-HASH T-HASH !  SHAPES ROOMY  SHAPES @ PUT-IN ;
@@ -720,7 +724,8 @@ VARIABLE N-UP                      \ the frame that called the last built-in: fo
   RP@ JCTX C + @ U< JSP@ JCTX 4 + @ > OR IF S" Maximum call stack size exceeded" JS-RANGEERROR THEN
   N-UP @ >R  FP@ DUP N-UP ! >R  ARGC# @ >R  DUP ARGC# !  2 + 8 * JSP@ SWAP - FP!
   FP@ @ INFO 10 + @ EXECUTE  FP@ V!  FP@ 8 + JSP!  R> ARGC# !  R> FP!  R> N-UP ! ;
-: ARG     ( i -- v ) DUP ARGC# @ U< IF 2 + 8 * FP@ + V@ ELSE DROP UNDEF THEN ;
+: ARG-SLOW ( i -- v ) DUP ARGC# @ U< IF 2 + 8 * FP@ + V@ ELSE DROP UNDEF THEN ;
+: ARG     ( i -- v ) JS-PREFER JS-ARG ARG-SLOW ;
 : ARGC    ( -- n ) ARGC# @ ;
 : THIS    ( -- v ) FP@ 8 + V@ ;
 : MY-ENV  ( -- a ) FP@ @ 18 + @ ;

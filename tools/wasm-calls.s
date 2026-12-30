@@ -51,7 +51,9 @@ stp w3,wzr,[x26]
 stp w1,w4,[x26,#8]
 stp w4,w2,[x26,#16]
 stp w5,w6,[x26,#24]
-bl Lcapacity
+mov w5,w2
+mov w2,w1
+bl Lcapacity_have
 ldr x15,[x19,#0xb8]                // scalar after a cold call or host exit
 // Share a single watchdog interval across the chain. Previously every
 // call reset the loop counter and we went to Forth after just 64 calls.
@@ -88,11 +90,11 @@ ldr x21,[x24],#8
 cmn w17,#1
 b.eq Ldone
 ldr x9,[x19,#0x98]
+ldr w0,[x26]
+ldr w10,[x19,#0x4c]
 cmp x26,x9
 b.ne Lunwind_direct
-ldr w0,[x26]
-ldr w9,[x19,#0x4c]
-cmp w0,w9
+cmp w0,w10
 b.ne Ltail_reload_x21
 Lunwind_ready:
 cmp w17,#1
@@ -122,7 +124,7 @@ b.ne Ltarget
 tbnz x13,#63,Lleaf_cached
 add x3,x20,x13,lsr #32
 Lchecked:
-lsr x4,x14,#48                      // parameter count
+ubfx x4,x14,#48,#8                  // parameter count
 mov w16,w14                         // entry offset + 4
 ldr w10,[x12,#8]                    // caller argument spill offset
 ldr x7,[x19,#0xb0]                  // frame ceiling
@@ -148,15 +150,16 @@ add x3,x27,#0x158
 add w6,w6,#1
 str w6,[x19,#0x58]
 // Tiny calls can copy exactly the requested slots without a loop.
-// The loads and stores preserve the comparison flags for the second slot.
 cbz w1,Lenter_ready
 cmp w1,#2
 b.hi Lmany
+b.eq Ltwo
 ldr x4,[x2]
 str x4,[x3]
-b.ne Lenter_ready
-ldr x4,[x2,#8]
-str x4,[x3,#8]
+b Lenter_ready
+Ltwo:
+ldp x4,x5,[x2]
+stp x4,x5,[x3]
 b Lenter_ready
 Lmany:
 tbz w1,#0,Largs
@@ -172,7 +175,7 @@ b Lenter_ready
 Ltail:
 // Reuse both frames. All saved arguments lie at or above 0x358,
 // past the final possible parameter slot in the same activation.
-ldr w7,[x3,#16]
+lsr x7,x14,#56
 ldr w6,[x21,#16]
 cmp w6,w7
 b.ne Lstop
@@ -207,6 +210,10 @@ cmp w5,w6
 b.ne Lstop
 mov w0,w4
 Ltarget:
+// Imports are never cached in the target cache. Skip both 16KB bucket probes.
+ldr w3,[x19,#0x14]
+cmp w0,w3
+b.lo Lempty_import
 // A cache hit has already validated the target under the current
 // binding. Reject IDs that overlap the generation field before
 // composing the key. Indirect calls still check the live table and
@@ -234,11 +241,9 @@ b Lchecked
 // Keep the previous target in the secondary bucket when publishing a new
 // one. Alternating calls to two colliding targets then stay cached.
 Lcache_miss:
-ldp w2,w3,[x19,#0x10]
+ldr w2,[x19,#0x10]
 cmp w0,w2
 b.hs Lstop
-cmp w0,w3
-b.lo Lempty_import
 ldr w2,[x19,#0xc]
 add x2,x20,x2
 ldr w3,[x2,x0,lsl #2]
@@ -265,11 +270,17 @@ add x5,x6,#0x4000
 stp x10,x14,[x5,#0xc0]
 sub x4,x3,x20
 orr x4,x7,x4,lsl #32
+ldr w2,[x19,#0x6c]
+add x2,x20,x2
+ldr w2,[x2,x0,lsl #2]
+cmp w2,#0x8000
+csinv w2,w2,wzr,lo
 ldr w14,[x3]
 add w14,w14,#4
-ldp w9,w11,[x3,#8]
-orr x14,x14,x9,lsl #32
-orr x14,x14,x11,lsl #48
+ldp w9,w11,[x3,#12]
+bfi x14,x2,#32,#16
+orr x14,x14,x9,lsl #48
+orr x14,x14,x11,lsl #56
 stp x4,x14,[x6,#0xc0]
 b Lchecked
 // The context contains the actual dense JS import array as checked at
@@ -327,38 +338,40 @@ ldp w4,w5,[x6]
 Lfast_import_loaded:
 tbnz w8,#30,Lstop
 ldr w6,[x19,#0x6c]                  // WF-TYPEIDS
+ldr w7,[x19,#0x74]                  // WA-NT
+ldr w9,[x19,#0x80]                  // WF-SIGS
 add x6,x20,x6
 ldr w6,[x6,x0,lsl #2]
-ldr w7,[x19,#0x74]                  // WA-NT
+ldr w10,[x25,#8]                    // WB-BASE at root
+ldr w11,[x19,#4]                    // WB-SLOTS
 cmp w6,w7
 b.hs Lstop
-ldr w7,[x19,#0x80]                  // WF-SIGS
-add x7,x20,x7
-ldrb w6,[x7,x6]
+add x9,x20,x9
+ldrb w6,[x9,x6]
+sub x9,x26,x25
 and w7,w6,#0x7f
 cmp w7,#0x41
 b.hs Lstop
 cmp w7,w1
 b.ne Lstop
 lsr w7,w6,#7
-sub x9,x26,x25
-ldr w10,[x25,#8]
+cbz x9,Lfast_import_root
 lsr w9,w9,#5
-mov w11,#62
-madd w10,w9,w11,w10
+mov w6,#62
+madd w10,w9,w6,w10
+Lfast_import_root:
 cmp w1,w7
 csel w9,w1,w7,hs
 add w10,w10,w9
 add w10,w10,#62
-ldr w11,[x19,#4]                    // WB-SLOTS
 cmp w10,w11
 b.hi Lstop
-stp w0,w1,[x19,#0x84]               // import_idx, args
 ldr w9,[x12,#8]
+stp w0,w1,[x19,#0x84]               // import_idx, args
 add x9,x27,x9
 sub x9,x9,x20                       // spill addr offset
-stp w7,w9,[x19,#0x8c]               // ret, spill_addr
 sub x10,x12,x20                     // desc offset
+stp w7,w9,[x19,#0x8c]               // ret, spill_addr
 str w10,[x19,#0x94]
 stp w4,w5,[x19,#0x98]               // live JS import value
 str w22,[x26,#4]                    // 1-based site for resume
@@ -492,40 +505,35 @@ ldp w0,w1,[x11]                      // caller index and one-based call site
 ldp w2,w3,[x11,#8]                  // caller base and local count
 ldp w4,w5,[x11,#16]                 // caller SP and control base
 ldr w6,[x11,#24]
-cmp w3,#62
-b.ne Lstop
-cmp w6,#1
-b.ne Lstop
-ldp w6,w7,[x26,#8]
-add w2,w2,#62
-cmp w2,w6
-b.ne Lstop
-ldr w7,[x26,#20]
-add w5,w5,#1
-cmp w5,w7
-b.ne Lstop
-ldr w6,[x21,#16]
-add w6,w6,#62
-cmp w4,w6
-b.ne Lstop
-// Fast path: look up caller header in primary target cache bucket.
-eor w5,w0,w0,lsr #10
+ldr w8,[x26,#8]
+ldr w9,[x26,#20]
+ldr w12,[x21,#16]
 ldr w7,[x19,#0xac]
-and w5,w5,#1023
-add x6,x19,x5,lsl #4
-ldr x2,[x6,#0xc0]
+eor w13,w0,w0,lsr #10
+and w13,w13,#1023
+add x13,x19,x13,lsl #4
+ldr x14,[x13,#0xc0]
+add w2,w2,#62
+add w5,w5,#1
+add w12,w12,#62
+cmp w3,#62
+ccmp w6,#1,#0,eq
+ccmp w2,w8,#0,eq
+ccmp w5,w9,#0,eq
+ccmp w4,w12,#0,eq
+b.ne Lstop
 tst w0,#0xff000000
 b.ne Lparent_slow
 orr w7,w7,w0
-cmp w2,w7
+cmp w14,w7
 b.eq Lparent_hit
-add x9,x6,#0x4000
-ldr x2,[x9,#0xc0]
-cmp w2,w7
+add x9,x13,#0x4000
+ldr x14,[x9,#0xc0]
+cmp w14,w7
 b.ne Lparent_slow
 Lparent_hit:
-tbnz x2,#63,Lstop
-add x3,x20,x2,lsr #32
+tbnz x14,#63,Lstop
+add x3,x20,x14,lsr #32
 b Lparent_hdr
 Lparent_slow:
 ldp w2,w3,[x19,#0x10]
@@ -551,28 +559,35 @@ ldr w5,[x19,#0x2c]
 cmp w4,w5
 b.ne Lstop
 // Publish validated compiled word into primary cache for future Lparent/Lunwind.
-ldp x4,x5,[x6,#0xc0]
-add x9,x6,#0x4000
+ldp x4,x5,[x13,#0xc0]
+add x9,x13,#0x4000
 stp x4,x5,[x9,#0xc0]
 sub x4,x3,x20
 orr x4,x7,x4,lsl #32
+ldr w2,[x19,#0x6c]
+add x2,x20,x2
+ldr w2,[x2,x0,lsl #2]
+cmp w2,#0x8000
+csinv w2,w2,wzr,lo
 ldr w5,[x3]
 add w5,w5,#4
-ldp w9,w12,[x3,#8]
-orr x5,x5,x9,lsl #32
-orr x5,x5,x12,lsl #48
-stp x4,x5,[x6,#0xc0]
+ldp w9,w12,[x3,#12]
+bfi x5,x2,#32,#16
+orr x5,x5,x9,lsl #48
+orr x5,x5,x12,lsl #56
+stp x4,x5,[x13,#0xc0]
 Lparent_hdr:
+ldp w12,w2,[x3]
 sub w1,w1,#1
-ldr w2,[x3,#4]
 cmp w1,w2
 b.hs Lstop
 add x1,x3,x1,lsl #2
 ldr w1,[x1,#24]
-ldr w2,[x3]
-add x2,x20,x2
+ldr x4,[x19,#0xb0]
+add x2,x20,x12
 add x2,x2,x1
 ldr w1,[x2]
+sub x4,x4,x25
 tbnz w1,#30,Lstop
 // Commit only after all checks. Lstop uses the new root depth after
 // this point, even if the restored parent immediately traps or calls out.
@@ -584,6 +599,12 @@ mov x26,x11
 mov x25,x11
 mov x21,x3
 mov x12,x2
+cmp x4,#0x800
+b.ne Lparent_cap
+add x4,x11,#0x800
+str x4,[x19,#0xb0]
+b Lreturn
+Lparent_cap:
 bl Lcapacity
 b Lreturn
 Lcheckpoint:
@@ -605,13 +626,24 @@ mov w28,#1024
 b Lenter
 // Work out how many internal calls can nest under the current live root.
 // One frame holds 62 value slots and one control record. WB-BOUNDS and
-// WB-LOAD have already checked the root itself.
+// WB-LOAD have already checked the root itself. Preserves x1, x8, x12..x17, x22.
 Lcapacity:
 ldr w0,[x19,#0x40]
-ldr w1,[x25,#8]
-ldr w2,[x25,#20]
+ldr w2,[x25,#8]
+ldr w5,[x25,#20]
+Lcapacity_have:
 ldr w3,[x19,#4]
-sub w3,w3,w1
+sub w3,w3,w2
+cmp w3,#4030                       // 65 * 62: room for current + 64 children
+b.lo Lcap_slow
+cmp w5,#4031                       // 4095 - 64
+b.hi Lcap_slow
+cmp w0,#960                        // 1024 - 64
+b.hi Lcap_slow
+add x3,x25,#0x800                  // 64 * 32
+str x3,[x19,#0xb0]
+ret
+Lcap_slow:
 subs w3,w3,#62
 csel w3,wzr,w3,lo
 cmp w3,#3968                       // 64 * 62: slots do not limit below 64
@@ -623,15 +655,12 @@ Lcap_64:
 mov w3,#64
 Lcap_ctrl:
 mov w4,#4095
-subs w4,w4,w2
+subs w4,w4,w5
 csel w4,wzr,w4,lo
 cmp w3,w4
 csel w3,w3,w4,lo
 mov w4,#1024                       // WB-MAX-DEPTH
 sub w4,w4,w0
-cmp w3,w4
-csel w3,w3,w4,lo
-mov w4,#64                         // private pairs of 16 bytes each
 cmp w3,w4
 csel w3,w3,w4,lo
 add x3,x25,x3,lsl #5
@@ -640,12 +669,10 @@ ret
 // Direct BL callees unwound into WB-FLY on a suspension or trap.
 // Materialize any pending WB-FLY frames up to x9, then materialize the
 // direct-BL frames from x9+32 through x26, and resume normal dispatch.
+// Uses only scratch registers x0, x2..x7, x9..x11, x15, x16, preserving
+// x1, x8, x12, x13, x14, x17, x22 without pushing onto x24.
 Lunwind_direct:
 sub x10,x9,x25
-stp x1,x8,[x24,#-16]!
-stp x12,x13,[x24,#-16]!
-stp x14,x17,[x24,#-16]!
-stp x22,x10,[x24,#-16]!
 cbz x10,Lunwind_direct_bl
 ldr w4,[x25,#8]
 ldr w5,[x25,#20]
@@ -653,35 +680,33 @@ lsr w6,w10,#5
 mov w7,#62
 madd w4,w6,w7,w4
 add w5,w5,w6
-mov w8,#1
+mov w3,#1
 mov x11,x9
-add x12,x24,#64
 ldr w6,[x21,#16]
-mov w13,w7
+mov w16,w7
 Lunwind_fly_loop:
 stp w4,w7,[x11,#8]
-stp w13,w5,[x11,#16]
-stp w8,w6,[x11,#24]
+stp w16,w5,[x11,#16]
+stp w3,w6,[x11,#24]
 cmp x11,x25
 b.eq Lunwind_fly_done
-add w13,w7,w6
-ldr x14,[x12],#16
-ldr w6,[x14,#16]
+add w16,w7,w6
+ldr x15,[x24],#16
+ldr w6,[x15,#16]
 sub x11,x11,#32
 sub w4,w4,#62
 sub w5,w5,#1
 b Lunwind_fly_loop
 Lunwind_fly_done:
-ldr w1,[x19,#0x40]
-add w1,w1,w10,lsr #5
-str w1,[x19,#0x40]
+ldr w0,[x19,#0x40]
+add w0,w0,w10,lsr #5
+str w0,[x19,#0x40]
 mov x25,x9
 Lunwind_direct_bl:
 ldr w4,[x25,#8]
 ldr w5,[x25,#20]
 mov x11,x25
 mov w7,#62
-mov w8,#1
 ldr w9,[x19,#0xac]
 Lunwind_bl_loop:
 add x11,x11,#32
@@ -691,59 +716,87 @@ ldr w0,[x11]
 eor w2,w0,w0,lsr #10
 and w2,w2,#1023
 add x2,x19,x2,lsl #4
-ldr x10,[x2,#0xc0]
+ldp x10,x15,[x2,#0xc0]
+tst w0,#0xff000000
+b.ne Lunwind_bl_leaf
 orr w3,w9,w0
 cmp w10,w3
+b.eq Lunwind_bl_hit
+add x6,x2,#0x4000
+ldr x16,[x6,#0xc0]
+cmp w16,w3
 b.ne Lunwind_bl_slow
+mov x10,x16
+ldr x15,[x6,#0xc8]
+Lunwind_bl_hit:
 tbnz x10,#63,Lunwind_bl_leaf
-add x3,x20,x10,lsr #32
+add x21,x20,x10,lsr #32
+lsr x6,x15,#56
 b Lunwind_bl_hdr
 Lunwind_bl_slow:
-ldr w2,[x19,#8]
-add x2,x20,x2
+ldr w16,[x19,#0x10]
+cmp w0,w16
+b.hs Lunwind_bl_leaf
+ldr w16,[x19,#8]
+add x16,x20,x16
 add w3,w0,w0,lsl #1
-add x2,x2,x3,lsl #2
-ldr w3,[x2,#4]
+add x16,x16,x3,lsl #2
+ldr w3,[x16,#4]
 tbz w3,#31,Lunwind_bl_leaf
 and w3,w3,#0x7fffffff
-ldr w1,[x19,#0x18]
-add x1,x20,x1
-ldr w3,[x1,x3,lsl #2]
+ldp w16,w6,[x19,#0x18]
+cmp w3,w6
+b.hs Lunwind_bl_leaf
+add x16,x20,x16
+ldr w3,[x16,x3,lsl #2]
 add x3,x20,x3
-Lunwind_bl_hdr:
+ldr w16,[x3,#20]
+ldr w6,[x19,#0x2c]
+cmp w16,w6
+b.ne Lunwind_bl_leaf
 mov x21,x3
-ldr w6,[x3,#16]
-add w12,w7,w6
-str w12,[x11,#-16]
+// Publish validated compiled word into primary cache (evicting old to secondary).
+add x6,x2,#0x4000
+stp x10,x15,[x6,#0xc0]
+orr w3,w9,w0
+sub x10,x21,x20
+orr x10,x3,x10,lsl #32
+ldr w16,[x19,#0x6c]
+add x16,x20,x16
+ldr w16,[x16,x0,lsl #2]
+cmp w16,#0x8000
+csinv w16,w16,wzr,lo
+ldr w15,[x21]
+add w15,w15,#4
+ldp w3,w6,[x21,#12]
+bfi x15,x16,#32,#16
+orr x15,x15,x3,lsl #48
+orr x15,x15,x6,lsl #56
+stp x10,x15,[x2,#0xc0]
+Lunwind_bl_hdr:
+mov w3,#1
+add w16,w7,w6
+str w16,[x11,#-16]
 stp w4,w7,[x11,#8]
 stp w7,w5,[x11,#16]
-stp w8,w6,[x11,#24]
+stp w3,w6,[x11,#24]
 cmp x11,x26
 b.ne Lunwind_bl_loop
 sub x0,x26,x25
-ldr w1,[x19,#0x40]
-add w1,w1,w0,lsr #5
-str w1,[x19,#0x40]
+ldr w2,[x19,#0x40]
+add w0,w2,w0,lsr #5
+str w0,[x19,#0x40]
 mov x25,x26
-bl Lcapacity
-ldp x22,x10,[x24],#16
-ldp x14,x17,[x24],#16
-ldp x12,x13,[x24],#16
-ldp x1,x8,[x24],#16
-add x24,x24,x10,lsr #1
+mov w2,w4
+bl Lcapacity_have
 b Lunwind_ready
 Lunwind_bl_leaf:
 sub x26,x11,#32
 sub x0,x26,x25
-ldr w1,[x19,#0x40]
-add w1,w1,w0,lsr #5
-str w1,[x19,#0x40]
+ldr w2,[x19,#0x40]
+add w2,w2,w0,lsr #5
+str w2,[x19,#0x40]
 mov x25,x26
-ldp x22,x10,[x24],#16
-ldp x14,x17,[x24],#16
-ldp x12,x13,[x24],#16
-ldp x1,x8,[x24],#16
-add x24,x24,x10,lsr #1
 b Lstop
 Ltail_reload_x21:
 ldr w2,[x19,#8]

@@ -1,0 +1,479 @@
+// Adversarial tests for ARM64 Wasm codegen optimizations:
+// - Direct forward conditional branches (br_if, if { br } end, if { return } end)
+// - Compare/eqz/fcmp/i64.cmp + select fusion (CSEL) + pinned destination
+// - i32.and + TST fusion (eqz, if, br_if, select, ==0, !=0)
+// - Negative small-immediate folding (ADD/SUB/CMN) with signed/unsigned boundaries
+// - Shifted-register ALU folding (shl/shr_s/shr_u + add/sub/and/or/xor)
+// - Pinned-local destination & operand fusions (loads, globals, stores, pairs, branches, unary)
+// - X17 bounds-check reuse across indirect loads and freeze safety across if/br_if
+'use strict';
+
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const { run } = require('./paint');
+
+const large = ' nop'.repeat(2048);
+const source = `(module
+  (memory (export "memory") 1 1)
+  (global $g0 (mut i32) (i32.const 0))
+  (global $g1 (mut i32) (i32.const 0))
+
+  ;; 0. Forward br_if, if { br } end (depth 0/1/2, loop backedge), if { return } end,
+  ;;    value-bearing br_if, if/else, and non-0/1 eqz inputs.
+  (func (export "fwd_branches") (param $p i32) (param $a i32) (param $b i32) (result i32)
+    (local $acc i32) (local $i i32)
+    block $out
+      block $mid
+        block $inner
+          ;; if (void) { br 0 } end -> must consume cond as a no-op
+          local.get $a i32.eqz
+          if
+            br 0
+          end
+          ;; if (void) { br $inner } end -> forward conditional branch
+          local.get $a i32.const 1 i32.eq
+          if
+            br $inner
+          end
+          ;; br_if $mid with pinned local directly
+          local.get $b br_if $mid
+          ;; if (void) { br $out } end
+          local.get $a i32.const 2 i32.eq
+          if
+            br $out
+          end
+          i32.const 10 local.set $acc
+          br $out
+        end
+        i32.const 20 local.set $acc
+        br $out
+      end
+      ;; Value-bearing block with br_if (must keep value intact!)
+      block $val (result i32)
+        i32.const 30
+        local.get $a i32.const 3 i32.eq br_if $val
+        drop
+        i32.const 35
+      end
+      local.set $acc
+      ;; if/else must NOT be misrecognized as if { br } end
+      local.get $a i32.const 4 i32.eq
+      if (result i32)
+        i32.const 100
+      else
+        i32.const 200
+      end
+      local.get $acc i32.add local.set $acc
+    end
+    ;; Loop with if (void) { br $loop } end backedge
+    i32.const 0 local.set $i
+    loop $lp
+      local.get $acc i32.const 1 i32.add local.set $acc
+      local.get $i i32.const 1 i32.add local.tee $i
+      i32.const 3 i32.lt_u
+      if
+        br $lp
+      end
+    end
+    local.get $acc local.get $p i32.add
+    ${large})
+
+  ;; 1. Void function with if { return } end (both inside block and top-level)
+  (func $void_ret (param $a i32) (param $b i32)
+    i32.const 11 global.set $g0
+    block $blk
+      local.get $a i32.eqz
+      if
+        return
+      end
+      i32.const 22 global.set $g0
+      local.get $b i32.const 7 i32.eq
+      if
+        return
+      end
+    end
+    i32.const 33 global.set $g0
+    ${large})
+  (func (export "test_void_ret") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    local.get $a local.get $b call $void_ret
+    global.get $g0)
+
+  ;; 2. Compare / eqz / i64.cmp / f32.cmp / f64.cmp / CCMP + select (plus pinned dst)
+  (func (export "select_cmp") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    (local $acc i32) (local $w i64)
+    ;; All 10 i32 comparisons + select (including into pinned local $b/$acc)
+    i32.const 11 i32.const 22 local.get $a local.get $b i32.eq select local.set $acc
+    local.get $acc i32.const 33 i32.const 44 local.get $a local.get $b i32.ne select i32.add local.set $acc
+    local.get $acc i32.const 55 i32.const 66 local.get $a local.get $b i32.lt_s select i32.add local.set $acc
+    local.get $acc i32.const 77 i32.const 88 local.get $a local.get $b i32.lt_u select i32.add local.set $acc
+    local.get $acc i32.const 99 i32.const 111 local.get $a local.get $b i32.gt_s select i32.add local.set $acc
+    local.get $acc i32.const 122 i32.const 133 local.get $a local.get $b i32.gt_u select i32.add local.set $acc
+    local.get $acc i32.const 144 i32.const 155 local.get $a local.get $b i32.le_s select i32.add local.set $acc
+    local.get $acc i32.const 166 i32.const 177 local.get $a local.get $b i32.le_u select i32.add local.set $acc
+    local.get $acc i32.const 188 i32.const 199 local.get $a local.get $b i32.ge_s select i32.add local.set $acc
+    local.get $acc i32.const 210 i32.const 221 local.get $a local.get $b i32.ge_u select i32.add local.set $acc
+    ;; i32.eqz + select (non-0/1 values!) and plain non-cmp select
+    local.get $acc i32.const 300 i32.const 400 local.get $c i32.eqz select i32.add local.set $acc
+    local.get $acc i32.const 500 i32.const 600 local.get $c select i32.add local.set $acc
+    ;; CCMP (WF-BOOL-FUSE) + select
+    local.get $acc i32.const 700 i32.const 800
+    local.get $a i32.const 0 i32.ge_s local.get $b i32.const 5 i32.lt_s i32.and
+    select i32.add local.set $acc
+    ;; i64 comparison + select into wide local $w (must preserve upper 32 bits!)
+    i64.const 0x1122334455667788 i64.const 0x0fedcba987654321
+    local.get $a i64.extend_i32_s local.get $b i64.extend_i32_s i64.lt_s
+    select local.set $w
+    local.get $acc
+    local.get $w i32.wrap_i64 i32.add
+    local.get $w i64.const 32 i64.shr_u i32.wrap_i64 i32.add
+    ${large})
+
+  ;; 3. Float comparisons (including NaN and signed zero!) + select
+  (func (export "select_float") (param $a_bits i32) (param $b_bits i32) (param $c i32) (result i32)
+    (local $fa f32) (local $fb f32) (local $da f64) (local $db f64) (local $r i32)
+    local.get $a_bits f32.reinterpret_i32 local.set $fa
+    local.get $b_bits f32.reinterpret_i32 local.set $fb
+    local.get $fa f64.promote_f32 local.set $da
+    local.get $fb f64.promote_f32 local.set $db
+    i32.const 1 i32.const 0 local.get $fa local.get $fb f32.eq select
+    i32.const 2 i32.const 0 local.get $fa local.get $fb f32.ne select i32.or
+    i32.const 4 i32.const 0 local.get $fa local.get $fb f32.lt select i32.or
+    i32.const 8 i32.const 0 local.get $fa local.get $fb f32.gt select i32.or
+    i32.const 16 i32.const 0 local.get $fa local.get $fb f32.le select i32.or
+    i32.const 32 i32.const 0 local.get $fa local.get $fb f32.ge select i32.or
+    i32.const 64 i32.const 0 local.get $da local.get $db f64.eq select i32.or
+    i32.const 128 i32.const 0 local.get $da local.get $db f64.ne select i32.or
+    i32.const 256 i32.const 0 local.get $da local.get $db f64.lt select i32.or
+    i32.const 512 i32.const 0 local.get $da local.get $db f64.gt select i32.or
+    i32.const 1024 i32.const 0 local.get $da local.get $db f64.le select i32.or
+    i32.const 2048 i32.const 0 local.get $da local.get $db f64.ge select i32.or
+    ${large})
+
+  ;; 4. i32.and + TST fusions (immediate mask, pinned, reg-reg, ==0, !=0, eqz, if, br_if, select)
+  (func (export "and_tst") (param $x i32) (param $y i32) (param $z i32) (result i32)
+    (local $acc i32)
+    ;; Keep $y hot for HPIN
+    local.get $x i32.const 1 i32.and i32.eqz local.set $acc
+    local.get $acc local.get $y i32.const 0x80000000 i32.and i32.eqz i32.const 1 i32.shl i32.or local.set $acc
+    local.get $acc local.get $x i32.const 0x40000000 i32.and i32.const 0 i32.ne i32.const 2 i32.shl i32.or local.set $acc
+    local.get $acc local.get $y i32.const 0x7fff i32.and i32.const 0 i32.eq i32.const 3 i32.shl i32.or local.set $acc
+    ;; Non-encodable mask fallback (0x55555555)
+    local.get $acc local.get $x i32.const 0x55555555 i32.and i32.eqz i32.const 4 i32.shl i32.or local.set $acc
+    ;; Reg-reg and + eqz / if / br_if / select
+    local.get $acc local.get $x local.get $y i32.and i32.eqz i32.const 5 i32.shl i32.or local.set $acc
+    local.get $acc local.get $x local.get $y i32.and i32.const 0 i32.ne i32.const 6 i32.shl i32.or local.set $acc
+    local.get $x i32.const 4 i32.and
+    if
+      local.get $acc i32.const 128 i32.or local.set $acc
+    end
+    block $skip
+      local.get $y i32.const 8 i32.and br_if $skip
+      local.get $acc i32.const 256 i32.or local.set $acc
+    end
+    block $skip2
+      local.get $x local.get $y i32.and br_if $skip2
+      local.get $acc i32.const 512 i32.or local.set $acc
+    end
+    ;; Stack operand (non-pinned expression) + and + select / if / ==0
+    local.get $acc
+    i32.const 1024 i32.const 0
+    local.get $x local.get $z i32.xor i32.const 0x100 i32.and
+    select i32.or local.set $acc
+    local.get $acc
+    i32.const 2048 i32.const 0
+    local.get $x local.get $z i32.xor i32.const 0x200 i32.and i32.const 0 i32.eq
+    select i32.or local.set $acc
+    local.get $x local.get $z i32.xor local.get $y i32.and
+    if
+      local.get $acc i32.const 4096 i32.or local.set $acc
+    end
+    local.get $acc
+    ${large})
+
+  ;; 5. Negative small-immediate folding (ADD/SUB/CMN) + edge constants (-1, -4095, -4096, INT_MIN)
+  (func (export "neg_imm") (param $x i32) (param $y i32) (param $z i32) (result i32)
+    (local $acc i32)
+    ;; Pinned add/sub with -1, -4095, -4096 (must fall back!), INT_MIN (must fall back!)
+    local.get $x i32.const -1 i32.add
+    local.get $y i32.const -7 i32.sub i32.add
+    local.get $x i32.const -4095 i32.add i32.add
+    local.get $y i32.const -4096 i32.add i32.add
+    local.get $x i32.const -2147483648 i32.add i32.add
+    ;; Stack add/sub with negative immediates
+    local.get $x local.get $y i32.xor i32.const -13 i32.add i32.add
+    local.get $x local.get $y i32.xor i32.const -4095 i32.sub i32.add
+    local.set $acc
+    ;; All 10 comparisons against -1, -4095, -4096, INT_MIN (both pinned and stack!)
+    local.get $acc
+    local.get $x i32.const -1 i32.eq i32.add
+    local.get $x i32.const -1 i32.ne i32.const 1 i32.shl i32.add
+    local.get $x i32.const -1 i32.lt_s i32.const 2 i32.shl i32.add
+    local.get $x i32.const -1 i32.lt_u i32.const 3 i32.shl i32.add
+    local.get $x i32.const -1 i32.gt_s i32.const 4 i32.shl i32.add
+    local.get $x i32.const -1 i32.gt_u i32.const 5 i32.shl i32.add
+    local.get $x i32.const -1 i32.le_s i32.const 6 i32.shl i32.add
+    local.get $x i32.const -1 i32.le_u i32.const 7 i32.shl i32.add
+    local.get $x i32.const -1 i32.ge_s i32.const 8 i32.shl i32.add
+    local.get $x i32.const -1 i32.ge_u i32.const 9 i32.shl i32.add
+    local.get $y i32.const -4095 i32.lt_s i32.const 10 i32.shl i32.add
+    local.get $y i32.const -4095 i32.lt_u i32.const 11 i32.shl i32.add
+    local.get $y i32.const -4096 i32.lt_s i32.const 12 i32.shl i32.add
+    local.get $y i32.const -4096 i32.lt_u i32.const 13 i32.shl i32.add
+    local.get $y i32.const -2147483648 i32.eq i32.const 14 i32.shl i32.add
+    ;; Stack value compared with -5
+    local.get $x local.get $z i32.add i32.const -5 i32.ge_s i32.const 15 i32.shl i32.add
+    local.get $x local.get $z i32.add i32.const -5 i32.ge_u i32.const 16 i32.shl i32.add
+    ${large})
+
+  ;; 6. Shifted-register ALU (stack & pinned, all 3 shifts x 5 ops, edge shift counts 0/31/32/-1)
+  (func (export "shifted_alu") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    (local $r i32)
+    ;; Pinned right operand: a OP (b SHIFT s)
+    local.get $a local.get $b i32.const 2 i32.shl i32.add local.set $r
+    local.get $r local.get $b i32.const 3 i32.shr_s i32.sub local.set $r
+    local.get $r local.get $b i32.const 5 i32.shr_u i32.xor local.set $r
+    local.get $r local.get $b i32.const 0 i32.shl i32.or local.set $r
+    local.get $r local.get $b i32.const 31 i32.shr_s i32.and local.set $r
+    ;; Edge shift counts: 32 (mod 32 = 0), 35 (mod 32 = 3), -1 (mod 32 = 31)
+    local.get $r local.get $a i32.const 32 i32.shl i32.add local.set $r
+    local.get $r local.get $b i32.const 35 i32.shr_u i32.sub local.set $r
+    local.get $r local.get $a i32.const -1 i32.shr_s i32.xor local.set $r
+    ;; Stack right operand (computed expression)
+    local.get $r local.get $b local.get $c i32.xor i32.const 4 i32.shl i32.add local.set $r
+    local.get $r local.get $a local.get $c i32.add i32.const 7 i32.shr_s i32.sub local.set $r
+    local.get $r local.get $a local.get $b i32.or i32.const 11 i32.shr_u i32.xor local.set $r
+    ;; Non-commutative sub check: must compute left - (right << s)
+    local.get $c local.get $b i32.const 1 i32.shl i32.sub local.get $r i32.add
+    ${large})
+
+  ;; 7. Pinned-local destination & operand fusions (loads, globals, stores, pairs, unary, self-overwrite)
+  (func (export "pin_fusions") (param $p i32) (param $q i32) (param $n i32) (result i32)
+    (local $u0 i32) (local $u1 i32) (local $k i32)
+    ;; Keep $q and $k hot for HPIN; leave $u0/$u1 cold (unpinned)
+    i32.const 0 local.set $u0
+    i32.const 42 local.set $k
+    local.get $q global.set $g0
+    global.get $g0 local.set $k
+    ;; Pinned-to-pinned copy and self-copy
+    local.get $k local.set $k
+    local.get $k local.set $u1
+    local.get $u1 local.set $k
+    ;; Pinned-to-pinned ALU and compare
+    local.get $k local.get $q i32.add local.set $k
+    local.get $k local.get $q i32.sub local.set $k
+    local.get $k local.get $q i32.mul local.set $k
+    local.get $k local.get $q i32.lt_u
+    if
+      local.get $k i32.const 1 i32.add local.set $k
+    end
+    ;; Unary ops directly into pinned local
+    local.get $k i32.clz local.set $k
+    local.get $q i32.ctz local.get $k i32.add local.set $k
+    local.get $q i32.extend8_s local.get $k i32.add local.set $k
+    local.get $q i32.extend16_s local.get $k i32.add local.set $k
+    ;; Store from pinned value to computed address
+    local.get $p i32.const 4 i32.add local.get $k i32.store
+    ;; Load directly into pinned local $k, AND self-overwrite $p = *(p+0)!
+    local.get $p i32.load offset=4 local.set $k
+    local.get $p i32.load offset=0 local.set $p
+    ;; Subsequent load MUST use the NEW $p (X17 must have been invalidated!)
+    local.get $p i32.load offset=0 local.get $k i32.add local.get $u0 i32.add
+    ${large})
+
+  ;; 8. Interleaved indirect loads between [p+4], [p+8], [p+12] -> MUST share 1 CCMP W16,W23!
+  (func (export "indirect_breg") (param $p i32) (param $q i32) (param $n i32) (result i32)
+    local.get $p i32.load offset=4
+    local.get $p i32.load offset=8 i32.load i32.add
+    local.get $p i32.load offset=12 i32.load i32.add
+    local.get $p i32.load offset=16 i32.add
+    ${large})
+
+  ;; 9. Freeze safety across br_if and if: MUST NOT hoist OOB check above branch!
+  (func (export "branch_freeze") (param $p i32) (param $cond i32) (param $mode i32) (result i32)
+    (local $v i32)
+    local.get $p i32.load offset=4 local.set $v
+    block $out
+      local.get $cond br_if $out
+      ;; If cond != 0, we MUST NOT execute or hoist this OOB load at offset=12!
+      local.get $p i32.load offset=12 local.get $v i32.add local.set $v
+    end
+    local.get $p i32.load offset=4 local.set $v
+    local.get $mode
+    if
+      ;; If mode == 0, we MUST NOT execute or hoist this OOB load at offset=12!
+      local.get $p i32.load offset=12 local.get $v i32.add local.set $v
+    end
+    local.get $v
+    ${large})
+)`;
+
+fs.mkdirSync('build', { recursive: true });
+fs.writeFileSync('build/codegenopt.wat', source);
+execFileSync('wat2wasm', ['build/codegenopt.wat', '-o', 'build/codegenopt.wasm']);
+const bytes = fs.readFileSync('build/codegenopt.wasm');
+const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+const initial = Buffer.alloc(65536);
+for (let i = 0; i < initial.length; i += 4) initial.writeUInt32LE((Math.imul(i + 13, 0x9e3779b1) ^ (i >>> 2)) >>> 0, i);
+// For pin_fusions self-overwrite and indirect_breg, store valid aligned pointers in [64..80] and [128..144]
+initial.writeUInt32LE(256, 64);     // [64] -> 256
+initial.writeUInt32LE(320, 64 + 8); // [72] -> 320
+initial.writeUInt32LE(384, 64 + 12);// [76] -> 384
+
+const names = Object.keys(api).filter(name => name !== 'memory');
+// Export indices in module: func 0..0 is fwd_branches(0), func 1 is $void_ret(1, unexported),
+// test_void_ret is func 2, select_cmp is 3, select_float is 4, and_tst is 5,
+// neg_imm is 6, shifted_alu is 7, pin_fusions is 8, indirect_breg is 9, branch_freeze is 10.
+const fnIndex = {
+  fwd_branches: 0, test_void_ret: 2, select_cmp: 3, select_float: 4,
+  and_tst: 5, neg_imm: 6, shifted_alu: 7, pin_fusions: 8, indirect_breg: 9, branch_freeze: 10,
+};
+
+const tests = [
+  // fwd_branches: all branch paths + non-0/1 values
+  ['fwd_branches', 5, 0, 0],
+  ['fwd_branches', 5, 1, 0],
+  ['fwd_branches', 5, 2, 0],
+  ['fwd_branches', 5, 3, 1],
+  ['fwd_branches', 5, 4, -1],
+  ['fwd_branches', 5, 99, 0x80000000],
+  // test_void_ret (skipped in direct WC-CALL since it has a call; tested separately via direct values? No, test_void_ret calls $void_ret -> WF-LEAF-TRY or call site, let's test via WASM-RUN or keep call-free! Wait: let's check!)
+  // select_cmp: signed/unsigned boundaries, INT_MIN, INT_MAX, -1, 0, 1
+  ['select_cmp', 0, 0, 0],
+  ['select_cmp', 1, 0, 1],
+  ['select_cmp', 0, 1, 2],
+  ['select_cmp', -1, 0, -1],
+  ['select_cmp', -2147483648, 2147483647, 0x80000000],
+  ['select_cmp', 2147483647, -2147483648, 0],
+  ['select_cmp', -1, -1, 7],
+  ['select_cmp', 3, 4, 0],
+  // select_float: NaN (0x7fc00000), -0.0 (0x80000000), +0.0, 1.0 (0x3f800000), -1.0 (0xbf800000), +Inf (0x7f800000), -Inf (0xff800000)
+  ['select_float', 0x7fc00000, 0x3f800000, 0], // NaN vs 1.0
+  ['select_float', 0x3f800000, 0x7fc00000, 0], // 1.0 vs NaN
+  ['select_float', 0x7fc00000, 0x7fc00000, 0], // NaN vs NaN
+  ['select_float', 0x80000000, 0x00000000, 0], // -0.0 vs +0.0
+  ['select_float', 0xbf800000, 0x3f800000, 0], // -1.0 vs +1.0
+  ['select_float', 0x7f800000, 0xff800000, 0], // +Inf vs -Inf
+  // and_tst: bit patterns
+  ['and_tst', 0, 0, 0],
+  ['and_tst', -1, -1, 0],
+  ['and_tst', 0x40000005, 0x80000008, 0x300],
+  ['and_tst', 0xaaaaaaaa, 0x55555555, 0x100],
+  ['and_tst', 0x80000000, 0x7fff, 0x200],
+  // neg_imm: all boundary values around -1, -4095, -4096, INT_MIN, INT_MAX, 0
+  ['neg_imm', 0, 0, 0],
+  ['neg_imm', -1, -1, 0],
+  ['neg_imm', -2, -4095, -5],
+  ['neg_imm', -4095, -4096, 1],
+  ['neg_imm', -4096, -2147483648, -6],
+  ['neg_imm', -2147483648, 2147483647, 0],
+  ['neg_imm', 2147483647, -2147483648, -2147483648],
+  ['neg_imm', 1, 0xfffff001, 0x7ffffffe],
+  // shifted_alu: positive, negative, INT_MIN, -1
+  ['shifted_alu', 0x12345678, 0x9abcdef0, 0x55aa33cc],
+  ['shifted_alu', -1, -2147483648, 1],
+  ['shifted_alu', 0, 0, 0],
+  ['shifted_alu', 0x80000001, 0x7fffffff, -42],
+  // pin_fusions: normal & self-overwrite
+  ['pin_fusions', 64, 17, 0],
+  ['pin_fusions', 64, -1, 0],
+  // indirect_breg: valid & OOB
+  ['indirect_breg', 64, 0, 0],
+  ['indirect_breg', 65520, 0, 0], // [65520+16..19] = 65536..65539 OOB
+  // branch_freeze: MUST NOT trap when cond=1/mode=0 and offset=12 is OOB!
+  ['branch_freeze', 64, 0, 1],
+  ['branch_freeze', 65528, 1, 0], // offset=4 is [65532..65535] VALID; offset=12 is OOB, skipped by BOTH branches -> MUST SUCCEED!
+  ['branch_freeze', 65528, 0, 0], // cond=0 -> offset=12 executes -> MUST TRAP (status=0)!
+  ['branch_freeze', 65528, 1, 1], // cond=1 skips first, mode=1 enters if -> offset=12 executes -> MUST TRAP (status=0)!
+];
+
+const hex = n => '0' + (n >>> 0).toString(16);
+const aligned = Buffer.concat([bytes, Buffer.alloc(-bytes.length & 3)]);
+const data = [aligned, initial];
+const checks = [];
+const view = Buffer.from(api.memory.buffer);
+for (const [name, a, b, c] of tests) {
+  initial.copy(view);
+  let result = 0, status = -1;
+  try {
+    result = api[name](a, b, c) >>> 0;
+  } catch (error) {
+    if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+    status = 0;
+  }
+  const end = data.reduce((sum, part) => sum + part.length, 0);
+  data.push(Buffer.from(view));
+  checks.push(`${hex(fnIndex[name])} ${hex(a)} ${hex(b)} ${hex(c)} CO-PREPARE ` +
+    `CO-RUN ${hex(status)} ${hex(result)} DATA ${hex(end)} + CO-RESULT`);
+}
+
+// Also verify $void_ret (func 1) directly for void if { return } end!
+const voidChecks = [
+  [0, 0, 11],
+  [1, 7, 22],
+  [1, 8, 33],
+  [-1, 0, 33],
+].map(([a, b, wantG0]) =>
+  `1 ${hex(a)} ${hex(b)} 0 CO-PREPARE CO-RUN DROP CO-CONTEXT C + @ -1 = WF-ASSERT CO-GLOBALS @ ${hex(wantG0)} = WF-ASSERT`
+);
+
+const fp = fs.readFileSync('web/js64.fth', 'utf8').match(/^CODE FP-ON .*;/m)[0];
+const forth = String.raw`HEX
+${fp}
+FP-ON
+DATA ${hex(bytes.length)} WASM-INSTANCE DROP
+DATA ${hex(aligned.length)} + CONSTANT CO-INITIAL
+CREATE CO-CONTEXT 10 ALLOT CO-CONTEXT 10 ERASE
+CREATE CO-GLOBALS 10 ALLOT CO-GLOBALS 10 ERASE
+CREATE CO-MEMORY 10000 ALLOT
+CREATE CO-CODE 2000 ALLOT
+CO-MEMORY CO-CONTEXT !
+10000 CO-CONTEXT 4 + !
+CO-GLOBALS CO-CONTEXT 8 + !
+CODE WC-CALL
+  A9BF4F12 A9BF6715 A9BF6F1A A9BF771C F81F8F1E 28C14EF0 F81F8F17 8B130293
+  29405E72 8B120292 B9400A7D 8B1D029D 8B16029B D10012F6 5280801C 8B100290
+  91001210 D63F0200 B9000E71 F8408717 F840871E A8C1771C A8C16F1A A8C16715 A8C14F12 ;
+: CO-PREPARE ( id a b c -- )
+  WF-LOCALS 3D8 ERASE  CO-GLOBALS 10 ERASE
+  WF-LOCALS 168 + ! WF-LOCALS 160 + ! WF-LOCALS 158 + !
+  WF-CHAIN-COMPILE WF-SITES @ 0= WF-ASSERT
+  CO-CODE WF-PUBLISH CO-INITIAL CO-MEMORY 10000 MOVE ;
+: CO-RUN ( -- result ) DI CO-CONTEXT CO-CODE WF-LOCALS WC-CALL EI ;
+: CO-RESULT ( actual status expected expected-memory -- )
+  >R >R CO-CONTEXT C + @ = WF-ASSERT
+  CO-CONTEXT C + @ -1 = IF R@ = WF-ASSERT ELSE DROP THEN R> DROP
+  CO-MEMORY R> 4000 FOR 2DUP @ SWAP @ = WF-ASSERT 4 + SWAP 4 + SWAP NEXT 2DROP ;
+VARIABLE CO-M VARIABLE CO-V
+: CO-OCCURS ( mask val -- n )
+  CO-V ! CO-M ! 0 WF-BYTES 4 / FOR
+    WF-BYTES 4 / R@ - 4 * WF-DRAFT + @ CO-M @ AND CO-V @ = IF 1+ THEN
+  NEXT ;
+\ Codegen assertions!
+\ 1. select_cmp (func 3): at least 12 CSEL instructions and ZERO CSET (1A9F07E0) instructions!
+3 WF-CHAIN-COMPILE
+7FE00C00 1A800000 CO-OCCURS B > WF-ASSERT
+FFFF0FE0 1A9F07E0 CO-OCCURS 0= WF-ASSERT
+\ 2. select_float (func 4): 12 CSEL instructions and ZERO CSET!
+4 WF-CHAIN-COMPILE
+7FE00C00 1A800000 CO-OCCURS B > WF-ASSERT
+FFFF0FE0 1A9F07E0 CO-OCCURS 0= WF-ASSERT
+\ 3. and_tst (func 5): TST immediate (7200001F) and TST reg (6A00001F) emitted!
+5 WF-CHAIN-COMPILE
+FF80001F 7200001F CO-OCCURS 4 > WF-ASSERT
+FFE0FC1F 6A00001F CO-OCCURS 2 > WF-ASSERT
+\ 4. neg_imm (func 6): CMN immediate (3100001F) emitted for negative compares!
+6 WF-CHAIN-COMPILE
+FF80001F 3100001F CO-OCCURS A > WF-ASSERT
+\ 5. indirect_breg (func 9): ONLY 1 CCMP W16,W23 across 4 loads interleaved with 2 indirect loads!
+9 WF-CHAIN-COMPILE
+FFFFFFFF 7A573202 CO-OCCURS 1 = WF-ASSERT
+\ Execute all test cases!
+${checks.join('\n')}
+${voidChecks.join('\n')}
+." PASS codegen-opt " ${hex(tests.length + 4)} U. CR BYE`;
+
+run('arm', 'wasm-codegen-opt', ['web/wasm.fth'], forth, Buffer.concat(data), 60000).then(out => {
+  assert.match(out, /PASS codegen-opt/, out.slice(-1200));
+  console.log(`PASS ${tests.length + 4} codegen-opt execution, NaN/boundary, trap-order, full-memory, and codegen checks`);
+}).catch(error => { console.error(error); process.exitCode = 1; });

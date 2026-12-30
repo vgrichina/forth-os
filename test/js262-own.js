@@ -501,4 +501,26 @@ module.exports = [
        leaf.a, leaf.m, leaf.p12, leaf.p5, leaf.g, boxed.length, typeof uncomp.prototype, pxy.k
      ].join("|")
    })()`,
+  // Overflow property inline GET/SET, ++/--/-///%/-x/~x fast paths on %ANY with int/double/BigInt transitions.
+  `"use strict";(function(){
+     const o = {};
+     for (let i = 0; i < 16; i++) o["k" + i] = i;
+     const inc = x => ++x.k12;
+     const dec = x => x.k12--;
+     const sub = (a, b) => a - b;
+     const div = (a, b) => a / b;
+     const rem = (a, b) => a % b;
+     const neg = x => -x;
+     const inv = x => ~x;
+     let r = [];
+     for (let i = 0; i < 4; i++) { r.push(inc(o), dec(o), o.k12); }
+     const b = { k12: 10n };
+     r.push(inc(b), dec(b), b.k12);
+     const d = { k12: 1.5 };
+     r.push(inc(d), dec(d), d.k12);
+     r.push(sub(10, 3), sub(10n, 3n), sub(2147483647, -5));
+     r.push(div(10, 4), div(10n, 3n), rem(17, 5), rem(17n, 5n));
+     r.push(neg(5), neg(0), neg(-2147483648), neg(5n), inv(5), inv(5n), inv(1.9));
+     return r.join("|");
+   })()`,
 ];

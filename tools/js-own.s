@@ -179,3 +179,64 @@ js_lookup_fast:
     stp wzr, wzr, [x23, #-8]!
     mov w22, #1
     ret
+
+// JS-SHAPE-WITH ( proto before key attr shapes -- sh -1 | 0 )
+js_shape_with:
+    ldp w3, w2, [x23], #8           // w3=attr, w2=key
+    ldp w1, w0, [x23], #8           // w1=before, w0=proto
+    cmp w1, #0
+    csel w4, w0, w1, eq
+    eor w5, w3, w4, lsr #4
+    mov w6, #31
+    mul w5, w5, w6
+    eor w5, w2, w5
+    eor w5, w5, w5, lsr #9
+    mov w6, #0x79b1
+    movk w6, #0x9e37, lsl #16
+    mul w5, w5, w6
+    eor w5, w5, w5, lsr #15
+    add x7, x20, w22, uxtw
+    ldr w8, [x7, #4]
+    sub w8, w8, #1
+    add x7, x7, #16
+.Lsh_loop:
+    and w5, w5, w8
+    ldr w9, [x7, w5, uxtw #2]
+    cbz w9, .Lsh_miss
+    cmp w9, #1
+    b.ls .Lsh_next
+    add x10, x20, w9, uxtw
+    ldp w11, w12, [x10, #4]
+    ldp w13, w14, [x10, #12]
+    cmp w13, w2
+    ccmp w12, w1, #0, eq
+    ccmp w11, w0, #0, eq
+    b.ne .Lsh_next
+    cmp w3, w14, lsr #24
+    b.eq .Lsh_hit
+.Lsh_next:
+    add w5, w5, #1
+    b .Lsh_loop
+.Lsh_hit:
+    str w9, [x23, #-4]!
+    mov w22, #-1
+    ret
+.Lsh_miss:
+    mov w22, wzr
+    ret
+
+// JS-ARG ( i -- lo hi ) fast path for ARG using JCTX+20 (&ARGC#).
+js_arg:
+    ldr w0, [x29, #20]
+    ldr w1, [x20, w0, uxtw]
+    cmp w22, w1
+    b.hs .Larg_undef
+    add w0, w22, #2
+    add x0, x28, w0, uxtw #3
+    ldp w1, w22, [x0]
+    str w1, [x23, #-4]!
+    ret
+.Larg_undef:
+    str wzr, [x23, #-4]!
+    mov w22, #-8
+    ret

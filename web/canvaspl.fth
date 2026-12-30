@@ -130,6 +130,7 @@ VARIABLE K-ODD
     18 K-AT + SWAP 4 K-AT + SWAP NEXT 2DROP ;
 : K-TIMES   ( pixels cov n -- ) FOR OVER @ OVER C@ K-PART K-3RD ! 1+ SWAP 4 + SWAP NEXT 2DROP ;       \ only so much of each
 : K-OVER    ( to from n -- ) FOR 2DUP @ K-SHOWN 4 + SWAP 4 + SWAP NEXT 2DROP ;                 \ pixels over others
+: K-OVER-BG ( to from n bg -- ) K-A ! FOR K-A @ K-3RD ! 2DUP @ K-SHOWN 4 + SWAP 4 + SWAP NEXT 2DROP ;
 \ K-BLEND ( to from n mode -- ) S * A + D * B, mode has 6 bytes: A = Da & m1 ^ m0; B = (Sa & m4 | m3) - (S & m5) ^ m2, for each color
 : K-M@      ( i -- n ) K-M @ + C@ ;
 : K-BLEND   ( to from n mode -- )

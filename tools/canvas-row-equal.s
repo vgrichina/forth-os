@@ -56,9 +56,11 @@ mov x8,x0
 mov x9,x1
 mov w10,w22
 mov w11,w22
-cmp w11,#32
-b.lo Lf4
+subs w11,w11,#32
+b.lt Lf4_fix
 Lfwide:
+prfm pldl1strm,[x0,#256]
+prfm pldl1strm,[x1,#256]
 ldp q0,q1,[x0],#32
 ldp q2,q3,[x1],#32
 ldp q4,q5,[x0],#32
@@ -85,13 +87,14 @@ orr v0.16b,v0.16b,v1.16b
 umaxp v0.4s,v0.4s,v0.4s
 fmov x2,d0
 cbnz x2,Lfback32
-sub w11,w11,#32
-cmp w11,#32
-b.hs Lfwide
-b Lf4
+subs w11,w11,#32
+b.ge Lfwide
+b Lf4_fix
 Lfback32:
 sub x0,x0,#128
 sub x1,x1,#128
+Lf4_fix:
+adds w11,w11,#32
 Lf4:
 cmp w11,#4
 b.lo Lf1

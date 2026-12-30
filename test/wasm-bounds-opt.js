@@ -307,9 +307,11 @@ B WF-CHAIN-COMPILE FFFFFFFF 7A573202 BO-OCCURS 0 = WF-ASSERT
 FFFFFFFF FA5032C8 BO-OCCURS 1 = WF-ASSERT
 \ Verify pin_bits: HPIN active AND folded shifts/masks emit UBFM/SBFM/EXTR/AND-imm from W14/W15!
 D WF-CHAIN-COMPILE WF-HPIN# @ 1 = WF-ASSERT
-\ At least 4 UBFM/SBFM/EXTR from W15 (Rn=F -> bits 9:5 = 1E0) and 4 from W14 (Rn=E -> 1C0)
-7F8003E0 530001E0 BO-OCCURS 3 > WF-ASSERT
+\ At least 3 UBFM/SBFM/EXTR from W15 (Rn=F -> bits 9:5 = 1E0) and 2 from W14 (Rn=E -> 1C0),
+\ plus shifted-register ADD ..., W15, LSL #imm (0B0Fxxxx) folded from shl+add!
+7F8003E0 530001E0 BO-OCCURS 2 > WF-ASSERT
 7F8003E0 530001C0 BO-OCCURS 1 > WF-ASSERT
+FFFF0000 0B0F0000 BO-OCCURS 1 > WF-ASSERT
 \ Verify pin_stores: HPIN active, ONLY 1 CCMP W16,W23 across 5 stores + 4 loads,
 \ and direct STR W14,[X17,#12] (B9000E2E)!
 E WF-CHAIN-COMPILE WF-HPIN# @ 1 = WF-ASSERT

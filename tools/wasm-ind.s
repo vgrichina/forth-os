@@ -10,36 +10,27 @@
     cmp w28, #1
     b.ls .Lind_slow
     ldp w8, w1, [x12]
-    and w0, w8, #0x3fffffff
-    ldr w2, [x19, #0x10]
     ldr w4, [x27, #0x110]
     ldp w5, w6, [x19, #0x64]
+    ldp w2, w3, [x19, #0x70]
     cmp w4, w6
     b.hs .Lind_slow
+    and w0, w8, #0x3fffffff
     add x5, x20, w5, uxtw
     ldr w4, [x5, w4, uxtw #2]
-    cmp w4, w2
+    cmp w0, w3
     b.hs .Lind_slow
-    ldr w5, [x19, #0x74]
-    cmp w0, w5
-    b.hs .Lind_slow
-    ldp w5, w6, [x19, #0x6c]
-    add x5, x20, w5, uxtw
-    ldr w5, [x5, w4, uxtw #2]
-    add x6, x20, w6, uxtw
-    add x6, x6, w0, uxtw #4
-    ldr w6, [x6, #8]
-    cmp w5, w6
-    b.ne .Lind_slow
-    mov w0, w4
-    eor w5, w0, w0, lsr #10
+    add x2, x20, w2, uxtw
+    add x2, x2, w0, uxtw #4
+    ldr w3, [x2, #8]
     ldr w7, [x19, #0xac]
+    tst w4, #0xff000000
+    b.ne .Lind_slow
+    eor w5, w4, w4, lsr #10
     and w5, w5, #1023
     add x6, x19, x5, lsl #4
     ldp x10, x14, [x6, #0xc0]
-    tst w0, #0xff000000
-    b.ne .Lind_slow
-    orr w7, w7, w0
+    orr w7, w7, w4
     cmp w10, w7
     b.eq .Lind_hit
     add x5, x6, #0x4000
@@ -49,30 +40,47 @@
     mov x10, x11
     mov x14, x13
 .Lind_hit:
-    lsr x4, x14, #48
-    cmp w4, w1
-    b.ne .Lind_slow
     ldr x7, [x19, #0xb0]
     cmp x26, x7
     b.hs .Lind_slow
     tbnz x10, #63, .Lind_leaf
-    sub w28, w28, #1
+    sbfx x5, x14, #32, #16
+    ubfx x2, x14, #48, #8
+    cmp w5, w3
+    ccmp w2, w1, #0, eq
+    b.ne .Lind_slow
     ldr w10, [x12, #8]
-    add x2, x27, w10, uxtw
-    add x3, x27, #0x538
-    cbz w1, .Lind_args_done
-.Lind_args:
-    ldr x4, [x2], #8
-    str x4, [x3], #8
-    subs w1, w1, #1
-    b.ne .Lind_args
-.Lind_args_done:
     ldr w6, [x19, #0x58]
+    sub w28, w28, #1
     add w6, w6, #1
     str w6, [x19, #0x58]
+    cbz w1, .Lind_args_done
+    add x2, x27, w10, uxtw
+    add x3, x27, #0x538
+    cmp w1, #2
+    b.hi .Lind_many
+    b.eq .Lind_two
+    ldr x5, [x2]
+    str x5, [x3]
+    b .Lind_args_done
+.Lind_two:
+    ldp x5, x6, [x2]
+    stp x5, x6, [x3]
+    b .Lind_args_done
+.Lind_many:
+    tbz w1, #0, .Lind_args
+    ldr x5, [x2], #8
+    str x5, [x3], #8
+    sub w1, w1, #1
+.Lind_args:
+    ldp x5, x6, [x2], #16
+    stp x5, x6, [x3], #16
+    subs w1, w1, #2
+    b.ne .Lind_args
+.Lind_args_done:
     str x30, [x24, #-8]!
     add x26, x26, #32
-    str w0, [x26]
+    str w4, [x26]
     add x27, x27, #0x3e0
     mov w16, w14
 .ifdef MAC_HOST
@@ -90,6 +98,14 @@
 .Lind_unwind:
     ret
 .Lind_leaf:
+    ldr w5, [x19, #0x6c]
+    add x5, x20, w5, uxtw
+    ldr w5, [x5, w4, uxtw #2]
+    lsr x2, x14, #48
+    cmp w5, w3
+    ccmp w2, w1, #0, eq
+    b.ne .Lind_slow
+    mov w0, w4
     sub w28, w28, #1
     ubfx x6, x14, #32, #16
     mov w16, w14
