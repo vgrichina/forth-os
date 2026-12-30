@@ -709,6 +709,47 @@ S" D-VALUE!" MAYBE CONSTANT 'VALUE!   S" D-CHECK!" MAYBE CONSTANT 'CHECK!   S" D
   DUP 3 < 0= IF OVER @ FFFFFF AND BFBBEF = IF 3 - SWAP 3 + SWAP THEN THEN TEXT>V ;   1 M: utf8
 : X-TOUTF8 0 T-ARG A>S S>V ;   1 M: toUtf8
 : X-LATIN  0 ARG BYTES-OF IF A>S S>V ELSE $EMPTY @ S>V THEN ;   1 M: latin
+CREATE B64-DEC 100 ALLOT
+: B64-INIT
+  B64-DEC 100 FOR FF OVER C! 1+ NEXT DROP
+  FE B64-DEC 9 + C!  FE B64-DEC A + C!  FE B64-DEC C + C!  FE B64-DEC D + C!  FE B64-DEC 20 + C!
+  FD B64-DEC 3D + C!
+  1A FOR 1A R@ - DUP DUP B64-DEC 41 + + C!  DUP 1A + SWAP B64-DEC 61 + + C! NEXT
+  A FOR A R@ - DUP 34 + SWAP B64-DEC 30 + + C! NEXT
+  3E B64-DEC 2B + C!  3F B64-DEC 2F + C! ;
+B64-INIT
+VARIABLE B64-N   VARIABLE B64-EQ   VARIABLE B64-DST
+NATIVE-ON
+: B64-COUNT ( a u -- data -1 | 0 )
+  0 B64-N !  0 B64-EQ !
+  OVER + SWAP
+  BEGIN 2DUP > WHILE
+    DUP C@ B64-DEC + C@
+    DUP FF = IF 2DROP DROP 0 EXIT THEN
+    DUP FE = IF DROP ELSE
+      FD = IF 1 B64-N +!  1 B64-EQ +!  B64-EQ @ 2 > IF 2DROP 0 EXIT THEN
+      ELSE B64-EQ @ IF 2DROP 0 EXIT THEN  1 B64-N +! THEN
+    THEN 1+
+  REPEAT 2DROP
+  B64-EQ @ IF B64-N @ 3 AND IF 0 EXIT THEN THEN
+  B64-N @ B64-EQ @ - DUP 3 AND 1 = IF DROP 0 EXIT THEN -1 ;
+: B64-WRITE ( src len dst -- )
+  B64-DST !  OVER + B64-N !  >R 0 0
+  BEGIN R@ B64-N @ U< WHILE
+    R@ C@ B64-DEC + C@
+    DUP FD U< IF
+      ROT 6 LSHIFT OR  SWAP 6 +
+      DUP 7 > IF 8 - 2DUP RSHIFT B64-DST @ C!  1 B64-DST +! THEN
+    ELSE DROP THEN
+    R> 1+ >R
+  REPEAT R> DROP 2DROP ;
+NATIVE-OFF
+: X-ATOB ( -- v )
+  0 ARG V>S FLAT DUP WIDE? IF DROP UNDEF EXIT THEN
+  DUP C + SWAP LEN B64-COUNT 0= IF UNDEF EXIT THEN
+  3 * 2 RSHIFT 0 NEW-TEXT >R
+  0 ARG V>S FLAT DUP C + SWAP LEN R@ C + B64-WRITE
+  R> S>V ;   1 M: atob
 
 \ --- requests: one at a time, in a task beside the pictures. All that a page may ask of the network goes through ASK-NET, and
 \ all that says whether it may see the answer through MAY-SEE? ---

@@ -145,6 +145,7 @@ LIB: LISTER-LIB
 : P-LISTER 0 ARG DROP LISTER ! UNDEF ;   1 M: lister
 : P-TYPED T-THIS O>V ;   0 M: typed
 : P-U8-LENGTH T-THIS DUP 18 + @ 1 <> IF DROP S" Expected a Uint8Array" JS-TYPEERROR THEN LENGTH %INT ;   0 M: u8Length
+: P-LATIN-STR 0 ARG %STR = IF FLAT WIDE? 0= ELSE DROP 0 THEN BOOL>V ;   1 M: latinStr
 TEXT{ TYPEDS
 (function ($) { "use strict";
 const { fn, from, toInt, toLen, typed, must, obj } = $, T = $.TypedArray, A = Array.prototype;
@@ -195,7 +196,15 @@ $.methods(U8.prototype, {
   }
 });
 $.methods(T, {
-  from(x, f = undefined, t = undefined) { if (f !== undefined) fn(f); if (!$.maker(this)) throw new TypeError("this is not a constructor"); const l = Array.from(x), r = new this(l.length); $call(typed, r); for (let i = 0; i < l.length; i++) r[i] = f ? $call(f, t, l[i], i) : l[i]; return r; },
+  from(x, f = undefined, t = undefined) {
+    if (f !== undefined) fn(f); if (!$.maker(this)) throw new TypeError("this is not a constructor");
+    if (typeof x === "string" && x[Symbol.iterator] === String.prototype[Symbol.iterator] && $.latinStr(x)) {
+      const n = x.length, r = new this(n); $call(typed, r);
+      for (let i = 0; i < n; i++) r[i] = f ? $call(f, t, x[i], i) : x[i];
+      return r;
+    }
+    const l = Array.from(x), r = new this(l.length); $call(typed, r); for (let i = 0; i < l.length; i++) r[i] = f ? $call(f, t, l[i], i) : l[i]; return r;
+  },
   of() { const n = arguments.length, r = new this(n); $call(typed, r); for (let i = 0; i < n; i++) r[i] = arguments[i]; return r; }
 });
 })
