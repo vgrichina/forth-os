@@ -523,4 +523,151 @@ module.exports = [
      r.push(neg(5), neg(0), neg(-2147483648), neg(5n), inv(5), inv(5n), inv(1.9));
      return r.join("|");
    })()`,
+  // Uint32Array & integer TypedArray double-store fast paths (T!, and U32-AT!,): all ES edge cases.
+  `"use strict";(function(){
+     const vals = [0x80000000, 0xFF666666, 0xFFFFFFFF, 4294967295.9, 4294967296.0, -1, -0.0, NaN, Infinity, -Infinity, 9007199254740992, -9007199254740992, 1e40, -1e40, 0, 42, -2147483648, -2147483649];
+     function storeSampled(dst, src) {
+       let same = true;
+       for (let i = 0; i < src.length; i++) {
+         const v = src[i];
+         if (!Object.is(dst[i] = v, v)) same = false;
+       }
+       return same;
+     }
+     function storeDReg(dst, x) {
+       const d = x + 0.5;
+       dst[0] = d;
+       dst[1] = 0xFF666666;
+       dst[2] = 4294967295.9;
+       dst[3] = 4294967296.0;
+       dst[4] = -0.0;
+       dst[5] = NaN;
+       dst[6] = Infinity;
+       dst[7] = -Infinity;
+       return Array.from(dst).join();
+     }
+     function storeU32Site(a, i, v) {
+       if (!a) a = new Uint32Array(1);
+       return a[i] = v;
+     }
+     const u32 = new Uint32Array(vals.length);
+     const ok1 = storeSampled(u32, vals);
+     const u32b = new Uint32Array(8);
+     const ok2 = storeDReg(u32b, 0xFF666665);
+     const u32c = new Uint32Array(vals.length);
+     const arr = new Array(vals.length).fill(0);
+     let ok3 = true;
+     for (let i = 0; i < vals.length; i++) {
+       if (!Object.is(storeU32Site(u32c, i, vals[i]), vals[i])) ok3 = false;
+       storeU32Site(arr, i, vals[i]);
+     }
+     const other = [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array].map(K => {
+       const a = new K(vals.length);
+       storeSampled(a, vals);
+       return Array.from(a).join();
+     }).join(";");
+     return [ok1, u32.join(), ok2, ok3, u32c.join(), Object.is(arr[6], -0), Number.isNaN(arr[7]), other].join("|");
+   })()`,
+  // Guarded palette copy loops (PAL-EMIT) + Uint16Array/Uint8Array/Int32Array indexing, bailout, aliasing, and OOB/type-switch safety.
+  `"use strict";(function(){
+     const COLOURS = new Uint32Array(16);
+     for (let i = 0; i < 16; i++) COLOURS[i] = (0xFF000000 | (i * 0x111111)) >>> 0;
+     function copyParam(pixels, pal, s, n) {
+       let i = 0;
+       for (; i < n; i++) pixels[i] = pal[s[i]];
+       return [i, pixels[0], pixels[n - 1] ?? -1].join(",");
+     }
+     function copyConst(pixels, pal, s) {
+       for (let i = 0; i < 20; i++) pixels[i] = pal[s[i]];
+       return pixels.join(",");
+     }
+     function copyOffset(pixels, pal, s, base, n) {
+       for (let i = 0; i < n; i++) pixels[base + i] = pal[s[i]];
+       return pixels.join(",");
+     }
+     const s16 = new Uint16Array(20), s8 = new Uint8Array(20);
+     for (let i = 0; i < 20; i++) { s16[i] = i & 15; s8[i] = (19 - i) & 15; }
+     const p1 = new Uint32Array(20), p2 = new Uint32Array(20), p3 = new Uint32Array(24);
+     const r1 = copyParam(p1, COLOURS, s16, 20);
+     const r2 = copyParam(p2, COLOURS, s8, 20);
+     // Mid-loop out-of-bounds palette index bailout
+     s16[11] = 99;
+     const p4 = new Uint32Array(20);
+     p4.fill(0x12345678);
+     const rBail = copyConst(p4, COLOURS, s16);
+     // Offset copy + small count (<4) + fallback on plain array
+     const rOff = copyOffset(p3, COLOURS, s8, 3, 12);
+     const rSmall = copyParam(new Uint32Array(3), COLOURS, s8, 2);
+     const plainDst = [0, 0, 0, 0, 0, 0];
+     copyParam(plainDst, COLOURS, s8, 6);
+     // Overlapping ArrayBuffer aliasing between dst, pal, and src
+     const ab = new ArrayBuffer(128);
+     const aliasedDst = new Uint32Array(ab, 0, 16);
+     const aliasedPal = new Uint32Array(ab, 16, 16);
+     const aliasedSrc = new Uint16Array(ab, 8, 16);
+     for (let i = 0; i < 16; i++) aliasedPal[i] = (0xFF000000 | (i * 7 + 1)) >>> 0;
+     for (let i = 0; i < 16; i++) aliasedSrc[i] = i & 7;
+     copyParam(aliasedDst, aliasedPal, aliasedSrc, 16);
+     // Soundness of T@, on Uint16Array/Uint8Array/Int32Array: OOB -> undefined, receiver switch -> string/double
+     function readIdx(a, i) { const x = a[i]; return [x, x === undefined, typeof x, x + 1].join(":"); }
+     const i32 = new Int32Array([-2147483648, 2147483647, -1, 0]);
+     const rSound = [
+       readIdx(i32, 0), readIdx(i32, 1), readIdx(i32, 4),
+       readIdx(s16, 0), readIdx(s16, 20),
+       readIdx(["hi"], 0), readIdx(new Float64Array([1.5]), 0)
+     ].join("/");
+     return [r1, r2, rBail, rOff, rSmall, plainDst.join(","), aliasedDst.join(","), rSound].join("|");
+   })()`,
+  // Polymorphic prototype lookups (JS-LOOKUP-FAST + PIC! VCOPY) and shape/table GC draining.
+  `"use strict";(function(){
+     const p0 = {};
+     for (let i = 0; i < 16; i++) p0["k" + i] = i + 1;
+     delete p0.k3;
+     const p1 = Object.create(p0); p1.a = 100; p1.b = 200;
+     const p2 = Object.create(p1); p2.c = 300;
+     const objs = [];
+     for (let i = 0; i < 8; i++) {
+       const o = Object.create(p2);
+       o["x" + i] = i * 10;
+       objs.push(o);
+     }
+     let s = 0;
+     for (let i = 0; i < 2000; i++) {
+       const o = objs[i & 7];
+       s += o.k0 + o.k15 + o.a + o.c + (o.k3 === undefined ? 1 : 0);
+     }
+     return s;
+   })()`,
+  // TypedArray.length fast path (GET-SLOT, + PAL-END,) and prototype/own-property invalidation.
+  `"use strict";(function(){
+     function getLen(x) { return x.length; }
+     function copyLen(dst, pal, src) {
+       for (let i = 0; i < src.length; i++) dst[i] = pal[src[i]];
+       return dst[0] + dst[dst.length - 1];
+     }
+     const u8 = new Uint8Array(12), u16 = new Uint16Array(12), u32 = new Uint32Array(12), f64 = new Float64Array(5);
+     const pal = new Uint32Array(16);
+     for (let i = 0; i < 16; i++) pal[i] = (0xFF000000 | (i * 11 + 3)) >>> 0;
+     for (let i = 0; i < 12; i++) { u8[i] = i & 15; u16[i] = (11 - i) & 15; }
+     let sum = 0;
+     for (let i = 0; i < 20; i++) sum += getLen(u8) + getLen(u16) + getLen(u32) + getLen(f64) + getLen([1, 2, 3]) + (getLen(42) === undefined ? 1 : 0);
+     const r1 = copyLen(u32, pal, u16);
+     u8[7] = 99;
+     const d2 = new Uint32Array(12); d2.fill(7);
+     const rBail = copyLen(d2, pal, u8);
+     const custom = new Uint16Array(12);
+     Object.defineProperty(custom, "length", { value: 4 });
+     const d3 = new Uint32Array(12); d3.fill(9);
+     copyLen(d3, pal, custom);
+     const rOwn = getLen(custom) + ":" + d3[3] + ":" + d3[4];
+     const TProto = Object.getPrototypeOf(Uint8Array.prototype);
+     const origDesc = Object.getOwnPropertyDescriptor(TProto, "length");
+     Object.defineProperty(TProto, "length", { get() { return 3; }, configurable: true });
+     const d4 = new Uint32Array(12); d4.fill(5);
+     copyLen(d4, pal, u16);
+     const rProto = getLen(u16) + ":" + d4[2] + ":" + d4[3];
+     Object.defineProperty(TProto, "length", origDesc);
+     const rRestored = getLen(u16);
+     return [sum, r1, rBail, d2[6], d2[7], d2[8], rOwn, rProto, rRestored].join("|");
+   })()`,
 ];

@@ -340,42 +340,40 @@ Lfast_import_loaded:
 tbnz w8,#30,Lstop
 ldr w6,[x19,#0x6c]                  // WF-TYPEIDS
 ldr w7,[x19,#0x74]                  // WA-NT
-ldr w9,[x19,#0x80]                  // WF-SIGS
 add x6,x20,x6
 ldr w6,[x6,x0,lsl #2]
-ldr w10,[x25,#8]                    // WB-BASE at root
+ldp w9,w3,[x19,#0x80]               // WF-SIGS, WB-IMP-CFG
 ldr w11,[x19,#4]                    // WB-SLOTS
+ldr w10,[x25,#8]                    // WB-BASE at root
+sub x16,x26,x25                     // byte delta of frames on x24
 cmp w6,w7
 b.hs Lstop
 add x9,x20,x9
 ldrb w6,[x9,x6]
-sub x9,x26,x25
 and w7,w6,#0x7f
 cmp w7,#0x41
 b.hs Lstop
 cmp w7,w1
 b.ne Lstop
 lsr w7,w6,#7
-cbz x9,Lfast_import_root
-lsr w9,w9,#5
+cbz x16,Lfast_import_root
+lsr x9,x16,#5
 mov w6,#62
 madd w10,w9,w6,w10
 Lfast_import_root:
 cmp w1,w7
 csel w9,w1,w7,hs
+add x11,x24,x16,lsr #1              // x11 = x24_root (saved host regs)
 add w10,w10,w9
 add w10,w10,#62
 cmp w10,w11
 b.hi Lstop
 // Fast-import round-trip directly inside WB-FLY (no Forth exit on fast path).
-ldr w3,[x19,#0x84]                  // WB-IMP-CFG
 cbz w3,Lfast_import_exit
-sub x10,x26,x25                     // byte delta of frames on x24
-add x11,x24,x10,lsr #1              // x11 = x24_root (saved host regs)
+ldp x14,x13,[x11,#24]               // host x29 (JCTX), host x26 (JSP@)
 add x3,x20,w3,uxtw                  // x3 = WB-IMP-CFG
-ldr x13,[x11,#32]                   // host x26 (JSP@)
-ldr x14,[x11,#24]                   // host x29 (JCTX)
 add w9,w1,#3
+mov x10,x16                         // byte delta of frames on x24
 add x9,x13,w9,uxtw #3
 ldr w15,[x14,#4]                    // JCTX+4 (JS stack limit)
 add x15,x20,w15,uxtw
@@ -424,6 +422,7 @@ ldr x2,[x19,#0x58]
 cbnz x2,Lfi_tally
 Lfi_tally_done:
 // Bump WB-HOSTS and WB-CALLBACKS, capture WM-TURN and #GCS.
+// Pack bit 1 of w7 = ((new_callbacks & 0x3f) == 0) so Lfi_commit avoids reloading WB-CALLBACKS.
 ldp w2,w6,[x3,#4]                   // &WB-HOSTS, &WB-CALLBACKS
 ldp w8,w9,[x3,#16]                  // &WM-TURN, &#GCS
 ldr w14,[x20,w2,uxtw]
@@ -434,6 +433,9 @@ add w14,w14,#1
 add w15,w15,#1
 str w14,[x20,w2,uxtw]
 str w15,[x20,w6,uxtw]
+tst w15,#0x3f
+cset w14,eq
+orr w7,w7,w14,lsl #1
 // Save Wasm state on x24 (80 bytes).
 stp x21,x12,[x24,#-16]!
 stp x25,x26,[x24,#-16]!
@@ -487,10 +489,10 @@ add x17,x20,w17,uxtw
 .endif
 blr x17
 // JCALL returned. Unbox result and validate host state inline.
-ldp w16,w11,[x24]                   // fuel, ret
+ldp w16,w11,[x24]                   // fuel, ret|(watch<<1)
 ldp w14,w13,[x24,#8]                // saved_turn, saved_gc
 ldp x19,x0,[x24,#16]                // WB-CTX, WB-IMP-CFG
-cbz w11,Lfi_void
+tbz w11,#0,Lfi_void
 ldp w15,w12,[x26,#-8]
 cmn w12,#1                          // %INT?
 b.ne Lfi_coerce
@@ -501,13 +503,12 @@ sub x26,x26,#8
 mov w15,wzr
 Lfi_check:
 ldp w1,w2,[x0,#16]                  // &WM-TURN, &#GCS
-ldr w3,[x0,#24]                     // &ARGC#
+ldp w3,w10,[x0,#24]                 // &ARGC#, WB-U8-CACHE
 ldp w4,w5,[x28,#0x28]               // arg[3]
 ldp w6,w7,[x28,#0x80]               // arg[14]
 ldr w1,[x20,w1,uxtw]
 ldr w2,[x20,w2,uxtw]
 ldr w3,[x20,w3,uxtw]
-ldr w10,[x0,#28]                    // WB-U8-CACHE
 cmp w1,w14
 ccmp w2,w13,#0,eq
 b.ne Lfi_rejoin
@@ -541,19 +542,19 @@ ldp w2,w4,[x12]                     // arg[14] backing flags, cap
 ldr x12,[x8,#8]                     // arg[3][0]
 add x10,x20,w10,uxtw
 ldr x3,[x10]                        // cached u8
-tst w5,#7
-b.ne Lfi_rejoin
-tbnz w1,#31,Lfi_rejoin
+and w5,w5,#7
+orr w5,w5,w1,lsr #31
 cmp w9,w13
-b.hi Lfi_rejoin
+ccmp w5,#0,#0,ls
+b.ne Lfi_rejoin
 cmp x12,x3
 b.ne Lfi_u8_slow
 Lfi_arg14:
-tst w7,#7
-b.ne Lfi_arg14_none
-tbnz w2,#31,Lfi_arg14_none
+and w7,w7,#7
+orr w7,w7,w2,lsr #31
 cmp w14,w4
-b.hi Lfi_arg14_none
+ccmp w7,#0,#0,ls
+b.ne Lfi_arg14_none
 add w6,w6,#8
 stp w6,w14,[x19,#0x78]
 b Lfi_commit
@@ -597,22 +598,21 @@ str x12,[x10]
 Lfi_arg14_none:
 stp wzr,wzr,[x19,#0x78]
 Lfi_commit:
-ldp w2,w1,[x0,#8]                   // &WB-CALLBACKS, &WB-KEPT
+ldr w1,[x0,#12]                     // &WB-KEPT
 ldr w3,[x19,#0]                     // WB-STACK
 ldr w5,[x20,w1,uxtw]
-ldr w6,[x20,w2,uxtw]
+add x3,x20,w3,uxtw
 add w5,w5,#1
 str w5,[x20,w1,uxtw]
-add x3,x20,w3,uxtw
 str wzr,[x3,#0x10]                  // clear host marker
-tst w6,#0x3f
-ccmp w16,#1,#4,ne
+tst w11,#2                          // (WB-CALLBACKS & 0x3f) == 0 ?
+ccmp w16,#1,#4,eq
 b.ls Lfi_watch
 Lfi_resume:
-add x24,x24,#32
-ldp x27,x11,[x24],#16
-ldp x25,x26,[x24],#16
-ldp x21,x12,[x24],#16
+ldp x21,x12,[x24,#64]
+ldp x25,x26,[x24,#48]
+ldr x27,[x24,#32]
+add x24,x24,#80
 mov w28,w16
 .ifdef MAC_HOST
 ldr w23,[x19,#0x34]
@@ -621,8 +621,8 @@ ldp w18,w23,[x19,#0x30]
 add x18,x20,x18
 .endif
 ldr w4,[x19,#0x38]
-add x29,x20,x4
 add x16,x12,#16
+add x29,x20,x4
 b Lenter_same
 Lfi_u8_slow:
 lsr x1,x12,#32
@@ -650,7 +650,7 @@ b.hs Lfi_watch_exit
 mov w16,#1024
 b Lfi_resume
 Lfi_watch_exit:
-cbz w11,Lfi_watch_void
+tbz w11,#0,Lfi_watch_void
 stp w15,wzr,[x19,#0xb8]
 Lfi_watch_void:
 add x24,x24,#32
@@ -679,6 +679,7 @@ add x24,x24,#32
 ldp x27,x10,[x24],#16
 ldp x25,x26,[x24],#16
 ldp x21,x12,[x24],#16
+and w11,w11,#1
 stp w15,w11,[x19,#0x88]             // val, ret
 mov w17,#6
 sub x0,x26,x25
@@ -842,10 +843,15 @@ cmp w28,#1
 b.ls Lparent_fuel
 Lparent_fuel_ok:
 ldr w10,[x19,#0x40]
+sub x11,x26,#32
 cmp w10,#1
 b.ls Lstop
-sub x11,x26,#32
 ldp w0,w1,[x11]                      // caller index and one-based call site
+// Start 32KB target-cache probe immediately to hide latency behind frame validation.
+eor w13,w0,w0,lsr #10
+and w13,w13,#1023
+add x13,x19,x13,lsl #4
+ldr x14,[x13,#0xc0]
 ldp w2,w3,[x11,#8]                  // caller base and local count
 ldp w4,w5,[x11,#16]                 // caller SP and control base
 ldr w6,[x11,#24]
@@ -853,10 +859,6 @@ ldr w8,[x26,#8]
 ldr w9,[x26,#20]
 ldr w12,[x21,#16]
 ldr w7,[x19,#0xac]
-eor w13,w0,w0,lsr #10
-and w13,w13,#1023
-add x13,x19,x13,lsl #4
-ldr x14,[x13,#0xc0]
 add w2,w2,#62
 add w5,w5,#1
 add w12,w12,#62
@@ -878,7 +880,41 @@ b.ne Lparent_slow
 Lparent_hit:
 tbnz x14,#63,Lstop
 add x3,x20,x14,lsr #32
-b Lparent_hdr
+Lparent_hdr:
+ldp w12,w2,[x3]
+sub w1,w1,#1
+cmp w1,w2
+b.hs Lstop
+add x1,x3,x1,lsl #2
+ldr w1,[x1,#24]
+ldr x4,[x19,#0xb0]
+add x2,x20,x12
+sub x4,x4,x25
+add x2,x2,x1
+ldr w1,[x2]
+// Hide descriptor D-cache load latency behind non-committing prep.
+add x16,x2,#16
+sub w6,w28,#1
+sub w7,w10,#1
+add x8,x11,#0x800
+tbnz w1,#30,Lstop
+// Commit only after all checks. Lstop uses the new root depth after
+// this point, even if the restored parent immediately traps or calls out.
+mov w28,w6
+str w7,[x19,#0x40]
+sub x27,x27,#0x3e0
+mov x26,x11
+mov x25,x11
+mov x21,x3
+mov x12,x2
+cmp x4,#0x800
+b.ne Lparent_cap
+str x8,[x19,#0xb0]
+b Lenter_ready
+Lparent_cap:
+bl Lcapacity
+ldr w0,[x26]
+b Lreturn
 Lparent_slow:
 ldp w2,w3,[x19,#0x10]
 cmp w0,w2
@@ -920,38 +956,7 @@ bfi x5,x2,#32,#16
 orr x5,x5,x9,lsl #48
 orr x5,x5,x12,lsl #56
 stp x4,x5,[x13,#0xc0]
-Lparent_hdr:
-ldp w12,w2,[x3]
-sub w1,w1,#1
-cmp w1,w2
-b.hs Lstop
-add x1,x3,x1,lsl #2
-ldr w1,[x1,#24]
-ldr x4,[x19,#0xb0]
-add x2,x20,x12
-add x2,x2,x1
-ldr w1,[x2]
-sub x4,x4,x25
-tbnz w1,#30,Lstop
-// Commit only after all checks. Lstop uses the new root depth after
-// this point, even if the restored parent immediately traps or calls out.
-sub w28,w28,#1
-sub w10,w10,#1
-str w10,[x19,#0x40]
-sub x27,x27,#0x3e0
-mov x26,x11
-mov x25,x11
-mov x21,x3
-mov x12,x2
-cmp x4,#0x800
-b.ne Lparent_cap
-add x4,x11,#0x800
-str x4,[x19,#0xb0]
-b Lreturn
-Lparent_cap:
-bl Lcapacity
-ldr w0,[x26]
-b Lreturn
+b Lparent_hdr
 Lparent_fuel:
 ldp w1,w2,[x19,#0xa0]
 ldr w1,[x20,w1,uxtw]
@@ -1073,10 +1078,9 @@ mov x11,x25
 mov w7,#62
 ldr w9,[x19,#0xac]
 Lunwind_bl_loop:
-add x11,x11,#32
+ldr w0,[x11,#32]!
 add w4,w4,#62
 add w5,w5,#1
-ldr w0,[x11]
 eor w2,w0,w0,lsr #10
 and w2,w2,#1023
 add x2,x19,x2,lsl #4
@@ -1087,16 +1091,34 @@ orr w3,w9,w0
 cmp w10,w3
 b.eq Lunwind_bl_hit
 add x6,x2,#0x4000
-ldr x16,[x6,#0xc0]
+ldp x16,x6,[x6,#0xc0]
 cmp w16,w3
 b.ne Lunwind_bl_slow
 mov x10,x16
-ldr x15,[x6,#0xc8]
+mov x15,x6
 Lunwind_bl_hit:
 tbnz x10,#63,Lunwind_bl_leaf
 add x21,x20,x10,lsr #32
 lsr x6,x15,#56
-b Lunwind_bl_hdr
+Lunwind_bl_hdr:
+mov w3,#1
+add w16,w7,w6
+str w16,[x11,#-16]
+stp w4,w7,[x11,#8]
+stp w7,w5,[x11,#16]
+stp w3,w6,[x11,#24]
+cmp x11,x26
+b.ne Lunwind_bl_loop
+sub x0,x26,x25
+ldr w2,[x19,#0x40]
+add w0,w2,w0,lsr #5
+str w0,[x19,#0x40]
+mov x25,x26
+mov w2,w4
+bl Lcapacity_have
+ldr w0,[x26]
+stp x0,x26,[x19,#0x90]
+b Lunwind_ready
 Lunwind_bl_slow:
 ldr w16,[x19,#0x10]
 cmp w0,w16
@@ -1137,25 +1159,7 @@ bfi x15,x16,#32,#16
 orr x15,x15,x3,lsl #48
 orr x15,x15,x6,lsl #56
 stp x10,x15,[x2,#0xc0]
-Lunwind_bl_hdr:
-mov w3,#1
-add w16,w7,w6
-str w16,[x11,#-16]
-stp w4,w7,[x11,#8]
-stp w7,w5,[x11,#16]
-stp w3,w6,[x11,#24]
-cmp x11,x26
-b.ne Lunwind_bl_loop
-sub x0,x26,x25
-ldr w2,[x19,#0x40]
-add w0,w2,w0,lsr #5
-str w0,[x19,#0x40]
-mov x25,x26
-mov w2,w4
-bl Lcapacity_have
-ldr w0,[x26]
-stp x0,x26,[x19,#0x90]
-b Lunwind_ready
+b Lunwind_bl_hdr
 Lunwind_bl_leaf:
 sub x26,x11,#32
 sub x0,x26,x25

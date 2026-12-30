@@ -2,7 +2,7 @@
 // X20 = Forth RAM base, W22 = TOS, X23 = Forth data stack.
 .text
 
-// JS-OWN-FAST ( key o -- a attr status )
+// JS-OWN-FAST ( key o -- a attr -1 | 0 | key o 1 )
 // status = -1: found (a, attr); 0: definitely absent; 1: retry in Forth.
 js_own_fast:
     ldr w0, [x23]                   // w0 = key
@@ -11,26 +11,26 @@ js_own_fast:
     add x2, x20, w1, uxtw
     ldp w3, w4, [x2]                // w3 = o_hdr, w4 = shape
     add x5, x20, w4, uxtw
-    ldr w6, [x5, #28]               // sflags
+    ldp w7, w6, [x5, #24]           // w7 = ktable, w6 = sflags
     tbnz w6, #4, .Lo_retry          // ASKS? (host object)
-    ldr w7, [x5, #24]               // ktable
     cbz w7, .Lo_chain
     add x8, x20, w7, uxtw
     ldr w9, [x8, #4]                // table capacity (power of 2)
-    sub w9, w9, #1                  // mask
     mov w10, #0x79b1
     movk w10, #0x9e37, lsl #16
     eor w11, w0, w0, lsr #5
     mul w11, w11, w10
+    sub w9, w9, #1                  // mask
     eor w11, w11, w11, lsr #15
     add x8, x8, #16
-.Lo_probe:
     and w11, w11, w9
+.Lo_probe:
     ldr x12, [x8, w11, uxtw #3]
-    cbz w12, .Lo_miss
     cmp w12, w0
     b.eq .Lo_thit
+    cbz w12, .Lo_miss
     add w11, w11, #1
+    and w11, w11, w9
     b .Lo_probe
 .Lo_thit:
     lsr x7, x12, #32                // place
@@ -42,9 +42,8 @@ js_own_fast:
     b.hi .Lo_retry                  // needs BUILD-TABLE
     mov x8, x5
 .Lo_walk:
-    ldr w9, [x8, #8]                // before
+    ldp w9, w10, [x8, #8]           // w9 = before, w10 = newkey
     cbz w9, .Lo_miss
-    ldr w10, [x8, #12]              // newkey
     cmp w10, w0
     b.eq .Lo_chit
     add x8, x20, w9, uxtw
@@ -78,17 +77,15 @@ js_own_fast:
     b.ne .Lo_absent
     tbz w3, #25, .Lo_retry          // uncompleted %FUNC
 .Lo_absent:
-    str wzr, [x23]
-    str wzr, [x23, #-4]!
+    add x23, x23, #4
     mov w22, wzr
     ret
 .Lo_retry:
-    str wzr, [x23]
-    str wzr, [x23, #-4]!
+    str w1, [x23, #-4]!
     mov w22, #1
     ret
 
-// JS-LOOKUP-FAST ( key o -- o' a attr status )
+// JS-LOOKUP-FAST ( key o -- a attr o' -1 | 0 | key o' 1 )
 // status = -1: found on o' at (a, attr); 0: absent; 1: retry Forth at o'.
 js_lookup_fast:
     ldr w0, [x23]                   // w0 = key
@@ -97,29 +94,29 @@ js_lookup_fast:
     tbnz w0, #0, .Ll_retry          // index key
     mov w10, #0x79b1
     movk w10, #0x9e37, lsl #16
+    eor w13, w0, w0, lsr #5
+    mul w13, w13, w10
+    eor w13, w13, w13, lsr #15      // KSPREAD(key) computed once
 .Ll_loop:
     add x2, x20, w1, uxtw
     ldp w3, w4, [x2]                // w3 = o_hdr, w4 = shape
     add x5, x20, w4, uxtw
-    ldr w6, [x5, #28]               // sflags
+    ldp w7, w6, [x5, #24]           // w7 = ktable, w6 = sflags
     tst w6, #0x30                   // ASKS? | PROXY?
     b.ne .Ll_retry
-    ldr w7, [x5, #24]               // ktable
     cbz w7, .Ll_chain
     add x8, x20, w7, uxtw
     ldr w9, [x8, #4]
     sub w9, w9, #1
-    eor w11, w0, w0, lsr #5
-    mul w11, w11, w10
-    eor w11, w11, w11, lsr #15
     add x8, x8, #16
+    and w11, w13, w9
 .Ll_probe:
-    and w11, w11, w9
     ldr x12, [x8, w11, uxtw #3]
-    cbz w12, .Ll_miss
     cmp w12, w0
     b.eq .Ll_thit
+    cbz w12, .Ll_miss
     add w11, w11, #1
+    and w11, w11, w9
     b .Ll_probe
 .Ll_thit:
     lsr x7, x12, #32
@@ -131,9 +128,8 @@ js_lookup_fast:
     b.hi .Ll_retry
     mov x8, x5
 .Ll_walk:
-    ldr w9, [x8, #8]
+    ldp w9, w11, [x8, #8]           // w9 = before, w11 = newkey
     cbz w9, .Ll_miss
-    ldr w11, [x8, #12]
     cmp w11, w0
     b.eq .Ll_chit
     add x8, x20, w9, uxtw
@@ -155,8 +151,8 @@ js_lookup_fast:
     add w12, w11, #8
     add w12, w12, w7, lsl #3
 .Ll_ok:
-    str w1, [x23]                   // o'
-    stp w8, w12, [x23, #-8]!        // [x23]=attr, [x23+4]=a
+    str w12, [x23]                  // a
+    stp w1, w8, [x23, #-8]!         // [x23]=o', [x23+4]=attr
     mov w22, #-1
     ret
 .Ll_miss:
@@ -170,13 +166,11 @@ js_lookup_fast:
     ldr w1, [x5, #4]                // shape PROTO
     cbnz w1, .Ll_loop
 .Ll_absent:
-    str wzr, [x23]
-    stp wzr, wzr, [x23, #-8]!
+    add x23, x23, #4
     mov w22, wzr
     ret
 .Ll_retry:
-    str w1, [x23]                   // o'
-    stp wzr, wzr, [x23, #-8]!
+    str w1, [x23, #-4]!             // keep key at [x23+4], push o' at [x23]
     mov w22, #1
     ret
 

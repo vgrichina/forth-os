@@ -201,8 +201,9 @@ VARIABLE S-P   VARIABLE S-B   VARIABLE S-K   VARIABLE S-A
 : SHAPE   ( o -- sh ) 4 + @ ;
 : ELEMS   ( o -- e ) C + @ ;
 : CAP     ( o -- n ) @ 10 RSHIFT FF AND ;
+VARIABLE TYPED-LEN-VER   1 TYPED-LEN-VER !
 : BUMP    ( -- ) 1 JCTX 8 + +! ;           \ what places in the code know about prototypes is not true any more
-: TOUCH   ( o -- ) @ 1000000 AND IF BUMP THEN ;
+: TOUCH   ( o -- ) @ DUP 1000000 AND IF BUMP THEN 8000000 AND IF 1 TYPED-LEN-VER +! THEN ;
 : DICT?   ( o -- f ) SHAPE SFLAGS @ 1 AND ;
 : UNCACHED? ( ic o -- f )
   DUP SHAPE SFLAGS @ 31 AND DUP 1 <> IF NIP NIP EXIT THEN DROP
@@ -243,7 +244,7 @@ ROOT $TOPRIMITIVE   ROOT $ITERATOR   ROOT $HASINSTANCE   ROOT $TAG   ROOT $ASYNC
   \ table still belongs exclusively to this object. A plain value
   \ overwrite keeps the same slot and needs no change here.
   DUP SHAPE DUP SFLAGS @ 40 AND 0= IF 2DROP EXIT THEN
-  20 %SHAPE ALLOC >R 4 + R@ 4 + 1C MOVE
+  20 %SHAPE ALLOC >R 4 + R@ 4 + 1C BYTES
   -40 R@ SFLAGS +!  R> SWAP 4 + HP! ;
 : OF-ITS-OWN ( o -- ) \ its shape becomes a table that no other object has
   DUP DICT? IF CHANGE-TABLE EXIT THEN  DUP SHAPE          ( o sh )
@@ -293,7 +294,7 @@ VARIABLE AP-A
 VARIABLE INFO0   VARIABLE INFO>   VARIABLE INFO-END
 VARIABLE 'FIRST                    \ the word of a function that was not called yet: it compiles
 : NEW-INFO ( -- info )
-  INFO> @ DUP INFO# + INFO-END @ U> IF S" too many functions" JS-RANGEERROR THEN  INFO# INFO> +!  DUP INFO# ERASE  'FIRST @ OVER 18 + ! ;
+  INFO> @ DUP INFO# + INFO-END @ U> IF S" too many functions" JS-RANGEERROR THEN  INFO# INFO> +!  DUP INFO# JS-PREFER JS-ZERO ERASE  'FIRST @ OVER 18 + ! ;
 : INFO    ( f -- info ) 14 + @ ;
 : IFLAGS  ( info -- n ) C + @ ;
 : FUNC?   ( v -- f ) %OBJ = IF C@ %FUNC = ELSE DROP 0 THEN ;
@@ -361,7 +362,7 @@ VARIABLE TMPV   0 ,                \ where a value lies that is made on demand
 VARIABLE 'HOST-GET                 \ ( key o -- v -1 | 0 )
 VARIABLE 'HOST-SET                 \ ( key o -- f ) value: on the JS stack
 : ASKS?   ( o -- f ) SHAPE SFLAGS @ 10 AND ;               \ jshost.fth is asked first
-: OWN-RETRY ( key o -- 0 0 1 ) 2DROP 0 0 1 ;
+: OWN-RETRY ( key o -- key o 1 ) 1 ;
 : OWN-SLOW ( key o -- a attr -1 | 0 )
   DUP ASKS? IF 2DUP 'HOST-GET @ EXECUTE IF TMPV V! 2DROP TMPV %WEC -1 EXIT THEN THEN
   OVER INDEX? IF SWAP KEY>I SWAP OWN-INDEX EXIT THEN
@@ -369,20 +370,19 @@ VARIABLE 'HOST-SET                 \ ( key o -- f ) value: on the JS stack
   DUP C@ %BOXED = IF OVER $LENGTH @ = OVER 14 + @ %STR = AND IF NIP 10 + @ LEN %INT TMPV V! TMPV 0 -1 EXIT THEN THEN
   2DUP COMPLETE? IF RECURSE ELSE 2DROP 0 THEN ;
 : OWN     ( key o -- a attr -1 | 0 )
-  2DUP JS-PREFER JS-OWN-FAST OWN-RETRY
-  DUP 0< IF >R 2SWAP 2DROP R> EXIT THEN
-  0= IF 2DROP 2DROP 0 EXIT THEN
-  2DROP OWN-SLOW ;
+  JS-PREFER JS-OWN-FAST OWN-RETRY
+  DUP 0< IF EXIT THEN
+  0= IF 0 EXIT THEN
+  OWN-SLOW ;
 VARIABLE HOLDER                    \ who had it
 : PRIVATE? ( key -- f ) DUP 1 AND IF DROP 0 EXIT THEN  DUP C@ %SYMBOL = IF DROP 0 ELSE @ 4000000 AND 0<> THEN ;
 : NOT-DECLARED ( -- ) S" Cannot read private member from an object whose class did not declare it" JS-TYPEERROR ;
-: LOOKUP-RETRY ( key o -- o 0 0 1 ) NIP 0 0 1 ;
+: LOOKUP-RETRY ( key o -- key o 1 ) 1 ;
 : LOOKUP  ( key o|0 -- a attr -1 | 0 ) \ it, or its prototype ..
   0 PX !
-  2DUP JS-PREFER JS-LOOKUP-FAST LOOKUP-RETRY
-  DUP 0< IF >R >R >R HOLDER ! 2DROP R> R> R> EXIT THEN
-  0= IF 2DROP 2DROP DROP 0 EXIT THEN
-  2DROP NIP
+  JS-PREFER JS-LOOKUP-FAST LOOKUP-RETRY
+  DUP 0< IF DROP HOLDER ! -1 EXIT THEN
+  0= IF 0 EXIT THEN
   BEGIN DUP WHILE  DUP PROXY? IF OVER PRIVATE? IF NOT-DECLARED THEN PX ! DROP 0 EXIT THEN
     2DUP OWN IF >R >R HOLDER ! DROP R> R> -1 EXIT THEN  SHAPE PROTO @ REPEAT NIP ;
 
@@ -587,7 +587,7 @@ VARIABLE DF-K   VARIABLE DF-A   VARIABLE DF-O
   DF-O ! DF-A ! DF-K !
   DF-O @ ARRAY? DF-K @ $LENGTH @ = AND IF DF-O @ SET-LENGTH DF-A @ DF-K @ DF-O @ SET-ATTR EXIT THEN
   DF-K @ DF-O @ OWN IF              ( v a attr )
-    DF-A @ = IF DF-O @ VALUE-CHANGED V! EXIT THEN DROP
+    DF-A @ = IF DF-A @ %GS AND IF DF-O @ TOUCH THEN DF-O @ VALUE-CHANGED V! EXIT THEN DROP
     DF-K @ DF-O @ IN-ELEMS ?DUP IF 0 %HOLE ROT V!  DF-O @ DF-K @ DF-A @ PUT EXIT THEN
     DF-A @ DF-K @ DF-O @ SET-ATTR  DF-K @ DF-O @ OWN IF DROP V! ELSE 2DROP THEN EXIT THEN
   DF-K @ INDEX? DF-A @ %WEC = AND IF DF-K @ KEY>I DF-O @ NEW-INDEX EXIT THEN
@@ -610,7 +610,7 @@ CREATE NOTHING 0 , %UNDEF ,
 \ and global addresses have incompatible meanings in the same cache fields.
 VARIABLE NAME-ICS                  \ three banks of 100 cells each
 : OWN-IC  ( key -- ic )
-  IC> @ DUP IC# + IC-END @ U> IF S" too much code" JS-RANGEERROR THEN  IC# IC> +!  DUP IC# ERASE  TUCK ! ;
+  IC> @ DUP IC# + IC-END @ U> IF S" too much code" JS-RANGEERROR THEN  IC# IC> +!  DUP IC# JS-PREFER JS-ZERO ERASE  TUCK ! ;
 : NEW-IC  ( key bank -- ic )
   IC> @ IC0 @ - IC-END @ IC0 @ - 1 RSHIFT U< IF DROP OWN-IC EXIT THEN
   OVER 3 RSHIFT FF AND 4 * + NAME-ICS @ + >R  R@ @ ?DUP IF DUP @ 2PICK = OVER 18 + @ 0= AND IF NIP R> DROP EXIT THEN DROP THEN
@@ -619,7 +619,7 @@ VARIABLE NAME-ICS                  \ three banks of 100 cells each
 : PIC! ( shape where address ic -- )
   >R  2PICK R@ 20 + @ = IF 0 R@ 20 + ! THEN
   2PICK R@ 4 + @ ?DUP IF
-    <> R@ 8 + @ 40000000 AND 0= AND IF R@ 4 + R@ 20 + 10 MOVE THEN
+    <> R@ 8 + @ 40000000 AND 0= AND IF R@ 4 + R@ 20 + 2 VCOPY THEN
   ELSE DROP THEN
   R> IC! ;
 : FROM-PROTO ( a o ic -- ) >R CACHED-SHAPE 80000000 ROT R> PIC! ;

@@ -1,9 +1,189 @@
-// AArch64 source for K-PICK in web/canvas64.fth.
-// clang -arch arm64 -c tools/canvas-pick.s -o /tmp/pick.o
+// AArch64 source for K-PICK and K-STRETCH-NN in web/canvas64.fth.
+//   K-PICK:       clang -arch arm64 -x assembler-with-cpp -c tools/canvas-pick.s -o /tmp/pick.o
+//   K-STRETCH-NN: clang -arch arm64 -x assembler-with-cpp -DCANVAS_STRETCH -c tools/canvas-pick.s -o /tmp/stretch.o
 // Read the words with otool -t. Forth CODE appends the final RET.
+.text
+#if defined(CANVAS_STRETCH)
+// ( box -- handled? ) opaque axis-aligned nearest-neighbor whole-rect stretch.
+// box: [0]=dst, [4]=dst_stride, [8]=w, [12]=h, [16]=y0, [20]=~d, [24]=~f,
+//      [28]=x_16_16, [32]=dx_16_16, [36]=src, [40]=src_stride,
+//      [44]=x0, [48]=y0_src, [52]=x1, [56]=y1
+add x0,x20,w22,uxtw
+ldp w1,w2,[x0]                  // dst_off, dst_stride
+ldp w3,w4,[x0,#8]               // w, h
+ldr w5,[x0,#16]                 // y0 (int)
+ldp s0,s1,[x0,#20]              // ~d, ~f
+ldp w6,w7,[x0,#28]              // x_16_16, dx_16_16
+ldp w8,w9,[x0,#36]              // src_off, src_stride
+ldp w10,w11,[x0,#44]            // x0, y0_src
+ldp w12,w13,[x0,#52]            // x1, y1
+cbz w3,Ls_ok
+cbz w4,Ls_ok
+// Verify first and last horizontal samples are strictly in-bounds [0, x1-x0+1).
+sub w12,w12,w10                 // max_x = x1 - x0
+tbnz w12,#31,Ls_fail
+sub w13,w13,w11                 // max_y = y1 - y0_src
+tbnz w13,#31,Ls_fail
+sbfiz x14,x10,#16,#32           // x0 << 16
+sxtw x15,w6
+sub x15,x15,x14                 // x_rel = x_16_16 - (x0 << 16)
+add w14,w12,#1
+lsl x14,x14,#16                 // (max_x + 1) << 16
+cmp x15,x14
+b.hs Ls_fail
+sub w16,w3,#1
+smaddl x16,w16,w7,x15           // x_last = x_rel + (w - 1) * dx
+cmp x16,x14
+b.hs Ls_fail
+// All horizontal pixels in-bounds! Save callee-saved regs in FP regs.
+fmov d20,x19
+fmov d21,x26
+fmov d22,x28
+add x1,x20,w1,uxtw              // cur_dst
+add x8,x20,w8,uxtw              // src base
+fmov s2,#0.5
+mov w14,#0x47800000
+fmov s3,w14                     // 65536.0f
+mov w19,#-1                     // last_sy = -1 (impossible since clamped sy >= 0)
+mov x26,x1                      // last_dst
+Ls_row:
+scvtf s4,w5
+fadd s4,s4,s2                   // y + 0.5
+fmul s4,s4,s0                   // d * (y + 0.5)
+fadd s4,s4,s1                   // + f
+fmul s4,s4,s3                   // * 65536.0
+fcvtms w14,s4
+asr w14,w14,#16
+sub w14,w14,w11                 // sy - y0_src
+cmp w14,#0
+csel w14,w14,wzr,ge
+cmp w14,w13
+csel w14,w14,w13,le             // clamped sy in [0, max_y]
+cmp w14,w19
+b.ne Ls_scale
+// Repeat previous destination row (L1-hot!) via 128-byte NEON copy.
+mov x10,x26
+mov x12,x1
+subs w16,w3,#32
+b.lt Ls_cp8_fix
+Ls_cp32:
+ldp q16,q17,[x10]
+ldp q18,q19,[x10,#32]
+ldp q24,q25,[x10,#64]
+ldp q26,q27,[x10,#96]
+add x10,x10,#128
+stp q16,q17,[x12]
+stp q18,q19,[x12,#32]
+stp q24,q25,[x12,#64]
+stp q26,q27,[x12,#96]
+add x12,x12,#128
+subs w16,w16,#32
+b.ge Ls_cp32
+Ls_cp8_fix:
+adds w16,w16,#32
+Ls_cp8:
+cmp w16,#8
+b.lo Ls_cp1
+ldp q16,q17,[x10],#32
+stp q16,q17,[x12],#32
+sub w16,w16,#8
+b Ls_cp8
+Ls_cp1:
+cbz w16,Ls_next
+Ls_cp1_loop:
+ldr w17,[x10],#4
+str w17,[x12],#4
+subs w16,w16,#1
+b.ne Ls_cp1_loop
+b Ls_next
+Ls_scale:
+mov w19,w14
+mov x26,x1
+umaddl x10,w14,w9,x8            // src_row = src + sy * src_stride
+mov x12,x1                      // dst cursor
+mov w14,w15                     // x_cur = x_rel
+mov w16,w3                      // count = w
+cmp w7,#1
+b.lt Ls_sc_gen
+cmp w7,#0x4000
+b.hi Ls_sc_gen
+// >= 4x upscale fast path (e.g. 256->1080 = 4.22x): 1 load per source pixel, stp x,x for 4 pixels.
+add w17,w7,w7,lsl #1            // 3 * dx
+Ls_4x_pix:
+lsr w0,w14,#16
+ldr w6,[x10,x0,lsl #2]
+orr x6,x6,x6,lsl #32
+add w28,w0,#1
+lsl w28,w28,#16
+Ls_4x_quad:
+add w0,w14,w17
+cmp w16,#4
+ccmp w0,w28,#2,hs
+b.hs Ls_4x_one
+stp x6,x6,[x12],#16
+add w14,w0,w7
+subs w16,w16,#4
+b.eq Ls_next
+cmp w14,w28
+b.lo Ls_4x_quad
+b Ls_4x_pix
+Ls_4x_one:
+str w6,[x12],#4
+add w14,w14,w7
+subs w16,w16,#1
+b.eq Ls_next
+cmp w14,w28
+b.lo Ls_4x_one
+b Ls_4x_pix
+Ls_sc_gen:
+subs w16,w16,#4
+b.lt Ls_sc4_fix
+add w17,w14,w7                  // x_cur + dx
+Ls_sc4:
+lsr w0,w14,#16
+add w14,w14,w7,lsl #1
+lsr w6,w17,#16
+add w17,w17,w7,lsl #1
+ldr w0,[x10,x0,lsl #2]
+lsr w28,w14,#16
+ldr w6,[x10,x6,lsl #2]
+add w14,w14,w7,lsl #1
+stp w0,w6,[x12]
+lsr w6,w17,#16
+add w17,w17,w7,lsl #1
+ldr w28,[x10,x28,lsl #2]
+subs w16,w16,#4
+ldr w6,[x10,x6,lsl #2]
+stp w28,w6,[x12,#8]
+add x12,x12,#16
+b.ge Ls_sc4
+Ls_sc4_fix:
+adds w16,w16,#4
+cbz w16,Ls_next
+Ls_sc1:
+lsr w0,w14,#16
+add w14,w14,w7
+ldr w0,[x10,x0,lsl #2]
+str w0,[x12],#4
+subs w16,w16,#1
+b.ne Ls_sc1
+Ls_next:
+add w5,w5,#1
+add x1,x1,w2,uxtw
+subs w4,w4,#1
+b.ne Ls_row
+fmov x19,d20
+fmov x26,d21
+fmov x28,d22
+Ls_ok:
+mov w22,#-1
+b Ls_done
+Ls_fail:
+mov w22,#0
+Ls_done:
+#else
 // ( to n block -- ) from a picture, see canvaspl.fth.
 // 5: clamp or wrap w2 (x); 6: clamp or wrap w3 (y).
-.text
 add x3,x20,w22,uxtw
 ldp w1,w0,[x23],#8
 ldr w22,[x23],#4
@@ -81,20 +261,59 @@ umaddl x3,w3,w9,x8
 tbz w14,#0,31f
 cbnz w7,30f
 // Fast horizontal nearest-neighbor (dy == 0, in-bounds):
-// x3 holds the constant source row pointer. Unroll 4 pixels with paired stores.
+// x3 holds the constant source row pointer. w7 == 0 here (restored on exit).
+// For >= 4x upscaling (0 < dx <= 0x4000, e.g. 256->1080), expand each source
+// pixel once and store 4 identical pixels per stp.
+cmp w6,#1
+b.lt 45f
+cmp w6,#0x4000
+b.hi 45f
+add w7,w6,w6,lsl #1
+41:
+lsr w15,w2,#16
+ldr w16,[x3,x15,lsl #2]
+orr x26,x16,x16,lsl #32
+add w28,w15,#1
+lsl w28,w28,#16
+42:
+add w15,w2,w7
+cmp w19,#4
+ccmp w15,w28,#2,hs
+b.hs 43f
+stp x26,x26,[x0],#16
+add w2,w15,w6
+subs w19,w19,#4
+b.eq 44f
+cmp w2,w28
+b.lo 42b
+b 41b
+43:
+str w16,[x0],#4
+add w2,w2,w6
+subs w19,w19,#1
+b.eq 44f
+cmp w2,w28
+b.lo 43b
+b 41b
+44:
+mov w7,#0
+b 35f
+// General horizontal nearest-neighbor: 2-accumulator 4x-unrolled loop.
+45:
 subs w19,w19,#4
 b.lt 29f
+add w7,w2,w6
 28:
 lsr w15,w2,#16
-add w2,w2,w6
-lsr w16,w2,#16
-add w2,w2,w6
+add w2,w2,w6,lsl #1
+lsr w16,w7,#16
+add w7,w7,w6,lsl #1
 ldr w15,[x3,x15,lsl #2]
 lsr w26,w2,#16
 ldr w16,[x3,x16,lsl #2]
-add w2,w2,w6
-lsr w28,w2,#16
-add w2,w2,w6
+add w2,w2,w6,lsl #1
+lsr w28,w7,#16
+add w7,w7,w6,lsl #1
 ldr w26,[x3,x26,lsl #2]
 subs w19,w19,#4
 ldr w28,[x3,x28,lsl #2]
@@ -102,6 +321,7 @@ stp w15,w16,[x0]
 stp w26,w28,[x0,#8]
 add x0,x0,#16
 b.ge 28b
+mov w7,#0
 29:
 adds w19,w19,#4
 b.eq 35f
@@ -303,3 +523,4 @@ fmov w15,s18
 fmov w16,s19
 ret
 9:
+#endif

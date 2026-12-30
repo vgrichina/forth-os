@@ -43,27 +43,42 @@ B CONSTANT %ACC      \ getter and setter: 4 2, 8 the values
 
 \ --- pages of 4 KB. PT: 0 free, 1.. a size, 100 not swept yet, 10000000 a large thing with so many pages, 20000000 the rest of it ---
 \ of a large thing, and how far it is behind the first ---
-VARIABLE HEAP0   VARIABLE HEAP#   VARIABLE PT0
+F CONSTANT #SIZES
+CREATE GC-STATE
+  0 , 0 , 0 , 0 ,                                          \ +00 MARKING, +04 ALIVE, +08 ALLOC-SLOW, +0C HEAP0
+  10 , 20 , 30 , 40 , 50 , 60 , 80 , 0A0 , 0C0 , 100 , 140 , 180 , 200 , 300 , 400 , 0 , \ +10 SIZES (0x40)
+  0A4 ALLOT                                                \ +50 FREES (0x40), +90 CLASSES (0x44), +D4..F0 (0x20)
+GC-STATE 50 + 0A4 ERASE
+GC-STATE      CONSTANT MARKING                             \ a collection in steps is under way: things are born marked, stores grey what they overwrite
+GC-STATE 04 + CONSTANT ALIVE                               \ bytes found alive
+GC-STATE 08 + CONSTANT ALLOC-SLOW                          \ fallback allocator native entry
+GC-STATE 0C + CONSTANT HEAP0
+GC-STATE 10 + CONSTANT SIZES
+GC-STATE 50 + CONSTANT FREES                               \ free cells per size, linked by their second cell
+GC-STATE 90 + CONSTANT CLASSES                             \ of a size / 10
+GC-STATE 0D4 + CONSTANT PT0
+GC-STATE 0D8 + CONSTANT MS0                                \ things marked whose contents were not looked at
+GC-STATE 0DC + CONSTANT MS>
+GC-STATE 0E0 + CONSTANT MS-END
+GC-STATE 0E4 + CONSTANT LOST                               \ there was no room for some: they have 200
+GC-STATE 0E8 + CONSTANT HEAP-BYTES
+GC-STATE 0EC + CONSTANT STRESS                             \ for tests: collect at each safe point, and spoil what is free
+GC-STATE 0F0 + CONSTANT GC-STEPS                           \ 0: all in one stop; -1 in steps of about 1 ms; n (tests): steps of n things
+-1 GC-STEPS !
+VARIABLE HEAP#
 VARIABLE NEAR                      \ where to look for a free page next
 VARIABLE SINCE                     \ bytes given out since the last collection
 VARIABLE ENOUGH                    \ and when it is time for one
 VARIABLE WANT-GC                   \ it is: 1 all of it now, 2 a step
 VARIABLE SWEEPING   0 SWEEPING !  \ a collection in steps sweeps what is left of the last one, before it marks
-VARIABLE MARKING   0 MARKING !    \ a collection in steps is under way: things are born marked, stores grey what they overwrite
-VARIABLE GC-STEPS  -1 GC-STEPS !         \ 0: all in one stop; -1 in steps of about 1 ms; n (tests): steps of n things
 VARIABLE 'GC-FINISH                    \ ( -- ) ends the marking at once
-VARIABLE STRESS   0 STRESS !       \ for tests: collect at each safe point, and spoil what is free
 VARIABLE #GCS
 : >PAGE   ( p -- a ) C LSHIFT HEAP0 @ + ;
 : PAGE-OF ( a -- p ) HEAP0 @ - C RSHIFT ;
 : PT      ( p -- a ) 4 * PT0 @ + ;
 : PNEXT   ( p -- a ) HEAP# @ + PT ;       \ the next page of the same size, + 1
-CREATE SIZES 10 , 20 , 30 , 40 , 50 , 60 , 80 , 0A0 , 0C0 , 100 , 140 , 180 , 200 , 300 , 400 ,
-F CONSTANT #SIZES
 : SIZE-OF ( class -- n ) 4 * SIZES + @ ;
-CREATE CLASSES 41 ALLOT                    \ of a size / 10
 : SET-CLASSES ( -- ) 41 FOR R@ 1-  0 BEGIN 2DUP SIZE-OF 4 RSHIFT > WHILE 1+ REPEAT  SWAP CLASSES + C! NEXT ;   SET-CLASSES
-CREATE FREES #SIZES 4 * ALLOT              \ of each size: free cells, linked by their second cell
 CREATE TODO  #SIZES 4 * ALLOT              \ pages to sweep, + 1
 CREATE DONE  #SIZES 4 * ALLOT              \ the others
 VARIABLE 'NO-MEMORY                        \ throws
@@ -124,10 +139,12 @@ S" SWEEP-FAST" FIND CONSTANT SWEEP-FAST?
   DUP 4 * TODO + DUP @ ?DUP 0= IF 2DROP 0 EXIT THEN
   1- DUP PNEXT @ ROT !  SWAP SWEEP-PAGE -1 ;
 VARIABLE LG-AT   -1 LG-AT !         \ the next page where a large thing may be dead, or -1: they are all swept
+S" JS-ZERO" FIND CONSTANT JS-ZERO?
+: ZERO-MEM ( a u -- ) JS-ZERO? IF JS-ZERO? 4 + @ EXECUTE ELSE ERASE THEN ;
 : LARGE-ONE ( -- f ) \ sweeps the large thing at LG-AT, or steps over a page that is none: more to do?
   LG-AT @ DUP 0< IF DROP 0 EXIT THEN  DUP HEAP# @ U< 0= IF DROP -1 LG-AT ! 0 EXIT THEN
   DUP PT @ DUP 10000000 AND IF  FFFFFFF AND ( p k )
-    OVER >PAGE DUP @ DUP 100 AND IF 100 - SWAP ! ELSE 2DROP 2DUP SWAP PT SWAP 4 * ERASE  OVER PAGE-LOW @ UMIN PAGE-LOW ! THEN +
+    OVER >PAGE DUP @ DUP 100 AND IF 100 - SWAP ! ELSE 2DROP 2DUP SWAP PT SWAP 4 * ZERO-MEM  OVER PAGE-LOW @ UMIN PAGE-LOW ! THEN +
   ELSE DROP 1+ THEN  LG-AT ! -1 ;
 : SWEEP-LARGE ( -- ) BEGIN LARGE-ONE 0= UNTIL ;
 : SWEEP-ALL ( -- ) SWEEP-LARGE #SIZES FOR BEGIN R@ 1- SWEEP-ONE 0= UNTIL NEXT ;
@@ -144,7 +161,6 @@ VARIABLE LG-AT   -1 LG-AT !         \ the next page where a large thing may be d
   OVER HIGH-RUN U< IF 2DUP + NEAR ! THEN  OVER 10000000 OR OVER PT !
   SWAP 1- FOR 20000000 R@ OR OVER R@ + PT ! NEXT  >PAGE ;
 : SPACE-OF ( a -- n ) PAGE-OF PT @ DUP 10000000 AND IF C LSHIFT ELSE FF AND 1- SIZE-OF THEN ;
-VARIABLE ALIVE                     \ bytes found alive
 : BLACK?  ( a -- f ) \ made now, is it marked? While marking all are; while large ones wait for LG-AT, those after it
   MARKING @ IF DROP -1 EXIT THEN  PAGE-OF DUP PT @ 10000000 AND 0= LG-AT @ 0< OR IF DROP 0 EXIT THEN  LG-AT @ U< 0= ;
 : ALLOC   ( n kind -- a ) \ at least n bytes, all 0 but the first cell
@@ -155,15 +171,12 @@ VARIABLE ALIVE                     \ bytes found alive
 
 \ The ARM allocator can use an existing free cell without going through
 \ refill, page accounting or the generic clearing loop.
-CREATE ALLOC-TABLE CLASSES , SIZES , FREES , MARKING , ALIVE , ' ALLOC 4 + ,
 : FAST-ALLOCATION ( -- )
-  S" ARM-ALLOC" FIND 0<> ['] ALLOC @ 5 = AND IF S" : ALLOC ALLOC-TABLE ARM-ALLOC ;" EVALUATE THEN ;
+  S" ARM-ALLOC" FIND 0<> ['] ALLOC @ 5 = AND IF ['] ALLOC 4 + ALLOC-SLOW ! S" : ALLOC ARM-ALLOC ;" EVALUATE THEN ;
 FAST-ALLOCATION
 
 \ --- marking ---
-VARIABLE MS0   VARIABLE MS>   VARIABLE MS-END     \ things marked whose contents were not looked at
 : MS-TOP  ( -- a ) STRESS @ GC-STEPS @ AND IF MS0 @ 100 + ELSE MS-END @ THEN ;   \ tests in steps fill it soon, and must find again what it lost
-VARIABLE LOST                      \ there was no room for some: they have 200
 VARIABLE ROOTS   0 ROOTS !         \ variables with an address in the heap, or 0
 : ROOT    ( "name" -- ) CREATE HERE 0 , ROOTS @ , ROOTS ! ;
 : IN-PAGES? ( a -- f ) HEAP0 @ - HEAP# @ C LSHIFT U< ;
@@ -173,6 +186,9 @@ VARIABLE ROOTS   0 ROOTS !         \ variables with an address in the heap, or 0
   DUP @ DUP 100 AND IF 2DROP EXIT THEN  2DUP 100 OR SWAP !  OVER SPACE-OF ALIVE +!
   FF AND 3 < IF DROP EXIT THEN
   MS> @ MS-TOP U< IF MS> @ ! 4 MS> +! ELSE DUP @ 200 OR SWAP ! 1 LOST ! THEN ;
+: FAST-MARK ( -- )
+  S" ARM-MARK" FIND 0<> IF S" : MARK ARM-MARK ;" EVALUATE THEN ;
+FAST-MARK
 : ?MARK   ( a|0 -- ) ?DUP IF MARK THEN ;
 : MARK-VALUES ( a n -- ) FOR DUP 4 + @ POINTER? IF DUP @ ?MARK THEN 8 + NEXT DROP ;
 : MARK-LIST ( a -- ) DUP 8 + SWAP 4 + @ MARK-VALUES ;
@@ -260,9 +276,9 @@ VARIABLE RS-AT   -1 RS-AT !         \ the next page of a search in steps for wha
 \ V! from here on: all files after this one store values with the barrier. Only into the pages: what a value in a block
 \ is, is right. The JS stack and the constants were roots when it began; a place above JSP may hold an old address
 : V!      ( v a -- ) GREYING @ IF DUP IN-PAGES? IF DUP 4 + @ POINTER? IF DUP @ ?MARK THEN THEN THEN V! ;
-CREATE V!-TABLE GREYING , ' V! 4 + ,
+VARIABLE 'V!-SLOW   0 'V!-SLOW !
 : FAST-V! ( -- )
-  S" ARM-V!" FIND 0<> ['] V! @ 5 = AND IF S" : V! V!-TABLE ARM-V! ;" EVALUATE THEN ;
+  S" ARM-V!" FIND 0<> ['] V! @ 5 = AND IF ['] V! 4 + 'V!-SLOW ! S" : V! ARM-V! ;" EVALUATE THEN ;
 FAST-V!
 : GREY-VALUES ( a n -- ) GREYING @ IF MARK-VALUES ELSE 2DROP THEN ; \ before they are overwritten
 VARIABLE GC-WORST   VARIABLE GC-ALL     \ TICKS the longest stop took, and all together
@@ -277,12 +293,12 @@ VARIABLE FREE-AT   VARIABLE FREE-END
   FREE-AT @ SWAP FFF + -1000 AND FREE-AT +!  FREE-AT @ FREE-END @ U> IF S" JS: too little memory" ERROR THEN ;
 40000 CONSTANT STACK#              \ 32768 values
 : OPEN-HEAP ( a n -- )
-  JCTX 40 ERASE  OVER + -1000 AND FREE-END !  FFF + -1000 AND FREE-AT !
+  JCTX 40 ERASE  'V!-SLOW @ JCTX 20 + !  GC-STATE JCTX 24 + !  OVER + -1000 AND FREE-END !  FFF + -1000 AND FREE-AT !
   STACK# SPACE-FOR DUP JS0 !  DUP JSP! DUP FP!  STACK# + 800 - JCTX 4 + !
   40000 SPACE-FOR DUP MS0 ! DUP MS> !  40000 + MS-END !
   ROOTS @ BEGIN ?DUP WHILE 0 OVER ! 4 + @ REPEAT
   FREES #SIZES 4 * ERASE  TODO #SIZES 4 * ERASE  DONE #SIZES 4 * ERASE ;
 : OPEN-PAGES ( -- ) \ all that is left
-  FREE-END @ FREE-AT @ - 1008 U/MOD NIP 1- HEAP# !
-  FREE-AT @ PT0 !  PT0 @ HEAP# @ 8 * ERASE  PT0 @ HEAP# @ 8 * + FFF + -1000 AND HEAP0 !
+  FREE-END @ FREE-AT @ - 1008 U/MOD NIP 1- DUP HEAP# ! C LSHIFT HEAP-BYTES !
+  FREE-AT @ PT0 !  PT0 @ HEAP# @ 8 * ZERO-MEM  PT0 @ HEAP# @ 8 * + FFF + -1000 AND HEAP0 !
   0 NEAR !  0 PAGE-LOW !  0 SINCE !  0 WANT-GC !  0 SWEEPING !  0 MARKING !  -1 LG-AT !  -1 RS-AT !  0 #GCS !  0 GC-WORST !  0 GC-ALL !  HEAP# @ C LSHIFT 1 RSHIFT 400000 UMIN ENOUGH ! ;

@@ -497,6 +497,228 @@ const source = `(module
     end
     local.get $acc global.get $g0 i32.add
     ${large})
+
+  ;; 15 (func 16). Direct offset-table br_table (forward value-bearing, default, backward loop!)
+  (func (export "offset_br_table") (param $idx i32) (param $mode i32) (param $lim i32) (result i32)
+    (local $acc i32) (local $i i32)
+    ;; 8-way value-bearing forward br_table + default
+    block $res (result i32)
+      block $c7
+        block $c6
+          block $c5
+            block $c4
+              block $c3
+                block $c2
+                  block $c1
+                    block $c0
+                      local.get $idx
+                      br_table $c0 $c1 $c2 $c3 $c4 $c5 $c6 $c7 $c7
+                    end
+                    i32.const 101 br $res
+                  end
+                  i32.const 202 br $res
+                end
+                i32.const 303 br $res
+              end
+              i32.const 404 br $res
+            end
+            i32.const 505 br $res
+          end
+          i32.const 606 br $res
+        end
+        i32.const 707 br $res
+      end
+      i32.const 808
+    end
+    local.set $acc
+    ;; 6-way br_table inside a loop with a BACKWARD branch target (negative LDRSW offset!)
+    i32.const 0 local.set $i
+    block $done
+      loop $lp
+        local.get $acc local.get $i i32.add local.set $acc
+        local.get $i i32.const 1 i32.add local.tee $i
+        local.get $lim i32.ge_u br_if $done
+        block $b2
+          block $b1
+            block $b0
+              local.get $i local.get $mode i32.add i32.const 7 i32.and
+              br_table $lp $b0 $b1 $b2 $lp $b0 $done
+            end
+            local.get $acc i32.const 13 i32.add local.set $acc
+            br $lp
+          end
+          local.get $acc i32.const 29 i32.add local.set $acc
+          br $lp
+        end
+        local.get $acc i32.const 47 i32.add local.set $acc
+        br $lp
+      end
+    end
+    local.get $acc
+    ${large})
+
+  ;; 16 (func 17). Compact WF-MOV/WF-MOV64, MVN/BIC/BICS/ORN/EON (32&64), sh=1 imm12
+  (func (export "mov_mvn_bic_sh12") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    (local $r i32) (local $w1 i64) (local $w2 i64)
+    ;; Compact WF-MOV constants: MOVZ LSL#16, MOVN, MOVN LSL#16, ORR#mask, general
+    local.get $a i32.const 0x12340000 i32.xor
+    i32.const -1 i32.add
+    i32.const -0x12340001 i32.xor
+    i32.const 0x000fffff i32.add
+    i32.const 0x12345678 i32.xor
+    local.set $r
+    ;; MVN / BIC / BICS / ORN / EON (32-bit, pinned and stack!)
+    local.get $b i32.const -1 i32.xor local.get $r i32.add local.set $r
+    local.get $r local.get $b i32.const -1 i32.xor i32.and local.set $r
+    local.get $r local.get $c i32.const -1 i32.xor i32.or local.set $r
+    local.get $r local.get $b i32.const -1 i32.xor i32.xor local.set $r
+    local.get $r local.get $a local.get $c i32.add i32.const -1 i32.xor i32.and local.set $r
+    local.get $r local.get $a local.get $c i32.xor i32.const -1 i32.xor i32.or local.set $r
+    local.get $r local.get $a local.get $b i32.sub i32.const -1 i32.xor i32.xor local.set $r
+    local.get $a local.get $b i32.const -1 i32.xor i32.and
+    if
+      local.get $r i32.const 0x1000 i32.add local.set $r
+    end
+    local.get $a local.get $b local.get $c i32.or i32.const -1 i32.xor i32.and i32.eqz
+    if
+      local.get $r i32.const 0xfff000 i32.sub local.set $r
+    end
+    ;; sh=1 shifted-by-12 immediates + boundaries (+0x1000, +0xfff000, -0x1000, -0xfff000, 0x1000000, 0x1001, INT_MIN)
+    local.get $r
+    local.get $a i32.const 0x1000 i32.add i32.add
+    local.get $b i32.const -0x1000 i32.add i32.add
+    local.get $a i32.const 0xfff000 i32.sub i32.add
+    local.get $b i32.const -0xfff000 i32.sub i32.add
+    local.get $a i32.const 0x1000000 i32.add i32.add
+    local.get $b i32.const -0x1000000 i32.add i32.add
+    local.get $a i32.const 0x1001 i32.add i32.add
+    local.get $a i32.const 0x1000 i32.lt_u i32.add
+    local.get $b i32.const -0x1000 i32.ge_s i32.const 1 i32.shl i32.add
+    local.get $a i32.const -0xfff000 i32.lt_u i32.const 2 i32.shl i32.add
+    local.get $b i32.const -2147483648 i32.lt_s i32.const 3 i32.shl i32.add
+    local.set $r
+    ;; Compact WF-MOV64 + 64-bit MVN/BIC/ORN/EON + sh=1 i64 imm12
+    local.get $a i64.extend_i32_s i64.const -1 i64.xor local.set $w1
+    local.get $b i64.extend_i32_u i64.const 0x1234000000000000 i64.xor
+    i64.const -0x12345678 i64.add
+    i64.const 0x0000567800000000 i64.xor
+    i64.const 0x1000 i64.add
+    i64.const -0xfff000 i64.sub
+    local.set $w2
+    local.get $w1 local.get $w2 i64.const -1 i64.xor i64.and
+    local.get $w2 i64.const -1 i64.xor i64.or
+    local.get $w1 i64.const -1 i64.xor i64.xor
+    local.tee $w1
+    i32.wrap_i64 local.get $w1 i64.const 32 i64.shr_u i32.wrap_i64 i32.xor
+    local.get $r i32.add
+    ${large})
+
+  ;; 17 (func 18). i64 bitmasks/TST/shifted-ALU/CMP, i32 shifted-CMP, MADD/MSUB (32&64), (lo=0,hi=-1) edge!
+  (func (export "i64_bits_shift_madd") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    (local $x i64) (local $y i64) (local $z i64) (local $r i32)
+    ;; Pack 64-bit values using shifted-register ORR X, X, X, LSL #32!
+    local.get $a i64.extend_i32_u
+    local.get $b i64.extend_i32_u i64.const 32 i64.shl i64.or
+    local.set $x
+    local.get $b i64.extend_i32_u
+    local.get $c i64.extend_i32_u i64.const 32 i64.shl i64.or
+    local.set $y
+    ;; CRITICAL edge case: -0x100000000 (lo=0, hi=-1) MUST NOT fold to sub #0!
+    local.get $x i64.const -4294967296 i64.add
+    i64.const -4294967296 i64.sub
+    i64.const -4294967296 i64.eq local.set $r
+    ;; i64 logical immediates: all 4 WF-I64-MASK-BITS cases + non-encodable fallback + TST X
+    local.get $x i64.const 0x7ff i64.and
+    local.get $y i64.const 0xffffffff i64.and i64.xor
+    local.get $x i64.const -4294967296 i64.and i64.xor
+    local.get $y i64.const -9223372036854775808 i64.xor i64.xor
+    local.get $x i64.const -2 i64.and i64.xor
+    local.get $y i64.const 0x7fffffffffffffff i64.and i64.xor
+    local.get $x i64.const 0x00ff0000 i64.or i64.xor
+    local.get $y i64.const 0x5555555555555555 i64.and i64.xor
+    local.set $z
+    local.get $x i64.const 0x7ff i64.and i64.eqz
+    if
+      local.get $r i32.const 16 i32.or local.set $r
+    end
+    ;; i64 shifted-reg ALU & CMP + shr_u #32; wrap_i64
+    local.get $z local.get $x i64.const 3 i64.shr_s i64.add local.set $z
+    local.get $x local.get $y i64.const 5 i64.shr_u i64.lt_u
+    if
+      local.get $r i32.const 32 i32.or local.set $r
+    end
+    ;; i32 shifted-reg CMP (pinned & stack)
+    local.get $a local.get $b i32.const 2 i32.shl i32.lt_u
+    if
+      local.get $r i32.const 64 i32.or local.set $r
+    end
+    local.get $a local.get $b local.get $c i32.xor i32.const 3 i32.shr_u i32.ge_s
+    if
+      local.get $r i32.const 128 i32.or local.set $r
+    end
+    ;; MADD / MSUB (32-bit and 64-bit, stack and pinned destination!)
+    local.get $r local.get $a local.get $b i32.mul i32.add local.set $r
+    local.get $r local.get $b local.get $c i32.mul i32.sub local.set $r
+    local.get $z local.get $x local.get $y i64.mul i64.add local.set $z
+    local.get $z local.get $y local.get $x i64.mul i64.sub local.set $z
+    local.get $z i64.const 32 i64.shr_u i32.wrap_i64
+    local.get $z i32.wrap_i64 i32.xor
+    local.get $r i32.add
+    ${large})
+
+  ;; 18 (func 19). Load+extend, dirty-upper wrap_i64, generalized CCMP/CCMN chaining, pinned CSET & DIV
+  (func (export "load_ext_wrap_ccmp") (param $p i32) (param $a i32) (param $b i32) (result i32)
+    (local $w1 i64) (local $w2 i64) (local $w3 i64) (local $w4 i64) (local $r i32) (local $k i32)
+    ;; Load + i64.extend_i32_u/s directly into pinned/wide locals (negative & positive bytes/halfs/words!)
+    local.get $p i32.load offset=0 i64.extend_i32_u local.set $w1
+    local.get $p i32.load offset=0 i64.extend_i32_s local.set $w2
+    local.get $p i32.load8_u offset=4 i64.extend_i32_u local.set $w3
+    local.get $p i32.load8_s offset=4 i64.extend_i32_s local.set $w4
+    local.get $w1 local.get $w2 i64.xor
+    local.get $w3 i64.add local.get $w4 i64.sub
+    local.get $p i32.load16_u offset=6 i64.extend_i32_u i64.add
+    local.get $p i32.load16_s offset=6 i64.extend_i32_s i64.sub
+    local.set $w1
+    ;; Dirty upper 32 bits in $w2 = (0xDEADBEEF << 32) | u32($a): wrap_i64 MUST ignore upper 32 bits!
+    i64.const 0xdeadbeef00000000 local.get $a i64.extend_i32_u i64.or local.set $w2
+    local.get $w2 i32.wrap_i64
+    if
+      local.get $r i32.const 1 i32.or local.set $r
+    end
+    local.get $w2 i32.wrap_i64 i32.eqz
+    if
+      local.get $r i32.const 2 i32.or local.set $r
+    end
+    local.get $w2 i32.wrap_i64 i32.clz local.get $r i32.add local.set $r
+    local.get $w2 i32.wrap_i64 i32.ctz local.get $r i32.add local.set $r
+    local.get $w2 i32.wrap_i64 i32.extend8_s local.get $r i32.add local.set $r
+    local.get $w2 i32.wrap_i64 i32.extend16_s local.get $r i32.add local.set $r
+    local.get $w2 i32.wrap_i64 i32.const 7 i32.rotl local.get $r i32.add local.set $r
+    ;; wrap_i64 followed by i64.extend_i32_u MUST clear upper 32 bits (NOT elided!)
+    local.get $w2 i32.wrap_i64 i64.extend_i32_u i64.const 32 i64.shr_u i32.wrap_i64
+    local.get $r i32.add local.set $r
+    ;; Generalized CCMP/CCMN chaining: 4-way || and && with reg-reg, eqz, negative imm!
+    local.get $a i32.const 1 i32.eq
+    local.get $a i32.const -5 i32.eq i32.or
+    local.get $a local.get $b i32.lt_s i32.or
+    local.get $b i32.eqz i32.or
+    if
+      local.get $r i32.const 0x100 i32.or local.set $r
+    end
+    local.get $a i32.const -3 i32.ne
+    local.get $a local.get $b i32.ge_u i32.and
+    local.get $b i32.eqz i32.and
+    if
+      local.get $r i32.const 0x200 i32.or local.set $r
+    end
+    ;; Pinned CSET + pinned DIV/REM (avoid div-by-0 with | 1)
+    local.get $a local.get $b i32.lt_s local.set $k
+    local.get $a local.get $b i32.const 1 i32.or i32.div_s local.set $k
+    local.get $a local.get $b i32.const 1 i32.or i32.rem_s local.get $k i32.add local.set $k
+    local.get $w1 i64.const 32 i64.shr_u i32.wrap_i64
+    local.get $w1 i32.wrap_i64 i32.xor
+    local.get $r i32.add local.get $k i32.add
+    ${large})
 )`;
 
 fs.mkdirSync('build', { recursive: true });
@@ -519,6 +741,7 @@ const fnIndex = {
   fwd_branches: 0, test_void_ret: 2, select_cmp: 3, select_float: 4,
   and_tst: 5, neg_imm: 6, shifted_alu: 7, pin_fusions: 8, indirect_breg: 9, branch_freeze: 10,
   lazy_alias_hazard: 11, pbmax_reuse: 12, x17_pair_ldp_stp: 13, fp_chain_cache: 14, i64_imm_zero_store: 15,
+  offset_br_table: 16, mov_mvn_bic_sh12: 17, i64_bits_shift_madd: 18, load_ext_wrap_ccmp: 19,
 };
 
 const tests = [
@@ -606,6 +829,32 @@ const tests = [
   ['i64_imm_zero_store', 64, 4096, 0],
   ['i64_imm_zero_store', 64, 0, 0x80000000],
   ['i64_imm_zero_store', 64, -1, 0x7fffffff],
+  // offset_br_table: all 8 cases, default (8, 9, -1, INT_MIN), backward loop modes
+  ['offset_br_table', 0, 0, 10],
+  ['offset_br_table', 3, 2, 12],
+  ['offset_br_table', 7, 5, 8],
+  ['offset_br_table', 8, 1, 6],
+  ['offset_br_table', -1, 3, 15],
+  ['offset_br_table', -2147483648, 0, 1],
+  // mov_mvn_bic_sh12: 0, -1, boundaries around 0x1000/0xfff000/INT_MIN/INT_MAX
+  ['mov_mvn_bic_sh12', 0, 0, 0],
+  ['mov_mvn_bic_sh12', -1, -1, -1],
+  ['mov_mvn_bic_sh12', 0x1000, -0x1000, 0xfff000],
+  ['mov_mvn_bic_sh12', -2147483648, 2147483647, 0x12345678],
+  ['mov_mvn_bic_sh12', 0x1000000, -0xfff000, 0x80000001],
+  // i64_bits_shift_madd: bitmasks, shifted ALU/CMP, MADD/MSUB, (lo=0,hi=-1)
+  ['i64_bits_shift_madd', 0, 0, 0],
+  ['i64_bits_shift_madd', -1, -1, -1],
+  ['i64_bits_shift_madd', 0x12345678, 0x9abcdef0, 0x55aa33cc],
+  ['i64_bits_shift_madd', -2147483648, 2147483647, -1],
+  ['i64_bits_shift_madd', 0x800, 0x1000, 7],
+  // load_ext_wrap_ccmp: negative/positive memory values, dirty upper wrap, 4-way CCMP/CCMN
+  ['load_ext_wrap_ccmp', 64, 0, 0],
+  ['load_ext_wrap_ccmp', 64, 1, 5],
+  ['load_ext_wrap_ccmp', 64, -5, 10],
+  ['load_ext_wrap_ccmp', 64, -3, 0],
+  ['load_ext_wrap_ccmp', 64, 7, 3],
+  ['load_ext_wrap_ccmp', 128, -2147483648, 17],
 ];
 
 const hex = n => '0' + (n >>> 0).toString(16);
@@ -706,6 +955,34 @@ FFC003FF B90003BF CO-OCCURS 1 = WF-ASSERT
 FF80001F F100001F CO-OCCURS 3 > WF-ASSERT
 FF80001F B100001F CO-OCCURS 3 > WF-ASSERT
 FF000000 B5000000 CO-OCCURS 1 = WF-ASSERT
+\ 10. offset_br_table (func 16): emits ADR X16,#28 + LDRSW X17,[X16,W,UXTW#2] + ADD X16,X16,X17 + BR X16!
+10 WF-CHAIN-COMPILE
+FFFFFFFF 100000F0 CO-OCCURS 2 = WF-ASSERT
+FFE0FFFF B8A05A11 CO-OCCURS 2 = WF-ASSERT
+FFFFFFFF 8B110210 CO-OCCURS 2 = WF-ASSERT
+FFFFFFFF D61F0200 CO-OCCURS 2 = WF-ASSERT
+\ 11. mov_mvn_bic_sh12 (func 17): emits MOVN W/X, MOVZ LSL#16/48, MVN, BIC, BICS, ORN, EON, and sh=1 imm12!
+11 WF-CHAIN-COMPILE
+FFE00000 12800000 CO-OCCURS 0 > WF-ASSERT
+FFE00000 52A00000 CO-OCCURS 0 > WF-ASSERT
+FFE00000 D2E00000 CO-OCCURS 0 > WF-ASSERT
+7FE0FFE0 2A2003E0 CO-OCCURS 1 > WF-ASSERT
+7FE0FC00 0A200000 CO-OCCURS 2 > WF-ASSERT
+FFE0FC1F 6A20001F CO-OCCURS 1 > WF-ASSERT
+7FC00000 11400000 CO-OCCURS 1 > WF-ASSERT
+7FC00000 51400000 CO-OCCURS 1 > WF-ASSERT
+\ 12. i64_bits_shift_madd (func 18): emits 64-bit AND/ORR/EOR/TST imm, shifted ORR X, shifted CMP W, MADD/MSUB!
+12 WF-CHAIN-COMPILE
+FFC00000 92400000 CO-OCCURS 3 > WF-ASSERT
+FFC0001F F240001F CO-OCCURS 0 > WF-ASSERT
+FFE0FC00 AA008000 CO-OCCURS 1 > WF-ASSERT
+7FE08000 1B000000 CO-OCCURS 2 > WF-ASSERT
+\ 13. load_ext_wrap_ccmp (func 19): emits LDRSW X, CCMN, reg-reg CCMP, STP XZR,XZR wide-clear, LDP pin-prologue!
+13 WF-CHAIN-COMPILE
+FFE00810 3A400800 CO-OCCURS 0 > WF-ASSERT
+FFE00C10 7A400000 CO-OCCURS 1 > WF-ASSERT
+FFC07FFF A9007C1F CO-OCCURS 0 > WF-ASSERT
+FFC003E0 A9400000 CO-OCCURS 0 > WF-ASSERT
 \ Execute all test cases!
 ${checks.join('\n')}
 ${voidChecks.join('\n')}

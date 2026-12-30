@@ -36,10 +36,11 @@ const source = `(module
     local.get $acc i32.add
     ${large})
 
-  ;; 2. Large scaled offset (> 4 KiB): extent >= 0x1000 clobbers W17 in WF-CHECK-END,
-  ;;    then recomputes X17 so lower offsets reuse X17 in 1 insn each.
+  ;; 2. Large scaled offset (> 4 KiB): extent >= 0x1000 preserves X17 via W16 in WF-CHECK-END,
+  ;;    so both pre- and post-4KiB accesses share ONE X17 base computation!
   (func (export "large_off") (param $p i32) (param $q i32) (param $n i32) (result i32)
-    local.get $p i32.load offset=4100
+    local.get $p i32.load offset=4
+    local.get $p i32.load offset=4100 i32.add
     local.get $p i32.load offset=4096 i32.add
     local.get $p i32.load offset=12 i32.add
     local.get $p i32.load offset=0 i32.add
@@ -312,6 +313,9 @@ D WF-CHAIN-COMPILE WF-HPIN# @ 1 = WF-ASSERT
 7F8003E0 530001E0 BO-OCCURS 2 > WF-ASSERT
 7F8003E0 530001C0 BO-OCCURS 1 > WF-ASSERT
 FFFF0000 0B0F0000 BO-OCCURS 1 > WF-ASSERT
+\ Verify large_off: WF-CHECK-END uses W16 (not W17), so ONLY 1 ADD X17, X18, W15, UXTW (8B2F4251)!
+1 WF-CHAIN-COMPILE
+FFFFFC1F 8B2F4011 BO-OCCURS 1 = WF-ASSERT
 \ Verify pin_stores: HPIN active, ONLY 1 CCMP W16,W23 across 5 stores + 4 loads,
 \ and direct STR W14,[X17,#12] (B9000E2E)!
 E WF-CHAIN-COMPILE WF-HPIN# @ 1 = WF-ASSERT

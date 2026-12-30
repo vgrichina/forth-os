@@ -8,37 +8,26 @@
     ldr w4, [x27, #0x110]
     ldp w5, w6, [x19, #0x64]
     ldp w8, w1, [x12]
+    ldr w7, [x19, #0xac]
+    ldr w9, [x12, #8]
+    add x11, x19, #8, lsl #12
+    and w0, w8, #0x3fffffff
     cmp w4, w6
     b.hs .Lt_slow
+    // Probe 4KB L1-hot indirect cache in parallel with WB-TABLE[table_idx].
     add x5, x20, w5, uxtw
+    and w2, w4, #255
     ldr w4, [x5, w4, uxtw #2]
-    ldp w2, w3, [x19, #0x70]
-    and w0, w8, #0x3fffffff
-    cmp w0, w3
-    b.hs .Lt_slow
+    add x11, x11, x2, lsl #4
+    ldp x10, x14, [x11, #0xc0]
+    ldr w15, [x19, #0x58]
+    orr x7, x7, x0, lsl #32
     tst w4, #0xff000000
     b.ne .Lt_slow
-    eor w5, w4, w4, lsr #10
-    and w5, w5, #1023
-    add x6, x19, x5, lsl #4
-    ldp x10, x14, [x6, #0xc0]
-    // Hide 32KB target-cache latency behind WA-TYPES, generation, spill, chains.
-    ldr w7, [x19, #0xac]
-    add x2, x20, w2, uxtw
-    add x2, x2, w0, uxtw #4
-    ldr w3, [x2, #8]
-    ldr w9, [x12, #8]
-    ldr w15, [x19, #0x58]
-    orr w7, w7, w4
-    cmp w10, w7
-    b.ne .Lt_sec
-.Lt_hit:
-    tbnz x10, #63, .Lt_leaf
-    sbfx x5, x14, #32, #16
-    ubfx x2, x14, #48, #8
-    cmp w5, w3
-    ccmp w2, w1, #0, eq
-    b.ne .Lt_slow
+    orr x7, x7, x4
+    cmp x10, x7
+    b.ne .Lt_hot_miss
+.Lt_chain_go:
     sub w28, w28, #1
     str w4, [x26]
     add w15, w15, #1
@@ -74,6 +63,31 @@
     b.ne .Lt_args
 .Lt_go:
     br x16
+.Lt_hot_miss:
+    orr x5, x7, #0x8000000000000000
+    cmp x10, x5
+    b.eq .Lt_leaf_fast
+    ldp w2, w3, [x19, #0x70]
+    cmp w0, w3
+    b.hs .Lt_slow
+    eor w5, w4, w4, lsr #10
+    and w5, w5, #1023
+    add x6, x19, x5, lsl #4
+    ldp x10, x14, [x6, #0xc0]
+    add x2, x20, w2, uxtw
+    add x2, x2, w0, uxtw #4
+    ldr w3, [x2, #8]
+    cmp w10, w7
+    b.ne .Lt_sec
+.Lt_hit:
+    tbnz x10, #63, .Lt_leaf
+    sbfx x5, x14, #32, #16
+    ubfx x2, x14, #48, #8
+    cmp w5, w3
+    ccmp w2, w1, #0, eq
+    b.ne .Lt_slow
+    stp x7, x14, [x11, #0xc0]
+    b .Lt_chain_go
 .Lt_sec:
     add x5, x6, #0x4000
     ldp x10, x14, [x5, #0xc0]
@@ -90,19 +104,22 @@
     cmp w5, w3
     ccmp w2, w1, #0, eq
     b.ne .Lt_slow
+    orr x5, x7, #0x8000000000000000
+    stp x5, x14, [x11, #0xc0]
+.Lt_leaf_fast:
     mov w0, w4
     sub w28, w28, #1
     ubfx x6, x14, #32, #16
     mov w16, w14
-    ldr w22, [x19, #0x3c]
+    ldp w4, w22, [x19, #0x38]
     add x10, x20, w22, uxtw
     add x2, x27, w9, uxtw
     mov x3, x10
     sub w6, w6, w1
     cbz w1, .Lt_leaf_zero
 .Lt_leaf_args:
-    ldr w4, [x2], #8
-    str w4, [x3], #4
+    ldr w5, [x2], #8
+    str w5, [x3], #4
     subs w1, w1, #1
     b.ne .Lt_leaf_args
 .Lt_leaf_zero:
@@ -113,7 +130,6 @@
     b.ne .Lt_leaf_more
 .Lt_leaf_exec:
     ldr x3, [x19, #0x30]
-    ldr w4, [x19, #0x38]
     str x3, [x10, #0x100]
     str w4, [x10, #0x150]
     mov w3, #-1

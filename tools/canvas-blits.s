@@ -1,6 +1,7 @@
-// Source for the AArch64 K-FILLED, K-COPY, K-OVER, and K-OVER-BG words in web/canvas64.fth.
+// Source for the AArch64 K-FILLED, K-COPY, K-PRE, K-OVER, and K-OVER-BG words in web/canvas64.fth.
 //   K-FILLED:  clang -arch arm64 -x assembler-with-cpp -DCANVAS_FILL -c tools/canvas-blits.s -o /tmp/fill.o
 //   K-COPY:    clang -arch arm64 -x assembler-with-cpp -DCANVAS_COPY -c tools/canvas-blits.s -o /tmp/copy.o
+//   K-PRE:     clang -arch arm64 -x assembler-with-cpp -DCANVAS_PRE -c tools/canvas-blits.s -o /tmp/pre.o
 //   K-OVER-BG: clang -arch arm64 -x assembler-with-cpp -DCANVAS_OVER_BG -c tools/canvas-blits.s -o /tmp/overbg.o
 //   K-OVER:    clang -arch arm64 -x assembler-with-cpp -c tools/canvas-blits.s -o /tmp/over.o
 // Read the words with otool -t. The final RET is supplied by Forth CODE.
@@ -93,6 +94,113 @@ str w3,[x1],#4
 subs w2,w2,#1
 b.ne Lcopy1_loop
 Lcopy_done:
+#elif defined(CANVAS_PRE)
+// from to n -- ; premultiply ImageData pixels (128-byte opaque fast path)
+ldp w1,w0,[x23],#8
+mov w2,w22
+ldr w22,[x23],#4
+add x0,x20,w0,uxtw
+add x1,x20,w1,uxtw
+mov x17,x30
+mov w4,#0xff000000
+orr x4,x4,x4,lsl #32
+subs w2,w2,#32
+b.lt Lpre8_fix
+Lpre32:
+prfm pldl1strm,[x0,#256]
+prfm pldl1strm,[x0,#320]
+ldp q0,q1,[x0]
+ldp q2,q3,[x0,#32]
+ldp q4,q5,[x0,#64]
+ldp q6,q7,[x0,#96]
+and v16.16b,v0.16b,v1.16b
+and v17.16b,v2.16b,v3.16b
+and v18.16b,v4.16b,v5.16b
+and v19.16b,v6.16b,v7.16b
+and v16.16b,v16.16b,v17.16b
+and v18.16b,v18.16b,v19.16b
+and v16.16b,v16.16b,v18.16b
+ext v17.16b,v16.16b,v16.16b,#8
+and v16.8b,v16.8b,v17.8b
+fmov x3,d16
+bic x3,x4,x3
+cbnz x3,Lpre32_mix
+stp q0,q1,[x1]
+stp q2,q3,[x1,#32]
+stp q4,q5,[x1,#64]
+stp q6,q7,[x1,#96]
+add x0,x0,#128
+add x1,x1,#128
+subs w2,w2,#32
+b.ge Lpre32
+b Lpre8_fix
+Lpre32_mix:
+mov w6,#4
+Lpre32_sub:
+ld4 {v4.8b,v5.8b,v6.8b,v7.8b},[x0],#32
+bl Lpre_mul
+st4 {v4.8b,v5.8b,v6.8b,v7.8b},[x1],#32
+subs w6,w6,#1
+b.ne Lpre32_sub
+subs w2,w2,#32
+b.ge Lpre32
+Lpre8_fix:
+adds w2,w2,#32
+Lpre8:
+cmp w2,#8
+b.lo Lpre1
+ldp q0,q1,[x0]
+and v16.16b,v0.16b,v1.16b
+ext v17.16b,v16.16b,v16.16b,#8
+and v16.8b,v16.8b,v17.8b
+fmov x3,d16
+bic x3,x4,x3
+cbnz x3,Lpre8_mix
+stp q0,q1,[x1],#32
+add x0,x0,#32
+sub w2,w2,#8
+b Lpre8
+Lpre8_mix:
+ld4 {v4.8b,v5.8b,v6.8b,v7.8b},[x0],#32
+bl Lpre_mul
+st4 {v4.8b,v5.8b,v6.8b,v7.8b},[x1],#32
+sub w2,w2,#8
+b Lpre8
+Lpre1:
+cbz w2,Lpre_ret
+ldr w3,[x0]
+cmp w3,w4
+b.lo Lpre1_mix
+str w3,[x1],#4
+add x0,x0,#4
+sub w2,w2,#1
+b Lpre1
+Lpre1_mix:
+ld4 {v4.b,v5.b,v6.b,v7.b}[0],[x0],#4
+bl Lpre_mul_force
+st4 {v4.b,v5.b,v6.b,v7.b}[0],[x1],#4
+sub w2,w2,#1
+b Lpre1
+Lpre_ret:
+mov x30,x17
+b Lpre_done
+Lpre_mul:
+fmov x3,d7
+cmn x3,#1
+b.eq Lpre_mul_ret
+Lpre_mul_force:
+umull v4.8h,v4.8b,v7.8b
+umull v5.8h,v5.8b,v7.8b
+umull v6.8h,v6.8b,v7.8b
+urshr v24.8h,v4.8h,#8
+raddhn v4.8b,v4.8h,v24.8h
+urshr v24.8h,v5.8h,#8
+raddhn v5.8b,v5.8h,v24.8h
+urshr v24.8h,v6.8h,#8
+raddhn v6.8b,v6.8h,v24.8h
+Lpre_mul_ret:
+ret
+Lpre_done:
 #elif defined(CANVAS_OVER_BG)
 // to from count bg -- ; premultiplied source-over onto constant pixel bg (zero dst loads)
 mov w5,w22

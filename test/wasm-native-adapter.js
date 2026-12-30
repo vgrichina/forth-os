@@ -21,6 +21,9 @@ const bodies = [
   [0, 0x20, 0, 0x10, 9, 0x0b],                    // calls guarded adapter (9) -> forwards to 0!
   [0, 0x23, 0, 0x04, 0x40, 0x00, 0x0b, 0x20, 0, 0x41, 7, 0x6a, 0x0b], // guarded leaf with unreachable
   [0, 0x20, 0, 0x10, 11, 0x0b],                   // inlines guarded leaf (11)
+  // 13: leaf with local aliasing hazard (pushes local 0, mutates local 0, returns old + new!)
+  [0, 0x20, 0, 0x20, 0, 0x41, 5, 0x6a, 0x21, 0, 0x20, 0, 0x6a, 0x0b],
+  [0, 0x20, 0, 0x10, 13, 0x0b],                   // 14: calls aliasing leaf (13)
 ];
 let offset = 0;
 const ranges = bodies.map(body => {
@@ -32,7 +35,7 @@ const forth = `HEX NATIVE-ON
 CODE ENABLE-FP D2A00600 D5181040 D5033FDF ;
 ENABLE-FP
 CREATE TYPES 81 C, 80 C, C2 C, ALIGN
-CREATE SIGNATURES 0 , 1 , 1 , 1 , 1 , 2 , 2 , 1 , 1 , 0 , 0 , 0 , 0 ,
+CREATE SIGNATURES 0 , 1 , 1 , 1 , 1 , 2 , 2 , 1 , 1 , 0 , 0 , 0 , 0 , 0 , 0 ,
 CREATE RANGES ${ranges.join(' ')}
 CREATE FLAG FF C, ALIGN CREATE GLOBALS 4 ALLOT
 VARIABLE CHECKS VARIABLE SITE-OFFSET
@@ -44,7 +47,7 @@ VARIABLE CHECKS VARIABLE SITE-OFFSET
 : SETUP ( -- )
   GLOBALS WF-LOCALS 150 + ! 0 0 WF-MEMORY ;
 : SITE ( xt -- descriptor ) SITE-OFFSET @ + ;
--1 WF-INDEXED ! 1 WF-NF ! D WF-FUNC# !
+-1 WF-INDEXED ! 1 WF-NF ! F WF-FUNC# !
 DATA WF-MOD ! ${offset.toString(16)} WF-MOD# !
 3 WF-TYPE# ! TYPES WF-SIGS ! SIGNATURES WF-TYPEIDS ! RANGES WF-RANGES !
 1 WF-G# ! FLAG WF-GT !
@@ -74,8 +77,11 @@ C 0 COMPILE-FN CONSTANT GUARD-LEAF
 WF-OK? -1 = CHECK
 1 GLOBALS ! 20 WF-LOCALS 158 + ! SETUP WF-LOCALS GUARD-LEAF EXECUTE DROP
 WF-OK? -5 = CHECK
+E 0 COMPILE-FN CONSTANT ALIAS-LEAF
+A WF-LOCALS 158 + ! SETUP WF-LOCALS ALIAS-LEAF EXECUTE 19 = CHECK
+WF-OK? -1 = CHECK
 DECIMAL ." PASS " CHECKS @ . CR BYE`;
 run('arm', 'wasm-native-adapter', [compiler], forth, Buffer.from(bodies.flat()), 20000).then(out => {
   console.log(out.trim());
-  assert.match(out, /PASS 27\b/);
+  assert.match(out, /PASS 30\b/);
 }).catch(error => { console.error(error); process.exitCode = 1; });
