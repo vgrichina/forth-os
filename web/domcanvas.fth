@@ -23,7 +23,7 @@ VARIABLE FAILS                     \ kept: a function that throws a DOMException
 
 LIB: 2D-LIB
 : C-SAVE THIS-2D K-SAVE UNDEF ;   0 M: save                     : C-RESTORE THIS-2D K-RESTORE UNDEF ;   0 M: restore
-: C-RESET THIS-2D K-RESET UNDEF ;   0 M: reset
+: C-RESET THIS-2D K-RESET K-NOW @ K-UNOPAQUE UNDEF ;   0 M: reset
 : C-SHIFT 2 ON-2D K-SHIFT UNDEF ;   2 M: translate              : C-SCALE 2 ON-2D K-SCALE UNDEF ;   2 M: scale
 : C-TURN 1 ON-2D K-TURN UNDEF ;   1 M: rotate                   : C-TRANSFORM 6 ON-2D K-TRANSFORM UNDEF ;   6 M: transform
 : C-PLAIN-M THIS-2D 3F800000 0 0 3F800000 0 0 K-SET-TRANSFORM UNDEF ;   0 M: resetTransform
@@ -141,14 +141,17 @@ CREATE COLOR-BUF 30 ALLOT   VARIABLE COLOR#
 VARIABLE SOURCING   0 SOURCING !     \ -1: a script asks for them, not the painter; domgl.fth then copies a WebGL canvas first
 : NO-GL-SOURCE ( node -- 0 ) DROP 0 ;
 VARIABLE 'GL-SOURCE   ' NO-GL-SOURCE 'GL-SOURCE !
+VARIABLE 2D-SRC-OPAQUE   0 2D-SRC-OPAQUE !
 : A-SOURCE  ( v -- a w h | 0 ) \ the pixels of a canvas or of a picture in the page
+  0 2D-SRC-OPAQUE !
   C-NODE CLASS-AT HOST? 0= IF S" this is no picture" JS-TYPEERROR THEN  \ a handle; 'PIXELS wants the number of the tree that is laid out
-  DUP 0 CANVAS-I ?DUP IF NIP 4 + @ CANVAS-SOURCE-PIXELS EXIT THEN
+  DUP 0 CANVAS-I ?DUP IF NIP 4 + @ DUP K-OPAQUE? 2D-SRC-OPAQUE ! CANVAS-SOURCE-PIXELS EXIT THEN
   DUP 'GL-SOURCE @ EXECUTE ?DUP IF >R ROT DROP R> EXIT THEN
   LAID-AT DUP 0< IF DROP 0 EXIT THEN  -1 SOURCING !  'PIXELS @ EXECUTE  0 SOURCING ! ;
 : C-PATTERNED 2 I-ARG 0 F-ARG DROP >R 0 ARG A-SOURCE ?DUP 0= IF R> DROP NULL EXIT THEN THIS-2D R> K-PATTERN C-PATTERN STYLE>V ;   3 M: _pattern
 : C-DRAW \ (picture, 8 numbers): from x y w h to x y w h
-  9 NEEDS 9 1 ~ARGS-FROM 8 >NUMS  0 ARG A-SOURCE ?DUP 0= IF UNDEF EXIT THEN  THIS-2D 8 NUMS> K-DRAW UNDEF ;   9 M: _draw
+  9 NEEDS 9 1 ~ARGS-FROM 8 >NUMS  0 ARG A-SOURCE ?DUP 0= IF UNDEF EXIT THEN
+  2D-SRC-OPAQUE @ K-SRC-OPAQUE !  THIS-2D 8 NUMS> K-DRAW UNDEF ;   9 M: _draw
 : DATA-AT   ( v n -- a ) \ room for n bytes in a typed array of a script
   >R BYTES-OF DUP IF DROP R@ < IF DROP 0 THEN THEN DUP 0= IF S" too few bytes" JS-RANGEERROR THEN R> DROP ;
 : PIXELS#   ( w h -- n ) 2DUP 2000 U< SWAP 2000 U< AND 0= IF S" too large" JS-RANGEERROR THEN * 4 * ;
@@ -190,7 +193,7 @@ VARIABLE 2D-PAST-ROOM  0 2D-PAST-ROOM !
 LIB: CANVAS-LIB
 : C-CONTEXT 0 N-ARG CANVAS-ROOM @ 0= IF DROP NULL EXIT THEN  DUP CANVAS-OF ?DUP IF NIP C-2D @ HOST ELSE NEW-CANVAS THEN ;   1 M: context
 : C-RESIZE \ (context, w, h)
-  1 2 I-ARGS 0 ARG C-2D @ HOST? 0= IF S" this is no context" JS-TYPEERROR THEN  K-SIZE BOOL>V ;   3 M: resize
+  1 2 I-ARGS 0 ARG C-2D @ HOST? 0= IF S" this is no context" JS-TYPEERROR THEN  DUP K-UNOPAQUE K-SIZE BOOL>V ;   3 M: resize
 : C-FAILS 0 ARG KEEP FAILS ! UNDEF ;   1 M: fails
 
 TEXT{ CANVAS-JS

@@ -55,6 +55,9 @@ function addCase(op, variant, { miss = false, unaligned = false, over = false,
   const memory = trap === -1 ? (initial & ~laneMask) | (updated & laneMask) : initial;
   const args = [location, location + offset, trap, result, memory, memory >> 32n];
   code.push(`${bodyRange} ${args.map(hex).join(' ')} PROBE`);
+  if ([0x10, 0x11, 0x17, 0x1e].includes(op) && !unaligned && !over && !miss && !high) {
+    code.push(`${bodyRange} ${args.map(hex).join(' ')} PIN-PROBE`);
+  }
 }
 
 for (let variant = 0; variant < widths.length; variant++) {
@@ -72,15 +75,17 @@ const forth = `HEX
 VARIABLE HI VARIABLE LO VARIABLE WANT VARIABLE STATUS VARIABLE PLACE VARIABLE ADDRESS VARIABLE XT VARIABLE RUNS#
 : ASSERT-TEST 0= IF ." ASSERT FAILED " RUNS# @ U. CR BYE THEN ;
 : BUILD-TEST 1 1 WASM-BODY ;
+: BUILD-PIN -1 WF-PIN ! 0 WF-HPIN-TRY ! 0 WF-HPIN# ! 0 WF-BANK ! 0 WF-CHAIN-ABI ! 0 WF-INLINE ! 1 1 WF-BUILD WF-PUBLISH ;
 : BAD-ALIGN 1 RUNS# +! ['] BUILD-TEST CATCH -456 = ASSERT-TEST 2DROP ;
-: PROBE
-  HI ! LO ! WANT ! STATUS ! PLACE ! ADDRESS ! BUILD-TEST XT !
+: RUN-PROBE
   1 RUNS# +!
   75667788 BANK PLACE @ + ! 11223344 BANK PLACE @ + 4 + !
   ADDRESS @ WF-LOCALS ! BANK 10000 WF-MEMORY
   WF-LOCALS XT @ EXECUTE
   WF-OK? STATUS @ = ASSERT-TEST STATUS @ -1 = IF WANT @ = ASSERT-TEST ELSE DROP THEN
   BANK PLACE @ + @ LO @ = ASSERT-TEST BANK PLACE @ + 4 + @ HI @ = ASSERT-TEST ;
+: PROBE HI ! LO ! WANT ! STATUS ! PLACE ! ADDRESS ! BUILD-TEST XT ! RUN-PROBE ;
+: PIN-PROBE HI ! LO ! WANT ! STATUS ! PLACE ! ADDRESS ! BUILD-PIN XT ! RUN-PROBE ;
 ${code.join('\n')}
 DECIMAL ." PASS " RUNS# @ . CR BYE`;
 run('arm', 'wasm-atomic-native', ['web/wasm.fth'], forth, Buffer.concat(parts), 20000).then(out => {

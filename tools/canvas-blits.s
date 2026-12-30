@@ -62,15 +62,19 @@ add x1,x20,w1,uxtw
 subs w2,w2,#32
 b.lt Lcopy8_fix
 Lcopy32:
-ldp q0,q1,[x0],#32
-ldp q2,q3,[x0],#32
-ldp q4,q5,[x0],#32
-ldp q6,q7,[x0],#32
+prfm pldl1strm,[x0,#256]
+prfm pldl1strm,[x0,#320]
+ldp q0,q1,[x0]
+ldp q2,q3,[x0,#32]
+ldp q4,q5,[x0,#64]
+ldp q6,q7,[x0,#96]
+add x0,x0,#128
+stp q0,q1,[x1]
+stp q2,q3,[x1,#32]
+stp q4,q5,[x1,#64]
+stp q6,q7,[x1,#96]
+add x1,x1,#128
 subs w2,w2,#32
-stp q0,q1,[x1],#32
-stp q2,q3,[x1],#32
-stp q4,q5,[x1],#32
-stp q6,q7,[x1],#32
 b.ge Lcopy32
 Lcopy8_fix:
 adds w2,w2,#32
@@ -108,15 +112,17 @@ dup v31.8b,v26.b[3]
 subs w2,w2,#32
 b.lt Lbg8_fix
 Lbg32:
+prfm pldl1strm,[x1,#256]
+prfm pldl1strm,[x1,#320]
 ldp q0,q1,[x1]
 ldp q2,q3,[x1,#32]
-and v16.16b,v0.16b,v1.16b
 ldp q4,q5,[x1,#64]
-and v17.16b,v2.16b,v3.16b
 ldp q6,q7,[x1,#96]
-and v16.16b,v16.16b,v17.16b
+and v16.16b,v0.16b,v1.16b
+and v17.16b,v2.16b,v3.16b
 and v18.16b,v4.16b,v5.16b
 and v19.16b,v6.16b,v7.16b
+and v16.16b,v16.16b,v17.16b
 and v18.16b,v18.16b,v19.16b
 and v16.16b,v16.16b,v18.16b
 ext v17.16b,v16.16b,v16.16b,#8
@@ -264,15 +270,17 @@ orr x4,x4,x4,lsl #32
 subs w2,w2,#32
 b.lt Lover8_fix
 Lover32:
+prfm pldl1strm,[x1,#256]
+prfm pldl1strm,[x1,#320]
 ldp q0,q1,[x1]
 ldp q2,q3,[x1,#32]
-and v16.16b,v0.16b,v1.16b
 ldp q4,q5,[x1,#64]
-and v17.16b,v2.16b,v3.16b
 ldp q6,q7,[x1,#96]
-and v16.16b,v16.16b,v17.16b
+and v16.16b,v0.16b,v1.16b
+and v17.16b,v2.16b,v3.16b
 and v18.16b,v4.16b,v5.16b
 and v19.16b,v6.16b,v7.16b
+and v16.16b,v16.16b,v17.16b
 and v18.16b,v18.16b,v19.16b
 and v16.16b,v16.16b,v18.16b
 ext v17.16b,v16.16b,v16.16b,#8

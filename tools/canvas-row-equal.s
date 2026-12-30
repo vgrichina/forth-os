@@ -60,7 +60,9 @@ subs w11,w11,#32
 b.lt Lf4_fix
 Lfwide:
 prfm pldl1strm,[x0,#256]
+prfm pldl1strm,[x0,#320]
 prfm pldl1strm,[x1,#256]
+prfm pldl1strm,[x1,#320]
 ldp q0,q1,[x0],#32
 ldp q2,q3,[x1],#32
 ldp q4,q5,[x0],#32
@@ -193,6 +195,10 @@ add x1,x20,w1,uxtw
 cmp w22,#32
 b.lo Lblock
 Lwide:
+prfm pldl1strm,[x0,#256]
+prfm pldl1strm,[x0,#320]
+prfm pldl1strm,[x1,#256]
+prfm pldl1strm,[x1,#320]
 ldp q0,q1,[x0],#32
 ldp q2,q3,[x1],#32
 ldp q4,q5,[x0],#32

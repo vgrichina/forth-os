@@ -306,6 +306,197 @@ const source = `(module
     end
     local.get $v
     ${large})
+
+  ;; 10. Lazy pinned-register aliasing & local.tee $pin hazards
+  (func (export "lazy_alias_hazard") (param $p i32) (param $q i32) (param $n i32) (result i32)
+    (local $k i32) (local $i i32) (local $acc i32)
+    ;; Keep $q, $k, $i, $acc hot for HPIN!
+    local.get $q local.set $k
+    ;; Push $p and $q onto stack BEFORE mutating $p and $q -> must preserve OLD values!
+    local.get $p
+    local.get $q
+    local.get $p i32.const 10 i32.add local.set $p
+    local.get $q i32.const 20 i32.add local.tee $q
+    drop
+    ;; Stack has (old_p, old_q): add them
+    i32.add local.set $acc
+    ;; Push $k, mutate $k via load-into-pin, must preserve old $k!
+    local.get $k
+    local.get $p i32.const 0 i32.add i32.const 255 i32.and i32.load offset=0 local.set $k
+    local.get $k i32.add local.get $acc i32.add local.set $acc
+    ;; Shadow-stack idiom: global.get; sub 16; local.tee $k; global.set
+    i32.const 1000 global.set $g0
+    global.get $g0 i32.const 16 i32.sub local.tee $k global.set $g0
+    local.get $acc local.get $k i32.add global.get $g0 i32.add local.set $acc
+    ;; Loop with local.tee $i + compare + br_if, plus live aliased value across if/else!
+    i32.const 0 local.set $i
+    loop $lp
+      local.get $p
+      local.get $i i32.const 1 i32.and
+      if (result i32)
+        local.get $p i32.const 3 i32.add local.set $p
+        local.get $p
+      else
+        local.get $q i32.const 5 i32.add local.set $q
+        local.get $q
+      end
+      ;; Top of stack is (old_p_before_if, new_p_or_q)
+      i32.xor local.get $acc i32.add local.set $acc
+      local.get $i i32.const 1 i32.add local.tee $i
+      local.get $n i32.const 7 i32.and i32.lt_u br_if $lp
+    end
+    ;; Cross-copy tee: local.get $q; local.set $k; local.get $k, then mutate $q
+    local.get $q local.set $k local.get $k
+    local.get $q i32.const 99 i32.add local.set $q
+    local.get $acc i32.add
+    ;; Self-copy & drop of pinned local
+    local.get $p local.set $p
+    local.get $q drop
+    local.get $p i32.add local.get $q i32.add local.get $k i32.add
+    ${large})
+
+  ;; 11. Per-pinned-reg WF-PBMAX across X17 switch + br_if freeze + mutation invalidation
+  (func (export "pbmax_reuse") (param $p i32) (param $q i32) (param $mode i32) (result i32)
+    (local $v i32)
+    ;; Touch $q enough to HPIN it
+    local.get $p i32.load offset=16
+    local.get $p i32.load offset=12 i32.add
+    local.set $v
+    ;; Switch X17 to $q (evicting $p from X17, but WF-PBMAX[p] stays 20!)
+    local.get $q i32.load offset=0
+    local.get $q i32.load offset=4 i32.add
+    local.get $v i32.add local.set $v
+    ;; br_if freezes WF-BPURE?, but WF-PBMAX[p]=20 is ALREADY validated!
+    block $skip
+      local.get $mode i32.const 1 i32.eq br_if $skip
+      ;; $p+4 (extent 8 <= 20) MUST skip bounds check!
+      local.get $p i32.load offset=4 local.get $v i32.add local.set $v
+      ;; $q+0 (extent 4 <= 8) MUST skip bounds check!
+      local.get $q i32.load offset=0 local.get $v i32.add local.set $v
+    end
+    ;; Mutate $p when mode==2 -> MUST invalidate WF-PBMAX[p] and trap if new $p+4 is OOB!
+    local.get $mode i32.const 2 i32.eq
+    if
+      local.get $p i32.const 65500 i32.add local.set $p
+    end
+    local.get $p i32.load offset=4 local.get $v i32.add
+    local.get $q i32.load offset=4 i32.add
+    ${large})
+
+  ;; 12. X17 LDP/STP pair fusion (ascending, descending, 32/64-bit, same-reg guard, imm7 boundary)
+  (func (export "x17_pair_ldp_stp") (param $p i32) (param $a i32) (param $b i32) (result i32)
+    (local $k i32) (local $w i64)
+    ;; Keep $a, $b, $k hot
+    ;; Ascending 32-bit LDP: [p+4], [p+8]
+    local.get $p i32.load offset=4
+    local.get $p i32.load offset=8
+    i32.sub local.set $k
+    ;; Descending 32-bit LDP: [p+16], [p+12]
+    local.get $p i32.load offset=16
+    local.get $p i32.load offset=12
+    i32.sub local.get $k i32.add local.set $k
+    ;; Same destination register ($k) on adjacent loads -> MUST NOT emit illegal LDP Wk,Wk!
+    local.get $p i32.load offset=4 local.set $k
+    local.get $p i32.load offset=8 local.set $k
+    ;; Non-adjacent loads ([p+4], [p+12]) -> must NOT fuse!
+    local.get $p i32.load offset=4
+    local.get $p i32.load offset=12
+    i32.add local.get $k i32.add local.set $k
+    ;; 64-bit ascending LDP: [p+24], [p+32]
+    local.get $p i64.load offset=24
+    local.get $p i64.load offset=32
+    i64.xor local.set $w
+    ;; 32-bit ascending & descending STP: [p+40], [p+44] and [p+52], [p+48]
+    local.get $p local.get $a i32.store offset=40
+    local.get $p local.get $b i32.store offset=44
+    local.get $p local.get $a i32.store offset=52
+    local.get $p local.get $b i32.store offset=48
+    ;; 64-bit STP: [p+56], [p+64]
+    local.get $p local.get $w i64.store offset=56
+    local.get $p local.get $w i64.const 1 i64.add i64.store offset=64
+    ;; Boundary offset >= 256 (0x100, outside 32-bit LDP imm7 range!) -> must stay LDR!
+    local.get $p i32.load offset=256
+    local.get $p i32.load offset=260
+    i32.add local.get $k i32.add local.get $w i32.wrap_i64 i32.add
+    local.get $a i32.add local.get $b i32.add
+    ${large})
+
+  ;; 13. FP S0/D0 cross-domain FMOV cache + pinned FP dest/tee + reinterpret invalidation
+  (func (export "fp_chain_cache") (param $a_bits i32) (param $b_bits i32) (param $c_bits i32) (result i32)
+    (local $fa f32) (local $fb f32) (local $fc f32) (local $fd f32) (local $d f64)
+    local.get $a_bits f32.reinterpret_i32 local.set $fa
+    local.get $b_bits f32.reinterpret_i32 local.set $fb
+    local.get $c_bits f32.reinterpret_i32 local.set $fc
+    ;; Chain 1: ((fa + fb) * fc - fa) -> abs -> sqrt -> pinned $fd (eliminates intermediate FMOVs!)
+    local.get $fa local.get $fb f32.add
+    local.get $fc f32.mul
+    local.get $fa f32.sub
+    f32.abs f32.sqrt
+    local.tee $fd
+    ;; Chain 2: RHS in S0: fb + (fa * fc)
+    local.get $fb
+    local.get $fa local.get $fc f32.mul
+    f32.add
+    f32.add
+    ;; Chain 3: GPR mutation via reinterpret MUST invalidate S0 cache!
+    i32.reinterpret_f32 i32.const 1 i32.xor f32.reinterpret_i32
+    local.get $fd f32.add
+    ;; Chain 4: promote to f64, chain f64 ops, demote back to f32
+    f64.promote_f32
+    local.get $fa f64.promote_f32 f64.mul
+    f64.const 1.5 f64.add
+    local.tee $d
+    local.get $d f64.add
+    f32.demote_f64
+    ;; Chain 5: copysign + f32.const into pinned local
+    f32.const -2.5 local.set $fd
+    local.get $fd f32.copysign
+    i32.reinterpret_f32
+    ${large})
+
+  ;; 14. i32.const 0 zero-stores (global.set, computed store/8/16) & i64 small-imm ops + CBNZ X
+  (func (export "i64_imm_zero_store") (param $p i32) (param $lo i32) (param $hi i32) (result i32)
+    (local $x i64) (local $acc i32)
+    ;; Zero-store to global & computed addresses (store, store8, store16)
+    i32.const 12345 global.set $g0
+    i32.const 0 global.set $g0
+    local.get $p i32.const 12 i32.add i32.const 0 i32.store
+    local.get $p i32.const 16 i32.add i32.const 0 i32.store8
+    local.get $p i32.const 18 i32.add i32.const 0 i32.store16
+    ;; Construct 64-bit value x = (hi << 32) | u32(lo)
+    local.get $hi i64.extend_i32_u i64.const 32 i64.shl
+    local.get $lo i64.extend_i32_u i64.or
+    local.set $x
+    ;; i64.const imm12 add/sub (pos, neg, boundary 4095, -4095, 4096, -4096)
+    local.get $x i64.const 0 i64.add
+    local.get $x i64.const 1 i64.add i64.add
+    local.get $x i64.const 4095 i64.sub i64.add
+    local.get $x i64.const -1 i64.add i64.add
+    local.get $x i64.const -4095 i64.sub i64.add
+    local.get $x i64.const 4096 i64.add i64.add
+    local.get $x i64.const -4096 i64.add i64.add
+    i32.wrap_i64 local.set $acc
+    ;; All 10 i64 comparisons against 0, 1, -1, 4095, -4095, 4096
+    local.get $acc
+    local.get $x i64.const 0 i64.eq i32.add
+    local.get $x i64.const 0 i64.ne i32.const 1 i32.shl i32.add
+    local.get $x i64.const -1 i64.eq i32.const 2 i32.shl i32.add
+    local.get $x i64.const -1 i64.lt_s i32.const 3 i32.shl i32.add
+    local.get $x i64.const -1 i64.lt_u i32.const 4 i32.shl i32.add
+    local.get $x i64.const 4095 i64.gt_s i32.const 5 i32.shl i32.add
+    local.get $x i64.const 4095 i64.gt_u i32.const 6 i32.shl i32.add
+    local.get $x i64.const -4095 i64.le_s i32.const 7 i32.shl i32.add
+    local.get $x i64.const -4095 i64.le_u i32.const 8 i32.shl i32.add
+    local.get $x i64.const 4096 i64.ge_s i32.const 9 i32.shl i32.add
+    local.get $x i64.const -4096 i64.ge_u i32.const 10 i32.shl i32.add
+    local.set $acc
+    ;; i64.const 0; i64.ne; br_if -> folds to CBNZ Xn!
+    block $nz
+      local.get $x i64.const 0 i64.ne br_if $nz
+      local.get $acc i32.const 0x10000 i32.or local.set $acc
+    end
+    local.get $acc global.get $g0 i32.add
+    ${large})
 )`;
 
 fs.mkdirSync('build', { recursive: true });
@@ -327,6 +518,7 @@ const names = Object.keys(api).filter(name => name !== 'memory');
 const fnIndex = {
   fwd_branches: 0, test_void_ret: 2, select_cmp: 3, select_float: 4,
   and_tst: 5, neg_imm: 6, shifted_alu: 7, pin_fusions: 8, indirect_breg: 9, branch_freeze: 10,
+  lazy_alias_hazard: 11, pbmax_reuse: 12, x17_pair_ldp_stp: 13, fp_chain_cache: 14, i64_imm_zero_store: 15,
 };
 
 const tests = [
@@ -385,6 +577,35 @@ const tests = [
   ['branch_freeze', 65528, 1, 0], // offset=4 is [65532..65535] VALID; offset=12 is OOB, skipped by BOTH branches -> MUST SUCCEED!
   ['branch_freeze', 65528, 0, 0], // cond=0 -> offset=12 executes -> MUST TRAP (status=0)!
   ['branch_freeze', 65528, 1, 1], // cond=1 skips first, mode=1 enters if -> offset=12 executes -> MUST TRAP (status=0)!
+  // lazy_alias_hazard: mutation/branch/tee/self-copy hazards
+  ['lazy_alias_hazard', 64, 17, 5],
+  ['lazy_alias_hazard', 128, -9, 0],
+  ['lazy_alias_hazard', 0, 0x7fffffff, 7],
+  // pbmax_reuse: X17 switch + br_if freeze + mutation invalidation (valid & OOB!)
+  ['pbmax_reuse', 64, 256, 0],
+  ['pbmax_reuse', 64, 256, 1],
+  ['pbmax_reuse', 65516, 256, 0],  // 65516+20=65536 exact boundary -> VALID!
+  ['pbmax_reuse', 65517, 256, 0],  // 65517+20=65537 -> OOB trap!
+  ['pbmax_reuse', 64, 256, 2],     // mode=2 mutates $p to 65564 -> MUST re-check & TRAP!
+  // x17_pair_ldp_stp: ascending/descending 32/64 LDP & STP, same-reg, imm7 boundary
+  ['x17_pair_ldp_stp', 64, 0x11223344, 0x55667788],
+  ['x17_pair_ldp_stp', 65272, -1, 0], // 65272+264=65536 exact boundary
+  ['x17_pair_ldp_stp', 65273, -1, 0], // OOB trap
+  // fp_chain_cache: normal, negative, zero, NaN, Inf
+  ['fp_chain_cache', 0x3f800000, 0x40000000, 0x40400000], // 1.0, 2.0, 3.0
+  ['fp_chain_cache', 0xbf800000, 0x40800000, 0x3f000000], // -1.0, 4.0, 0.5
+  ['fp_chain_cache', 0x80000000, 0x00000000, 0x3f800000], // -0.0, +0.0, 1.0
+  ['fp_chain_cache', 0x7fc00000, 0x3f800000, 0x40000000], // NaN, 1.0, 2.0
+  ['fp_chain_cache', 0x7f800000, 0xbf800000, 0x3f800000], // +Inf, -1.0, 1.0
+  // i64_imm_zero_store: 0, +1, -1, 4095, -4095, 4096, INT64_MIN, INT64_MAX
+  ['i64_imm_zero_store', 64, 0, 0],
+  ['i64_imm_zero_store', 64, 1, 0],
+  ['i64_imm_zero_store', 64, -1, -1],
+  ['i64_imm_zero_store', 64, 4095, 0],
+  ['i64_imm_zero_store', 64, -4095, -1],
+  ['i64_imm_zero_store', 64, 4096, 0],
+  ['i64_imm_zero_store', 64, 0, 0x80000000],
+  ['i64_imm_zero_store', 64, -1, 0x7fffffff],
 ];
 
 const hex = n => '0' + (n >>> 0).toString(16);
@@ -468,6 +689,23 @@ FF80001F 3100001F CO-OCCURS A > WF-ASSERT
 \ 5. indirect_breg (func 9): ONLY 1 CCMP W16,W23 across 4 loads interleaved with 2 indirect loads!
 9 WF-CHAIN-COMPILE
 FFFFFFFF 7A573202 CO-OCCURS 1 = WF-ASSERT
+\ 6. pbmax_reuse (func 12): WF-PBMAX skips redundant checks on $p+4 and $q+0 after X17 switch + br_if!
+C WF-CHAIN-COMPILE
+FFFFFFFF 7A573202 CO-OCCURS 2 = WF-ASSERT
+\ 7. x17_pair_ldp_stp (func 13): emits 32/64-bit LDP and STP on X17!
+D WF-CHAIN-COMPILE
+7FC003E0 29400220 CO-OCCURS 2 > WF-ASSERT
+7FC003E0 29000220 CO-OCCURS 0 > WF-ASSERT
+\ 8. fp_chain_cache (func 14): S0/D0 cache emits intra-FP FMOV S1,S0 (1E204001) and skips intermediate GPR round-trips!
+E WF-CHAIN-COMPILE
+FFFFFFFF 1E204001 CO-OCCURS 1 > WF-ASSERT
+7FBE0000 1E260000 CO-OCCURS 18 U< WF-ASSERT
+\ 9. i64_imm_zero_store (func 15): STR WZR,[X29], CMP/CMN X,#imm, and CBNZ Xn emitted!
+F WF-CHAIN-COMPILE
+FFC003FF B90003BF CO-OCCURS 1 = WF-ASSERT
+FF80001F F100001F CO-OCCURS 3 > WF-ASSERT
+FF80001F B100001F CO-OCCURS 3 > WF-ASSERT
+FF000000 B5000000 CO-OCCURS 1 = WF-ASSERT
 \ Execute all test cases!
 ${checks.join('\n')}
 ${voidChecks.join('\n')}

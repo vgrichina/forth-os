@@ -64,19 +64,33 @@ retry:
     mov w22, #1
     ret
 
-// Register variant for jsarm.fth: x0 = blueprint array, x1 = search value.
+// Register variant for jsarm.fth: x0 = blueprint array, x1 = search value,
+// w2 = compile-time length bitmask (bit min(len,31)), w3 = first-byte mask (bit c0&31, or -1).
 // Returns tagged %BOOL in x0. Clobbers only x2, x3, x9-x11, x16, x17.
 r_literal_list:
     lsr x16, x1, #32
     cmn w16, #3                      // %STR
     b.ne .Lr_no
+    add x9, x20, w1, uxtw
+    ldr w10, [x9, #4]                // UTF-16 length (works for Latin, Wide, Rope)
+    cmp w10, #31
+    mov w16, #31
+    csel w16, w10, w16, lo
+    lsr w16, w2, w16
+    tbz w16, #0, .Lr_no
+    ldrb w16, [x9]                   // kind: %LATIN = 1
+    cmp w16, #1
+    b.ne .Lr_array
+    cbz w10, .Lr_array
+    ldrb w17, [x9, #12]
+    lsr w17, w3, w17
+    tbz w17, #0, .Lr_no
+.Lr_array:
     add x2, x20, w0, uxtw
     ldp w16, w3, [x2, #12]           // ELEMS and LENGTH
     cmp w3, #32
     b.hi .Lr_retry
     cbz w3, .Lr_no
-    add x9, x20, w1, uxtw
-    ldr w10, [x9, #4]
     add x9, x9, #12                  // search bytes; kind at -12, len at -8
     add x2, x20, w16, uxtw
     add x2, x2, #8
@@ -145,6 +159,15 @@ r_starts_literal:
     add x2, x2, #12
     add x3, x3, #12
     mov w11, #0
+    cmp w10, #4
+    b.lo .Ls_cmp
+    ldr w16, [x2]
+    ldr w17, [x3]
+    cmp w16, w17
+    b.ne .Ls_no
+    mov w11, #4
+    cmp w11, w10
+    b.eq .Ls_yes
 .Ls_cmp:
     ldrb w16, [x2, w11, uxtw]
     ldrb w17, [x3, w11, uxtw]

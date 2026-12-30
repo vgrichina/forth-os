@@ -202,6 +202,68 @@ VARIABLE SAME-SRC   VARIABLE SAME-DST
   \\ Already-materialized non-deferred 1:1 draw (both sub-rect and full-canvas)
   SAME-SRC @ K-PIXELS ${floats(0, 0, 256, 256, 0, 0, 256, 256)} K-DRAW
   SAME-DST @ DIGEST XOR ;
+VARIABLE OPQ-A   VARIABLE OPQ-B   VARIABLE OPQ-C   VARIABLE OPQ-HINT
+100 100 K-NEW OPQ-A !   100 100 K-NEW OPQ-B !   140 F0 K-NEW OPQ-C !
+: MAYBE-OPQ ( k -- ) OPQ-HINT @ IF K-OPAQUE? ELSE DROP 0 THEN K-SRC-OPAQUE ! ;
+: RUN-OPQ-CHAIN ( hint -- hash )
+  OPQ-HINT !
+  \\ Start opaque via full-canvas fillRect, keep opaque through translucent source-over overlay
+  OPQ-A @ K-ON FF112233 0 K-COLOR ${floats(0, 0, 256, 256)} K-FILL-RECT
+  OPQ-A @ K-OPAQUE? CHECK
+  8044AA66 0 K-COLOR ${floats(10, 20, 90, 80)} K-FILL-RECT
+  OPQ-A @ K-OPAQUE? CHECK
+  \\ 1:1 full-canvas over deferred clearRect propagates opacity
+  OPQ-B @ K-ON ${floats(0, 0, 256, 256)} K-CLEAR-RECT
+  OPQ-B @ K-OPAQUE? 0= CHECK
+  OPQ-A @ MAYBE-OPQ OPQ-A @ K-PIXELS ${floats(0, 0, 256, 256, 0, 0, 256, 256)} K-DRAW
+  OPQ-HINT @ IF OPQ-B @ K-OPAQUE? CHECK THEN
+  OPQ-B @ DIGEST
+  \\ 1:1 full-canvas over deferred opaque #000 fillRect (Quake II K-OVER-BG -> K-COPY path)
+  OPQ-A @ K-ON FF000000 0 K-COLOR ${floats(0, 0, 256, 256)} K-FILL-RECT
+  OPQ-B @ MAYBE-OPQ OPQ-B @ K-PIXELS ${floats(0, 0, 256, 256, 0, 0, 256, 256)} K-DRAW
+  OPQ-A @ K-OPAQUE? CHECK
+  OPQ-A @ DIGEST XOR
+  \\ 1:1 sub-rect over deferred transparent clearRect must NOT mark dst opaque
+  OPQ-B @ K-ON ${floats(0, 0, 256, 256)} K-CLEAR-RECT
+  OPQ-A @ MAYBE-OPQ OPQ-A @ K-PIXELS ${floats(10, 12, 120, 100, 30, 40, 120, 100)} K-DRAW
+  OPQ-B @ K-OPAQUE? 0= CHECK
+  OPQ-B @ DIGEST XOR
+  \\ 1:1 sub-rect over deferred opaque fillRect stays opaque
+  OPQ-B @ K-ON FF332211 0 K-COLOR ${floats(0, 0, 256, 256)} K-FILL-RECT
+  OPQ-A @ MAYBE-OPQ OPQ-A @ K-PIXELS ${floats(10, 12, 120, 100, 30, 40, 120, 100)} K-DRAW
+  OPQ-B @ K-OPAQUE? CHECK
+  OPQ-B @ DIGEST XOR
+  \\ 1:1 over already-materialized destination
+  OPQ-A @ MAYBE-OPQ OPQ-A @ K-PIXELS ${floats(5, 7, 100, 90, 20, 30, 100, 90)} K-DRAW
+  OPQ-B @ K-OPAQUE? CHECK
+  OPQ-B @ DIGEST XOR
+  \\ Scaled bilinear draw onto deferred opaque fillRect (direct K-PICK + K-FILL-FRAME)
+  OPQ-C @ K-ON 1 K-SMOOTH FF000000 0 K-COLOR ${floats(0, 0, 320, 240)} K-FILL-RECT
+  OPQ-B @ MAYBE-OPQ OPQ-B @ K-PIXELS ${floats(0, 0, 256, 256, 16, 12, 288, 216)} K-DRAW
+  OPQ-C @ K-OPAQUE? CHECK
+  OPQ-C @ DIGEST XOR
+  \\ Scaled nearest-neighbor repeated draw (skips K-OPAQUE-SPAN?)
+  OPQ-C @ K-ON 0 K-SMOOTH FF000000 0 K-COLOR ${floats(0, 0, 320, 240)} K-FILL-RECT
+  OPQ-B @ MAYBE-OPQ OPQ-B @ K-PIXELS ${floats(0, 0, 256, 256, 0, 0, 320, 240)} K-DRAW
+  OPQ-B @ K-ON FFCC5511 0 K-COLOR ${floats(40, 50, 20, 20)} K-FILL-RECT
+  OPQ-C @ K-ON 0 K-SMOOTH FF000000 0 K-COLOR ${floats(0, 0, 320, 240)} K-FILL-RECT
+  OPQ-B @ MAYBE-OPQ OPQ-B @ K-PIXELS ${floats(0, 0, 256, 256, 0, 0, 320, 240)} K-DRAW
+  OPQ-C @ K-OPAQUE? CHECK
+  OPQ-C @ DIGEST XOR
+  \\ Direct K-RESET followed by partial opaque fill at (0,0) must NOT falsely report opaque
+  OPQ-A @ K-ON FF112233 0 K-COLOR ${floats(0, 0, 256, 256)} K-FILL-RECT
+  OPQ-A @ K-OPAQUE? CHECK
+  K-RESET
+  OPQ-A @ K-OPAQUE? 0= CHECK
+  FF445566 0 K-COLOR ${floats(0, 0, 8, 8)} K-FILL-RECT
+  OPQ-A @ K-OPAQUE? 0= CHECK
+  \\ K-PUT and clearRect and non-source-over ops invalidate opacity
+  FF112233 0 K-COLOR ${floats(0, 0, 256, 256)} K-FILL-RECT OPQ-A @ K-OPAQUE? CHECK
+  80112233 READ-PIXEL ! READ-PIXEL 1 1 0 0 0 0 1 1 K-PUT OPQ-A @ K-OPAQUE? 0= CHECK
+  FF112233 0 K-COLOR ${floats(0, 0, 256, 256)} K-FILL-RECT OPQ-A @ K-OPAQUE? CHECK
+  ${floats(10, 10, 4, 4)} K-CLEAR-RECT OPQ-A @ K-OPAQUE? 0= CHECK
+  FF112233 0 K-COLOR ${floats(0, 0, 256, 256)} K-FILL-RECT OPQ-A @ K-OPAQUE? CHECK
+  A K-OP-IS FF112233 0 K-COLOR ${floats(10, 10, 4, 4)} K-FILL-RECT 0 K-OP-IS OPQ-A @ K-OPAQUE? 0= CHECK ;
 : BOTH 1 SAMPLE 0 SAMPLE 0 SAMPLE 1 SAMPLE CHECK-DAMAGE CHECK-GAP ;
 0 CROPPED ! BOTH  -1 CROPPED ! BOTH
 CHECK-READS
@@ -210,6 +272,7 @@ CHECK-OPAQUE-ROW
 CHECK-OVER
 1 PATCHES 0 PATCHES = CHECK
 1 RUN-SAME-BLIT 0 RUN-SAME-BLIT = CHECK
+0 RUN-OPQ-CHAIN -1 RUN-OPQ-CHAIN = CHECK
 ." backdrop passed" CR
 BYE
 `;

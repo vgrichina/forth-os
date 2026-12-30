@@ -528,23 +528,27 @@ wb_bind_check:
     mov w22, wzr
     ret
 
-// WB-EXPORT-PREP ( cfg -- xt | -2 | 0 | -1 )
+// WB-EXPORT-PREP ( cfg -- xt | -3 | -2 | 0 | -1 )
 // Fast entry for WB-EXPORT: increments WM-TURN, validates direct AOT leaf/loop
 // handles or non-leaf WB-REGS? fast path with integer args.
-// Returns: >0 (xt for direct execution), -2 (primary stack armed for WB-ENTER-EXPORT),
-//          0 (not direct/armed; run WB-REGS? or slow wrapper), -1 (fallback to CATCH WB-EXPORT-WORD).
+// Returns: >0 (bounded direct leaf xt; WB-DIRECTS bumped, WB-EXP-RET set),
+//          -3 (unbounded direct loop; WF-ENTRY set, WB-DIRECTS bumped, WB-EXP-RET set),
+//          -2 (primary stack armed for WB-ENTER-EXPORT),
+//          0 (not direct/armed; run WB-REGS? or slow wrapper),
+//          -1 (fallback to CATCH WB-EXPORT-WORD).
 // cfg: [0]=WM-TURN, [4]=WF-BUSY, [8]=WF-COUNT, [12]=WF-HANDLES,
-//      [16]=WF-ENTRY, [20]=WF-LOCALS, [24]=ARGC#
+//      [16]=WF-ENTRY, [20]=WF-LOCALS, [24]=ARGC#, [28]=WF-BOUNDED,
+//      [32]=WB-DIRECTS, [36]=WB-EXP-RET
 wb_export_prep:
     add x0, x20, w22, uxtw
-    ldp w1, w14, [x0]           // &WM-TURN, &WF-BUSY
-    ldr w2, [x20, w1, uxtw]
+    ldp w15, w14, [x0]          // &WM-TURN, &WF-BUSY
+    ldr w1, [x28]               // FP@ @ (func obj) -- overlap with WM-TURN/WF-BUSY
+    ldr w2, [x20, w15, uxtw]
     ldr w14, [x20, w14, uxtw]   // WF-BUSY @
-    add w2, w2, #1
-    str w2, [x20, w1, uxtw]     // WB-TURN
-    // MY-ENV = [[x28] + 0x18] -> verify dense length >= 8, elements at +8
-    ldr w1, [x28]               // FP@ @ (func obj)
     add x1, x20, w1, uxtw
+    add w2, w2, #1
+    str w2, [x20, w15, uxtw]    // WB-TURN
+    // MY-ENV = [[x28] + 0x18] -> verify dense length >= 8, elements at +8
     ldr w1, [x1, #0x18]         // MY-ENV
     add x1, x20, w1, uxtw
     ldrb w2, [x1]
@@ -564,10 +568,10 @@ wb_export_prep:
     cmp w5, w7
     b.hi 9f
     add x1, x1, #8              // x1 = &env[0]
-    ldp w2, w3, [x1, #32]       // env[4] = (i<<1)|ret
+    ldp w15, w3, [x1, #32]      // env[4] = (i<<1)|ret
     cmn w3, #1                  // %INT?
     b.ne 9f
-    lsr w2, w2, #1              // w2 = func index i
+    lsr w2, w15, #1             // w2 = func index i
     cbnz w14, 5f                // WF-BUSY != 0 -> try WB-REGS?
     // env[1] = m.ahead (Uint32Array, kind 6)
     ldp w3, w4, [x1, #8]
@@ -646,10 +650,11 @@ wb_export_prep:
     ldr w8, [x9, w10, uxtw #2]  // m.code[3*i + 2]
     tbz w8, #31, 6f             // not negative -> try WB-REGS? with x3 = &entry[0]
 1:
-    // Direct leaf / exported loop handle in w8
+    // Direct leaf / exported loop handle in w8; w15 = env[4]
     and w8, w8, #0x7fffffff
     ldp w3, w4, [x0, #8]        // &WF-COUNT, WF-HANDLES
     ldr w3, [x20, w3, uxtw]     // WF-COUNT @
+    ldp w16, w17, [x1, #16]     // env[2] = ig (preload!)
     cmp w8, w3
     b.hs 9f
     add w4, w4, w8, lsl #4      // WF-ENTRY value
@@ -659,25 +664,24 @@ wb_export_prep:
     ldp w10, w11, [x9]          // xt, params
     ldp w12, w13, [x9, #8]      // locals, g#
     // env[2] = ig (Int32Array, kind 5, length == g#)
-    ldp w3, w4, [x1, #16]
-    cmn w4, #2
+    cmn w17, #2
     b.ne 9f
-    add x3, x20, w3, uxtw
+    add x3, x20, w16, uxtw
+    ldp w16, w17, [x1, #24]     // env[3] = view (preload!)
     ldrb w4, [x3]
     ldr w5, [x3, #24]
     ldp w6, w7, [x3, #16]       // word length, raw addr
+    ldr w14, [x0, #20]          // WF-LOCALS
     cmp w4, #0x1e
     ccmp w5, #5, #0, eq
     ccmp w6, w13, #0, eq
     b.ne 9f
-    ldr w14, [x0, #20]          // WF-LOCALS
     add x14, x20, w14, uxtw
     str w7, [x14, #0x150]
     // env[3] = view (dense array length 1, view[0] Uint8Array kind 1)
-    ldp w3, w4, [x1, #24]
-    cmn w4, #2
+    cmn w17, #2
     b.ne 9f
-    add x3, x20, w3, uxtw
+    add x3, x20, w16, uxtw
     ldrb w4, [x3]
     ldr w5, [x3, #4]
     ldp w6, w7, [x3, #12]       // ELEMS, LENGTH
@@ -687,28 +691,28 @@ wb_export_prep:
     add x5, x20, w5, uxtw
     add x6, x20, w6, uxtw
     ldr w5, [x5, #28]
-    ldp w7, w8, [x6]
+    ldp w7, w9, [x6]
     ldp w3, w4, [x6, #8]        // view[0]
     tst w5, #7
     b.ne 9f
     tbnz w7, #31, 9f
-    cbz w8, 9f
+    cbz w9, 9f
     cmn w4, #2
     b.ne 9f
     add x3, x20, w3, uxtw
     ldrb w4, [x3]
     ldr w5, [x3, #24]
     ldp w6, w7, [x3, #16]       // u8 length, u8 base
+    ldr w9, [x0, #24]           // &ARGC# (preload!)
     cmp w4, #0x1e
     ccmp w5, #1, #0, eq
     b.ne 9f
+    ldr w3, [x20, w9, uxtw]     // ARGC# @
     str w7, [x14, #0x100]       // WF-MEMORY: base
     str w6, [x14, #0x104]       // WF-MEMORY: size
     mov w4, #-1
     str w4, [x14, #0x108]       // WF-OK? = -1
     // Check ARGC# >= params and copy integer args
-    ldr w3, [x0, #24]           // &ARGC#
-    ldr w3, [x20, w3, uxtw]
     cmp w3, w11
     b.lo 9f
     mov x4, x14                 // dst = WF-LOCALS
@@ -716,8 +720,8 @@ wb_export_prep:
     mov w6, w11                 // params count
     cbz w6, 3f
 2:
-    ldp w7, w8, [x5], #8
-    cmn w8, #1                  // %INT?
+    ldp w7, w9, [x5], #8
+    cmn w9, #1                  // %INT?
     b.ne 9f
     str w7, [x4], #4
     subs w6, w6, #1
@@ -730,7 +734,21 @@ wb_export_prep:
     subs w12, w12, #1
     b.ne 30b
 4:
-    mov w22, w10                // return xt
+    // Bump WB-DIRECTS, store (env[4] & 1) in WB-EXP-RET, check WF-BOUNDED[w8].
+    ldp w3, w4, [x0, #28]       // WF-BOUNDED, &WB-DIRECTS
+    ldr w5, [x0, #36]           // &WB-EXP-RET
+    ldr w6, [x20, w4, uxtw]     // WB-DIRECTS @
+    add x3, x20, w3, uxtw
+    ldrb w3, [x3, w8, uxtw]     // WF-BOUNDED[handle]
+    and w15, w15, #1
+    add w6, w6, #1
+    str w6, [x20, w4, uxtw]
+    str w15, [x20, w5, uxtw]
+    cbz w3, 41f
+    mov w22, w10                // bounded direct leaf -> return xt > 0
+    ret
+41:
+    mov w22, #-3                // unbounded direct loop -> return -3
     ret
 5:
     // WF-BUSY != 0: load env[6] = entry for WB-REGS?

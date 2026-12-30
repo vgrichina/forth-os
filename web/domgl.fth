@@ -35,7 +35,7 @@ CREATE LATE-K MOST-GL 4 * ALLOT   LATE-K MOST-GL 4 * ERASE     \ for each: the c
 : NEW-C     ( w h flags -- c | 0 ) \ when all 8 are taken, the oldest is lost
   3DUP WG-NEW ?DUP IF NIP NIP NIP EXIT THEN  LIVE# 8 < IF 2DROP DROP 0 EXIT THEN
   OLDEST ?DUP 0= IF 2DROP DROP 0 EXIT THEN  DUP 4 + @ WG-GONE  0 SWAP 4 + !  WG-NEW ;
-: K-AGAIN   ( e -- ) DUP 4 + @ WG-ON  C + @ ?DUP IF >R WG-SIZE? R> K-SIZE DROP THEN ;       \ its pixels: empty, as large
+: K-AGAIN   ( e -- ) DUP 4 + @ WG-ON  C + @ ?DUP IF DUP K-UNOPAQUE >R WG-SIZE? R> K-SIZE DROP THEN ;       \ its pixels: empty, as large
 
 \ --- what the script gives: argument i ---
 : W>N       ( v -- n ) DUP NUMBER? 0= IF >JS POPNUM THEN DUP %INT = IF DROP ELSE F>BITS THEN ;      \ GLenum, GLint: modulo 2^32
@@ -368,7 +368,14 @@ VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: may it be drawn straight
 : DIRECT-ENTRY? ( e -- f ) DIRECT? IF 'DIRECT-ENTRY @ EXECUTE ELSE DROP 0 THEN ;
 : COPY-BACK ( e -- ) \ the frame into the canvas's pixels
   0 OVER LATE-K' !  DUP 4 + @ ?DUP 0= IF DROP EXIT THEN  WG-ON
-  DUP C + @ ?DUP IF K-PIXELS * 4 * DUP WG-SIZE? * 4 * = IF 2PICK 4 + @ WG-PIXELS ELSE 2DROP THEN THEN  DROP ;
+  DUP C + @ ?DUP IF
+    DUP >R K-PIXELS * 4 * DUP WG-SIZE? * 4 * = IF
+      2PICK 4 + @ WG-PIXELS
+      DUP 8 + @ 1 AND 0= R@ @ 0<> AND IF
+        R@ @ @ FF000000 U< 0= IF R@ K-MARK-OPAQUE ELSE R@ K-UNOPAQUE THEN
+      ELSE R@ K-UNOPAQUE THEN
+    ELSE 2DROP R@ K-UNOPAQUE THEN R> DROP
+  THEN DROP ;
 : FLUSH-DETACHED? ( -- lost? )
   WG-IDLE-ACTION DUP 1 = IF DROP 0 EXIT THEN
   IF
@@ -402,7 +409,7 @@ VARIABLE GL-DIRECT   0 GL-DIRECT !    \ -1: may it be drawn straight
 : GL-SOURCE ( node -- a w h | 0 )
   NODE-E ?DUP 0= IF 0 EXIT THEN
   DUP 4 + @ 0= IF DROP 0 EXIT THEN
-  DUP COPY-BACK C + @ ?DUP IF CANVAS-SOURCE-PIXELS ELSE 0 THEN ;
+  DUP COPY-BACK C + @ ?DUP IF DUP K-OPAQUE? 2D-SRC-OPAQUE ! CANVAS-SOURCE-PIXELS ELSE 0 THEN ;
 ' GL-SOURCE 'GL-SOURCE !
 : GL-ENDS   ( -- ) GL-END @ EXECUTE  FORGET-GL ;
 'DRAWERS @ GL-DRAWERS !   ' GL-BEGINS 'DRAWERS !   'DRAWN @ GL-DRAWN !   ' GL-SHOWN 'DRAWN !

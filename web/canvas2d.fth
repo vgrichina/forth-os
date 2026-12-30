@@ -84,6 +84,21 @@ VARIABLE K-G                       \ the gradient or pattern
 : K-SAMPLED ( n -- pixels ) K-P-ROW @ SWAP K-PICKS K-PICK K-P-ROW @ ;
 : K-PICK-ROW ( x y n -- pixels ) >R K-PICK-START R> K-SAMPLED ;
 VARIABLE K-SAMPLE-X   VARIABLE K-SAMPLE-Y   VARIABLE K-SAMPLE-N   VARIABLE K-SAMPLE-OPAQUE
+VARIABLE K-SRC-OPAQUE   0 K-SRC-OPAQUE !
+VARIABLE K-DRAW-OPAQUE  0 K-DRAW-OPAQUE !
+NATIVE-OFF
+\ Canvas header cell 50 holds K-RAW-BITS when every pixel is known to have alpha = FF.
+\ Verifying against the live buffer address and pixel 0 catches untracked K-RESET / K-SIZE.
+: K-OPAQUE? ( k -- f )
+  DUP 50 + @ ?DUP 0= IF DROP 0 EXIT THEN
+  OVER @ = 0= IF DROP 0 EXIT THEN
+  DUP 3C + @ IF 38 + @ FF000000 U< 0= EXIT THEN
+  @ @ FF000000 U< 0= ;
+: K-MARK-OPAQUE ( k -- ) DUP @ SWAP 50 + ! ;
+: K-UNOPAQUE ( k -- ) 0 SWAP 50 + ! ;
+: K-SYNC-OPAQUE ( -- ) K-NOW @ DUP K-OPAQUE? 0= IF K-UNOPAQUE ELSE DROP THEN ;
+: K-FULL-RECT? ( -- f ) K-LEFT @ K-TOP @ OR 0= K-WIDE @ K-W = AND K-ROWS @ K-H = AND ;
+NATIVE-ON
 : K-REPEAT-ROW ( x y n -- pixels )
   \ The sampler's output stays in K-P-ROW while coverage and global alpha are full.
   K-SOLID @ 0= IF -1 K-SAMPLE-N ! 0 K-SAMPLE-OPAQUE ! K-PICK-ROW EXIT THEN
@@ -92,7 +107,7 @@ VARIABLE K-SAMPLE-X   VARIABLE K-SAMPLE-Y   VARIABLE K-SAMPLE-N   VARIABLE K-SAM
   DUP K-SAMPLE-Y @ =  K-PICKS @ K-SAMPLE-X @ = AND  R@ K-SAMPLE-N @ = AND IF
     DROP R> DROP K-P-ROW @ EXIT
   THEN K-SAMPLE-Y !  K-PICKS @ K-SAMPLE-X !  R@ K-SAMPLE-N !  R> K-SAMPLED
-  DUP K-SAMPLE-N @ K-OPAQUE-ROW? K-SAMPLE-OPAQUE ! ;
+  K-DRAW-OPAQUE @ K-PICKS 28 + @ 8 AND 0= AND IF -1 ELSE DUP K-SAMPLE-N @ K-OPAQUE-ROW? THEN K-SAMPLE-OPAQUE ! ;
 VARIABLE K-DX   VARIABLE K-DY      \ from here to there in a picture that is not turned or scaled
 : K-SAME-ROW ( x y n -- pixels ) \ the picture's own, if all of them are there
   K-3RD K-DX @ + DUP K-PICKS 18 + @ < 0= ROT ROT OVER + K-PICKS 20 + @ 1+ > 0= ROT AND            ( x y n f )
@@ -225,6 +240,10 @@ VARIABLE K-X   VARIABLE K-Y   VARIABLE K-N   VARIABLE K-COV-NOW     \ a row
   DUP K-C-ROW @ K-N @ K-TIMES  K-T-ROW @ K-N @ K-LIGHTER K-BLEND ;
 : K-PART-ROW ( i -- )
   DUP K-SPAN@ DUP K-N ! IF  DUP K-LEFT @ + K-X !  OVER K-COV-AT + K-COV-NOW !  K-TOP @ + K-Y !
+    K-DRAW-OPAQUE @ K-SOLID @ AND K-OP @ 0= AND K-SHARE @ FF = AND K-MASK @ 0= AND
+    K-SOURCE @ ['] K-PICK-ROW = AND IF
+      K-X @ K-Y @ K-PICK-START  K-X @ K-Y @ K-PIXEL K-N @ K-PICKS K-PICK EXIT
+    THEN
     K-PIXELS-OF K-SOME K-X @ K-Y @ K-PIXEL
     K-SOURCE @ ['] K-REPEAT-ROW = K-SAMPLE-OPAQUE @ AND IF K-N @ K-COPY ELSE SWAP K-N @ K-PUT-ROW THEN
   ELSE 2DROP THEN ;
@@ -235,6 +254,7 @@ CREATE K-INK-BOX 20 ALLOT
 : K-BOXED   ( color -- box ) \ the part, for K-INK and K-FILLED
   K-LEFT @ K-TOP @ K-PIXEL K-INK-BOX !  K-W 4 * K-INK-BOX 4 + !  K-WIDE @ K-INK-BOX 8 + !  K-ROWS @ K-INK-BOX C + !  K-INK-BOX 10 + !  K-INK-BOX ;
 : K-PAINT-BAND ( -- )
+  K-OP @ IF K-NOW @ K-UNOPAQUE ELSE K-SYNC-OPAQUE THEN
   K-TOUCHED  K-SHARED? IF K-SHARE @ K-M-ROW @ K-WIDE @ K-SAME THEN
   K-WIDE-OP? IF K-ROWS @ FOR R@ 1- K-WHOLE-ROW NEXT EXIT THEN
   K-MASK @ IF K-UNDER-MASK THEN
@@ -374,10 +394,16 @@ CREATE K-QUAD-PTS 20 ALLOT
   K-SOURCE @ K-INK-NOW @ 18 RSHIFT FF = 0= OR IF 0 EXIT THEN
   K-OP @ 0= IF K-INK-NOW @ -1 EXIT THEN  K-OP @ 6 = IF 0 -1 ELSE 0 THEN ;
 : K-FILL-SOLID ( pixel -- )
-  K-LEFT @ K-TOP @ OR 0= K-WIDE @ K-W = AND K-ROWS @ K-H = AND K-W K-H * 10000 U< 0= AND IF
-    3C K-C @ 0= IF K-NEWS 40 K-C 4 K-COPY THEN
-    38 K-C ! -1 3C K-C ! K-DAMAGE
-  ELSE K-BOXED K-FILLED K-TOUCHED THEN ;
+  K-FULL-RECT? IF
+    DUP FF000000 U< IF K-NOW @ K-UNOPAQUE ELSE K-NOW @ K-MARK-OPAQUE THEN
+    K-W K-H * 10000 U< 0= IF
+      3C K-C @ 0= IF K-NEWS 40 K-C 4 K-COPY THEN
+      38 K-C ! -1 3C K-C ! K-DAMAGE EXIT
+    THEN
+  ELSE
+    DUP FF000000 U< IF K-NOW @ K-UNOPAQUE ELSE K-SYNC-OPAQUE THEN
+  THEN
+  K-BOXED K-FILLED K-TOUCHED ;
 \ An integer nearest-neighbor draw on a full uniform backdrop can reuse the previous display.
 \ The previous destination survives deferred fills. Any pixel write or materialization invalidates it.
 VARIABLE K-HELP                    \ a copy, if a canvas is drawn on itself
@@ -420,6 +446,7 @@ NATIVE-ON
   K-SOURCE @ ['] K-REPEAT-ROW = K-SCALE-W 0 > AND K-SCALE-H 0 > AND
   K-SCALE-COUNT 80000 U< AND ;       \ cap the optional source snapshot at 2 MiB (covers 640x480 and 800x600)
 : K-OPAQUE-SPAN? ( src x0 x1 -- f )
+  K-DRAW-OPAQUE @ K-PICKS 28 + @ 8 AND 0= AND IF DROP 2DROP -1 EXIT THEN
   K-PICKS 28 + @ 1 = IF OVER - >R 4 * + R> K-OPAQUE-ROW? ELSE DROP 2DROP 0 THEN ;
 : K-COPY-SPAN ( src saved x0 x1 -- src )
   OVER - >R 4 * >R OVER R@ + SWAP R> + R> K-COPY ;
@@ -512,17 +539,31 @@ NATIVE-ON
   K-RAW-BITS K-TOP @ K-W * K-LEFT @ + 2 LSHIFT + ;
 : K-SAME-CONTIG? ( -- f )
   K-WIDE @ K-W = K-PICKS 14 + @ K-W 4 * = AND ;
+NATIVE-OFF
+: K-SAME-COPY ( -- )
+  K-SAME-ADDRS K-SAME-CONTIG? IF K-WIDE @ K-ROWS @ * K-COPY EXIT THEN
+  K-ROWS @ FOR 2DUP K-WIDE @ K-COPY K-W 4 * + SWAP K-PICKS 14 + @ + SWAP NEXT 2DROP ;
 : K-SAME-BLIT ( -- )
+  K-DRAW-OPAQUE @ IF
+    3C K-C @ IF
+      0 3C K-C ! K-TOUCHED
+      38 K-C @ K-FILL-FRAME
+      K-SAME-COPY
+      K-FULL-RECT? 38 K-C @ FF000000 U< 0= OR IF K-NOW @ K-MARK-OPAQUE ELSE K-NOW @ K-UNOPAQUE THEN EXIT
+    THEN
+    K-FULL-RECT? 0= IF K-SYNC-OPAQUE THEN
+    K-TOUCHED K-SAME-COPY
+    K-FULL-RECT? IF K-NOW @ K-MARK-OPAQUE THEN EXIT
+  THEN
   3C K-C @ IF
     0 3C K-C ! K-TOUCHED
     38 K-C @ K-FILL-FRAME
-    38 K-C @ 0= IF
-      K-SAME-ADDRS K-SAME-CONTIG? IF K-WIDE @ K-ROWS @ * K-COPY EXIT THEN
-      K-ROWS @ FOR 2DUP K-WIDE @ K-COPY K-W 4 * + SWAP K-PICKS 14 + @ + SWAP NEXT 2DROP EXIT
-    THEN
+    38 K-C @ FF000000 U< IF K-NOW @ K-UNOPAQUE THEN
+    38 K-C @ 0= IF K-SAME-COPY EXIT THEN
     K-SAME-ADDRS SWAP K-SAME-CONTIG? IF K-WIDE @ K-ROWS @ * 38 K-C @ K-OVER-BG EXIT THEN
     K-ROWS @ FOR 2DUP K-WIDE @ 38 K-C @ K-OVER-BG K-PICKS 14 + @ + SWAP K-W 4 * + SWAP NEXT 2DROP EXIT
   THEN
+  K-SYNC-OPAQUE
   K-TOUCHED K-SAME-ADDRS SWAP K-SAME-CONTIG? IF K-WIDE @ K-ROWS @ * K-OVER EXIT THEN
   K-ROWS @ FOR 2DUP K-WIDE @ K-OVER K-PICKS 14 + @ + SWAP K-W 4 * + SWAP NEXT 2DROP ;
 : K-ZONES   ( -- ) \ K-RECT4 with K-SOURCE or K-INK-NOW, if nothing changes beside it and there is no mask
@@ -532,15 +573,20 @@ NATIVE-ON
   K-RECT4 @ K-RECT4 4 + @ OR K-RECT4 8 + @ OR K-RECT4 C + @ OR FF AND 0= IF
     K-RECT4 C + @ 8 RSHIFT K-TOP @ - K-ROWS !  K-PLAIN IF K-FILL-SOLID EXIT THEN
     1 K-SOLID ! K-SAME-RECT? IF K-SAME-BLIT EXIT THEN
-    K-SCALE-READY? DUP >R IF K-SCALE-KEY K-REPEAT-SCALE? IF R> DROP EXIT THEN THEN
+    K-SCALE-READY? >R
+    R@ IF K-SCALE-KEY K-REPEAT-SCALE? IF R> DROP EXIT THEN THEN
+    3C K-C @ K-DRAW-OPAQUE @ AND K-OP @ 0= AND K-SHARE @ FF = AND DUP >R IF
+      0 3C K-C ! 38 K-C @ K-FILL-FRAME
+    THEN
     FF K-C-ROW @ K-WIDE @ K-SAME  K-C-ROW @ K-COV !  K-PAINT-BAND
+    R> IF K-FULL-RECT? 38 K-C @ FF000000 U< 0= OR IF K-NOW @ K-MARK-OPAQUE ELSE K-NOW @ K-UNOPAQUE THEN
+    ELSE K-DRAW-OPAQUE @ K-OP @ 0= AND K-SHARE @ FF = AND K-FULL-RECT? AND IF K-NOW @ K-MARK-OPAQUE THEN THEN
     R> IF K-REMEMBER-SCALE THEN EXIT THEN
   FF K-C-ROW @ K-WIDE @ K-SAME
   K-RECT4 @ K-RECT4 8 + @ K-ENDED K-BYTE-OF K-C-ROW @ K-WIDE @ + 1- C!  K-BYTE-OF K-C-ROW @ C@ * K-/FF K-C-ROW @ C!
   K-RECT4 4 + @ K-RECT4 C + @ K-ENDED                                                            ( first last )
   K-RECT4 C + @ FF + 8 RSHIFT K-TOP @ - DUP >R 1 = IF DROP 1 SWAP K-ZONE R> DROP EXIT THEN
   1 K-3RD K-ZONE  R> 2 - 100 K-ZONE  1 SWAP K-ZONE DROP ;
-NATIVE-OFF
 : K-CORNERS ( ~x ~y ~w ~h -- points 4 ) \ on the canvas, shut
   K-4TH K-4TH K-PT+  K-ARG 38 + K-PT!  K-ARG 30 + K-PT!
   K-ARG 30 + K-PT@ K-MAPPED K-QUAD-PTS K-PT!  K-ARG 38 + @ K-ARG 34 + @ K-MAPPED K-QUAD-PTS 8 + K-PT!
@@ -772,16 +818,18 @@ VARIABLE K-AXIS
   THEN ;
 : K-UP-TO   ( ~start ~size limit -- last ) >R ~+ ~NEG ~>N NEGATE R> MIN 1- ;
 : K-DRAW    ( a w h ~sx ~sy ~sw ~sh ~dx ~dy ~dw ~dh -- ) \ this part of these pixels (colors times A, as ours) to there
-  8 K-ARGS >R  K-P-H ! K-P-W ! K-P-A !  R> K-P-W @ 0 > AND K-P-H @ 0 > AND 0= IF EXIT THEN
-  K-P-W @ 0 K-THERE K-P-H @ 1 K-THERE AND K-INVERSE AND 0= IF EXIT THEN
-  K-MODE @ K-OP!  K-ALPHAS @ K-SHARE !  0 K-SOLID !  FF000000 K-INK-NOW !  K-SHARE @ K-WIDE-OP? OR 0= IF EXIT THEN
+  K-SRC-OPAQUE @ 0 K-SRC-OPAQUE ! >R
+  8 K-ARGS >R  K-P-H ! K-P-W ! K-P-A !  R> K-P-W @ 0 > AND K-P-H @ 0 > AND 0= IF R> DROP EXIT THEN
+  K-P-W @ 0 K-THERE K-P-H @ 1 K-THERE AND K-INVERSE AND 0= IF R> DROP EXIT THEN
+  K-MODE @ K-OP!  K-ALPHAS @ K-SHARE !  0 K-SOLID !  FF000000 K-INK-NOW !  K-SHARE @ K-WIDE-OP? OR 0= IF R> DROP EXIT THEN
   K-INV K-WAY 6 K-COPY  K2 K6 ~/ K3 K7 ~/  K0 K2 K6 ~/ K4 ~* ~- K1 K3 K7 ~/ K5 ~* ~- K-MOVES! K-THEN
   0 K-HELP !  K-P-A @ K-RAW-BITS = IF
     K1 ~>N DUP >R K1 K3 K-P-H @ K-UP-TO OVER - 1+ K-P-W @ * SWAP K-P-W @ * 4 * K-P-A @ + SWAP     ( from n )
-    DUP 4 * K-GRAB DUP K-HELP ! 0= IF 2DROP R> DROP EXIT THEN
+    DUP 4 * K-GRAB DUP K-HELP ! 0= IF 2DROP R> DROP R> DROP EXIT THEN
     K-HELP @ SWAP K-COPY  K-HELP @ R> K-P-W @ * 4 * - K-P-A ! THEN
   K-P-A @ K-P-W @ K0 ~>N K1 ~>N K0 K2 K-P-W @ K-UP-TO K1 K3 K-P-H @ K-UP-TO 0 K-PICTURE K-REUSE-SAMPLES
-  K4 K5 K6 K7 K-ANY-RECT  K-HELP @ K-FREE ;
+  R> K-DRAW-OPAQUE !
+  K4 K5 K6 K7 K-ANY-RECT  0 K-DRAW-OPAQUE !  K-HELP @ K-FREE ;
 
 \ --- pixels in and out: R G B A, the colors not times A, as ImageData has them ---
 CREATE K-G4 10 ALLOT               \ x y w h of it, on the canvas
@@ -810,6 +858,7 @@ CREATE K-G6 10 ALLOT               \ of it, only this part: x y w h
   4 FOR K-TAME R@ 1- 4 * K-G6 + ! NEXT  2SWAP K-BOTH K-THEIRS! 0= IF EXIT THEN  0 K-ONLY 4 K-ONLY
   K-ITS-W 1 < K-ITS-ROWS NIP 1 < OR IF EXIT THEN
   K-ITS-ROWS FOR DUP R@ + 1- DUP K-THEIR K-G5 @ ROT K-PIXEL K-ITS-W K-PRE NEXT DROP
+  K-NOW @ K-UNOPAQUE
   K-G5 K-PT@ K-TOP ! K-LEFT ! K-ITS-W K-WIDE ! K-ITS-ROWS K-ROWS ! DROP K-TOUCHED ;
 
 \ --- is a point in it? ---
