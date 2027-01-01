@@ -224,13 +224,14 @@ $.methods(T, {
   1+ REPEAT 2DROP  TYPEDS OURS ;
 ' LOAD-BYTES GLOBAL LAZY: ArrayBuffer DataView Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array Float32Array Float64Array ;
 
-VARIABLE WASM-AT   VARIABLE WASM-END   VARIABLE WASM-USED
+VARIABLE WASM-AT   VARIABLE WASM-END   VARIABLE WASM-CUR
 LIB: WASM-BUFFER-LIB
-: WASM-BUFFER ( -- v ) \ one fixed linear memory, backed by the box's demand-zero data pages
+: WASM-BUFFER ( -- v ) \ 64 KiB-aligned linear memory, backed by the box's demand-zero data pages
   0 >INDEX DUP 2000 U> IF S" Invalid linear memory size" JS-RANGEERROR THEN
-  10 LSHIFT  WASM-AT @ DUP 0= WASM-USED @ OR IF S" Linear memory is unavailable" JS-RANGEERROR THEN
-  2DUP + WASM-END @ U> IF S" Linear memory is unavailable" JS-RANGEERROR THEN
+  10 LSHIFT  WASM-CUR @ DUP 0= IF S" Linear memory is unavailable" JS-RANGEERROR THEN
+  WASM-END @ OVER - 2PICK U< IF S" Linear memory is unavailable" JS-RANGEERROR THEN
+  2DUP + WASM-CUR !
   BUFFER-PROTO @ 0= IF LOAD-BYTES THEN
   BUFFER-PROTO @ 2 2 ROOT-SHAPE 2 %BUFFER MADE >R
-  R@ 14 + !  R@ 10 + !  -1 WASM-USED !  R> O>V ;   1 M: __wasmBuffer
-: WASM-BUFFERS ( a end -- ) WASM-END ! WASM-AT !  WASM-BUFFER-LIB GLOBAL @ INSTALL ;
+  R@ 14 + !  R@ 10 + !  R> O>V ;   1 M: __wasmBuffer
+: WASM-BUFFERS ( a end -- ) WASM-END ! DUP WASM-AT ! WASM-CUR !  WASM-BUFFER-LIB GLOBAL @ INSTALL ;

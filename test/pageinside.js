@@ -1448,6 +1448,141 @@ say(`${hex(PAGES[0])} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ PAGE-SIZE . .  0 0 10 
 say('0 0 0 10 THEIRS 40 P1 @ TILE> . 0 0 4001 1 THEIRS 40 P1 @ TILE> . 0 0 400 400 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 0 0 1', 'sizes of tiles that are not asked for: 0 wide, too wide, more than a tile has');
 say('S" : TILE-IN BEGIN AGAIN ;" P1 @ GIVE  3E8 P1 @ LIMIT-INSIDE  0 0 10 10 THEIRS 40 P1 @ TILE> . P1 @ I-STATE @ .', '0 3', 'a box that does not answer dies, and the prompt is ours');
 say('P1 @ KILL-INSIDE', '');
+// Hardware MMU guard pages for Wasm linear memory (EL1/EL0 QEMU ARM64 only).
+const hwLeb = n => n < 128 ? [n] : [128 | (n & 127), ...hwLeb(n >>> 7)];
+const hwSec = (id, data) => [id, ...hwLeb(data.length), ...data];
+const hwPad = Array(128).fill(1);
+const hwChain = [65, 0, 4, 64, 65, 0, 17, 0, 0, 11]; // forces WB-BUILD (WF-CHAIN-ABI = -1, WF-HW? = -1), never WB-AOT!
+const hwBody = (...ops) => [...hwLeb(ops.length + hwChain.length + 2), 0, ...hwChain, ...ops, 11];
+const hwExtra = Array(256).fill([3, 0, 0, 11]).flat();
+const hwExtraTypes = Array(256).fill(0);
+// Functions:
+// 0: ld8(p)->i32       1: st8(p,v)         2: ld32(p)->i32       3: st32(p,v)
+// 4: ld32_off8(p)->i32 5: st32_off8(p,v)   6: ld32_128k(p)->i32  7: copy32(d,s)
+// 8: store_then_oob(p,v,q)->i32
+// 9: callee_oob(p)->i32 (direct BL target)
+// 10: nested_cs(a,b,c,d,p)->i32 (keeps 4 hot locals in callee-saved x11..x14 across BL!)
+// 11: atom_ld32(p)->i32  12: atom_add32(p,v)->i32
+const hwMod1 = [0, 97, 115, 109, 1, 0, 0, 0,
+  ...hwSec(1, [5,
+    96, 0, 0,                                  // 0: ()->()
+    96, 1, 127, 1, 127,                        // 1: (i32)->i32
+    96, 2, 127, 127, 0,                        // 2: (i32,i32)->()
+    96, 3, 127, 127, 127, 1, 127,              // 3: (i32,i32,i32)->i32
+    96, 5, 127, 127, 127, 127, 127, 1, 127]),  // 4: (5xi32)->i32
+  ...hwSec(3, [...hwLeb(13 + 256), 1, 2, 1, 2, 1, 2, 1, 2, 3, 1, 4, 1, 3, ...hwExtraTypes]),
+  ...hwSec(4, [1, 112, 0, 1]),                 // 1-slot funcref table for hwChain
+  ...hwSec(5, [1, 1, 1, 4]),                   // memory initial=1, max=4
+  ...hwSec(7, [14,
+    3, 109, 101, 109, 2, 0,                    // "mem"
+    3, 108, 100, 56, 0, 0,                     // "ld8"
+    3, 115, 116, 56, 0, 1,                     // "st8"
+    4, 108, 100, 51, 50, 0, 2,                 // "ld32"
+    4, 115, 116, 51, 50, 0, 3,                 // "st32"
+    4, 108, 100, 111, 56, 0, 4,                // "ldo8"
+    4, 115, 116, 111, 56, 0, 5,                // "sto8"
+    5, 108, 100, 49, 50, 56, 0, 6,             // "ld128"
+    4, 99, 112, 51, 50, 0, 7,                  // "cp32"
+    3, 115, 116, 116, 0, 8,                    // "stt"
+    3, 99, 97, 108, 0, 9,                      // "cal"
+    4, 110, 101, 115, 116, 0, 10,              // "nest"
+    3, 97, 108, 100, 0, 11,                    // "ald"
+    4, 97, 97, 100, 100, 0, 12]),              // "aadd"
+  ...hwSec(10, [...hwLeb(13 + 256),
+    ...hwBody(...hwPad, 32, 0, 45, 0, 0),                                       // 0: i32.load8_u 0
+    ...hwBody(...hwPad, 32, 0, 32, 1, 58, 0, 0),                                // 1: i32.store8 0
+    ...hwBody(...hwPad, 32, 0, 40, 2, 0),                                       // 2: i32.load 0
+    ...hwBody(...hwPad, 32, 0, 32, 1, 54, 2, 0),                                // 3: i32.store 0
+    ...hwBody(...hwPad, 32, 0, 40, 2, 8),                                       // 4: i32.load offset=8
+    ...hwBody(...hwPad, 32, 0, 32, 1, 54, 2, 8),                                // 5: i32.store offset=8
+    ...hwBody(...hwPad, 32, 0, 40, 2, ...hwLeb(0x20000)),                       // 6: i32.load offset=0x20000
+    ...hwBody(...hwPad, 32, 0, 32, 1, 40, 2, 0, 54, 2, 0),                      // 7: copy32(dst,src)
+    ...hwBody(...hwPad, 32, 0, 32, 1, 54, 2, 0, 32, 2, 40, 2, 0),               // 8: store(p,v); load(q)
+    ...hwBody(...hwPad, 32, 0, 40, 2, 0, 65, 1, 106),                           // 9: callee_oob(p)
+    ...hwBody(...hwPad,                                                          // 10: nested_cs(a,b,c,d,p)
+      32, 0, 32, 1, 106, 32, 2, 106, 32, 3, 106,
+      32, 4, 16, 9, 106,
+      32, 0, 106, 32, 1, 106, 32, 2, 106, 32, 3, 106),
+    ...hwBody(...hwPad, 32, 0, 254, 16, 2, 0),                                  // 11: i32.atomic.load 0
+    ...hwBody(...hwPad, 32, 0, 32, 1, 254, 30, 2, 0),                           // 12: i32.atomic.rmw.add(p,v) + 3rd ignored
+    ...hwExtra])];
+const hwMod0 = [0, 97, 115, 109, 1, 0, 0, 0,
+  ...hwSec(1, [3, 96, 0, 0, 96, 1, 127, 1, 127, 96, 2, 127, 127, 0]),
+  ...hwSec(3, [...hwLeb(2 + 256), 1, 2, ...hwExtraTypes]),
+  ...hwSec(4, [1, 112, 0, 1]),
+  ...hwSec(5, [1, 1, 0, 1]),                   // memory initial=0, max=1
+  ...hwSec(7, [3, 3, 109, 101, 109, 2, 0, 3, 108, 100, 56, 0, 0, 3, 115, 116, 56, 0, 1]),
+  ...hwSec(10, [...hwLeb(2 + 256),
+    ...hwBody(...hwPad, 32, 0, 45, 0, 0),
+    ...hwBody(...hwPad, 32, 0, 32, 1, 58, 0, 0),
+    ...hwExtra])];
+const HW_GUARD_TEST = add(`(() => {
+  const mustTrap = fn => { try { fn(); return false; } catch (e) { return e instanceof WebAssembly.RuntimeError; } };
+  const e = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${hwMod1}]))).exports;
+  window.__hw = e;
+  let u8 = new Uint8Array(e.mem.buffer), dv = new DataView(e.mem.buffer);
+  // 1. Multi-page demand-zero + JS/Wasm coherence + straddling page 0->1
+  if (e.ld32(0) !== 0 || e.ld32(4096) !== 0 || e.ld32(65532) !== 0) return 'zero';
+  e.st32(0, 0x11223344); e.st32(4092, 0x55667788); e.st32(65532, 0x12345678);
+  if (dv.getUint32(0, true) !== 0x11223344 || dv.getUint32(4092, true) !== 0x55667788 || dv.getUint32(65532, true) !== 0x12345678) return 'w2j';
+  dv.setUint32(8192, 0x2468ace0, true); u8[65535] = 0xab;
+  if ((e.ld32(8192) >>> 0) !== 0x2468ace0 || e.ld8(65535) !== 0xab) return 'j2w';
+  e.cp32(12288, 0);
+  if (dv.getUint32(12288, true) !== 0x11223344) return 'cp32';
+  // 2. Boundary, straddle, 32-bit wraparound, large offset, copy32 OOB, store-before-trap
+  if (!mustTrap(() => e.ld8(65536)) || !mustTrap(() => e.st8(65536, 1))) return 'edge';
+  const prevEnd = dv.getUint16(65534, true);
+  if (!mustTrap(() => e.ld32(65534)) || !mustTrap(() => e.st32(65534, 0xdeadbeef))) return 'straddle';
+  if (dv.getUint16(65534, true) !== prevEnd) return 'straddle-mut';
+  dv.setUint32(4, 0x33333333, true);
+  if (!mustTrap(() => e.ldo8(-4)) || !mustTrap(() => e.sto8(-4, 0x99999999))) return 'wrap';
+  if (dv.getUint32(4, true) !== 0x33333333) return 'wrap-mut';
+  if (!mustTrap(() => e.ld128(0))) return 'large-off';
+  if (!mustTrap(() => e.cp32(65536, 0)) || !mustTrap(() => e.cp32(0, 65536))) return 'cp32-oob';
+  if (!mustTrap(() => e.stt(16, 0x0cafe001, 65536))) return 'stt';
+  if (dv.getUint32(16, true) !== 0x0cafe001) return 'stt-commit';
+  // 3. Nested BL with callee-saved x11..x14 active -> hardware trap -> clean recovery
+  dv.setUint32(32, 100, true);
+  if (e.nest(1, 2, 3, 4, 32) !== 121) return 'nest-pre';
+  if (!mustTrap(() => e.nest(1, 2, 3, 4, 65536))) return 'nest-trap';
+  if (e.nest(5, 6, 7, 8, 32) !== 153) return 'nest-post';
+  // 4. memory.grow(2): previously OOB addresses succeed, new boundary traps
+  if (e.mem.grow(2) !== 1) return 'grow';
+  u8 = new Uint8Array(e.mem.buffer); dv = new DataView(e.mem.buffer);
+  if (e.ld32(0) !== 0x11223344 || e.ld32(4092) !== 0x55667788) return 'grow-keep';
+  e.st32(65534, 0x0a0b0c0d); e.st32(131072, 0x01020304); e.st32(196604, 0x05060708);
+  if (e.ld32(65534) !== 0x0a0b0c0d || e.ld128(0) !== 0x01020304 || dv.getUint32(196604, true) !== 0x05060708) return 'grow-rw';
+  if (!mustTrap(() => e.ld8(196608)) || !mustTrap(() => e.ld32(196606))) return 'grow-edge';
+  // 5. Atomic misaligned trap + atomic OOB hardware trap + in-bounds atomic RMW
+  if (!mustTrap(() => e.ald(2))) return 'atom-align';
+  if (!mustTrap(() => e.ald(196608))) return 'atom-oob-ld';
+  if (!mustTrap(() => e.aadd(196608, 1, 0))) return 'atom-oob-rmw';
+  dv.setUint32(4096, 40, true);
+  if (e.aadd(4096, 7, 0) !== 40 || dv.getUint32(4096, true) !== 47) return 'atom-ok';
+  // 6. Empty initial=0 memory: offset 0 traps until grow(1)
+  const e0 = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([${hwMod0}]))).exports;
+  if (!mustTrap(() => e0.ld8(0)) || !mustTrap(() => e0.st8(0, 1))) return 'empty-trap';
+  if (e0.mem.grow(1) !== 0) return 'empty-grow';
+  e0.st8(0, 99);
+  if (e0.ld8(0) !== 99 || !mustTrap(() => e0.ld8(65536))) return 'empty-after';
+  // Re-bind back to e for COW/DISCARD tests outside
+  e.st32(0, 0x01234567);
+  return e.ld32(0) === 0x01234567 ? 'pass' : 'rebind';
+})()`);
+const HW_WRITE1 = add('__hw.st32(0, 0x11111111); __hw.ld32(0).toString(16)');
+const HW_WRITE2 = add('const old = __hw.ld32(0); __hw.st32(0, 0x22222222); old.toString(16) + "," + __hw.ld32(0).toString(16)');
+const HW_READ0 = add('__hw.ld32(0).toString(16)');
+say(`VARIABLE HW1 VARIABLE HW2 PAGE-BOX HW1 ! ${hex(WB)} FILE# 1 168 HW1 @ SHOW-INSIDE . HW1 @ WAKE-PAGE . ${hex(HW_GUARD_TEST)} FILE# HW1 @ SCRIPT> .`,
+  /^-1 -1\s+pass\s+-1$/, 'hardware MMU guard pages: coherence, boundaries, straddle, wraparound, large offset, nested BL, grow, atomics and empty memory');
+say(`S" HEX WF-HW-GUARD @ . WB-HW-AVAIL @ . WB-HW-ACTIVE @ . WB-WORDS @ 0D U< . WB-DECODED @ ." HW1 @ GIVE HW1 @ 724 + @ 0= .`,
+  '-1 -1 -1 0 0 0', 'hardware MMU guard is active inside QEMU page box with live EL1 guard L2 table and chain-compiled words');
+// COW isolation: COPY-INSIDE drops guard L2 on parent and child, preventing stale writable COW aliases.
+say(`HW1 @ COPY-INSIDE DUP NEW-BOX-SLOT ' BOX-WASM-GUARD 7 OVER PORT HW2 ! HW1 @ 724 + @ . HW2 @ 724 + @ . ${hex(HW_WRITE1)} FILE# HW1 @ SCRIPT> . ${hex(HW_WRITE2)} FILE# HW2 @ SCRIPT> . ${hex(HW_READ0)} FILE# HW1 @ SCRIPT> .`,
+  /^0 0 11111111\s+-1 1234567,22222222\s+-1 11111111\s+-1$/, 'COPY-INSIDE drops guard aliases and preserves COW isolation across both boxes');
+// DISCARD-INSIDE drops overlapping guard L2 and flushes TLB so next Wasm read faults in zero.
+say(`HW1 @ 710 + @ 1 HW1 @ DISCARD-INSIDE . HW1 @ 724 + @ . ${hex(HW_READ0)} FILE# HW1 @ SCRIPT> .`,
+  /^-1 0 0\s+-1$/, 'DISCARD-INSIDE drops overlapping guard table and faults fresh zeros into Wasm');
+say('HW1 @ KILL-INSIDE HW2 @ KILL-INSIDE', '');
 say('THE-PAGE-MOULD @ KILL-INSIDE .INSIDE', /^1  mould/, 'all boxes are gone but the mould of all');
 }
 }

@@ -9,10 +9,10 @@
 \ The VM has turned the caches off, so SYNC needs none itself. Once they are
 \ on, code just written must go from the data cache to the instruction cache.
 \ add x1,x20,x22; ldp w0,w22,[x23],#8; add x0,x20,x0; 1: dc cvau,x0;
-\ add x0,x0,#16; cmp x0,x1; b.lo 1b; dsb ish; ic iallu; dsb ish; isb   ( from to -- )
+\ add x0,x0,#16; cmp x0,x1; b.lo 1b; dsb ish; ic ialluis; dsb ish; isb   ( from to -- )
 CODE SYNC
   8B160281 28C15AE0 8B000280 D50B7B20 91004000 EB01001F 54FFFFA3
-  D5033B9F D508751F D5033B9F D5033FDF ;
+  D5033B9F D508711F D5033B9F D5033FDF ;
 : CODE     CODE LATEST @ HERE SYNC ;
 
 \ These words are for ordinary RAM only; MOVE and ERASE also access devices.
@@ -102,12 +102,14 @@ CODE VBAR! 8B160280 D518C000 9100001F D5033FDF B84046F6 ;
 \ device: slow, and a cell that is not aligned is a fault. The board's file turns
 \ it on as soon as it can.
 \ add x0,x20,x22; mov x1,x20; add x2,x20,#200000; 1: dc ivac,x1 (drop what
-\ the loader left in the cache); add x1,x1,#16; cmp x1,x2; b.lo 1b; dsb sy;
+\ the loader left in the cache); add x1,x1,#16; cmp x1,x2; b.lo 1b;
+\ zero L1[4..63] (table+20..table+200); dsb sy;
 \ msr ttbr0_el1,x0; mov x1,#44FF00 (memory kinds: 0 device, 1 cached,
-\ 2 not cached); msr mair_el1,x1; mov w1,#803520 (4 GB, 4 KB pages, tables cached);
+\ 2 not cached); msr mair_el1,x1; mov w1,#80351C (64 GB, 4 KB pages, tables cached);
 \ msr tcr_el1,x1; tlbi vmalle1; ic iallu; dsb sy; isb; mrs x1,sctlr_el1;
 \ mov w2,#1005; orr x1,x1,x2; msr sctlr_el1,x1; isb; ldr w22,[x23],#4   ( table -- )
 CODE MMU
-  8B160280 AA1403E1 91480282 D5087621 91004021 EB02003F 54FFFFA3 D5033F9F
-  D5182000 D29FE001 F2A00881 D518A201 5286A401 72A01001 D5182041 D508871F D508751F
+  8B160280 AA1403E1 91480282 D5087621 91004021 EB02003F 54FFFFA3
+  91008001 91080002 F800843F EB02003F 54FFFFC3 D5033F9F
+  D5182000 D29FE001 F2A00881 D518A201 5286A381 72A01001 D5182041 D508871F D508751F
   D5033F9F D5033FDF D5381001 528200A2 AA020021 D5181001 D5033FDF B84046F6 ;

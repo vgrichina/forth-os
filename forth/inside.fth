@@ -20,18 +20,12 @@ LATEST @                           \ most names here are hidden at the end
 \ --- the way in and out: all interrupts are off. A box begins with its registers: x0 to x30 from 0, F8 stack, 100 pc,
 \ 108 flags, 110 table and number, 120 fpcr fpsr, 130 what happened and at which address, 140 why it came out,
 \ 180 our x18 to x30, 1E8 our daif fpcr, 1F8 our timer, 200 the vector registers, 500 ours, 700 our fpsr ---
-\ ( ticks box -- why ) 0 a request or a fault, 1 the time or an interrupt, 2 3 others, 4: not on this core
-\ mrs x0,vbar_el1; add x1,x20,#VECTORS; cmp x0,x1; b.eq 1f; add x23,x23,#4; mov w22,#4; ret; 1: add x9,x20,x22;
-\ ldr w10,[x23],#4; mrs x11,daif; msr daifset,#15; stp x18..x29,[x9,#180]..; str x30,[x9,#1E0]; mrs x12,fpcr;
-\ stp x11,x12,[x9,#1E8]; mrs x13,cntv_cval; str x13,[x9,#1F8]; mrs x14,cntvct; add x14,x14,x10; cmp x14,x13;
-\ csel x14,x14,x13,lo; msr cntv_cval,x14; add x0,x9,#500; st1 v0 to v31;
-\ mrs x1,fpsr; str x1,[x9,#700]; mov sp,x9; x0,x1 from 0F8: msr sp_el0,x0; msr elr_el1,x1; 108: msr spsr_el1,x0;
-\ 120: msr fpcr,x0; msr fpsr,x1; add x0,sp,#200; ld1 v0 to v31; msr tpidr_el0,xzr; msr tpidrro_el0,xzr; ldp x0,x1,[sp];
-\ msr tpidr_el1,x0; ldp x2..x29,[sp,#10]..; ldr x30,[sp,#F0]; ldr x0,[sp,#110]; dsb sy; b GO in the page of the vectors
+\ ( ticks box -- why ) 0 a request or a fault, 1 the time or an interrupt, 2 3 others
+\ Runs on core 0 or a secondary core (saves/restores VBAR_EL1 and SP at box+0x730, toggles CNTV_CTL on secondary cores).
 CODE RUN
-  D538C000 91442E81 EB01001F 54000080 910012F7 52800096 D65F03C0 8B160289 B84046EA D53B422B D5034FDF A9184D32
-  A9195534 A91A5D36 A91B6538 A91C6D3A A91D753C F900F13E D53B440C A91EB12B D53BE34D F900FD2D D53BE04E 8B0A01CE
-  EB0D01DF 9A8D31CE D51BE34E
+  8B160289 B84046EA D53B422B D5034FDF D538C000 910003E1 F9039920 F9039D21 A9184D32 A9195534 A91A5D36 A91B6538
+  A91C6D3A A91D753C F900F13E D53B440C A91EB12B D53BE34D F900FD2D D53BE04E 8B0A01CE 91442E81 EB01001F 540000E0
+  D518C001 D51BE34E D2800020 D51BE320 D5033FDF 14000004 EB0D01DF 9A8D31CE D51BE34E
   91140120 4C9F2C00 4C9F2C04 4C9F2C08 4C9F2C0C 4C9F2C10 4C9F2C14 4C9F2C18 4C9F2C1C D53B4421 F9038121 9100013F A94F87E0 D5184100 D5184021 F94087E0 D5184000 A95207E0 D51B4400 D51B4421
   910803E0 4CDF2C00 4CDF2C04 4CDF2C08 4CDF2C0C 4CDF2C10 4CDF2C14 4CDF2C18 4CDF2C1C D51BD05F D51BD07F A94007E0
   D518D080 A9410FE2 A94217E4 A9431FE6 A94427E8 A9452FEA A94637EC A9473FEE A94847F0 A9494FF2 A94A57F4 A94B5FF6
@@ -50,7 +44,8 @@ CODE OUT
   AA010000 F90087E0 D53B4400 D53B4421 A91207E0 D5385200 D5386001 A91307E0 910803E0 4C9F2C00 4C9F2C04 4C9F2C08
   4C9F2C0C 4C9F2C10 4C9F2C14 4C9F2C18 4C9F2C1C 910003E9 A9584D32 A9595534 A95A5D36 A95B6538 A95C6D3A A95D753C
   F940F13E A95EB12B F940FD2D D51BE34D D51B440C
-  91140120 4CDF2C00 4CDF2C04 4CDF2C08 4CDF2C0C 4CDF2C10 4CDF2C14 4CDF2C18 4CDF2C1C F9438121 D51B4421 B9414136 91442E80 9100001F D51B422B D5033FDF ;
+  91140120 4CDF2C00 4CDF2C04 4CDF2C08 4CDF2C0C 4CDF2C10 4CDF2C14 4CDF2C18 4CDF2C1C F9438121 D51B4421 B9414136
+  F9439920 F9439D21 91442E82 EB02001F 54000080 D51BE33F D518C000 D5033FDF 9100003F D51B422B D5033FDF ;
 \ What EL0 may do, for good: cpacr_el1 300000 floating point; cntkctl_el1 2 read the counter; pmuserenr_el0 0 no cycle counters;
 \ mdscr_el1 1000 no debug channel; sctlr_el1 without 405C200: no daif, dc zva, ctr_el0, wfi, wfe, dc and ic
 CODE EL0-MAY D2A00600 D5181040 D2800040 D518E100 D51B9E1F D2820000 D5100240 D5381000 52984001 72A080A1 8A210000 D5181000
@@ -145,8 +140,80 @@ CODE SKIP0 B94002E0 8B000281 340000D6 F9400022 B5000082 91002021 510006D6 17FFFF
   DUP USERS@ C@ 1 = IF DROP ELSE
     1 TAKE ?DUP 0= IF 2DROP R> DROP 0 EXIT THEN  OVER FREE  SWAP OVER 1000 COPIES     ( offset new )
     ORIGIN +  OVER R@ ENTRY DUP @ FFF AND ROT OR SWAP !  THEN  R> TO-WRITE -1 ;
+: TABLE!   ( table entry -- ) SWAP ORIGIN + 3 OR SWAP ! ;
+\ --- Wasm hardware guard pages (0x100000000..0x2FFFFFFFF, L1[4..11]) ---
+: I-WBASE  ( box -- a ) 710 + ;
+: I-WLEN   ( box -- a ) 714 + ;
+: I-WCODE0 ( box -- a ) 718 + ;
+: I-WCODE1 ( box -- a ) 71C + ;
+: I-WTRAP  ( box -- a ) 720 + ;
+: I-WL2    ( box -- a ) 724 + ;
+VARIABLE WG-BASE  VARIABLE WG-LEN  VARIABLE WG-C0  VARIABLE WG-C1  VARIABLE WG-TRAP
+VARIABLE WG-OFF   VARIABLE WG-PRIM
+: WGUARD-DROP ( box -- )
+  DUP I-WL2 @ ?DUP 0= IF DROP EXIT THEN
+  DUP 200 FOR DUP @ ?DUP IF -1000 AND PHYS FREE THEN 8 + NEXT DROP
+  FREE  0 OVER I-WL2 !  0 OVER 820 + !  0 OVER 824 + !  I# @ NEW-PAGES ;
+: WGUARD-ALIAS ( off box -- ok? )
+  >R -1000 AND DUP WG-OFF !  R@ I-WBASE @ + WG-PRIM !
+  WG-PRIM @ R@ ENTRY @ 0= IF
+    WG-PRIM @ R@ FRESH 0= IF R> DROP 0 EXIT THEN
+  ELSE
+    WG-PRIM @ R@ ENTRY @ FFF AND WRITES = 0= IF
+      WG-PRIM @ R@ OWN 0= IF R> DROP 0 EXIT THEN
+    THEN
+  THEN
+  R@ I-WL2 @ ?DUP 0= IF
+    1 TAKE ?DUP 0= IF R> DROP 0 EXIT THEN
+    DUP 1000 ZEROS  DUP R@ I-WL2 !  DUP R@ 820 + TABLE!
+  THEN
+  WG-OFF @ 15 RSHIFT 8 * +
+  DUP @ ?DUP IF -1000 AND PHYS NIP ELSE
+    1 TAKE ?DUP 0= IF DROP R> DROP 0 EXIT THEN
+    DUP 1000 ZEROS  DUP ROT TABLE!
+  THEN
+  WG-OFF @ C RSHIFT 1FF AND 8 * +
+  WG-PRIM @ R@ ENTRY @ -1000 AND WRITES OR  NOT-RUN ROT ENTRY!
+  R> DROP -1 ;
+: WGUARD-FAULT ( box -- ok? )
+  >R  R@ 130 + @ 1A RSHIFT 24 =  R@ 13C + @ 1 3 WITHIN AND  R@ I-WTRAP @ 0= 0= AND
+  0= IF R> DROP 0 EXIT THEN
+  R@ 13C + @ 1 =  R@ 138 + @ R@ I-WLEN @ U< AND IF
+    R@ 130 + @ 3F AND 4 8 WITHIN IF R@ 138 + @ R> WGUARD-ALIAS EXIT THEN
+    R> DROP 0 EXIT
+  THEN
+  R@ 100 + @ PHYS  R@ I-WCODE0 @ R@ I-WCODE1 @ WITHIN IF
+    0 R@ 88 + !  0 R@ 8C + !
+    R@ I-WTRAP @ ORIGIN + R@ 100 + !  0 R@ 104 + !
+    R> DROP -1 EXIT
+  THEN R> DROP 0 ;
+: WASM-GUARD-INSIDE ( base len code0 code1 trap box -- ok? )
+  DUP BOX? 0= IF DROP 2DROP 2DROP DROP 0 EXIT THEN
+  >R WG-TRAP ! WG-C1 ! WG-C0 ! WG-LEN ! WG-BASE !
+  WG-TRAP @ 0= IF
+    R@ WGUARD-DROP  R@ I-WBASE 14 ERASE  R> DROP -1 EXIT
+  THEN
+  WG-BASE @ FFF AND  WG-LEN @ FFF AND OR  WG-LEN @ 20000001 U< 0= OR
+  WG-C0 @ 400000 R@ I-DICT @ WITHIN 0= OR
+  WG-C0 @ WG-C1 @ U< 0= OR  R@ I-DICT @ WG-C1 @ U< OR
+  WG-TRAP @ 400000 R@ I-DICT @ WITHIN 0= OR  WG-TRAP @ 3 AND OR
+  IF R> DROP 0 EXIT THEN
+  WG-LEN @ IF
+    WG-BASE @ R@ I-DICT @ U<  R@ I-END @ WG-BASE @ U< OR
+    IF R> DROP 0 EXIT THEN
+    R@ I-END @ WG-BASE @ - WG-LEN @ U< IF R> DROP 0 EXIT THEN
+  THEN
+  WG-BASE @ R@ I-WBASE @ =  WG-C0 @ R@ I-WCODE0 @ = AND
+  WG-C1 @ R@ I-WCODE1 @ = AND  WG-TRAP @ R@ I-WTRAP @ = AND
+  WG-LEN @ R@ I-WLEN @ U< 0= AND IF
+    WG-LEN @ R> I-WLEN ! -1 EXIT
+  THEN
+  R@ WGUARD-DROP
+  WG-BASE @ R@ I-WBASE !  WG-LEN @ R@ I-WLEN !
+  WG-C0 @ R@ I-WCODE0 !  WG-C1 @ R@ I-WCODE1 !  WG-TRAP @ R> I-WTRAP ! -1 ;
 : I-FAULT  ( box -- ok? ) \ a jump, a read or a write that the table does not allow
-  >R  R@ 13C + @  R@ 130 + @ 1A RSHIFT -5 AND 20 = 0=  OR IF R> DROP 0 EXIT THEN       \ 20 a jump, 24 a load or store
+  >R  R@ 13C + @ IF R> WGUARD-FAULT EXIT THEN
+  R@ 130 + @ 1A RSHIFT -5 AND 20 = 0= IF R> DROP 0 EXIT THEN       \ 20 a jump, 24 a load or store
   R@ 138 + @ PHYS  R@ 130 + @ 1A RSHIFT 20 = IF                                        ( offset )
     DUP R@ CODE? IF DUP R@ ENTRY DUP @ SWAP 4 + @ IT-ONLY = 0= AND IF R> TO-RUN -1 EXIT THEN THEN
   ELSE
@@ -181,6 +248,11 @@ VARIABLE CA   VARIABLE CB   VARIABLE CN   VARIABLE CBOX
   >R OVER FFF AND OVER 1 1001 WITHIN 0= OR IF R> DROP 2DROP 0 EXIT THEN
   OVER R@ I-DICT @ R@ I-END @ WITHIN 0= IF R> DROP 2DROP 0 EXIT THEN
   2DUP C LSHIFT + R@ I-END @ SWAP U< IF R> DROP 2DROP 0 EXIT THEN
+  R@ I-WLEN @ IF
+    OVER R@ I-WBASE @ R@ I-WLEN @ + U< IF
+      2DUP C LSHIFT + R@ I-WBASE @ SWAP U< IF R@ WGUARD-DROP THEN
+    THEN
+  THEN
   SWAP R@ ENTRY 0 SWAP ROT FOR                         ( -count entry )
     DUP @ ?DUP IF -1000 AND PHYS FREE  0 OVER ! 0 OVER 4 + !  SWAP 1- SWAP THEN  8 +
   NEXT DROP DUP IF R@ 434 + +!  R@ I# @ NEW-PAGES ELSE DROP THEN R> DROP -1 ;
@@ -220,7 +292,6 @@ VARIABLE NEW                       \ the new one
 : A-NUMBER ( -- n | 0 ) 0  8 FOR R@ 4 * BOXES + @ 0= IF DROP R@ THEN NEXT ;
 : FIRST-VA ( -- n ) ORIGIN 1000 - -200000 AND ;
 : TABLES   ( end -- n ) ORIGIN + 1- 15 RSHIFT  FIRST-VA 15 RSHIFT -  1+ ;     \ one for 2 MB
-: TABLE!   ( table entry -- ) SWAP ORIGIN + 3 OR SWAP ! ;
 : NEW-BOX  ( end -- box | 0 ) \ with nothing in its table
   DUP C10000 3C000001 WITHIN 0= IF DROP 0 EXIT THEN  FFF + -1000 AND
   DUP ORIGIN + 1- 1E RSHIFT ORIGIN 1E RSHIFT = 0=  A-NUMBER 0= OR IF DROP 0 EXIT THEN
@@ -234,9 +305,43 @@ VARIABLE NEW                       \ the new one
   NEW-PAGES NEW @ ;
 : ENTRIES  ( box -- a n ) -1000 OVER ENTRY  SWAP I-END @ C RSHIFT 1+ ;     \ of its pages, from the one below ORIGIN
 : GIVE-BACK ( box -- ) \ who gets a page finds zeros, or what he copied into it
+  DUP WGUARD-DROP
   DUP I# @  0 OVER 4 * BOXES + !  NEW-PAGES
   DUP ENTRIES BEGIN SKIP0 DUP WHILE OVER @ -1000 AND PHYS FREE 1- SWAP 8 + SWAP REPEAT 2DROP
   0 OVER I# !  DUP I-SIZE @ C RSHIFT FOR DUP FREE 1000 + NEXT DROP ;
+
+\ Optional secondary-core execution (e.g. 4 BOX-CORE ! runs EL0 on Cortex-A57).
+VARIABLE BOX-CORE  0 BOX-CORE !
+CREATE EL0-READY 20 ALLOT  EL0-READY 20 ERASE
+VARIABLE RUN-TICKS  VARIABLE RUN-BOX  VARIABLE RUN-WHY  VARIABLE OTHER-BUSY  0 OTHER-BUSY !
+VARIABLE 'ON-CORE  0 'ON-CORE !
+VARIABLE 'DONE?    0 'DONE? !
+VARIABLE 'RUNS?    0 'RUNS? !
+VARIABLE 'PAUSED   0 'PAUSED !
+: FIND-CORE-XT ( a u -- xt | 0 ) FIND DUP IF 4 + @ THEN ;
+: CORES-HOOK ( -- )
+  S" ON-CORE" FIND-CORE-XT 'ON-CORE !  S" DONE?" FIND-CORE-XT 'DONE? !
+  S" RUNS?" FIND-CORE-XT 'RUNS? !  S" PAUSED" FIND-CORE-XT 'PAUSED ! ;
+CORES-HOOK
+: RUN-ON-OTHER ( core -- )
+  DUP 4 * EL0-READY + DUP @ 0= IF
+    EL0-MAY  0 GICD 400 + VTIMER -4 AND + !  1 VTIMER LSHIFT GICD 100 + !
+    -1 SWAP !
+  ELSE DROP THEN DROP
+  RUN-TICKS @ RUN-BOX @ RUN RUN-WHY ! ;
+: RUN-SLICE ( ticks box -- why )
+  OTHER-BUSY @ 0= IF
+    BOX-CORE @ ?DUP IF
+      'ON-CORE @ IF
+        DUP 'RUNS? @ EXECUTE  'PAUSED @ EXECUTE @ 0= AND IF
+          >R -1 OTHER-BUSY ! RUN-BOX ! RUN-TICKS !
+          ['] RUN-ON-OTHER R@ 'ON-CORE @ EXECUTE
+          BEGIN R@ 'DONE? @ EXECUTE 0= WHILE PAUSE REPEAT
+          0 OTHER-BUSY ! R> DROP RUN-WHY @ EXIT
+        THEN
+      THEN DROP
+    THEN
+  THEN RUN ;
 
 \ --- what it asks: ( x y box -- r ) ---
 : ITS-NAME ( box -- a u ) I-NAME COUNT ;
@@ -265,7 +370,7 @@ VARIABLE QUIET                     \ since when no inside runs
 \ Carry the previous reading across the whole loop. Otherwise a stream of
 \ tiny requests gets all the dispatch and limit checks between calls for free.
 : ONCE     ( when box -- now )
-  >R  0 STARVED !  DUP R@ MAY-RUN R@ RUN  SWAP DROP TICKS DUP QUIET ! R@ 470 + !                          ( when why )
+  >R  0 STARVED !  DUP R@ MAY-RUN R@ RUN-SLICE  SWAP DROP TICKS DUP QUIET ! R@ 470 + !                          ( when why )
   DUP 0= IF R@ 130 + @ 1A RSHIFT 15 = IF R@ ASKS ELSE R@ I-FAULT 0= IF STARVED @ 6 AND R@ DIES THEN THEN THEN
   DUP 3 = IF 2 R@ DIES THEN  4 = IF S" insides run on core 0 only" ERROR THEN
   TICKS DUP R@ 470 + @ - R@ I-WORK +!  SWAP OVER - DUP R@ I-LEFT +!       \ our answers are part of its turn and its time
@@ -378,9 +483,11 @@ VARIABLE OLD                       \ the old one
 : LARGER   ( n box -- box' | 0 )
   DUP BOX? 0= IF 2DROP 0 EXIT THEN  DUP I-STATE @ 1 > OVER I-IN @ OR IF 2DROP 0 EXIT THEN
   DUP OLD !  I-END @ MAX NEW-BOX DUP 0= IF EXIT THEN DROP
+  OLD @ WGUARD-DROP
   OLD @ ENTRIES 2DUP BEGIN SKIP0 DUP WHILE OVER SHARED 1- SWAP 8 + SWAP REPEAT 2DROP  -1000 NEW @ ENTRY SWAP 3 LSHIFT COPIES
   OLD @ I# @ NEW-PAGES
   OLD @ NEW @ 110 COPIES  OLD @ 120 + NEW @ 120 + 10 COPIES  OLD @ 200 + NEW @ 200 + 200 COPIES        \ its registers
+  OLD @ I-WBASE NEW @ I-WBASE 14 COPIES
   OLD @ I-DICT @ NEW @ I-DICT !  OLD @ I-STATE @ NEW @ I-STATE !  OLD @ I-EAR NEW @ I-EAR 8 MOVE  NEW @ DUP END! ;
 : LARGER-INSIDE ( n box -- box' | 0 ) ['] LARGER WHOLE ;
 : BROWSER-INSIDE ( n -- box | 0 ) \ extra dictionary pages only on a fresh copy of the system mould
@@ -453,5 +560,5 @@ VARIABLE NEW-ONE
 : SHOWN    ( from "names ;" -- )
   BEGIN PARSE-NAME 2DUP 1 = SWAP C@ 3B = AND 0= WHILE FIND ?DUP 0= IF ERROR THEN SWAP OVER ! REPEAT 2DROP LATEST !
   S" SEEN" FIND ?DUP IF 4 + @ EXECUTE -1 SWAP ! THEN ;        \ the table of the phone's faster FIND has them all
-SHOWN I-STATE I-PID I-RESULT BOX? BOX-AT DISCARD-INSIDE BOX> >BOX >BOX-ROWS RUN-INSIDE LIMIT-INSIDE BUDGET-INSIDE PORT TELL-INSIDE KILL-INSIDE INSIDE# MOULD LARGER-INSIDE
+SHOWN I-STATE I-PID I-RESULT BOX? WASM-GUARD-INSIDE BOX-AT DISCARD-INSIDE BOX> >BOX >BOX-ROWS BOX-CORE RUN-INSIDE LIMIT-INSIDE BUDGET-INSIDE PORT TELL-INSIDE KILL-INSIDE INSIDE# MOULD LARGER-INSIDE
   BROWSER-INSIDE COPY-INSIDE AWAIT-INSIDE AWAIT-UNTIL START-INSIDE .INSIDE ;

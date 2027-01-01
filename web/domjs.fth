@@ -46,21 +46,27 @@ function check(ok) { if (!ok) throw new CompileError("Invalid or unsupported Web
 function trap(why) { throw new RuntimeError(why); }
 const mods = new WeakMap(), liveViews = new WeakMap();
 function uint(x) { const n = Number(x); if (!(n >= 0 && n <= 65536 && Math.floor(n) === n)) throw new RangeError("Invalid memory size"); return n; }
+function makeBuf(n) {
+  if (G.__wasmBuffer) {
+    try { return G.__wasmBuffer(n); } catch (e) {}
+  }
+  return new ArrayBuffer(n * 65536);
+}
 class Memory {
   constructor(d) {
     const n = uint(d.initial), max = d.maximum === undefined ? 65536 : uint(d.maximum);
     if (n > max || d.shared && d.maximum === undefined) throw new RangeError("Invalid memory limits");
     this.maximum = max;
     this.shared = !!d.shared;
-    this._buffer = d.shared ? G.__wasmBuffer(n) : new ArrayBuffer(n * 65536);
+    this._buffer = d.shared ? G.__wasmBuffer(n) : makeBuf(n);
   }
   get buffer() { return this._buffer; }
   grow(delta) {
     const old = this.buffer.byteLength / 65536, n = old + uint(delta);
     if (n === old) return old;
     if (this.shared || n > this.maximum) throw new RangeError("Cannot grow memory");
-    const next = new Uint8Array(n * 65536);
-    next.set(new Uint8Array(this.buffer)); this._buffer = next.buffer;
+    const nextBuf = makeBuf(n), next = new Uint8Array(nextBuf);
+    next.set(new Uint8Array(this.buffer)); this._buffer = nextBuf;
     const view=liveViews.get(this);
     if(view)view[0]=next;
     return old;

@@ -32,8 +32,12 @@ add x19,x20,x19
 .ifdef MAC_HOST
 ldr w23,[x19,#0x34]
 .else
-ldp w18,w23,[x19,#0x30]
-add x18,x20,x18
+stur x24,[x19,#-16]
+ldur x18,[x19,#-8]
+ldp w0,w23,[x19,#0x30]
+cbnz x18,Lhw_base_entry
+add x18,x20,x0
+Lhw_base_entry:
 .endif
 add x27,x20,x22
 ldr w21,[x19,#0x50]
@@ -630,7 +634,8 @@ Lfi_resume:
 .ifdef MAC_HOST
 ldr w23,[x19,#0x34]
 .else
-ldp w18,w23,[x19,#0x30]
+ldur x18,[x19,#-8]
+ldp w0,w23,[x19,#0x30]
 .endif
 ldr w4,[x19,#0x38]
 ldp x21,x12,[x24,#64]
@@ -639,7 +644,9 @@ ldr x27,[x24,#32]
 add x24,x24,#80
 mov w28,w16
 .ifndef MAC_HOST
-add x18,x20,x18
+cbnz x18,Lfi_hw_base
+add x18,x20,x0
+Lfi_hw_base:
 .endif
 add x16,x12,#16
 add x29,x20,x4
