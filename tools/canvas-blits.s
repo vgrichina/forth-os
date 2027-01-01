@@ -54,15 +54,22 @@ subs w4,w4,#1
 b.ne Lrow
 Ldone:
 #elif defined(CANVAS_COPY)
-// from to count -- ; copy count 32-bit pixels upwards (128 bytes/iter, safe for to <= from)
+// from to count -- ; copy count 32-bit pixels upwards (safe for to <= from).
+// Fast early exit on from == to, zero-loop binary path for < 32 px, 128B NEON bulk loops.
 ldp w1,w0,[x23],#8
 mov w2,w22
 ldr w22,[x23],#4
+cmp w0,w1
+b.eq Lcopy_done
 add x0,x20,w0,uxtw
 add x1,x20,w1,uxtw
-subs w2,w2,#32
-b.lt Lcopy8_fix
-Lcopy32:
+cmp w2,#32
+b.lo Lcopy_small
+cmp w2,#128
+b.lo Lcopy32_noprfm
+// Large streaming copy (>= 512 bytes): 128 bytes/iter with 2x64B prefetch.
+sub w2,w2,#32
+Lcopy32_prfm:
 prfm pldl1strm,[x0,#256]
 prfm pldl1strm,[x0,#320]
 ldp q0,q1,[x0]
@@ -76,23 +83,50 @@ stp q4,q5,[x1,#64]
 stp q6,q7,[x1,#96]
 add x1,x1,#128
 subs w2,w2,#32
-b.ge Lcopy32
-Lcopy8_fix:
+b.ge Lcopy32_prfm
 adds w2,w2,#32
-Lcopy8:
-cmp w2,#8
-b.lo Lcopy1
+b Lcopy_small
+// Medium copy (128..508 bytes): 128 bytes/iter without prefetching past end.
+Lcopy32_noprfm:
+sub w2,w2,#32
+Lcopy32:
+ldp q0,q1,[x0]
+ldp q2,q3,[x0,#32]
+ldp q4,q5,[x0,#64]
+ldp q6,q7,[x0,#96]
+add x0,x0,#128
+stp q0,q1,[x1]
+stp q2,q3,[x1,#32]
+stp q4,q5,[x1,#64]
+stp q6,q7,[x1,#96]
+add x1,x1,#128
+subs w2,w2,#32
+b.ge Lcopy32
+adds w2,w2,#32
+Lcopy_small:
+tbz w2,#4,Lcopy_s8
+ldp q0,q1,[x0]
+ldp q2,q3,[x0,#32]
+add x0,x0,#64
+stp q0,q1,[x1]
+stp q2,q3,[x1,#32]
+add x1,x1,#64
+Lcopy_s8:
+tbz w2,#3,Lcopy_s4
 ldp q0,q1,[x0],#32
 stp q0,q1,[x1],#32
-sub w2,w2,#8
-b Lcopy8
-Lcopy1:
-cbz w2,Lcopy_done
-Lcopy1_loop:
-ldr w3,[x0],#4
-str w3,[x1],#4
-subs w2,w2,#1
-b.ne Lcopy1_loop
+Lcopy_s4:
+tbz w2,#2,Lcopy_s2
+ldr q0,[x0],#16
+str q0,[x1],#16
+Lcopy_s2:
+tbz w2,#1,Lcopy_s1
+ldr x3,[x0],#8
+str x3,[x1],#8
+Lcopy_s1:
+tbz w2,#0,Lcopy_done
+ldr w3,[x0]
+str w3,[x1]
 Lcopy_done:
 #elif defined(CANVAS_PRE)
 // from to n -- ; premultiply ImageData pixels (128-byte opaque fast path)

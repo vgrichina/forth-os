@@ -1294,6 +1294,81 @@ if (process.env.WINE_FIXTURE) require("./wine-home.js")({ add, say, hex });
 const RESP = add('<!doctype html><p>responsive</p><script>const q=matchMedia("(width >= 400px)"); q.onchange=e=>console.log("media",e.matches,e.isTrusted); console.log("start",q.matches);</script>');
 say(`PAGE-BOX P1 !  ${hex(RESP)} FILE# 1 168 P1 @ SHOW-INSIDE .  P1 @ WAKE-PAGE .  0 0 0 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  1A4 200 8 P1 @ INPUT> .  168 200 8 P1 @ INPUT> .  P1 @ KILL-INSIDE`, /^-1 -1\s+start false\s+-1 media true true\s+-1 -1 media false true\s+-1$/, 'isolated viewport changes only notify on a matching transition');
 
+const BUSY_RAF = add(`<!doctype html><body style="margin:0;background:#fff"><canvas id=c width=64 height=64 style="display:block;width:180px;height:180px"></canvas><div style="height:600px"></div><script>
+const c=document.getElementById('c'), ctx=c.getContext('2d'), img=ctx.createImageData(64,64), u32=new Uint32Array(img.data.buffer);
+window.frames=0; window.touches=0; window.busyMs=0;
+c.addEventListener('pointerdown',()=>{touches++;});
+c.addEventListener('pointerup',()=>{touches++;});
+function paint(rgba){ u32.fill(rgba>>>0); ctx.putImageData(img,0,0); }
+function tick(){
+  if(busyMs>0){ const end=performance.now()+busyMs; while(performance.now()<end){} }
+  frames++;
+  paint(frames&1 ? 0xff332211 : 0xffaa6622);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>`);
+const RAF_STATE = add('[frames,touches].join(",")');
+say(`PAGE-BOX P1 ! ${hex(BUSY_RAF)} FILE# 1 168 P1 @ SHOW-INSIDE . P1 @ WAKE-PAGE . 0 0 0 P1 @ INPUT> . 3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED P1 @ PAGE-INPUT-ACK`,
+  '-1 -1 -1', 'busy rAF canvas page initializes and settles first frame');
+say(`S" busyMs=35" P1 @ SCRIPT> DROP\nS" TICKS HZ 3E8 / 20 * - FRAME-AT !" P1 @ GIVE 10 PAGE-HURRY ! 0 0 0 P1 @ INPUT> . P1 @ PAGE-INPUT-PENDING? .`,
+  '0 -1', 'busy 35 ms rAF times out at the 16 ms frame deadline and stays pending');
+say(`3E8 P1 @ PAGE-INPUT-REPLIED? . P1 @ PAGE-INPUT-LATE? . P1 @ PAGE-WAKE-DUE? . P1 @ PAGE-DAMAGE . SWAP . . 3 P1 @ PAGE-WANTS P1 @ PAGE-PAINTED P1 @ PAGE-INPUT-ACK`,
+  '-1 -1 -1 -1 0 B4', 'late rAF reply recovers tight scaled canvas damage rows and immediate wake');
+say(`20 20 8 8 THEIRS 20 P1 @ TILE> . THEIRS @ U.`,
+  '-1 FFAA6622', 'TILE> paints the scaled 2D canvas through SMOOTH-FAST-V with exact pixels');
+say(`S" TICKS HZ 3E8 / 20 * - FRAME-AT !" P1 @ GIVE 10 PAGE-HURRY ! 0 0 0 P1 @ INPUT> . CLEAR-PAGE-TOUCHES 14 14 1 QUEUE-PAGE-TOUCH 14 14 3 QUEUE-PAGE-TOUCH\n3E8 PAGE-HURRY ! P1 @ PAGE-TOUCH> . 3E8 PAGE-HURRY ! P1 @ PAGE-TOUCH> . ${hex(RAF_STATE)} FILE# P1 @ SCRIPT> . P1 @ KILL-INSIDE`,
+  /^-1 -1 3,2\s+-1$/, 'touch down and up preempt the next busy rAF frame without starting extra frames');
+
+if (native) {
+  const VIEW = add(fs.readFileSync('web/view.fth'));
+  const BOXVIEW = add(fs.readFileSync('web/boxview.fth'));
+  const BV_STUB = add(`HEX
+: U> SWAP U< ; : MAX! DUP @ ROT MAX SWAP ! ; : RAM-ERASE ERASE ; : RAM-MOVE MOVE ;
+VARIABLE SCRIPTS 2 SCRIPTS ! VARIABLE JS-AT 0 JS-AT ! VARIABLE JS-ROOM 1000000 JS-ROOM ! VARIABLE AWAKE 0 AWAKE !
+VARIABLE LOGIN-LEN 0 LOGIN-LEN ! CREATE LOGIN-HOST 40 ALLOT
+: LOGIN-SITE 2DROP 0 ; : FORGET-LOGIN ; : POST-ALLOWED? 2DROP 0 ; : LOGIN-CLEAN? 2DROP 0 ;
+: HAS-SCRIPTS? -1 ; : OWN-DISK? 2DROP 0 ; : STORE-INIT 0 ; : STORE-CHOOSE 2DROP ;
+VARIABLE STORE-ORIGIN# 0 STORE-ORIGIN# ! VARIABLE STORE-SCOPE 0 STORE-SCOPE !
+: STORE-FIND DROP 0 ; : STORE-DATA DROP 0 0 ; : STORE-SAVE DROP 2DROP 0 ;
+4000 CONSTANT STORE-LIMIT 4000 CONSTANT STORE-ROOM 4000 CONSTANT NET-ROOM
+CREATE STORE-SCRATCH 40 ALLOT CREATE POST-TARGET 100 ALLOT VARIABLE POST-TARGET#
+VARIABLE FORM-AT VARIABLE FORM-COUNT : POST-OPEN 2DROP 0 ; : FORM-NOTE ;
+CREATE REQ-TEXT-AT 1000 ALLOT : OUT-GET-IN 2DROP 2DROP DROP 0 0 0 0 0 ;
+: OVER-NOW ; : HAVE-PAGE ; : NO-PICTURES ; : PICTURE-DONE ; : GET-MINE ; : SIZES 0 ; : PICTURE-NEXT 2DROP 0 ;
+: SHOW-PAGE ; : OPEN-URL 2DROP 0 ; : OPEN-TYPED 2DROP 0 ; : BACK-PAGE ;
+VARIABLE OPENING? 0 OPENING? ! VARIABLE HASTE 0 HASTE ! VARIABLE TWIN 0 TWIN ! VARIABLE UNMADE 0 UNMADE !
+VARIABLE FULL -99 FULL ! VARIABLE CANNOT-GO -98 CANNOT-GO !
+: TREE-BESIDE ; : NO-TWIN ; : TRADE ; : ALONE-NOW ; : OTHER-BASE ; : BESIDE? DROP 0 ;
+: SETTLED ; : TOP-LINE 0 ; : CANNOT -1 THROW ; : ESCAPED-KEY 1B ;
+VARIABLE 'CAME : NO-CAME 0 ; ' NO-CAME 'CAME !
+VARIABLE NOTE VARIABLE NOTE# 0 NOTE# ! VARIABLE NEW-ADDRESS VARIABLE NEW-ADDRESS# 0 NEW-ADDRESS# !
+CREATE TYPED-ADDRESS 100 ALLOT
+VARIABLE IMAGE-REVISION 0 IMAGE-REVISION ! VARIABLE #PICTURES 0 #PICTURES !
+: IMAGE-SLOT DROP 0 ; : >IMAGE-TREE ; : >PIXELS ; : >NODE ; : IMAGE-KEY ; : IMAGE-BASE 0 ;
+: IMAGE-W ; : >H ; : >W0 ; : >H0 ; : >ASKED ; : >STATE ; 100000 CONSTANT POOL# : PAGE-NOW 0 ;
+VARIABLE 'REDRAW VARIABLE BV-REDRAWS 0 BV-REDRAWS ! : BV-MARK 2DROP 1 BV-REDRAWS +! ; ' BV-MARK 'REDRAW !
+: #STUCK 0 ; : STUCK-AT DROP 0 0 ; : BURIED? DROP 0 ; : STUCK-BY DROP 0 ; VARIABLE EYE-Y VARIABLE EYE-H VARIABLE OVER#
+`);
+  say(`${hex(BV_STUB)} FILE# EVALUATE HEX ${hex(VIEW)} FILE# EVALUATE HEX : CSS-XY 0 XY ZOOM @ / 1 XY ZOOM @ / ; ${hex(BOXVIEW)} FILE# EVALUATE HEX`, '');
+  say(`1 DOC# ! 1 ZOOM ! 0 VIEW-Y ! 0 FRAME-BUSY ! PAGE-BOX DUP 1 BOX-ON ${hex(BUSY_RAF)} FILE# 1 168 VIEW-BOX @ SHOW-INSIDE . VIEW-BOX @ WAKE-PAGE . 0 0 0 VIEW-BOX @ INPUT> . BOX-TOLD-Y @ . BOX-SYNC @ .`,
+    '-1 -1 -1 0 0', 'BOX-ON starts with BOX-TOLD-Y=0 and BOX-SYNC=0');
+  // Late rAF timeout recovered by BOX-TURN clears BOX-SYNC without a wasted what=9 turn,
+  // and FRAME-BUSY defers new rAF turns while still prioritizing queued touches.
+  say(`BOX-WANTS-DO S" busyMs=35" VIEW-BOX @ SCRIPT> DROP\nS" TICKS HZ 3E8 / 20 * - FRAME-AT !" VIEW-BOX @ GIVE BOX-TURN VIEW-BOX @ PAGE-INPUT-PENDING? . BOX-SYNC @ .`,
+    '-1 -1', 'BOX-TURN times out on a 35 ms rAF and marks pending + sync');
+  say(`BEGIN BOX-TURN VIEW-BOX @ PAGE-INPUT-PENDING? 0= UNTIL BOX-SYNC @ . BOX-TOLD-Y @ .`,
+    '0 0', 'recovering a late rAF clears BOX-SYNC and preserves BOX-TOLD-Y without what=9');
+  say(`-1 FRAME-BUSY ! S" TICKS HZ 3E8 / 20 * - FRAME-AT !" VIEW-BOX @ GIVE BOX-TURN VIEW-BOX @ PAGE-INPUT-PENDING? . ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> .`,
+    /^0 2,0\s+-1$/, 'FRAME-BUSY defers starting the next rAF turn so tiles finish without IPC collision');
+  say(`14 14 1 QUEUE-PAGE-TOUCH BOX-TURN ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> .`,
+    /^2,1\s+-1$/, 'queued touch still delivers immediately even while FRAME-BUSY is active');
+  say(`0 FRAME-BUSY ! 0 BV-REDRAWS ! 10 20 MISSED-ROWS BOX-TURN BOX-LATE @ . BV-REDRAWS @ . ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> .`,
+    /^0 1 2,1\s+-1$/, 'BOX-LATE retries missed strips immediately before starting another script turn');
+  say(`S" busyMs=0" VIEW-BOX @ SCRIPT> DROP\nS" TICKS HZ 3E8 / 20 * - FRAME-AT !" VIEW-BOX @ GIVE BOX-TURN ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> . BOX-OFF`,
+    /^3,1\s+-1$/, 'clearing FRAME-BUSY lets BOX-TURN dispatch the next rAF frame immediately');
+}
+
 if (!native) {
 // step 3: what a page may ask of the world is judged outside, against the address WE noted for it
 const NETPAGE = add('<!doctype html><body style="margin:0"><a href="/b?x=1&amp;y=2">first</a><br><a href="http://192.168.0.1/">second</a><script>console.log("awake")</script>');

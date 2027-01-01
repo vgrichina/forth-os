@@ -1,33 +1,47 @@
 // WB-IND-TAIL: zero-unwind fast path for return_call_indirect (args <= 12).
 // Entry: x12 = descriptor (type_idx|0xC0000000, args, spill_off),
-//        [x27, #0x110] = table index, x30 = caller's return link.
+//        w17 = table index (also stored at [x27, #0x110] for fallback),
+//        x16 = arg 0 when args == 1, x30 = caller's return link.
 // On fallback (miss/import/trap/budget), branches back to Lslow at x12 - 20.
 .text
     cmp w28, #1
     b.ls .Lt_slow
-    ldr w4, [x27, #0x110]
     ldp w5, w6, [x19, #0x64]
     ldp w8, w1, [x12]
     ldr w7, [x19, #0xac]
-    ldr w9, [x12, #8]
     add x11, x19, #8, lsl #12
     and w0, w8, #0x3fffffff
-    cmp w4, w6
+    cmp w17, w6
     b.hs .Lt_slow
     // Probe 4KB L1-hot indirect cache in parallel with WB-TABLE[table_idx].
+    // Hot cache entries are cleared to bit62=1 on every WB-GENERATION, so
+    // EOR with fn_id proves fn_id[31:24] == 0 without tst+b.ne on hit.
     add x5, x20, w5, uxtw
-    and w2, w4, #255
-    ldr w4, [x5, w4, uxtw #2]
+    and w2, w17, #255
+    ldr w4, [x5, w17, uxtw #2]
     add x11, x11, x2, lsl #4
     ldp x10, x14, [x11, #0xc0]
     ldr w15, [x19, #0x58]
     orr x7, x7, x0, lsl #32
-    tst w4, #0xff000000
-    b.ne .Lt_slow
-    orr x7, x7, x4
-    cmp x10, x7
+    eor x5, x7, x4
+    cmp x10, x5
     b.ne .Lt_hot_miss
 .Lt_chain_go:
+    cmp w1, #1
+    b.ne .Lt_not1
+    str x16, [x27, #0x158]
+    sub w28, w28, #1
+    str w4, [x26]
+    add w15, w15, #1
+.ifdef MAC_HOST
+    ldur x11, [x20, #-16]
+    add x16, x11, w14, uxtw
+.else
+    add x16, x20, w14, uxtw
+.endif
+    str w15, [x19, #0x58]
+    br x16
+.Lt_not1:
     sub w28, w28, #1
     str w4, [x26]
     add w15, w15, #1
@@ -39,15 +53,11 @@
     add x16, x20, w14, uxtw
 .endif
     cbz w1, .Lt_go
+    ldr w9, [x12, #8]
     add x2, x27, w9, uxtw
     add x3, x27, #0x158
     cmp w1, #2
     b.hi .Lt_many
-    b.eq .Lt_two
-    ldr x4, [x2]
-    str x4, [x3]
-    br x16
-.Lt_two:
     ldp x4, x5, [x2]
     stp x4, x5, [x3]
     br x16
@@ -64,9 +74,12 @@
 .Lt_go:
     br x16
 .Lt_hot_miss:
-    orr x5, x7, #0x8000000000000000
+    orr x5, x5, #0x8000000000000000
     cmp x10, x5
     b.eq .Lt_leaf_fast
+    tst w4, #0xff000000
+    b.ne .Lt_slow
+    orr x7, x7, x4
     ldp w2, w3, [x19, #0x70]
     cmp w0, w3
     b.hs .Lt_slow
@@ -107,6 +120,7 @@
     orr x5, x7, #0x8000000000000000
     stp x5, x14, [x11, #0xc0]
 .Lt_leaf_fast:
+    ldr w9, [x12, #8]
     mov w0, w4
     sub w28, w28, #1
     ubfx x6, x14, #32, #16

@@ -25,30 +25,30 @@ arm_alloc:
 
     add x5, x20, w4, uxtw
     ldr w6, [x5, #4]
-    str w6, [x2, #0x50]             // unlink free cell
-    ldr w6, [x2, #0x10]             // SIZES[class]
     ldr w8, [x0]                    // MARKING
+    ldr w9, [x2, #0x10]             // SIZES[class]
     mov w7, w22                     // kind (zero-extended into x7)
+    mov w22, w4
+    add x23, x23, #4
+    str w6, [x2, #0x50]             // unlink free cell
     cbz w8, .La_clear
-    ldr w9, [x0, #4]                // ALIVE
+    ldr w10, [x0, #4]               // ALIVE
     orr w7, w7, #0x100              // born marked while marking
-    add w9, w9, w6
-    str w9, [x0, #4]
+    add w10, w10, w9
+    str w10, [x0, #4]
 
 .La_clear:
     stp x7, xzr, [x5], #16          // header + clear next 12 bytes
-    subs w6, w6, #16
+    subs w9, w9, #16
     b.eq .La_done
 .La_zero:
     stp xzr, xzr, [x5], #16
-    subs w6, w6, #16
+    subs w9, w9, #16
     b.eq .La_done
     stp xzr, xzr, [x5], #16
-    subs w6, w6, #16
+    subs w9, w9, #16
     b.ne .La_zero
 .La_done:
-    mov w22, w4
-    add x23, x23, #4
     ret
 
 .La_slow:

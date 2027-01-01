@@ -1,6 +1,7 @@
 // WB-IND: zero-unwind fast path for non-tail call_indirect (args <= 12).
 // Entry: x12 = descriptor (type_idx|0x80000000, args, spill_off),
-//        [x27, #0x110] = table index.
+//        w17 = table index (also stored at [x27, #0x110] for fallback),
+//        x16 = arg 0 when args == 1.
 // Return: w17 = -1 (normal return, scalar result in x15),
 //         w17 = -2 (fallback to Lslow / WB-FLY; x26/x27/w28 untouched),
 //         other w17 (suspension/trap inside callee; x26/x27 at suspended frame,
@@ -9,58 +10,36 @@
 .text
     cmp w28, #1
     b.ls .Lind_slow
-    ldr w4, [x27, #0x110]
     ldp w5, w6, [x19, #0x64]
     ldp w8, w1, [x12]
     ldr w7, [x19, #0xac]
     ldr x15, [x19, #0xb0]
-    ldr w9, [x12, #8]
     add x11, x19, #8, lsl #12
     and w0, w8, #0x3fffffff
-    cmp w4, w6
+    cmp w17, w6
     b.hs .Lind_slow
     cmp x26, x15
     b.hs .Lind_slow
     // Probe 4KB L1-hot indirect cache in parallel with WB-TABLE[table_idx].
+    // Hot cache entries are cleared to bit62=1 on every WB-GENERATION, so
+    // EOR with fn_id proves fn_id[31:24] == 0 without tst+b.ne on hit.
     add x5, x20, w5, uxtw
-    and w2, w4, #255
-    ldr w4, [x5, w4, uxtw #2]
+    and w2, w17, #255
+    ldr w4, [x5, w17, uxtw #2]
     add x11, x11, x2, lsl #4
     ldp x10, x14, [x11, #0xc0]
     ldr w15, [x19, #0x58]
     orr x7, x7, x0, lsl #32
-    tst w4, #0xff000000
-    b.ne .Lind_slow
-    orr x7, x7, x4
-    cmp x10, x7
+    eor x5, x7, x4
+    cmp x10, x5
     b.ne .Lind_hot_miss
 .Lind_chain_go:
     sub w28, w28, #1
     add w15, w15, #1
     str w15, [x19, #0x58]
-    cbz w1, .Lind_args_done
-    add x2, x27, w9, uxtw
-    add x3, x27, #0x538
-    cmp w1, #2
-    b.hi .Lind_many
-    b.eq .Lind_two
-    ldr x5, [x2]
-    str x5, [x3]
-    b .Lind_args_done
-.Lind_two:
-    ldp x5, x6, [x2]
-    stp x5, x6, [x3]
-    b .Lind_args_done
-.Lind_many:
-    tbz w1, #0, .Lind_args
-    ldr x5, [x2], #8
-    str x5, [x3], #8
-    sub w1, w1, #1
-.Lind_args:
-    ldp x5, x6, [x2], #16
-    stp x5, x6, [x3], #16
-    subs w1, w1, #2
-    b.ne .Lind_args
+    cmp w1, #1
+    b.ne .Lind_not1
+    str x16, [x27, #0x538]
 .Lind_args_done:
     str x30, [x24, #-8]!
     add x26, x26, #32
@@ -80,10 +59,34 @@
     sub x26, x26, #32
 .Lind_unwind:
     ret
+.Lind_not1:
+    cbz w1, .Lind_args_done
+    ldr w9, [x12, #8]
+    add x2, x27, w9, uxtw
+    add x3, x27, #0x538
+    cmp w1, #2
+    b.hi .Lind_many
+    ldp x5, x6, [x2]
+    stp x5, x6, [x3]
+    b .Lind_args_done
+.Lind_many:
+    tbz w1, #0, .Lind_args
+    ldr x5, [x2], #8
+    str x5, [x3], #8
+    sub w1, w1, #1
+.Lind_args:
+    ldp x5, x6, [x2], #16
+    stp x5, x6, [x3], #16
+    subs w1, w1, #2
+    b.ne .Lind_args
+    b .Lind_args_done
 .Lind_hot_miss:
-    orr x5, x7, #0x8000000000000000
+    orr x5, x5, #0x8000000000000000
     cmp x10, x5
     b.eq .Lind_leaf_fast
+    tst w4, #0xff000000
+    b.ne .Lind_slow
+    orr x7, x7, x4
     ldp w2, w3, [x19, #0x70]
     cmp w0, w3
     b.hs .Lind_slow
@@ -122,6 +125,7 @@
     orr x5, x7, #0x8000000000000000
     stp x5, x14, [x11, #0xc0]
 .Lind_leaf_fast:
+    ldr w9, [x12, #8]
     mov w0, w4
     sub w28, w28, #1
     ubfx x6, x14, #32, #16

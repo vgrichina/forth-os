@@ -600,27 +600,29 @@ stp wzr,wzr,[x19,#0x78]
 Lfi_commit:
 ldr w1,[x0,#12]                     // &WB-KEPT
 ldr w3,[x19,#0]                     // WB-STACK
-ldr w5,[x20,w1,uxtw]
+tst w11,#2                          // (WB-CALLBACKS & 0x3f) == 0 ?
 add x3,x20,w3,uxtw
+ldr w5,[x20,w1,uxtw]
+str wzr,[x3,#0x10]                  // clear host marker
+ccmp w16,#1,#4,eq
 add w5,w5,#1
 str w5,[x20,w1,uxtw]
-str wzr,[x3,#0x10]                  // clear host marker
-tst w11,#2                          // (WB-CALLBACKS & 0x3f) == 0 ?
-ccmp w16,#1,#4,eq
 b.ls Lfi_watch
 Lfi_resume:
+.ifdef MAC_HOST
+ldr w23,[x19,#0x34]
+.else
+ldp w18,w23,[x19,#0x30]
+.endif
+ldr w4,[x19,#0x38]
 ldp x21,x12,[x24,#64]
 ldp x25,x26,[x24,#48]
 ldr x27,[x24,#32]
 add x24,x24,#80
 mov w28,w16
-.ifdef MAC_HOST
-ldr w23,[x19,#0x34]
-.else
-ldp w18,w23,[x19,#0x30]
+.ifndef MAC_HOST
 add x18,x20,x18
 .endif
-ldr w4,[x19,#0x38]
 add x16,x12,#16
 add x29,x20,x4
 b Lenter_same
@@ -835,17 +837,14 @@ b Lenter_same
 // callers on the ordinary Wasm stack. Recover their validated continuations
 // as the completed frames unwind, without going through the Forth driver.
 Lparent:
-// Publish the scalar for WB-POP before any return to Forth. Keep X15
-// for a validated continuation found on the ordinary Wasm stack.
-str x15,[x27]
-mov w22,w15
+// Defer publishing x15 to [x27] / w22 until Lparent_stop; parent resume uses x15 directly.
 cmp w28,#1
 b.ls Lparent_fuel
 Lparent_fuel_ok:
 ldr w10,[x19,#0x40]
 sub x11,x26,#32
 cmp w10,#1
-b.ls Lstop
+b.ls Lparent_stop
 ldp w0,w1,[x11]                      // caller index and one-based call site
 // Start 32KB target-cache probe immediately to hide latency behind frame validation.
 eor w13,w0,w0,lsr #10
@@ -867,7 +866,7 @@ ccmp w6,#1,#0,eq
 ccmp w2,w8,#0,eq
 ccmp w5,w9,#0,eq
 ccmp w4,w12,#0,eq
-b.ne Lstop
+b.ne Lparent_stop
 tst w0,#0xff000000
 b.ne Lparent_slow
 orr w7,w7,w0
@@ -878,26 +877,25 @@ ldr x14,[x9,#0xc0]
 cmp w14,w7
 b.ne Lparent_slow
 Lparent_hit:
-tbnz x14,#63,Lstop
+tbnz x14,#63,Lparent_stop
 add x3,x20,x14,lsr #32
 Lparent_hdr:
 ldp w12,w2,[x3]
-sub w1,w1,#1
-cmp w1,w2
-b.hs Lstop
-add x1,x3,x1,lsl #2
-ldr w1,[x1,#24]
 ldr x4,[x19,#0xb0]
-add x2,x20,x12
-sub x4,x4,x25
-add x2,x2,x1
-ldr w1,[x2]
-// Hide descriptor D-cache load latency behind non-committing prep.
-add x16,x2,#16
+sub w1,w1,#1
 sub w6,w28,#1
 sub w7,w10,#1
+cmp w1,w2
+b.hs Lparent_stop
+add x1,x3,x1,lsl #2
+ldr w1,[x1,#24]
+add x2,x20,x12
+sub x4,x4,x25
 add x8,x11,#0x800
-tbnz w1,#30,Lstop
+add x2,x2,x1
+ldr w1,[x2]
+add x16,x2,#16
+tbnz w1,#30,Lparent_stop
 // Commit only after all checks. Lstop uses the new root depth after
 // this point, even if the restored parent immediately traps or calls out.
 mov w28,w6
@@ -918,26 +916,26 @@ b Lreturn
 Lparent_slow:
 ldp w2,w3,[x19,#0x10]
 cmp w0,w2
-b.hs Lstop
+b.hs Lparent_stop
 cmp w0,w3
-b.lo Lstop
+b.lo Lparent_stop
 ldr w2,[x19,#8]
 add x2,x20,x2
 add w3,w0,w0,lsl #1
 add x2,x2,x3,lsl #2
 ldr w3,[x2,#4]
-tbz w3,#31,Lstop
+tbz w3,#31,Lparent_stop
 and w3,w3,#0x7fffffff
 ldp w4,w5,[x19,#0x18]
 cmp w3,w5
-b.hs Lstop
+b.hs Lparent_stop
 add x4,x20,x4
 ldr w3,[x4,x3,lsl #2]
 add x3,x20,x3
 ldr w4,[x3,#20]
 ldr w5,[x19,#0x2c]
 cmp w4,w5
-b.ne Lstop
+b.ne Lparent_stop
 // Publish validated compiled word into primary cache for future Lparent/Lunwind.
 ldp x4,x5,[x13,#0xc0]
 add x9,x13,#0x4000
@@ -963,9 +961,13 @@ ldr w1,[x20,w1,uxtw]
 mrs x0,cntvct_el0
 sub w0,w0,w1
 cmp w0,w2
-b.hs Lstop
+b.hs Lparent_stop
 mov w28,#1024
 b Lparent_fuel_ok
+Lparent_stop:
+str x15,[x27]
+mov w22,w15
+b Lstop
 Lfuel_check:
 ldp w2,w3,[x19,#0xa0]
 ldr w2,[x20,w2,uxtw]

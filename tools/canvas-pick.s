@@ -61,40 +61,49 @@ cmp w14,w13
 csel w14,w14,w13,le             // clamped sy in [0, max_y]
 cmp w14,w19
 b.ne Ls_scale
-// Repeat previous destination row (L1-hot!) via 128-byte NEON copy.
+// Repeat previous destination row (L1-hot!) via 128-byte NEON copy + zero-loop tail.
 mov x10,x26
 mov x12,x1
 subs w16,w3,#32
-b.lt Ls_cp8_fix
+b.lt Ls_cp_tail
 Ls_cp32:
 ldp q16,q17,[x10]
 ldp q18,q19,[x10,#32]
+stp q16,q17,[x12]
+stp q18,q19,[x12,#32]
 ldp q24,q25,[x10,#64]
 ldp q26,q27,[x10,#96]
 add x10,x10,#128
-stp q16,q17,[x12]
-stp q18,q19,[x12,#32]
 stp q24,q25,[x12,#64]
 stp q26,q27,[x12,#96]
 add x12,x12,#128
 subs w16,w16,#32
 b.ge Ls_cp32
-Ls_cp8_fix:
+Ls_cp_tail:
 adds w16,w16,#32
-Ls_cp8:
-cmp w16,#8
-b.lo Ls_cp1
+tbz w16,#4,Ls_cp_s8
+ldp q16,q17,[x10]
+ldp q18,q19,[x10,#32]
+add x10,x10,#64
+stp q16,q17,[x12]
+stp q18,q19,[x12,#32]
+add x12,x12,#64
+Ls_cp_s8:
+tbz w16,#3,Ls_cp_s4
 ldp q16,q17,[x10],#32
 stp q16,q17,[x12],#32
-sub w16,w16,#8
-b Ls_cp8
-Ls_cp1:
-cbz w16,Ls_next
-Ls_cp1_loop:
-ldr w17,[x10],#4
-str w17,[x12],#4
-subs w16,w16,#1
-b.ne Ls_cp1_loop
+Ls_cp_s4:
+tbz w16,#2,Ls_cp_s2
+ldr q16,[x10],#16
+str q16,[x12],#16
+Ls_cp_s2:
+tbz w16,#1,Ls_cp_s1
+ldr x17,[x10],#8
+str x17,[x12],#8
+Ls_cp_s1:
+tbz w16,#0,Ls_next
+ldr w17,[x10]
+str w17,[x12]
 b Ls_next
 Ls_scale:
 mov w19,w14
@@ -107,34 +116,54 @@ cmp w7,#1
 b.lt Ls_sc_gen
 cmp w7,#0x4000
 b.hi Ls_sc_gen
-// >= 4x upscale fast path (e.g. 256->1080 = 4.22x): 1 load per source pixel, stp x,x for 4 pixels.
-add w17,w7,w7,lsl #1            // 3 * dx
-Ls_4x_pix:
+// >= 4x upscale fast path (e.g. 256->1080 = 4.22x):
+// Post-increment source pointer + fractional accumulator (frac < dx guarantees >= 4 dst pixels per src pixel!).
 lsr w0,w14,#16
-ldr w6,[x10,x0,lsl #2]
-orr x6,x6,x6,lsl #32
-add w28,w0,#1
-lsl w28,w28,#16
-Ls_4x_quad:
-add w0,w14,w17
-cmp w16,#4
-ccmp w0,w28,#2,hs
-b.hs Ls_4x_one
-stp x6,x6,[x12],#16
-add w14,w0,w7
-subs w16,w16,#4
-b.eq Ls_next
-cmp w14,w28
-b.lo Ls_4x_quad
-b Ls_4x_pix
-Ls_4x_one:
+add x10,x10,x0,lsl #2
+and w14,w14,#0xffff
+cmp w14,w7
+b.lo Ls_4x_chk
+ldr w6,[x10],#4
+Ls_4x_lead:
 str w6,[x12],#4
 add w14,w14,w7
 subs w16,w16,#1
 b.eq Ls_next
-cmp w14,w28
-b.lo Ls_4x_one
-b Ls_4x_pix
+tbz w14,#16,Ls_4x_lead
+sub w14,w14,#16,lsl #12
+Ls_4x_chk:
+lsl w17,w7,#2                   // 4 * dx
+cmp w16,#5
+b.lo Ls_4x_tail_start
+Ls_4x_main:
+ldr w6,[x10],#4
+orr x6,x6,x6,lsl #32
+stp x6,x6,[x12],#16
+add w14,w14,w17
+sub w16,w16,#4
+tbnz w14,#16,Ls_4x_next
+Ls_4x_extra:
+str w6,[x12],#4
+add w14,w14,w7
+subs w16,w16,#1
+b.eq Ls_next
+tbz w14,#16,Ls_4x_extra
+Ls_4x_next:
+sub w14,w14,#16,lsl #12
+cmp w16,#5
+b.hs Ls_4x_main
+Ls_4x_tail_start:
+cbz w16,Ls_next
+ldr w6,[x10],#4
+Ls_4x_tail:
+str w6,[x12],#4
+add w14,w14,w7
+subs w16,w16,#1
+b.eq Ls_next
+tbz w14,#16,Ls_4x_tail
+sub w14,w14,#16,lsl #12
+ldr w6,[x10],#4
+b Ls_4x_tail
 Ls_sc_gen:
 subs w16,w16,#4
 b.lt Ls_sc4_fix

@@ -931,4 +931,45 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
   say(`S" ${defTail2}" PB @ GIVE`, /^$/, 'define indirect tail B site inspector');
   say(`S" ${defTail3}" PB @ GIVE PB @ KILL-INSIDE`,
     /^5 0$/, 'all direct and indirect tail sites patch to NOP plus B without decoding');
+  // Adversarial WB-IND / WB-IND-TAIL test: 0/1/2/3-arg signatures, pinned-local
+  // aliased arg on tail call (without WF-PIN-SAVE), empty table slot trap, and
+  // direct-BL -> host import -> Lparent / Lparent_stop trap recovery.
+  const a0=[0,...framePad,65,7,11];                                                    // ()->7
+  const a1=[0,...framePad,32,0,65,10,106,11];                                          // (x)->x+10
+  const a2=[0,...framePad,32,0,32,1,65,2,116,106,11];                                  // (x,y)->x+(y<<2)
+  const a3=[0,...framePad,32,0,32,1,106,32,2,107,11];                                  // (x,y,z)->x+y-z
+  // Pinned caller with local 0 hot + tail call passing pinned local directly as arg 0
+  const aTail1=[1,1,127,...framePad,32,0,65,1,106,33,1,32,1,32,0,106,33,1,32,1,32,0,106,33,1,32,1,65,1,19,1,0,11];
+  // Dispatcher testing 0/1/2/3-arg call_indirect and return_call_indirect + empty slot 4
+  const aDisp=[0,...framePad,
+    32,0,65,0,70,4,64,65,0,19,0,0,11,                                                  // mode 0: 0-arg tail -> 7
+    32,0,65,1,70,4,64,32,1,18,4,11,                                                    // mode 1: pinned 1-arg tail -> (3*x+1)+10
+    32,0,65,2,70,4,64,32,1,32,2,65,2,19,2,0,11,                                        // mode 2: 2-arg tail -> x+(y<<2)
+    32,0,65,3,70,4,64,32,1,32,2,65,5,65,3,19,3,0,11,                                   // mode 3: 3-arg tail -> x+y-5
+    32,0,65,4,70,4,64,32,1,65,4,19,1,0,11,                                             // mode 4: empty table slot 4 tail -> trap!
+    32,0,65,5,70,4,64,65,0,17,0,0,32,1,65,1,17,1,0,106,32,1,32,2,65,2,17,2,0,106,      // mode 5: 0+1+2+3-arg non-tail
+      32,1,32,2,65,3,65,3,17,3,0,106,15,11,
+    32,1,65,4,17,1,0,11];                                                              // mode 6+: empty slot 4 non-tail -> trap!
+  const aMod=[0,97,115,109,1,0,0,0,
+    ...section(1,[4,96,0,1,127,96,1,127,1,127,96,2,127,127,1,127,96,3,127,127,127,1,127]),
+    ...section(3,[6,0,1,2,3,1,3]),
+    ...section(4,[1,112,0,6]),
+    ...section(5,[1,0,1]),
+    ...section(7,[1,1,100,0,5]),
+    ...section(9,[1,0,65,0,11,4,0,1,2,3]),
+    ...section(10,[6,...leb(a0.length),...a0,...leb(a1.length),...a1,...leb(a2.length),...a2,
+      ...leb(a3.length),...a3,...leb(aTail1.length),...aTail1,...leb(aDisp.length),...aDisp])];
+  check(`const {d}=new WebAssembly.Instance(${module(aMod)}).exports;
+    for(let i=0;i<16;i++){
+      if(d(0,0,0)!==7)return false;
+      if(d(1,i,0)!==3*i+11)return false;
+      if(d(2,i,3)!==i+12)return false;
+      if(d(3,i,9)!==i+4)return false;
+      if(d(5,i,4)!==7+(i+10)+(i+16)+(i+4-3))return false;
+    }
+    for(const m of [4,6]){
+      try{d(m,1,2);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
+    }
+    return d(1,20,0)===71 && d(5,10,2)===54;`,
+    'true', 'indirect and tail indirect calls cover 0/1/2/3 args, pinned aliased arg, and empty table traps');
 };

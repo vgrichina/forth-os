@@ -719,6 +719,148 @@ const source = `(module
     local.get $w1 i32.wrap_i64 i32.xor
     local.get $r i32.add local.get $k i32.add
     ${large})
+
+  ;; 20. Cold local 0 + >32 locals hot-local pinning + retry ladder safety
+  (func (export "cold_loc0_hpin64") (param $unused i32) (param $a i32) (param $b i32) (result i32)
+    (local $l03 i32) (local $l04 i32) (local $l05 i32) (local $l06 i32) (local $l07 i32)
+    (local $l08 i32) (local $l09 i32) (local $l10 i32) (local $l11 i32) (local $l12 i32)
+    (local $l13 i32) (local $l14 i32) (local $l15 i32) (local $l16 i32) (local $l17 i32)
+    (local $l18 i32) (local $l19 i32) (local $l20 i32) (local $l21 i32) (local $l22 i32)
+    (local $l23 i32) (local $l24 i32) (local $l25 i32) (local $l26 i32) (local $l27 i32)
+    (local $l28 i32) (local $l29 i32) (local $l30 i32) (local $l31 i32) (local $l32 i32)
+    (local $l33 i32) (local $l34 i32) (local $l35 i32) (local $l36 i32) (local $l37 i32)
+    ;; local 0 ($unused) is NEVER touched; hot locals live at indices 33..37 (>32!)
+    local.get $a local.set $l33
+    local.get $b local.set $l34
+    i32.const 7 local.set $l35
+    i32.const 11 local.set $l36
+    i32.const 5 local.set $l37
+    loop $lp
+      local.get $l33 local.get $l34 i32.add local.set $l33
+      local.get $l34 local.get $l35 i32.xor local.set $l34
+      local.get $l35 local.get $l36 i32.add local.set $l35
+      local.get $l36 local.get $l33 i32.xor local.set $l36
+      local.get $l37 i32.const 1 i32.sub local.tee $l37
+      br_if $lp
+    end
+    local.get $l33 local.get $l34 i32.add local.get $l35 i32.add local.get $l36 i32.add
+    ${large})
+
+  ;; 21. 1-byte offset-0 (cmp w,w23; b.hs) and non-zero offset (adds+ccmp+b.hs) bounds checks
+  (func (export "byte_bounds") (param $mode i32) (param $addr i32) (param $val i32) (result i32)
+    (local $r i32)
+    local.get $mode i32.eqz
+    if
+      ;; offset-0 load8_u, load8_s, store8 on non-pinned expr addr
+      local.get $addr i32.const 0 i32.or local.get $val i32.store8
+      local.get $addr i32.const 0 i32.or i32.load8_u
+      local.get $addr i32.const 0 i32.or i32.load8_s i32.add local.set $r
+    else
+      local.get $mode i32.const 1 i32.eq
+      if
+        ;; offset=1 store8 + load8_u + load8_s
+        local.get $addr i32.const 0 i32.or local.get $val i32.store8 offset=1
+        local.get $addr i32.const 0 i32.or i32.load8_u offset=1
+        local.get $addr i32.const 0 i32.or i32.load8_s offset=1 i32.add local.set $r
+      else
+        ;; offset=7 i64.load8_u + i64.store8
+        local.get $addr i32.const 0 i32.or local.get $val i64.extend_i32_u i64.store8 offset=7
+        local.get $addr i32.const 0 i32.or i64.load8_s offset=7 i32.wrap_i64 local.set $r
+      end
+    end
+    local.get $r
+    ${large})
+
+  ;; 22. mul/div_u/rem_u pow2 + ALU/CMP/TST, NEG (0 - local), K + pin, SBFX/UBFX (shl+shr_s/u)
+  (func (export "pow2_neg_bfx") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    (local $r i32) (local $u i32)
+    local.get $c local.set $u
+    ;; mul 16 + add, mul 4 + sub, mul 8 + xor, div_u 4 + add, mul 4 + lt_u
+    local.get $a local.get $b i32.const 16 i32.mul i32.add local.set $r
+    local.get $r local.get $b i32.const 4 i32.mul i32.sub local.set $r
+    local.get $r local.get $b i32.const 8 i32.mul i32.xor local.set $r
+    local.get $r local.get $a i32.const 4 i32.div_u i32.add local.set $r
+    local.get $a local.get $b i32.const 4 i32.mul i32.lt_u
+    if
+      local.get $r i32.const 101 i32.add local.set $r
+    end
+    ;; rem_u 2 / 8 + TST branch
+    local.get $a i32.const 2 i32.rem_u
+    if
+      local.get $r i32.const 17 i32.add local.set $r
+    end
+    local.get $b i32.const 8 i32.rem_u i32.eqz
+    if
+      local.get $r i32.const 29 i32.add local.set $r
+    end
+    ;; NEG: 0 - pinned local, 0 - unpinned local
+    i32.const 0 local.get $a i32.sub local.get $r i32.add local.set $r
+    i32.const 0 local.get $u i32.sub local.get $r i32.xor local.set $r
+    ;; Commutative K + pinned local (pos and neg imm12)
+    i32.const 13 local.get $a i32.add local.get $r i32.add local.set $r
+    i32.const -7 local.get $b i32.add local.get $r i32.add local.set $r
+    ;; SBFX & UBFX from shl+shr_s/shr_u (including k2 < k1 non-folding case!)
+    local.get $a i32.const 24 i32.shl i32.const 24 i32.shr_s local.get $r i32.add local.set $r
+    local.get $a i32.const 16 i32.shl i32.const 16 i32.shr_s local.get $r i32.add local.set $r
+    local.get $a i32.const 8 i32.shl i32.const 24 i32.shr_s local.get $r i32.add local.set $r
+    local.get $b i32.const 8 i32.shl i32.const 24 i32.shr_u local.get $r i32.add local.set $r
+    local.get $b i32.const 24 i32.shl i32.const 8 i32.shr_s local.get $r i32.add local.set $r
+    local.get $a i32.const 0 i32.shl i32.const 5 i32.shr_s local.get $r i32.add local.set $r
+    local.get $r
+    ${large})
+
+  ;; 23. Small body (<1 KiB) single-bit TST -> TBZ/TBNZ (bits 0, 1, 2, 15, 31, forward + loop)
+  (func (export "tbz_bits") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    (local $r i32) (local $i i32)
+    local.get $a i32.const 1 i32.and
+    if
+      local.get $r i32.const 1 i32.or local.set $r
+    end
+    local.get $a i32.const 4 i32.and i32.eqz
+    if
+      local.get $r i32.const 2 i32.or local.set $r
+    end
+    local.get $a i32.const 0x8000 i32.and
+    if
+      local.get $r i32.const 4 i32.or local.set $r
+    end
+    local.get $a i32.const -2147483648 i32.and
+    if
+      local.get $r i32.const 8 i32.or local.set $r
+    end
+    block $out
+      local.get $b i32.const 2 i32.and br_if $out
+      local.get $r i32.const 16 i32.or local.set $r
+    end
+    local.get $c i32.const 7 i32.and local.set $i
+    loop $lp
+      local.get $r i32.const 32 i32.add local.set $r
+      local.get $i i32.const 1 i32.add local.tee $i
+      i32.const 8 i32.and i32.eqz
+      br_if $lp
+    end
+    local.get $r)
+
+  ;; 24. SIMD v128.const / i8x16.shuffle zero-high elimination vs non-zero high lanes
+  (func (export "simd_zero_hi") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    (local $r i32)
+    ;; v128.const with zero high 64 bits: lanes 2 and 3 MUST be 0!
+    v128.const i32x4 0x11223344 0x55667788 0 0
+    i32x4.extract_lane 2
+    v128.const i32x4 0x11223344 0x55667788 0 0
+    i32x4.extract_lane 3 i32.or
+    v128.const i32x4 0x11223344 0x55667788 0 0
+    i32x4.extract_lane 0 i32.xor
+    local.set $r
+    ;; i8x16.shuffle with zero high 8 mask bytes + non-zero high 8 mask bytes
+    local.get $a i32x4.splat local.get $b i32x4.splat
+    i8x16.shuffle 0 1 2 3 16 17 18 19 0 0 0 0 0 0 0 0
+    i32x4.extract_lane 1 local.get $r i32.xor local.set $r
+    local.get $a i32x4.splat local.get $b i32x4.splat
+    i8x16.shuffle 0 1 2 3 16 17 18 19 16 17 18 19 0 1 2 3
+    i32x4.extract_lane 2 local.get $r i32.xor local.set $r
+    local.get $r local.get $c i32.add
+    ${large})
 )`;
 
 fs.mkdirSync('build', { recursive: true });
@@ -742,6 +884,7 @@ const fnIndex = {
   and_tst: 5, neg_imm: 6, shifted_alu: 7, pin_fusions: 8, indirect_breg: 9, branch_freeze: 10,
   lazy_alias_hazard: 11, pbmax_reuse: 12, x17_pair_ldp_stp: 13, fp_chain_cache: 14, i64_imm_zero_store: 15,
   offset_br_table: 16, mov_mvn_bic_sh12: 17, i64_bits_shift_madd: 18, load_ext_wrap_ccmp: 19,
+  cold_loc0_hpin64: 20, byte_bounds: 21, pow2_neg_bfx: 22, tbz_bits: 23, simd_zero_hi: 24,
 };
 
 const tests = [
@@ -855,6 +998,34 @@ const tests = [
   ['load_ext_wrap_ccmp', 64, -3, 0],
   ['load_ext_wrap_ccmp', 64, 7, 3],
   ['load_ext_wrap_ccmp', 128, -2147483648, 17],
+  // cold_loc0_hpin64: cold local 0, hot locals > 32
+  ['cold_loc0_hpin64', 999, 13, 29],
+  ['cold_loc0_hpin64', -1, -2147483648, 0x7fffffff],
+  // byte_bounds: offset-0, offset=1, offset=7 in-bounds, exact boundary, OOB, and 32-bit wraparound traps!
+  ['byte_bounds', 0, 0, 0x85],
+  ['byte_bounds', 0, 65535, 0xfe],
+  ['byte_bounds', 0, 65536, 0x11],       // OOB trap
+  ['byte_bounds', 0, -1, 0x11],          // 0xFFFFFFFF trap
+  ['byte_bounds', 1, 65534, 0x99],
+  ['byte_bounds', 1, 65535, 0x99],       // offset=1 OOB trap
+  ['byte_bounds', 1, -1, 0x99],          // 0xFFFFFFFF + 1 wraparound trap!
+  ['byte_bounds', 2, 65528, 0xf0],
+  ['byte_bounds', 2, 65529, 0xf0],       // offset=7 OOB trap
+  ['byte_bounds', 2, -7, 0xf0],          // wraparound trap!
+  // pow2_neg_bfx: boundaries, INT_MIN, -1, 0, sign bits
+  ['pow2_neg_bfx', 0, 0, 0],
+  ['pow2_neg_bfx', -1, -1, -1],
+  ['pow2_neg_bfx', -2147483648, 2147483647, -2147483648],
+  ['pow2_neg_bfx', 0x12807f81, 0x89abcdef, 0x76543210],
+  // tbz_bits: single bits 0, 1, 2, 15, 31, combinations
+  ['tbz_bits', 0, 0, 0],
+  ['tbz_bits', 1, 2, 3],
+  ['tbz_bits', 4, 0, 7],
+  ['tbz_bits', 0x80008005, 0, 1],
+  ['tbz_bits', -2147483648, 2, 6],
+  // simd_zero_hi: zero vs non-zero high 64-bit lanes
+  ['simd_zero_hi', 0x12345678, 0x9abcdef0, 5],
+  ['simd_zero_hi', -1, 0, -7],
 ];
 
 const hex = n => '0' + (n >>> 0).toString(16);
@@ -983,6 +1154,24 @@ FFE00810 3A400800 CO-OCCURS 0 > WF-ASSERT
 FFE00C10 7A400000 CO-OCCURS 1 > WF-ASSERT
 FFC07FFF A9007C1F CO-OCCURS 0 > WF-ASSERT
 FFC003E0 A9400000 CO-OCCURS 0 > WF-ASSERT
+\ 14. cold_loc0_hpin64 (func 20): pins hot locals > 32 even when local 0 is completely unused!
+14 WF-CHAIN-COMPILE
+WF-PIN @ WF-ASSERT WF-HPIN# @ 3 > WF-ASSERT
+\ 15. byte_bounds (func 21): emits CMP W,W23 (6B17001F) and B.HS (54000002) for 1-byte bounds checks!
+15 WF-CHAIN-COMPILE
+FFFFFC1F 6B17001F CO-OCCURS 2 > WF-ASSERT
+FF00001F 54000002 CO-OCCURS 5 > WF-ASSERT
+\ 16. pow2_neg_bfx (func 22): emits NEG (4B0003E0), SBFX/UBFX (13000000/53000000), shifted ADD/SUB/EOR, and TST from rem_u!
+16 WF-CHAIN-COMPILE
+FFE0FFE0 4B0003E0 CO-OCCURS 1 > WF-ASSERT
+FFC00000 13000000 CO-OCCURS 2 > WF-ASSERT
+FF80001F 7200001F CO-OCCURS 1 > WF-ASSERT
+\ 17. tbz_bits (func 23): emits TBZ/TBNZ (36000000 / 37000000) for single-bit tests in small body!
+17 WF-CHAIN-COMPILE
+FE000000 36000000 CO-OCCURS 4 > WF-ASSERT
+\ 18. simd_zero_hi (func 24): zero-high v128.const / i8x16.shuffle skips redundant MOV.D V0[1], X16 (4E181E00)!
+18 WF-CHAIN-COMPILE
+FFFFFFFF 4E181E00 CO-OCCURS 1 = WF-ASSERT
 \ Execute all test cases!
 ${checks.join('\n')}
 ${voidChecks.join('\n')}

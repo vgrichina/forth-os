@@ -695,6 +695,30 @@ VARIABLE OLD-SHAPE
 : JCONST-ERROR ( -- ) S" Assignment to constant variable." JS-TYPEERROR ;
 : JHOLE?  ( key -- ) TOP 4 + @ %HOLE = IF NOT-YET THEN DROP ;             \ after reading a variable that may be too early
 : FIND-GLOBAL ( key -- a attr -1 | 0 ) DUP LEXICALS @ OWN IF ROT DROP -1 ELSE GLOBAL @ LOOKUP THEN ;
+\ Pure read-only property peek for compile-time hints (no allocation, no hooks).
+: PEEK-IN ( key sh -- place -1 | 0 )
+  DUP KTABLE @ ?DUP IF NIP KFIND DUP @ IF 4 + @ -1 ELSE DROP 0 THEN EXIT THEN
+  DUP SFLAGS @ 1 AND IF 2DROP 0 EXIT THEN
+  BEGIN DUP BEFORE @ WHILE 2DUP NEWKEY @ = IF NIP PLACE @ -1 EXIT THEN BEFORE @ REPEAT 2DROP 0 ;
+: PEEK-SLOT ( place o -- v -1 | 0 )
+  SWAP FFFFFF AND 2DUP SWAP CAP < IF 8 * + 10 + V@ -1 EXIT THEN
+  OVER CAP - SWAP 8 + @ ?DUP 0= IF DROP 0 EXIT THEN
+  2DUP 4 + @ U< IF SWAP 8 * + 8 + V@ -1 ELSE 2DROP 0 THEN ;
+: PEEK-PROP ( key o -- v kind | 0 ) \ kind: 1 own, 2 proto
+  OVER INDEX? IF 2DROP 0 EXIT THEN
+  1 4 FOR
+    OVER 0= IF DROP 2DROP R> DROP 0 EXIT THEN
+    OVER SHAPE DUP 0= IF 2DROP 2DROP R> DROP 0 EXIT THEN
+    DUP SFLAGS @ 30 AND IF 2DROP 2DROP R> DROP 0 EXIT THEN
+    >R 2PICK R@ PEEK-IN IF
+      DUP 18 RSHIFT %GS AND IF 2DROP 2DROP R> DROP R> DROP 0 EXIT THEN
+      R> DROP ROT PEEK-SLOT IF 2SWAP NIP R> DROP EXIT ELSE 2DROP R> DROP 0 EXIT THEN
+    THEN
+    R> PROTO @ NIP NIP 2
+  NEXT DROP 2DROP 0 ;
+: PEEK-GLOBAL ( key -- v -1 | 0 )
+  DUP LEXICALS @ PEEK-PROP IF ROT DROP -1 EXIT THEN
+  GLOBAL @ PEEK-PROP IF -1 ELSE 0 THEN ;
 : SLOW-GLOBAL ( ic -- ) \ push it
   DUP @ FIND-GLOBAL 0= IF @ NOT-DEFINED THEN              ( ic a attr )
   %GS AND IF NIP GLOBAL @ O>V >JS @ CALL-GETTER EXIT THEN

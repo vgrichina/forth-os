@@ -670,4 +670,162 @@ module.exports = [
      const rRestored = getLen(u16);
      return [sum, r1, rBail, d2[6], d2[7], d2[8], rOwn, rProto, rRestored].join("|");
    })()`,
+  // Wave 6: VIEW-HINTS/SAMPLE-OBJ propagation across this.prop, chained props, arrays of views,
+  // closure/global/local aliases, and receiver type-switch/OOB/error bailouts.
+  `"use strict";(function(){
+     globalThis.__w6u16 = new Uint16Array([10, 500, 65535, 3]);
+     globalThis.__w6mod = { u8: new Uint8Array([1, 2, 255, 0x80]) };
+     const closedU8 = new Uint8Array([5, 6, 7, 250]);
+     class Machine {
+       constructor() {
+         this.u8 = new Uint8Array([0, 127, 128, 255]);
+         this.i8 = new Int8Array([-128, -1, 0, 127]);
+         this.u16 = new Uint16Array([0, 32768, 65535, 1]);
+         this.i16 = new Int16Array([-32768, -1, 0, 32767]);
+         this.i32 = new Int32Array([-2147483648, -1, 0, 2147483647]);
+         this.u32 = new Uint32Array([0, 0x7fffffff, 0x80000000, 0xffffffff]);
+         this.u8c = new Uint8ClampedArray([0, 10, 255, 42]);
+         this.nested = { ram: new Uint8Array([11, 22, 33, 44]) };
+         this.banks = [new Uint8Array([9, 8, 7, 6]), new Uint8Array([1, 2, 3, 4])];
+       }
+       readAll(i) {
+         const r = this.u8;
+         let late = null;
+         late = this.nested.ram;
+         return [
+           r[i], this.i8[i], this.u16[i], this.i16[i], this.i32[i], this.u32[i],
+           this.u8c[i], late[i], this.banks[i & 1][i], closedU8[i],
+           __w6u16[i], __w6mod.u8[i], r[i] & 0x7f, this.i8[i] & 0xff, (this.u8[i] | 0)
+         ].join(",");
+       }
+       writeAll(i, v) {
+         const r = this.u8;
+         r[i] = v; this.i8[i] = v; this.u16[i] = v; this.i16[i] = v;
+         this.i32[i] = v; this.u32[i] = v; this.u8c[i] = v;
+         closedU8[i] = v; __w6u16[i] = v; __w6mod.u8[i] = v;
+       }
+     }
+     const m = new Machine();
+     const out = [m.readAll(0), m.readAll(2), m.readAll(3), m.readAll(99)];
+     m.writeAll(1, 300.9);
+     m.writeAll(2, -5.2);
+     out.push(m.readAll(1), m.readAll(2));
+     // Receiver type-switch bailouts on compiled method
+     function getMask(a, i) { return (a[i] & 7) + ":" + (a[i] + 1) + ":" + (a[i] | 0); }
+     const u8 = new Uint8Array([9, 255]);
+     out.push(getMask(u8, 0), getMask(u8, 1), getMask(u8, 99), getMask(u8, -1));
+     out.push(getMask(new Int8Array([-1, -128]), 0));
+     out.push(getMask(new Uint32Array([0x80000005]), 0));
+     out.push(getMask(new Float64Array([15.75]), 0));
+     out.push(getMask([13, "15", , { valueOf(){ return 14; } }], 1));
+     out.push(getMask([13, "15", , { valueOf(){ return 14; } }], 2));
+     out.push(getMask([13, "15", , { valueOf(){ return 14; } }], 3));
+     out.push(getMask("abc", 0));
+     let errs = [];
+     try { getMask([1n], 0); } catch (e) { errs.push(e.name); }
+     try { getMask(undefined, 0); } catch (e) { errs.push(e.name); }
+     delete globalThis.__w6u16; delete globalThis.__w6mod;
+     return out.join("|") + "#" + errs.join(",");
+   })()`,
+  // Wave 6: Dense integer switch jump table (duplicate cases, fallthrough, default positions,
+  // -0/5.0/NaN/Infinity/string/BigInt/out-of-range inputs, and nested/looped switches).
+  `"use strict";(function(){
+     function sw(x) {
+       let r = "";
+       switch (x) {
+         case 0: r += "z"; break;
+         case 1:
+         case 2: r += "12";
+         case 3: r += "3"; break;
+         default: r += "D"; break;
+         case 2: r += "DUP"; break;
+         case 5: r += "five"; break;
+         case 0xa5: r += "lda"; break;
+         case 0xfe: r += "fe"; break;
+       }
+       return r;
+     }
+     function swOffset(x) {
+       switch (x) {
+         case 10: return "a";
+         case 11: return "b";
+         case 12: return "c";
+         case 13: return "d";
+         case 15: return "f";
+       }
+       return "none";
+     }
+     const inputs = [0, -0, 1, 2, 3, 4, 2.5 + 2.5, 5.5, 0xa5, 0xfe, 0xff, -1, 1000, 2147483647, -2147483648, NaN, Infinity, -Infinity, "5", null, undefined, 5n, {}];
+     const a = inputs.map(sw).join(",");
+     const b = [9, 10, 11, 12, 13, 14, 15, 16, 5.5 + 5.5].map(swOffset).join(",");
+     let acc = 0;
+     for (let i = 0; i < 64; i++) {
+       switch (i & 7) {
+         case 0: acc += 1; break; case 1: acc += 2; break; case 2: acc += 4; break; case 3: acc += 8; break;
+         case 4: acc += 16; break; case 5: acc += 32; break; case 6: acc += 64; break; case 7: acc += 128; break;
+       }
+     }
+     return a + "|" + b + "|" + acc;
+   })()`,
+  // Wave 6: Branch-inverted inline/overflow/proto/2-way PIC properties, strict %O narrowing, and GC stress.
+  `"use strict";(function(){
+     const proto = { pval: 77, getTwice() { return this.k0 + this.k39 + this.pval; } };
+     function mkObj(extra) {
+       const o = Object.create(proto);
+       if (extra) o.tag = { name: "odd" };
+       for (let i = 0; i < 40; i++) o["k" + i] = i;
+       o.box = { v: extra ? 10 : 20 };
+       return o;
+     }
+     const a = mkObj(false), b = mkObj(true);
+     function step(o, i) {
+       o.k0 = (o.k0 + 1) & 0xff;
+       o.k39 = (o.k39 + 2) & 0xff;
+       const old = o.box;
+       o.box = { v: old.v + (i & 3), prev: i & 1 ? null : old };
+       return o.getTwice() + o.pval + o.box.v;
+     }
+     let s = 0;
+     for (let i = 0; i < 400; i++) s += step(i & 1 ? b : a, i);
+     // Shadow prototype property on b to exercise COLD-GET-PROTO
+     b.pval = 123;
+     s += step(a, 1) + step(b, 2);
+     // Strict property set on primitive must still throw
+     function setStrict(v) { this.k0 = v; return this.k0; }
+     let threw = "";
+     try { setStrict.call(5, 1); } catch (e) { threw = e.name; }
+     return [s, a.k0, a.k39, b.k0, b.k39, a.box.v, b.box.v, threw].join("|");
+   })()`,
+  // Wave 6: Immediate bitwise ops, fused wrapping (a+b)&mask / (a-b)|0 (including overflow & non-int cold paths),
+  // and branchless CSEL/CSET ternaries (including edge INT_MAX/INT_MIN and compound &&/|| conditions).
+  `"use strict";(function(){
+     function bitImm(x) {
+       return [
+         x & 0xff, 0xff & x, x & 0x7fffffff, x & 0x80000000, x & ~1, x & ~0x80, x & 0x55,
+         x | 0x80, 0x40 | x, x | 0, x ^ 0x7fffffff, x ^ 0x55
+       ].join(",");
+     }
+     function wrapOps(a, b) {
+       return [(a + b) | 0, (a - b) | 0, (a + b) & 0xff, (a - b) & 0xffff, (a + 1) & 0xffff, (0x100 + b) & 0xffff].join(",");
+     }
+     function tern(v, a, b) {
+       const t1 = v === 0 ? 1 : 0;
+       const t2 = v === 0 ? 0 : 1;
+       const t3 = v === 0 ? 2 : 0;
+       const t4 = v > 5 ? 0x40 : 0x20;
+       const t5 = (v === 1 ? 0x7fffffff : -2147483648) + (v === 1 ? 1 : -1);
+       const t6 = (a && b) ? 10 : 20;
+       const t7 = (a || b) ? 30 : 40;
+       return [t1, t2, t3, t4, t5, t6, t7].join(",");
+     }
+     const res = [
+       bitImm(0x12345678), bitImm(-1), bitImm(3.9),
+       wrapOps(0x7fffffff, 1), wrapOps(-2147483648, 1), wrapOps(0x7fffffff, 2),
+       wrapOps(1.5, 2.5), wrapOps("1", "2"), wrapOps({ valueOf(){ return 300; } }, 5),
+       tern(0, 1, 1), tern(1, 1, 0), tern(6, 0, 0), tern(6, 0, 1)
+     ];
+     let bigErr = "";
+     try { wrapOps(1n, 2n); } catch (e) { bigErr = e.name; }
+     return res.join("|") + "#" + bigErr;
+   })()`,
 ];
