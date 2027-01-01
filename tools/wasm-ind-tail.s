@@ -1,15 +1,17 @@
 // WB-IND-TAIL: zero-unwind fast path for return_call_indirect (args <= 12).
-// Entry: x12 = descriptor (type_idx|0xC0000000, args, spill_off),
+// Entry: x0 = descriptor (type_idx|0xC0000000, args, spill_off),
 //        w17 = table index (also stored at [x27, #0x110] for fallback),
 //        x16 = arg 0 when args == 1, x30 = caller's return link.
-// On fallback (miss/import/trap/budget), branches back to Lslow at x12 - 20.
+// Preserves callee-saved pinned locals x11..x14 across the entire path!
+// On fallback (miss/import/trap/budget), branches back to Lslow at x9 - 16.
 .text
+    mov x9, x0
     cmp w28, #1
     b.ls .Lt_slow
     ldp w5, w6, [x19, #0x64]
-    ldp w8, w1, [x12]
+    ldp w8, w1, [x9]
     ldr w7, [x19, #0xac]
-    add x11, x19, #8, lsl #12
+    add x2, x19, #8, lsl #12
     and w0, w8, #0x3fffffff
     cmp w17, w6
     b.hs .Lt_slow
@@ -17,10 +19,10 @@
     // Hot cache entries are cleared to bit62=1 on every WB-GENERATION, so
     // EOR with fn_id proves fn_id[31:24] == 0 without tst+b.ne on hit.
     add x5, x20, w5, uxtw
-    and w2, w17, #255
+    and w3, w17, #255
     ldr w4, [x5, w17, uxtw #2]
-    add x11, x11, x2, lsl #4
-    ldp x10, x14, [x11, #0xc0]
+    add x8, x2, x3, lsl #4
+    ldp x10, x3, [x8, #0xc0]
     ldr w15, [x19, #0x58]
     orr x7, x7, x0, lsl #32
     eor x5, x7, x4
@@ -34,10 +36,10 @@
     str w4, [x26]
     add w15, w15, #1
 .ifdef MAC_HOST
-    ldur x11, [x20, #-16]
-    add x16, x11, w14, uxtw
+    ldur x2, [x20, #-16]
+    add x16, x2, w3, uxtw
 .else
-    add x16, x20, w14, uxtw
+    add x16, x20, w3, uxtw
 .endif
     str w15, [x19, #0x58]
     br x16
@@ -47,14 +49,14 @@
     add w15, w15, #1
     str w15, [x19, #0x58]
 .ifdef MAC_HOST
-    ldur x11, [x20, #-16]
-    add x16, x11, w14, uxtw
+    ldur x2, [x20, #-16]
+    add x16, x2, w3, uxtw
 .else
-    add x16, x20, w14, uxtw
+    add x16, x20, w3, uxtw
 .endif
     cbz w1, .Lt_go
-    ldr w9, [x12, #8]
-    add x2, x27, w9, uxtw
+    ldr w6, [x9, #8]
+    add x2, x27, w6, uxtw
     add x3, x27, #0x158
     cmp w1, #2
     b.hi .Lt_many
@@ -80,51 +82,52 @@
     tst w4, #0xff000000
     b.ne .Lt_slow
     orr x7, x7, x4
-    ldp w2, w3, [x19, #0x70]
-    cmp w0, w3
+    ldp w2, w5, [x19, #0x70]
+    cmp w0, w5
     b.hs .Lt_slow
     eor w5, w4, w4, lsr #10
     and w5, w5, #1023
     add x6, x19, x5, lsl #4
-    ldp x10, x14, [x6, #0xc0]
+    ldp x10, x3, [x6, #0xc0]
     add x2, x20, w2, uxtw
     add x2, x2, w0, uxtw #4
-    ldr w3, [x2, #8]
+    ldr w15, [x2, #8]
     cmp w10, w7
     b.ne .Lt_sec
 .Lt_hit:
     tbnz x10, #63, .Lt_leaf
-    sbfx x5, x14, #32, #16
-    ubfx x2, x14, #48, #8
-    cmp w5, w3
+    sbfx x5, x3, #32, #16
+    ubfx x2, x3, #48, #8
+    cmp w5, w15
     ccmp w2, w1, #0, eq
     b.ne .Lt_slow
-    stp x7, x14, [x11, #0xc0]
+    stp x7, x3, [x8, #0xc0]
+    ldr w15, [x19, #0x58]
     b .Lt_chain_go
 .Lt_sec:
     add x5, x6, #0x4000
-    ldp x10, x14, [x5, #0xc0]
+    ldp x10, x3, [x5, #0xc0]
     cmp w10, w7
     b.eq .Lt_hit
 .Lt_slow:
-    sub x16, x12, #20
+    sub x16, x9, #16
     br x16
 .Lt_leaf:
     ldr w5, [x19, #0x6c]
     add x5, x20, w5, uxtw
     ldr w5, [x5, w4, uxtw #2]
-    lsr x2, x14, #48
-    cmp w5, w3
+    lsr x2, x3, #48
+    cmp w5, w15
     ccmp w2, w1, #0, eq
     b.ne .Lt_slow
     orr x5, x7, #0x8000000000000000
-    stp x5, x14, [x11, #0xc0]
+    stp x5, x3, [x8, #0xc0]
 .Lt_leaf_fast:
-    ldr w9, [x12, #8]
+    ldr w9, [x9, #8]
     mov w0, w4
     sub w28, w28, #1
-    ubfx x6, x14, #32, #16
-    mov w16, w14
+    ubfx x6, x3, #32, #16
+    mov w16, w3
     ldp w4, w22, [x19, #0x38]
     add x10, x20, w22, uxtw
     add x2, x27, w9, uxtw
@@ -152,6 +155,8 @@
     add w4, w4, #1
     str w4, [x19, #0x5c]
     stp x0, x30, [x24, #-16]!
+    stp x13, x14, [x24, #-16]!
+    stp x11, x12, [x24, #-16]!
     mov x0, x10
 .ifdef MAC_HOST
     ldur x9, [x20, #-16]
@@ -160,6 +165,8 @@
     add x16, x20, w16, uxtw
 .endif
     blr x16
+    ldp x11, x12, [x24], #16
+    ldp x13, x14, [x24], #16
     ldp x0, x30, [x24], #16
     ldr w3, [x19, #0x3c]
     add x3, x20, w3, uxtw

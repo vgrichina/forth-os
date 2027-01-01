@@ -529,8 +529,9 @@ wb_bind_check:
     ret
 
 // WB-EXPORT-PREP ( cfg -- xt | -3 | -2 | 0 | -1 )
-// Fast entry for WB-EXPORT: increments WM-TURN, validates direct AOT leaf/loop
-// handles or non-leaf WB-REGS? fast path with integer args.
+// Fast entry for WB-EXPORT: increments WM-TURN, checks 16-entry 64B export
+// cache keyed by (func_obj | (#GCS << 32)) to skip 6 nested JS object/shape
+// chases on both bounded direct leaves and non-leaf primary-stack exports.
 // Returns: >0 (bounded direct leaf xt; WB-DIRECTS bumped, WB-EXP-RET set),
 //          -3 (unbounded direct loop; WF-ENTRY set, WB-DIRECTS bumped, WB-EXP-RET set),
 //          -2 (primary stack armed for WB-ENTER-EXPORT),
@@ -538,16 +539,140 @@ wb_bind_check:
 //          -1 (fallback to CATCH WB-EXPORT-WORD).
 // cfg: [0]=WM-TURN, [4]=WF-BUSY, [8]=WF-COUNT, [12]=WF-HANDLES,
 //      [16]=WF-ENTRY, [20]=WF-LOCALS, [24]=ARGC#, [28]=WF-BOUNDED,
-//      [32]=WB-DIRECTS, [36]=WB-EXP-RET
+//      [32]=WB-DIRECTS, [36]=WB-EXP-RET, [40]=#GCS, [44]=WB-EXP-CACHE
+// Cache slot (64 bytes, 16 slots):
+//   [+0]:  x = func_obj | (#GCS << 32)
+//   [+8]:  w = meta (kind:2 | ret:1 | params:8 | locals:8), w = xt (kind 1) / ahead_slot (kind 2)
+//   [+16]: w = view_elem0_off / codeview_elem0_off, w = ig_raw_off / primary_raw_off
+//   [+24]: x = cached u8_val (kind 1) / cached code_val (kind 2)
+//   [+32]: w = u8_base / m_code_slot_off, w = u8_size / entry1_off
+//   [+40]: x = (kind 1: ahead_slot_off | expected_h<<32) / (kind 2: cached primary_val)
 wb_export_prep:
     add x0, x20, w22, uxtw
     ldp w15, w14, [x0]          // &WM-TURN, &WF-BUSY
-    ldr w1, [x28]               // FP@ @ (func obj) -- overlap with WM-TURN/WF-BUSY
+    ldp w16, w17, [x0, #40]     // &#GCS, WB-EXP-CACHE
+    ldr w1, [x28]               // FP@ @ (func obj)
     ldr w2, [x20, w15, uxtw]
     ldr w14, [x20, w14, uxtw]   // WF-BUSY @
-    add x1, x20, w1, uxtw
+    ldr w16, [x20, w16, uxtw]   // #GCS @
     add w2, w2, #1
     str w2, [x20, w15, uxtw]    // WB-TURN
+    // Probe 16-entry export cache in L1.
+    eor w3, w1, w1, lsr #4
+    ubfx w3, w3, #4, #4
+    add x17, x20, w17, uxtw
+    add x17, x17, x3, lsl #6    // x17 = cache slot
+    orr x16, x1, x16, lsl #32   // x16 = key (func_obj | #GCS<<32)
+    ldp x4, x5, [x17]           // slot[0]=key, slot[8]=meta|w10
+    cbnz w14, 70f               // WF-BUSY != 0 -> skip cache
+    cmp x4, x16
+    b.ne 70f
+    // Export cache HIT!
+    and w6, w5, #3
+    cmp w6, #1
+    b.ne 75f
+    // --- Cached kind 1: bounded direct leaf export ---
+    ldp w7, w8, [x17, #16]      // view_elem0_off, ig_raw_off
+    ldr x9, [x17, #24]          // cached u8_val
+    ldp w10, w11, [x17, #32]    // u8_base, u8_size
+    ldp w12, w13, [x17, #40]    // ahead_slot_off, expected_h
+    ldr x3, [x20, w7, uxtw]     // live view[0]
+    ldr w4, [x20, w12, uxtw]    // live m.ahead[i]
+    ldr w6, [x0, #24]           // &ARGC#
+    ldr w14, [x0, #20]          // WF-LOCALS
+    cmp x3, x9
+    ccmp w4, w13, #0, eq
+    b.ne 70f                    // memory grew or handle changed -> revalidate
+    ldr w3, [x20, w6, uxtw]     // ARGC# @
+    ubfx w6, w5, #2, #8         // params
+    ubfx w12, w5, #10, #8       // locals
+    cmp w3, w6
+    b.lo 9f
+    add x14, x20, w14, uxtw
+    str w10, [x14, #0x100]      // WF-MEMORY: base
+    str w11, [x14, #0x104]      // WF-MEMORY: size
+    mov w4, #-1
+    str w4, [x14, #0x108]       // WF-OK? = -1
+    str w8, [x14, #0x150]       // ig base
+    mov x4, x14
+    add x7, x28, #0x10          // &arg[0]
+    sub w12, w12, w6            // locals - params
+    cbz w6, 72f
+    cmp w6, #2
+    b.hi 71f
+    b.eq 712f
+    ldp w8, w9, [x7]
+    cmn w9, #1
+    b.ne 9f
+    str w8, [x4], #4
+    b 72f
+712:
+    ldp w8, w9, [x7]
+    ldp w10, w11, [x7, #8]
+    cmn w9, #1
+    ccmn w11, #1, #0, eq
+    b.ne 9f
+    stp w8, w10, [x4], #8
+    b 72f
+71:
+    ldp w8, w9, [x7], #8
+    cmn w9, #1
+    b.ne 9f
+    str w8, [x4], #4
+    subs w6, w6, #1
+    b.ne 71b
+72:
+    cmp w12, #0
+    b.le 74f
+73:
+    str wzr, [x4], #4
+    subs w12, w12, #1
+    b.ne 73b
+74:
+    ldp w3, w4, [x0, #32]       // &WB-DIRECTS, &WB-EXP-RET
+    ubfx w15, w5, #1, #1        // ret
+    ldr w6, [x20, w3, uxtw]
+    lsr x10, x5, #32            // xt
+    add w6, w6, #1
+    str w6, [x20, w3, uxtw]
+    str w15, [x20, w4, uxtw]
+    mov w22, w10
+    ret
+75:
+    // --- Cached kind 2: non-leaf primary-stack export (WB-REGS?) ---
+    cmp w6, #2
+    b.ne 70f
+    ldp w7, w8, [x17, #16]      // codeview_elem0_off, primary_raw_off
+    ldr x9, [x17, #24]          // cached code_val
+    ldp w10, w11, [x17, #32]    // m_code_slot_off, entry1_off
+    ldr x12, [x17, #40]         // cached primary_val
+    lsr x13, x5, #32            // ahead_slot_off
+    ldr x3, [x20, w7, uxtw]     // live codeView[0]
+    ldr x4, [x20, w11, uxtw]    // live entry[1]
+    ldr w6, [x20, w13, uxtw]    // live m.ahead[i]
+    ldr w7, [x20, w10, uxtw]    // live m.code[3*i+2]
+    add x8, x20, w8, uxtw       // primary stack base
+    ldr w10, [x8, #0x14]        // lock word
+    cmp x3, x9
+    ccmp x4, x12, #0, eq
+    ccmp w6, #0, #0, eq
+    b.ne 70f
+    tbnz w7, #31, 70f           // became exported loop -> revalidate
+    cbnz w10, 8f                // locked -> slow wrapper
+    ubfx w6, w5, #2, #8         // arity
+    ldr w3, [x0, #24]           // &ARGC#
+    ldr w3, [x20, w3, uxtw]
+    cmp w3, w6
+    b.lo 8f
+    cbz w6, 62f
+    add x9, x8, #0x18, lsl #12
+    add x9, x9, #0x20           // primary + WB-VALUE-OFFSET
+    add x5, x28, #0x10          // &arg[0]
+    mov w7, w6
+    b 61f
+70:
+    // Cache miss: full validation and populate slot x17 with key x16.
+    add x1, x20, w1, uxtw
     // MY-ENV = [[x28] + 0x18] -> verify dense length >= 8, elements at +8
     ldr w1, [x1, #0x18]         // MY-ENV
     add x1, x20, w1, uxtw
@@ -586,6 +711,7 @@ wb_export_prep:
     b.ne 9f
     cmp w2, w6
     b.hs 9f
+    add w13, w7, w2, lsl #2     // w13 = ahead_slot_off (for cache)
     add x7, x20, w7, uxtw
     ldr w8, [x7, w2, uxtw #2]   // m.ahead[i]
     cbnz w8, 1f
@@ -624,6 +750,7 @@ wb_export_prep:
     b.ne 9f
     cbz w9, 9f
     add x6, x20, w6, uxtw
+    add w12, w7, #8             // w12 = codeview_elem0_off
     add x7, x20, w7, uxtw
     ldr w6, [x6, #28]           // SFLAGS
     ldp w10, w11, [x7]
@@ -635,6 +762,7 @@ wb_export_prep:
     ldp w4, w5, [x7, #8]        // codeView[0]
     cmn w5, #2
     b.ne 9f
+    orr x14, x4, x5, lsl #32    // x14 = code_val
     add x4, x20, w4, uxtw
     ldrb w5, [x4]
     ldr w6, [x4, #24]
@@ -646,15 +774,17 @@ wb_export_prep:
     add w10, w10, #2            // 3*i + 2
     cmp w10, w7
     b.hs 9f
+    add w11, w9, w10, lsl #2    // w11 = m_code_slot_off
     add x9, x20, w9, uxtw
     ldr w8, [x9, w10, uxtw #2]  // m.code[3*i + 2]
-    tbz w8, #31, 6f             // not negative -> try WB-REGS? with x3 = &entry[0]
+    tbz w8, #31, 60f            // not negative -> try WB-REGS? + cache kind 2!
+    mov w13, wzr                // exported loop came from m.code, not m.ahead -> don't cache as kind 1
 1:
-    // Direct leaf / exported loop handle in w8; w15 = env[4]
+    // Direct leaf / exported loop handle in w8; w15 = env[4]; w13 = ahead_slot_off (or 0)
+    mov w2, w8                  // save raw m.ahead[i] handle word
     and w8, w8, #0x7fffffff
     ldp w3, w4, [x0, #8]        // &WF-COUNT, WF-HANDLES
     ldr w3, [x20, w3, uxtw]     // WF-COUNT @
-    ldp w16, w17, [x1, #16]     // env[2] = ig (preload!)
     cmp w8, w3
     b.hs 9f
     add w4, w4, w8, lsl #4      // WF-ENTRY value
@@ -662,26 +792,27 @@ wb_export_prep:
     str w4, [x20, w5, uxtw]
     add x9, x20, w4, uxtw
     ldp w10, w11, [x9]          // xt, params
-    ldp w12, w13, [x9, #8]      // locals, g#
+    ldp w12, w6, [x9, #8]       // locals, g#
     // env[2] = ig (Int32Array, kind 5, length == g#)
-    cmn w17, #2
+    ldp w3, w4, [x1, #16]
+    cmn w4, #2
     b.ne 9f
-    add x3, x20, w16, uxtw
-    ldp w16, w17, [x1, #24]     // env[3] = view (preload!)
+    add x3, x20, w3, uxtw
     ldrb w4, [x3]
     ldr w5, [x3, #24]
-    ldp w6, w7, [x3, #16]       // word length, raw addr
+    ldp w7, w9, [x3, #16]       // word length, raw addr (w9 = ig_raw_off)
     ldr w14, [x0, #20]          // WF-LOCALS
     cmp w4, #0x1e
     ccmp w5, #5, #0, eq
-    ccmp w6, w13, #0, eq
+    ccmp w7, w6, #0, eq
     b.ne 9f
     add x14, x20, w14, uxtw
-    str w7, [x14, #0x150]
+    str w9, [x14, #0x150]
     // env[3] = view (dense array length 1, view[0] Uint8Array kind 1)
-    cmn w17, #2
+    ldp w3, w4, [x1, #24]
+    cmn w4, #2
     b.ne 9f
-    add x3, x20, w16, uxtw
+    add x3, x20, w3, uxtw
     ldrb w4, [x3]
     ldr w5, [x3, #4]
     ldp w6, w7, [x3, #12]       // ELEMS, LENGTH
@@ -689,31 +820,51 @@ wb_export_prep:
     ccmp w7, #1, #0, eq
     b.ne 9f
     add x5, x20, w5, uxtw
+    add w1, w6, #8              // w1 = view_elem0_off
     add x6, x20, w6, uxtw
     ldr w5, [x5, #28]
-    ldp w7, w9, [x6]
-    ldp w3, w4, [x6, #8]        // view[0]
+    ldp w7, w3, [x6]
     tst w5, #7
     b.ne 9f
     tbnz w7, #31, 9f
-    cbz w9, 9f
+    cbz w3, 9f
+    ldp w3, w4, [x6, #8]        // view[0]
     cmn w4, #2
     b.ne 9f
+    orr x5, x3, x4, lsl #32     // x5 = u8_val
     add x3, x20, w3, uxtw
     ldrb w4, [x3]
-    ldr w5, [x3, #24]
-    ldp w6, w7, [x3, #16]       // u8 length, u8 base
-    ldr w9, [x0, #24]           // &ARGC# (preload!)
+    ldr w6, [x3, #24]
+    ldp w7, w3, [x3, #16]       // w7 = u8_size, w3 = u8_base
     cmp w4, #0x1e
-    ccmp w5, #1, #0, eq
+    ccmp w6, #1, #0, eq
     b.ne 9f
-    ldr w3, [x20, w9, uxtw]     // ARGC# @
-    str w7, [x14, #0x100]       // WF-MEMORY: base
-    str w6, [x14, #0x104]       // WF-MEMORY: size
-    mov w4, #-1
-    str w4, [x14, #0x108]       // WF-OK? = -1
+    // Publish kind 1 cache slot if bounded leaf from m.ahead (w13 != 0) & params/locals fit 8 bits.
+    cbz w13, 19f
+    ldr w6, [x0, #28]           // WF-BOUNDED
+    add x6, x20, w6, uxtw
+    ldrb w6, [x6, w8, uxtw]
+    cbz w6, 19f
+    and w4, w15, #1
+    orr w6, wzr, #1             // kind = 1
+    orr w6, w6, w4, lsl #1
+    orr w6, w6, w11, lsl #2
+    orr w6, w6, w12, lsl #10
+    stp x16, xzr, [x17]         // key
+    stp w6, w10, [x17, #8]      // meta, xt
+    stp w1, w9, [x17, #16]      // view_elem0_off, ig_raw_off
+    str x5, [x17, #24]          // u8_val
+    stp w3, w7, [x17, #32]      // u8_base, u8_size
+    stp w13, w2, [x17, #40]     // ahead_slot_off, expected_h
+19:
+    ldr w9, [x0, #24]           // &ARGC#
+    ldr w4, [x20, w9, uxtw]     // ARGC# @
+    str w3, [x14, #0x100]       // WF-MEMORY: base
+    str w7, [x14, #0x104]       // WF-MEMORY: size
+    mov w6, #-1
+    str w6, [x14, #0x108]       // WF-OK? = -1
     // Check ARGC# >= params and copy integer args
-    cmp w3, w11
+    cmp w4, w11
     b.lo 9f
     mov x4, x14                 // dst = WF-LOCALS
     add x5, x28, #0x10          // src = &arg[0]
@@ -751,7 +902,7 @@ wb_export_prep:
     mov w22, #-3                // unbounded direct loop -> return -3
     ret
 5:
-    // WF-BUSY != 0: load env[6] = entry for WB-REGS?
+    // WF-BUSY != 0: load env[6] = entry for WB-REGS? (do not cache)
     ldp w3, w4, [x1, #48]
     cmn w4, #2
     b.ne 8f
@@ -773,29 +924,46 @@ wb_export_prep:
     cmp w7, w10
     b.hi 8f
     add x3, x3, #8              // x3 = &entry[0]
-6:
-    // WB-REGS? fast path with x3 = &entry[0], x1 = &env[0]
+    mov w13, wzr                // don't cache when WF-BUSY != 0
+60:
+    // WB-REGS? fast path with x3 = &entry[0], x1 = &env[0].
+    // When w13 != 0: w12=codeview_elem0_off, x14=code_val, w11=m_code_slot_off, w13=ahead_slot_off.
     ldp w4, w5, [x3, #8]        // entry[1] = primary stack
     cmn w5, #2
     b.ne 8f                     // null primary -> slow wrapper creates it
+    orr x2, x4, x5, lsl #32     // x2 = primary_val
     add x4, x20, w4, uxtw
     ldrb w5, [x4]
     ldr w6, [x4, #24]
-    ldp w7, w8, [x4, #16]       // word length, raw addr
+    ldp w7, w8, [x4, #16]       // word length, raw addr (w8 = primary_raw_off)
     cmp w5, #0x1e
     ccmp w6, #6, #0, eq         // Uint32
     b.ne 8f
     mov w9, #0x6108             // (WB-VALUE-OFFSET + 0x400) / 4
     cmp w7, w9
     b.lo 8f
-    add x8, x20, w8, uxtw       // x8 = primary stack base
-    ldr w5, [x8, #0x14]         // lock word
+    add x9, x20, w8, uxtw       // x9 = primary stack base
+    ldr w5, [x9, #0x14]         // lock word
     cbnz w5, 8f                 // already locked -> slow wrapper
     ldp w6, w7, [x1, #56]       // env[7] = arity
     cmn w7, #1                  // %INT?
     b.ne 8f
     cmp w6, #0x41
     b.hs 8f
+    // Publish kind 2 cache slot when w13 != 0 (WF-BUSY == 0).
+    cbz w13, 601f
+    sub x4, x3, x20
+    add w4, w4, #8              // entry1_off = (&entry[1]) - x20
+    mov w5, #2                  // kind = 2
+    orr w5, w5, w6, lsl #2      // arity
+    stp x16, xzr, [x17]         // key
+    stp w5, w13, [x17, #8]      // meta, ahead_slot_off
+    stp w12, w8, [x17, #16]     // codeview_elem0_off, primary_raw_off
+    str x14, [x17, #24]         // code_val
+    stp w11, w4, [x17, #32]     // m_code_slot_off, entry1_off
+    str x2, [x17, #40]          // primary_val
+601:
+    mov x8, x9                  // x8 = primary stack base
     ldr w5, [x0, #24]           // &ARGC#
     ldr w5, [x20, w5, uxtw]
     cmp w5, w6

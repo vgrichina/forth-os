@@ -861,6 +861,72 @@ const source = `(module
     i32x4.extract_lane 2 local.get $r i32.xor local.set $r
     local.get $r local.get $c i32.add
     ${large})
+
+  ;; 25. Branching leaf helper with block + br_if (value-bearing) + if { br } + load
+  (func $leaf_br_val (param $p i32) (param $mode i32) (result i32)
+    (block $done (result i32)
+      local.get $mode i32.eqz
+      if
+        local.get $p i32.load br $done
+      end
+      local.get $p i32.const 15 i32.and
+      local.get $mode i32.const 1 i32.eq br_if $done
+      drop
+      local.get $p i32.const 4 i32.add i32.load local.get $mode i32.xor))
+
+  ;; 26. Caller that MUST inline all 3 calls to $leaf_br_val (WF-SITES == 0!)
+  (func (export "leaf_br_inline_caller") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    (local $r i32)
+    local.get $a i32.const 0 call $leaf_br_val
+    local.get $b i32.const 1 call $leaf_br_val i32.add
+    local.get $a local.get $c call $leaf_br_val i32.xor
+    local.set $r
+    local.get $r
+    ${large})
+
+  ;; 27. Padded non-leaf fallback callee (too large to inline)
+  (func $slow_fallback (param $x i32) (result i32)
+    local.get $x i32.const 3 i32.mul i32.const 7 i32.add
+    ${large})
+
+  ;; 28. Early-return leaf fast path + cold slow-path call (inlines fast path!)
+  (func $leaf_early_ret_slow_call (param $p i32) (param $fast i32) (result i32)
+    local.get $fast
+    if
+      local.get $p i32.load return
+    end
+    local.get $p call $slow_fallback)
+
+  ;; 29. Callee-saved x11..x14 pinning + read-only param skipping + early-return leaf inlining
+  (func (export "callee_saved_pin_caller") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    (local $acc i32) (local $cnt i32)
+    local.get $c local.set $cnt
+    local.get $a local.get $b i32.add local.set $acc
+    local.get $a local.get $c call $leaf_early_ret_slow_call local.get $acc i32.add local.set $acc
+    local.get $a local.get $b i32.xor call $slow_fallback local.get $acc i32.add local.set $acc
+    local.get $cnt i32.const 1 i32.add local.tee $cnt
+    local.get $a i32.add call $slow_fallback local.get $acc i32.add local.set $acc
+    local.get $cnt local.get $b i32.add call $slow_fallback local.get $acc i32.add local.set $acc
+    local.get $cnt local.get $a i32.xor local.get $b i32.add call $slow_fallback local.get $acc i32.add
+    ${large})
+
+  ;; 30. Deep operand stack (>10 live values) forcing WF-CS-ALL retry in WF-CHAIN-ABI
+  (func (export "deep_opstack_cs_all") (param $a i32) (param $b i32) (param $c i32) (result i32)
+    local.get $a
+    local.get $b
+    local.get $c
+    local.get $a i32.const 1 i32.add
+    local.get $b i32.const 2 i32.add
+    local.get $c i32.const 3 i32.add
+    local.get $a i32.const 4 i32.add
+    local.get $b i32.const 5 i32.add
+    local.get $c i32.const 6 i32.add
+    local.get $a i32.const 7 i32.add
+    local.get $b i32.const 8 i32.add
+    local.get $c i32.const 9 i32.add
+    local.get $a i32.const 10 i32.add
+    i32.add i32.xor i32.add i32.sub i32.add i32.xor i32.add i32.sub i32.add i32.xor i32.add i32.add
+    ${large})
 )`;
 
 fs.mkdirSync('build', { recursive: true });
@@ -885,6 +951,7 @@ const fnIndex = {
   lazy_alias_hazard: 11, pbmax_reuse: 12, x17_pair_ldp_stp: 13, fp_chain_cache: 14, i64_imm_zero_store: 15,
   offset_br_table: 16, mov_mvn_bic_sh12: 17, i64_bits_shift_madd: 18, load_ext_wrap_ccmp: 19,
   cold_loc0_hpin64: 20, byte_bounds: 21, pow2_neg_bfx: 22, tbz_bits: 23, simd_zero_hi: 24,
+  leaf_br_inline_caller: 26, callee_saved_pin_caller: 29, deep_opstack_cs_all: 30,
 };
 
 const tests = [
@@ -1026,6 +1093,18 @@ const tests = [
   // simd_zero_hi: zero vs non-zero high 64-bit lanes
   ['simd_zero_hi', 0x12345678, 0x9abcdef0, 5],
   ['simd_zero_hi', -1, 0, -7],
+  // leaf_br_inline_caller: value-bearing br_if, if { br }, normal, exact boundary, and OOB trap
+  ['leaf_br_inline_caller', 64, 123, 0],
+  ['leaf_br_inline_caller', 64, 123, 1],
+  ['leaf_br_inline_caller', 64, 123, 5],
+  ['leaf_br_inline_caller', 65528, 7, 2],
+  ['leaf_br_inline_caller', 65532, 7, 1],
+  ['leaf_br_inline_caller', 65532, 7, 2], // $p+4 OOB trap
+  ['leaf_br_inline_caller', 65536, 7, 0], // $p OOB trap
+  // deep_opstack_cs_all: 13 live operand stack slots forcing WF-CS-ALL retry
+  ['deep_opstack_cs_all', 0x12345678, 0x9abcdef0, 0x55aa33cc],
+  ['deep_opstack_cs_all', -1, -2147483648, 0x7fffffff],
+  ['deep_opstack_cs_all', 0, 0, 0],
 ];
 
 const hex = n => '0' + (n >>> 0).toString(16);
@@ -1172,6 +1251,28 @@ FE000000 36000000 CO-OCCURS 4 > WF-ASSERT
 \ 18. simd_zero_hi (func 24): zero-high v128.const / i8x16.shuffle skips redundant MOV.D V0[1], X16 (4E181E00)!
 18 WF-CHAIN-COMPILE
 FFFFFFFF 4E181E00 CO-OCCURS 1 = WF-ASSERT
+\ 19. leaf_br_inline_caller (func 26): ALL 3 calls to branching/value-br_if helper inline cleanly (0 sites)!
+1A WF-CHAIN-COMPILE
+WF-SITES @ 0= WF-ASSERT
+\ 20. callee_saved_pin_caller (func 29): pins >=4 hot locals into callee-saved x11..x14 across 5 calls,
+\     inlines early-return fast path of func 28, skips read-only params 0&1 in WF-LWR0, emits STP/LDP CS prologue/epilogue!
+1D WF-CHAIN-COMPILE
+WF-PIN @ WF-ASSERT WF-HPIN# @ 3 > WF-ASSERT
+WF-CS-MASK @ 3 = WF-ASSERT
+WF-YIELD-EXIT @ 0= 0= WF-ASSERT
+WF-LWR0 @ 3 AND 0= WF-ASSERT WF-LWR0 @ 18 AND 18 = WF-ASSERT
+FFFFFFFF A9BF330B CO-OCCURS 0 > WF-ASSERT
+FFFFFFFF A9BF3B0D CO-OCCURS 0 > WF-ASSERT
+FFFFFFFF A8C13B0D CO-OCCURS 0 > WF-ASSERT
+FFFFFFFF A8C1330B CO-OCCURS 0 > WF-ASSERT
+\ Also compile func 29 with WF-RETURN-REG on (browser direct-site ABI) and verify shared WF-UNWIND-EXIT too!
+-1 WF-RETURN-REG ! 1D WF-CHAIN-COMPILE 0 WF-RETURN-REG !
+WF-YIELD-EXIT @ 0= 0= WF-ASSERT WF-UNWIND-EXIT @ 0= 0= WF-ASSERT
+\ 21. deep_opstack_cs_all (func 30): operand stack depth >10 triggers WF-CS-ALL retry and saves x11..x14!
+1E WF-CHAIN-COMPILE
+WF-SITES @ 0= WF-ASSERT WF-CS-ALL @ WF-ASSERT WF-CS-MASK @ 3 = WF-ASSERT
+FFFFFFFF A9BF330B CO-OCCURS 1 = WF-ASSERT
+FFFFFFFF A9BF3B0D CO-OCCURS 1 = WF-ASSERT
 \ Execute all test cases!
 ${checks.join('\n')}
 ${voidChecks.join('\n')}

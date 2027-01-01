@@ -1359,14 +1359,18 @@ VARIABLE 'REDRAW VARIABLE BV-REDRAWS 0 BV-REDRAWS ! : BV-MARK 2DROP 1 BV-REDRAWS
     '-1 -1', 'BOX-TURN times out on a 35 ms rAF and marks pending + sync');
   say(`BEGIN BOX-TURN VIEW-BOX @ PAGE-INPUT-PENDING? 0= UNTIL BOX-SYNC @ . BOX-TOLD-Y @ .`,
     '0 0', 'recovering a late rAF clears BOX-SYNC and preserves BOX-TOLD-Y without what=9');
-  say(`-1 FRAME-BUSY ! S" TICKS HZ 3E8 / 20 * - FRAME-AT !" VIEW-BOX @ GIVE BOX-TURN VIEW-BOX @ PAGE-INPUT-PENDING? . ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> .`,
-    /^0 2,0\s+-1$/, 'FRAME-BUSY defers starting the next rAF turn so tiles finish without IPC collision');
+  say(`-1 FRAME-BUSY ! TICKS HZ - BOX-TURN-AT ! S" TICKS HZ 3E8 / 20 * - FRAME-AT !" VIEW-BOX @ GIVE BOX-TURN VIEW-BOX @ PAGE-INPUT-PENDING? . ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> .`,
+    /^0 2,0\s+-1$/, 'FRAME-BUSY yields one turn per busy streak so fast tile sweeps finish without IPC collision');
   say(`14 14 1 QUEUE-PAGE-TOUCH BOX-TURN ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> .`,
     /^2,1\s+-1$/, 'queued touch still delivers immediately even while FRAME-BUSY is active');
+  say(`S" busyMs=0" VIEW-BOX @ SCRIPT> DROP\nTICKS HZ - BOX-TURN-AT ! S" TICKS HZ 3E8 / 20 * - FRAME-AT !" VIEW-BOX @ GIVE BOX-TURN ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> .`,
+    /^3,1\s+-1$/, 'sustained FRAME-BUSY does not starve rAF on subsequent turns');
   say(`0 FRAME-BUSY ! 0 BV-REDRAWS ! 10 20 MISSED-ROWS BOX-TURN BOX-LATE @ . BV-REDRAWS @ . ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> .`,
-    /^0 1 2,1\s+-1$/, 'BOX-LATE retries missed strips immediately before starting another script turn');
-  say(`S" busyMs=0" VIEW-BOX @ SCRIPT> DROP\nS" TICKS HZ 3E8 / 20 * - FRAME-AT !" VIEW-BOX @ GIVE BOX-TURN ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> . BOX-OFF`,
-    /^3,1\s+-1$/, 'clearing FRAME-BUSY lets BOX-TURN dispatch the next rAF frame immediately');
+    /^0 1 3,1\s+-1$/, 'BOX-LATE retries missed strips immediately before starting another script turn');
+  say(`-1 FRAME-BUSY ! TICKS HZ - BOX-TURN-AT ! S" TICKS HZ 3E8 / 20 * - FRAME-AT !" VIEW-BOX @ GIVE BOX-TURN ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> .`,
+    /^3,1\s+-1$/, 'clearing FRAME-BUSY re-arms the 1-turn grace period for the next busy streak');
+  say(`0 FRAME-BUSY ! TICKS HZ - BOX-TURN-AT ! S" TICKS HZ 3E8 / 20 * - FRAME-AT !" VIEW-BOX @ GIVE BOX-TURN ${hex(RAF_STATE)} FILE# VIEW-BOX @ SCRIPT> . BOX-OFF`,
+    /^4,1\s+-1$/, 'clearing FRAME-BUSY lets BOX-TURN dispatch the next rAF frame immediately');
 }
 
 if (!native) {

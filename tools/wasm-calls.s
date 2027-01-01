@@ -99,11 +99,14 @@ Lunwind_ready:
 cmp w17,#1
 b.ne Lcheckpoint
 .ifdef MAC_HOST
-// The callee obtained X12 with ADR in the executable view.
+// The callee obtained X16 with ADR in the executable view.
 ldur x9,[x20,#-16]
-sub x12,x12,x9
+sub x12,x16,x9
 add x12,x20,x12
+.else
+mov x12,x16
 .endif
+ldp w8,w1,[x12]
 // A call yields a one-based site. Imports, cold targets, invalid table
 // entries and an exhausted work budget return to WB-DISPATCH.
 ldr w7,[x19,#0xac]
@@ -112,17 +115,11 @@ b.eq Lfuel_check
 Lfuel_ok:
 and w0,w8,#0x3fffffff
 // Only a separately compiled ABI word issues status 1 here. Its
-// call-site epilogue supplies the PC-relative address of the descriptor.
+// call-site epilogue supplies the PC-relative address of the descriptor in X16.
 // Keep w22 as the ordinary site index in case Forth has to take this call.
-// A direct site preloads primary cache words into x13 (key|hdr) and
-// x14 (entry+4|locals|params) before RET.
-eor w6,w13,w8
 tst w8,#0xff000000
 b.ne Ltagged
-cmp w6,w7
-b.ne Ltarget
-tbnz x13,#63,Lleaf_cached
-add x3,x20,x13,lsr #32
+b Ltarget
 Lchecked:
 ubfx x4,x14,#48,#8                  // parameter count
 mov w16,w14                         // entry offset + 4
@@ -286,40 +283,28 @@ stp x4,x14,[x6,#0xc0]
 b Lchecked
 // The context contains the actual dense JS import array as checked at
 // entry. There is no JS execution, heap move or metadata change until
-// WB-FLY returns. Verify both the live JS function and the Wasm signature.
+// WB-FLY returns. Cache validated import signature and empty-body identity
+// in the 2KB import cache at [x19 + 0x90c0] keyed by WB-GENERATION.
 Lempty_import:
-cbnz w1,Lfast_import
 ldp w4,w5,[x19,#0x78]
+ldr w7,[x19,#0xac]
 cmp w0,w5
 b.hs Lstop
-add x6,x20,x4
-add x6,x6,x0,lsl #3
+add x6,x20,w4,uxtw
+and w2,w0,#127
+add x9,x19,#9,lsl #12
+add x6,x6,w0,uxtw #3
+add x9,x9,x2,lsl #4
 ldp w4,w5,[x6]
-cmn w5,#2                           // %OBJ
-b.ne Lfast_import_loaded
-add x6,x20,x4
-ldrb w7,[x6]
-cmp w7,#0x12                        // %FUNC
-b.ne Lfast_import_loaded
-ldr w7,[x6,#0x14]                   // INFO
-add x7,x20,x7
-ldr w7,[x7,#0xc]
-tbz w7,#12,Lfast_import_loaded      // %EMPTY-BODY
-ldr w7,[x6,#4]
-add x7,x20,x7
-ldr w7,[x7,#0x1c]                   // SFLAGS
-tbnz w7,#5,Lfast_import_loaded      // PROXY?
-ldp w6,w7,[x19,#0x6c]
-add x6,x20,x6
-ldr w6,[x6,x0,lsl #2]
-ldr w9,[x19,#0x74]
-cmp w6,w9
-b.hs Lstop
-add x7,x20,x7
-// The canonical type entry has 32-bit argument and result counts.
-add x7,x7,x6,lsl #4
-ldr x7,[x7]
-cbnz x7,Lfast_import_loaded
+ldp x10,x14,[x9,#0xc0]
+orr w3,w7,w0
+cmp w10,w3
+b.ne Limp_cache_miss
+cbnz w1,Limp_cached_sig
+orr x6,x4,x5,lsl #32
+cmp x6,x14
+b.ne Limp_cache_miss
+tbz x10,#40,Limp_cached_sig
 tbnz w8,#30,Lempty_tail
 add x16,x12,#16
 b Lenter_same
@@ -329,27 +314,60 @@ cbnz w4,Lstop
 mov w15,wzr
 mov w17,#-1
 b Ldone
-Lfast_import:
-ldp w4,w5,[x19,#0x78]
-cmp w0,w5
-b.hs Lstop
-add x6,x20,x4
-add x6,x6,x0,lsl #3
-ldp w4,w5,[x6]
-Lfast_import_loaded:
+Limp_cached_sig:
 tbnz w8,#30,Lstop
+ubfx x6,x10,#32,#8
+ldr w3,[x19,#0x84]                  // WB-IMP-CFG
+b Lfast_import_have_sig
+Limp_cache_miss:
+tst w0,#0xff000000
+b.ne Lstop
 ldr w6,[x19,#0x6c]                  // WF-TYPEIDS
 ldr w7,[x19,#0x74]                  // WA-NT
-add x6,x20,x6
-ldr w6,[x6,x0,lsl #2]
-ldp w9,w3,[x19,#0x80]               // WF-SIGS, WB-IMP-CFG
+add x6,x20,w6,uxtw
+ldr w6,[x6,w0,uxtw #2]
+ldp w10,w3,[x19,#0x80]              // WF-SIGS, WB-IMP-CFG
+cmp w6,w7
+b.hs Lstop
+add x10,x20,w10,uxtw
+ldrb w6,[x10,w6,uxtw]
+// Check empty-body 0-arg void JS import when sig == 0 and w1 == 0.
+cbnz w1,Limp_pub_nonempty
+cbnz w6,Limp_pub_nonempty
+cmn w5,#2                           // %OBJ
+b.ne Limp_pub_nonempty
+add x10,x20,w4,uxtw
+ldrb w7,[x10]
+cmp w7,#0x12                        // %FUNC
+b.ne Limp_pub_nonempty
+ldr w7,[x10,#0x14]                  // INFO
+add x7,x20,w7,uxtw
+ldr w7,[x7,#0xc]
+tbz w7,#12,Limp_pub_nonempty        // %EMPTY-BODY
+ldr w7,[x10,#4]
+add x7,x20,w7,uxtw
+ldr w7,[x7,#0x1c]                   // SFLAGS
+tbnz w7,#5,Limp_pub_nonempty        // PROXY?
+// Publish empty-body identity and skip host call!
+ldr w7,[x19,#0xac]
+orr w10,w7,w0
+orr x10,x10,#0x10000000000          // bit 40 = empty-body void import
+orr x14,x4,x5,lsl #32
+stp x10,x14,[x9,#0xc0]
+tbnz w8,#30,Lempty_tail
+add x16,x12,#16
+b Lenter_same
+Limp_pub_nonempty:
+ldr w7,[x19,#0xac]
+orr w10,w7,w0
+orr x10,x10,x6,lsl #32
+orr x14,x4,x5,lsl #32
+stp x10,x14,[x9,#0xc0]
+tbnz w8,#30,Lstop
+Lfast_import_have_sig:
 ldr w11,[x19,#4]                    // WB-SLOTS
 ldr w10,[x25,#8]                    // WB-BASE at root
 sub x16,x26,x25                     // byte delta of frames on x24
-cmp w6,w7
-b.hs Lstop
-add x9,x20,x9
-ldrb w6,[x9,x6]
 and w7,w6,#0x7f
 cmp w7,#0x41
 b.hs Lstop
@@ -1037,138 +1055,146 @@ csel w3,w3,w4,lo
 add x3,x25,x3,lsl #5
 str x3,[x19,#0xb0]
 ret
-// Direct BL callees unwound into WB-FLY on a suspension or trap.
-// Push validated (caller_hdr, caller_desc) pairs onto x24 for every
-// direct-BL frame from x9+32 through x26, keeping x25 unchanged so
-// returns hit Ldone instead of Lparent/Lparent_hdr.
-// Preserves x1, x8, x12, x13, x14, x17, x22.
+// Direct BL / WB-IND callees unwound into WB-FLY on a suspension or trap.
+// Push validated (caller_hdr, caller_desc) pairs onto x24 for frames x9..x26-32,
+// keeping x25 unchanged so returns hit Ldone instead of Lparent/Lparent_hdr.
+// Preserves x16 (yield descriptor), w17 (status), w22 (site/checkpoint).
 Lunwind_direct:
-sub x10,x9,x25
-cbz x10,Lunwind_direct_bl
-ldr w4,[x25,#8]
-ldr w5,[x25,#20]
-lsr w6,w10,#5
-mov w7,#62
-madd w4,w6,w7,w4
-add w5,w5,w6
-mov w3,#1
 mov x11,x9
-ldr w6,[x21,#16]
-mov w16,w7
-Lunwind_fly_loop:
-stp w4,w7,[x11,#8]
-stp w16,w5,[x11,#16]
-stp w3,w6,[x11,#24]
-cmp x11,x25
-b.eq Lunwind_fly_done
-add w16,w7,w6
-ldr x15,[x24],#16
-ldr w6,[x15,#16]
-sub x11,x11,#32
-sub w4,w4,#62
-sub w5,w5,#1
-b Lunwind_fly_loop
-Lunwind_fly_done:
-ldr w0,[x19,#0x40]
-add w0,w0,w10,lsr #5
-str w0,[x19,#0x40]
-mov x25,x9
-Lunwind_direct_bl:
-ldr w4,[x25,#8]
-ldr w5,[x25,#20]
-mov x11,x25
-mov w7,#62
-ldr w9,[x19,#0xac]
-Lunwind_bl_loop:
-ldr w0,[x11,#32]!
-add w4,w4,#62
-add w5,w5,#1
+ldr w7,[x19,#0xac]
+ldr w0,[x11]
+cmp w0,w10
+b.eq Lunwind_bl_push
+// Frame x9 did a tail call before calling its child: reload x21 for [x9].
 eor w2,w0,w0,lsr #10
 and w2,w2,#1023
 add x2,x19,x2,lsl #4
-ldp x10,x15,[x2,#0xc0]
+ldr x10,[x2,#0xc0]
+tst w0,#0xff000000
+b.ne Lunwind_bl_fail_root
+orr w3,w7,w0
+cmp w10,w3
+b.eq Lunwind_root_hit
+add x6,x2,#0x4000
+ldr x10,[x6,#0xc0]
+cmp w10,w3
+b.ne Lunwind_root_slow
+Lunwind_root_hit:
+tbnz x10,#63,Lunwind_bl_fail_root
+add x21,x20,x10,lsr #32
+b Lunwind_bl_push
+Lunwind_root_slow:
+ldr w14,[x19,#0x10]
+cmp w0,w14
+b.hs Lunwind_bl_fail_root
+ldr w14,[x19,#8]
+add x14,x20,x14
+add w3,w0,w0,lsl #1
+add x14,x14,x3,lsl #2
+ldr w3,[x14,#4]
+tbz w3,#31,Lunwind_bl_fail_root
+and w3,w3,#0x7fffffff
+ldp w14,w6,[x19,#0x18]
+cmp w3,w6
+b.hs Lunwind_bl_fail_root
+add x14,x20,x14
+ldr w3,[x14,x3,lsl #2]
+add x21,x20,x3
+Lunwind_bl_push:
+// x11 is a caller frame (< x26) with validated header in x21.
+// Derive its call descriptor from [x11, #4] (1-based site) and push (x21, desc) onto x24.
+ldr w2,[x11,#4]
+ldp w3,w4,[x21]
+sub w2,w2,#1
+cmp w2,w4
+b.hs Lunwind_bl_fail_cur
+add x5,x21,w2,uxtw #2
+ldr w5,[x5,#24]
+add x3,x20,w3,uxtw
+add x3,x3,w5,uxtw
+ldr w6,[x3]
+tbnz w6,#30,Lunwind_bl_fail_cur
+stp x21,x3,[x24,#-16]!
+// Advance to child frame x11 + 32, mark unmaterialized, and resolve its header into x21.
+add x11,x11,#32
+str wzr,[x11,#24]
+ldr w0,[x11]
+eor w2,w0,w0,lsr #10
+and w2,w2,#1023
+add x2,x19,x2,lsl #4
+ldr x10,[x2,#0xc0]
 tst w0,#0xff000000
 b.ne Lunwind_bl_leaf
-orr w3,w9,w0
+orr w3,w7,w0
 cmp w10,w3
 b.eq Lunwind_bl_hit
 add x6,x2,#0x4000
-ldp x16,x6,[x6,#0xc0]
-cmp w16,w3
+ldr x10,[x6,#0xc0]
+cmp w10,w3
 b.ne Lunwind_bl_slow
-mov x10,x16
-mov x15,x6
 Lunwind_bl_hit:
 tbnz x10,#63,Lunwind_bl_leaf
 add x21,x20,x10,lsr #32
-lsr x6,x15,#56
-Lunwind_bl_hdr:
-mov w3,#1
-add w16,w7,w6
-str w16,[x11,#-16]
-stp w4,w7,[x11,#8]
-stp w7,w5,[x11,#16]
-stp w3,w6,[x11,#24]
 cmp x11,x26
-b.ne Lunwind_bl_loop
-sub x0,x26,x25
-ldr w2,[x19,#0x40]
-add w0,w2,w0,lsr #5
-str w0,[x19,#0x40]
-mov x25,x26
-mov w2,w4
-bl Lcapacity_have
+b.ne Lunwind_bl_push
 ldr w0,[x26]
 stp x0,x26,[x19,#0x90]
 b Lunwind_ready
 Lunwind_bl_slow:
-ldr w16,[x19,#0x10]
-cmp w0,w16
+ldr w14,[x19,#0x10]
+cmp w0,w14
 b.hs Lunwind_bl_leaf
-ldr w16,[x19,#8]
-add x16,x20,x16
+ldr w14,[x19,#8]
+add x14,x20,x14
 add w3,w0,w0,lsl #1
-add x16,x16,x3,lsl #2
-ldr w3,[x16,#4]
+add x14,x14,x3,lsl #2
+ldr w3,[x14,#4]
 tbz w3,#31,Lunwind_bl_leaf
 and w3,w3,#0x7fffffff
-ldp w16,w6,[x19,#0x18]
+ldp w14,w6,[x19,#0x18]
 cmp w3,w6
 b.hs Lunwind_bl_leaf
-add x16,x20,x16
-ldr w3,[x16,x3,lsl #2]
+add x14,x20,x14
+ldr w3,[x14,x3,lsl #2]
 add x3,x20,x3
-ldr w16,[x3,#20]
+ldr w14,[x3,#20]
 ldr w6,[x19,#0x2c]
-cmp w16,w6
+cmp w14,w6
 b.ne Lunwind_bl_leaf
 mov x21,x3
 // Publish validated compiled word into primary cache (evicting old to secondary).
+ldp x10,x15,[x2,#0xc0]
 add x6,x2,#0x4000
 stp x10,x15,[x6,#0xc0]
-orr w3,w9,w0
+orr w3,w7,w0
 sub x10,x21,x20
 orr x10,x3,x10,lsl #32
-ldr w16,[x19,#0x6c]
-add x16,x20,x16
-ldr w16,[x16,x0,lsl #2]
-cmp w16,#0x8000
-csinv w16,w16,wzr,lo
+ldr w14,[x19,#0x6c]
+add x14,x20,x14
+ldr w14,[x14,x0,lsl #2]
+cmp w14,#0x8000
+csinv w14,w14,wzr,lo
 ldr w15,[x21]
 add w15,w15,#4
 ldp w3,w6,[x21,#12]
-bfi x15,x16,#32,#16
+bfi x15,x14,#32,#16
 orr x15,x15,x3,lsl #48
 orr x15,x15,x6,lsl #56
 stp x10,x15,[x2,#0xc0]
-b Lunwind_bl_hdr
+cmp x11,x26
+b.ne Lunwind_bl_push
+ldr w0,[x26]
+stp x0,x26,[x19,#0x90]
+b Lunwind_ready
 Lunwind_bl_leaf:
+ldp x21,x3,[x24],#16
 sub x26,x11,#32
-sub x0,x26,x25
-ldr w2,[x19,#0x40]
-add w2,w2,w0,lsr #5
-str w2,[x19,#0x40]
-mov x25,x26
+b Lstop
+Lunwind_bl_fail_cur:
+mov x26,x11
+b Lstop
+Lunwind_bl_fail_root:
+mov x26,x9
 b Lstop
 Ltail_reload_x21:
 ldr w7,[x19,#0xac]

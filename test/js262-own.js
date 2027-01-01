@@ -828,4 +828,133 @@ module.exports = [
      try { wrapOps(1n, 2n); } catch (e) { bigErr = e.name; }
      return res.join("|") + "#" + bigErr;
    })()`,
+  // Wave 7: Closure-heavy JFREE@/JFREE! & JVAR@/JVAR! across nested scopes (levels 0..2),
+  // switch/branches/calls/try-catch, for(let) fresh block envs, typed arrays, and GC write barriers.
+  `"use strict";(function(){
+     let g0 = 10, gObj = { v: 1 };
+     const ram = new Uint8Array(256);
+     for (let i = 0; i < 256; i++) ram[i] = (i * 13 + 7) & 0xff;
+     function middle() {
+       let m1 = 20, mObj = { tag: "m", n: 2 };
+       let acc = 0, pc = 0, cycles = 0;
+       function bump(k) { acc = (acc + k + g0) & 0xffff; return acc; }
+       function inner() {
+         let l2 = 30;
+         let sum = 0;
+         for (let i = 0; i < 60; i++) {
+           const op = ram[pc & 255] & 7;
+           pc = (pc + 1) & 255;
+           switch (op) {
+             case 0: acc = (acc + m1 + g0 + l2) & 0xffff; cycles += 2; break;
+             case 1: acc = (acc ^ ram[pc]) & 0xff; cycles += 3; break;
+             case 2: m1 = (m1 + 1) & 0xff; g0 = (g0 + 1) & 0xff; cycles += 2; break;
+             case 3: acc = bump(i & 7); cycles += 4; break;
+             case 4:
+               mObj = { tag: "n" + i, n: mObj.n + 1, prev: i & 1 ? null : mObj };
+               gObj = { v: gObj.v + 1, ref: mObj };
+               cycles += 2;
+               break;
+             case 5:
+               try {
+                 if ((i & 3) === 0) throw i;
+                 l2 = (l2 + 1) & 0xff;
+               } catch (e) {
+                 l2 = (l2 + e) & 0xff;
+               }
+               cycles += 3;
+               break;
+             default:
+               ram[(i * 3) & 255] = acc & 0xff;
+               cycles += 1;
+               break;
+           }
+           sum = (sum + acc + m1 + g0 + l2 + mObj.n + gObj.v) | 0;
+         }
+         return [sum, acc, m1, g0, l2, cycles, mObj.n, gObj.v].join(",");
+       }
+       // Block-scoped for(let) envs with JVAR@/JVAR!
+       const fns = [];
+       for (let k = 0; k < 5; k++) {
+         let box = { x: k };
+         fns.push(() => { box = { x: box.x + k + 1 }; return box.x; });
+       }
+       const r1 = inner();
+       const r2 = fns.map(f => f() + f()).join(",");
+       return r1 + "|" + r2;
+     }
+     return middle();
+   })()`,
+  // Wave 7: H-TRUTH / RTRUE truthy fast paths on all JS types (0, -0, 1, NaN, Infinity, "", "a",
+  // ropes, null, undefined, true, false, {}, [], fn, Symbol, 0n, 1n, -1n) across known & mixed paths.
+  `"use strict";(function(){
+     const emptyRope = ("" + "").slice(0);
+     const nonEmptyRope = ("ab" + "cd") + ("ef" + "gh");
+     const vals = [
+       0, -0, 1, -1, 0.5, -0.5, NaN, Infinity, -Infinity,
+       "", "a", emptyRope, nonEmptyRope,
+       null, undefined, true, false,
+       {}, [], function(){}, Symbol("s"),
+       0n, 1n, -1n, 0x10000000000000000n
+     ];
+     function testAny(v) {
+       let r = 0;
+       if (v) r |= 1;
+       if (!v) r |= 2;
+       r |= (v ? 4 : 8);
+       r |= ((v && 1) ? 16 : 0);
+       r |= ((v || 0) ? 32 : 0);
+       return r;
+     }
+     function testObj(o) {
+       o.k = 1; // strict JSET narrows o to %O
+       return (o ? 1 : 0) + (!o ? 2 : 0);
+     }
+     function testIntNilBool(c) {
+       const x = c === 0 ? 0 : c === 1 ? 7 : c === 2 ? null : c === 3 ? undefined : c === 4 ? false : true;
+       return (x ? 1 : 0) + (!x ? 2 : 0);
+     }
+     function testDbl(x) {
+       const d = x + 0.0;
+       return (d ? 1 : 0) + (!d ? 2 : 0);
+     }
+     const a = vals.map(testAny).join(",");
+     const b = [testObj({}), testObj([]), testObj(function(){})].join(",");
+     const c = [0, 1, 2, 3, 4, 5].map(testIntNilBool).join(",");
+     const d = [0, -0, 1.5, -1.5, NaN, Infinity, -Infinity].map(testDbl).join(",");
+     // Verify flattened rope truthiness
+     const flatEmpty = ("" + "");
+     flatEmpty.length;
+     const flatNonEmpty = ("hello" + "world");
+     flatNonEmpty.length;
+     return a + "|" + b + "|" + c + "|" + d + "|" + testAny(flatEmpty) + "," + testAny(flatNonEmpty);
+   })()`,
+  // Wave 7: DRAIN-FAST 2-at-a-time & odd-tail value scanning, SWEEP-FAST pipelining, ARM-ALLOC & write barriers.
+  `"use strict";(function(){
+     const keep = [];
+     // Build objects & arrays with 0, 1, 2, 3, 4, 5, 7, 17 slots (both pointer-heavy & mixed int/ptr/dbl)
+     for (let round = 0; round < 40; round++) {
+       const arr1 = [ { r: round } ];
+       const arr2 = [ round, { r: round + 1 } ];
+       const arr3 = [ { r: round }, round, { r: round + 2 } ];
+       const arr5 = [ 1.5, null, { a: arr1 }, undefined, { b: arr2 } ];
+       const arr17 = [];
+       for (let j = 0; j < 17; j++) arr17.push(j % 3 === 0 ? { k: j, p: arr3 } : j % 3 === 1 ? j : "s" + round + "_" + j);
+       const big = {};
+       for (let j = 0; j < 20; j++) big["p" + j] = (j & 1) ? { v: j + round } : j;
+       let capA = { x: round }, capB = arr5, capC = round;
+       const cl = () => capA.x + capB[2].a[0].r + capC;
+       // Overwrite pointers & ints in both objects and closure env to stress ARM-V! and RGREY
+       capA = { x: round * 2 };
+       capC = round + 3;
+       big.p1 = round;
+       big.p2 = { v: round + 99 };
+       if ((round & 3) === 0) keep.push([arr1, arr2, arr3, arr5, arr17, big, cl]);
+     }
+     let total = 0;
+     for (let i = 0; i < keep.length; i++) {
+       const [a1, a2, a3, a5, a17, big, cl] = keep[i];
+       total += a1[0].r + a2[1].r + a3[2].r + a5[4].b[0] + a17[15].k + big.p2.v + cl();
+     }
+     return total;
+   })()`,
 ];

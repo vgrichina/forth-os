@@ -92,14 +92,18 @@ VARIABLE 'COV-ROW  ' COV-PLAIN 'COV-ROW !
 CREATE ROW-WAS COV# 2* ALLOT
 : MIXED?    ( -- f ) ALPHA# @ FF = 0=  OUTER 8 + @ CORNERS @ AND 0= 0=  OR  BOX-W @ COV# 2 / > 0= AND ;
 : CELLS-TO  ( from to n -- ) FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;
+VARIABLE 'OP-COPY  ' CELLS-TO 'OP-COPY !
 : ROW-ROUND? ( -- f ) ALPHA# @ FF = 0=  P-Y @ SH-Y @ - DUP OUTER 8 + @ <  SWAP OUTER 4 + @ OUTER 8 + @ - < 0= OR OR ;
-: KEEP-ROW  ( to -- ) ROW-WAS BOX-W @ CELLS-TO ;
+: KEEP-ROW  ( to -- ) ROW-WAS BOX-W @ 'OP-COPY @ EXECUTE ;
 : MIX2      ( back front c -- p ) \ two of the three at once
   DUP 7 RSHIFT + >R  2DUP FF00FF AND R@ * SWAP FF00FF AND 100 R@ - * + 8 RSHIFT FF00FF AND ROT ROT
   FF00 AND 8 RSHIFT R@ * SWAP FF00 AND 8 RSHIFT 100 R> - * + FF00 AND OR FF000000 OR ;
-: ROW-BACK  ( to -- )
-  COV-ROW  BOX-W @ FOR BOX-W @ R@ - DUP COV + C@ DUP FF = IF 2DROP ELSE
-    >R 2DUP 4 * + SWAP 4 * ROW-WAS + @ OVER @ R> MIX2 SWAP ! THEN NEXT DROP ;
+: ROW-BACK-PLAIN ( to back cov count -- )
+  FOR DUP C@ DUP FF = IF DROP ELSE
+    HOW ! >R 2DUP @ SWAP @ HOW @ MIX2 ROT DUP >R ! R> SWAP R> THEN
+    1+ >R 4 + SWAP 4 + SWAP R> NEXT 2DROP DROP ;
+VARIABLE 'ROW-BACK  ' ROW-BACK-PLAIN 'ROW-BACK !
+: ROW-BACK  ( to -- ) COV-ROW  ROW-WAS COV BOX-W @ 'ROW-BACK @ EXECUTE ;
 
 \ --- the records ---
 VARIABLE THIN
@@ -207,9 +211,8 @@ VARIABLE BACK?   CREATE CLIP-BOX 14 ALLOT                        \ x y w h, radi
 : ONE-KEPT  ( x y a -- )
   >R  2DUP P-Y ! P-X !  EDGE @ DUP AREA IF ROW-AT
     BOX @ R@  BOX-H @ FOR                                                               ( to kept )
-      BACK? @ IF COV-ROW  BOX-W @ FOR R@ 1- DUP COV + C@ DUP FF = IF 2DROP ELSE
-          HOW ! 4 * >R  DUP R@ + @ ROT DUP R> + DUP @ SWAP >R ROT SWAP HOW @ MIX2 R> ! SWAP THEN NEXT
-      ELSE 2DUP BOX-W @ CELLS-TO THEN
+      BACK? @ IF COV-ROW  2DUP COV BOX-W @ 'ROW-BACK @ EXECUTE
+      ELSE 2DUP BOX-W @ 'OP-COPY @ EXECUTE THEN
       BOX-W @ 4 * +  SWAP BOX-LINE @ + SWAP  1 P-Y +! NEXT 2DROP THEN R> DROP ;
 : ALL-KEPT  ( -- )
   R-X @ >R R-Y @ >R R-W @ >R R-H @ >R  CLIP-BOX DUP @ R-X ! DUP 4 + @ R-Y ! DUP 8 + @ R-W ! DUP C + @ R-H !  FF ALPHA# !
@@ -227,7 +230,8 @@ CREATE AREA0 14 ALLOT   VARIABLE B-A   VARIABLE B-W   VARIABLE B-H   VARIABLE ON
 : BEHIND    ( record -- )
   DUP 30 + @ 1 7FFF WITHIN OVER 2C + @ 1 7FFF WITHIN AND 0= IF DROP EXIT THEN
   DUP 18 + @ 'PIXELS @ EXECUTE ?DUP 0= IF DROP EXIT THEN  B-H ! B-W ! B-A !
-  AREA0 AREA>  NARROW  DUP ITS-SHAPE  20 +  DUP 14 + @ ONCE? !  DUP C + @ R-W !  DUP 10 + @ R-H !  400 TILES# !
+  AREA0 AREA>  NARROW  ALL-W @ 0= ALL-H @ 0= OR IF DROP AREA0 >AREA EXIT THEN
+  DUP ITS-SHAPE  20 +  DUP 14 + @ ONCE? !  DUP C + @ R-W !  DUP 10 + @ R-H !  400 TILES# !
   DUP 4 + @ SWAP 8 + @                                                                 ( x y )
   ONCE? @ 0= IF AT-Y @ OVER - R-H @ MOD DUP 0< IF R-H @ + THEN AT-Y @ SWAP - NIP
     SWAP AT-X @ OVER - R-W @ MOD DUP 0< IF R-W @ + THEN AT-X @ SWAP - NIP SWAP THEN
@@ -237,8 +241,14 @@ CREATE AREA0 14 ALLOT   VARIABLE B-A   VARIABLE B-W   VARIABLE B-H   VARIABLE ON
     R-H @ +  ONCE? @ 0=  TILES# @ 0 > AND  OVER AT-Y @ ALL-H @ + < AND WHILE REPEAT 2DROP  AREA0 >AREA ;
 
 \ --- gradients: 18: 1, sides (0: by angle), number of colors, x and y of its direction (2 each); each color and its place ---
-CREATE COLORS 400 ALLOT            \ from one end to the other, as pixels of a picture
+CREATE COLORS 400 ALLOT            \ fallback / default 256-stop LUT
+VARIABLE GRAD-LUT   COLORS GRAD-LUT !
+8 CONSTANT G-LUT-SLOTS
+G-LUT-SLOTS 400 * BUFFER G-LUTS
+CREATE G-LUT-TAGS G-LUT-SLOTS 10 * ALLOT   G-LUT-TAGS G-LUT-SLOTS 10 * ERASE
+VARIABLE G-LUT-NEXT   0 G-LUT-NEXT !
 VARIABLE G-AT   VARIABLE G-X   VARIABLE G-Y   VARIABLE G-T
+VARIABLE G-LUT-N   VARIABLE G-LUT-H1   VARIABLE G-LUT-H2   VARIABLE G-LUT-C0
 : G-STOP    ( i -- a ) 8 * G-AT @ + 10 + ;
 : SEEN-OF   ( color -- alpha ) 18 RSHIFT FF XOR ;
 : G-MIX     ( c1 c2 part -- pixel ) \ part of FF is c2; a color one does not see has that of the other
@@ -249,6 +259,31 @@ VARIABLE G-AT   VARIABLE G-X   VARIABLE G-Y   VARIABLE G-T
   0 BEGIN DUP 1+ G-AT @ 8 + @ < IF 2DUP 1+ G-STOP 4 + @ < 0= ELSE 0 THEN WHILE 1+ REPEAT          ( place i )
   2DUP G-STOP 4 + @ <  OVER 1+ G-AT @ 8 + @ = OR IF NIP G-STOP @ DUP 0 G-MIX EXIT THEN
   DUP >R G-STOP 4 + @ - FF *  R@ 1+ G-STOP 4 + @ R@ G-STOP 4 + @ - /  R@ G-STOP @ R> 1+ G-STOP @ ROT G-MIX ;
+: G-LUT-BUILD ( dst -- )
+  FF ALPHA# @ >R ALPHA# !
+  100 FOR R@ 1- 186A0 * FF / G-COLOR OVER R@ 1- 4 * + ! NEXT
+  DROP R> ALPHA# ! ;
+: G-LUT-HASH ( n -- )
+  DUP G-LUT-N !  DUP 811C9DC5 XOR G-LUT-H1 !  DUP 9E3779B9 XOR G-LUT-H2 !
+  G-AT @ 10 + DUP @ G-LUT-C0 !
+  SWAP FOR
+    DUP @ DUP G-LUT-H1 @ XOR 1000193 * G-LUT-H1 !  G-LUT-H2 @ + 85EBCA6B * G-LUT-H2 !
+    DUP 4 + @ DUP G-LUT-H1 @ XOR 1000193 * G-LUT-H1 !  G-LUT-H2 @ XOR G-LUT-H2 !
+    8 +
+  NEXT DROP ;
+: G-LUT-TAG ( i -- a ) 4 LSHIFT G-LUT-TAGS + ;
+: G-LUT!    ( -- ) \ 8-slot cache keyed by stop count, double hash of all stops, and stop 0
+  G-AT @ 8 + @ DUP 1 41 WITHIN 0= IF DROP COLORS DUP GRAD-LUT ! G-LUT-BUILD EXIT THEN
+  G-LUT-HASH
+  G-LUT-SLOTS FOR
+    R@ 1- G-LUT-TAG DUP @ G-LUT-N @ 1+ = IF
+      DUP 4 + @ G-LUT-H1 @ = OVER 8 + @ G-LUT-H2 @ = AND SWAP C + @ G-LUT-C0 @ = AND IF
+        R> 1- 400 * G-LUTS + GRAD-LUT ! EXIT THEN
+    ELSE DROP THEN
+  NEXT
+  G-LUT-NEXT @ DUP 1+ 7 AND G-LUT-NEXT !
+  DUP 400 * G-LUTS + DUP GRAD-LUT ! G-LUT-BUILD
+  G-LUT-TAG  G-LUT-N @ 1+ OVER !  G-LUT-H1 @ OVER 4 + !  G-LUT-H2 @ OVER 8 + !  G-LUT-C0 @ SWAP C + ! ;
 : SIGNED    ( n -- n' ) FFFF AND DUP 8000 AND IF 10000 - THEN ;
 : SHORTER   ( n -- n' ) 1000 * R-W @ R-H @ MAX / ;
 : DIRECTION ( -- ) \ to G-X G-Y; into a corner: so that the middle color is in the two others
@@ -257,15 +292,25 @@ VARIABLE G-AT   VARIABLE G-X   VARIABLE G-Y   VARIABLE G-T
       DUP 5 AND IF DUP A AND IF R-W @ SHORTER ELSE 1000 THEN SWAP 1 AND IF NEGATE THEN ELSE DROP 0 THEN G-Y !
     ELSE G-AT @ C + @ DUP SIGNED G-X !  10 RSHIFT SIGNED G-Y ! THEN
   G-X @ ABS R-W @ * G-Y @ ABS R-H @ * + 40 / 1 MAX  G-X @ 40000 * OVER / G-X !  G-Y @ 40000 * SWAP / G-Y ! ;
-: G-ROW     ( to t -- ) BOX-W @ FOR 2DUP 0 MAX FFFFFF MIN 10 RSHIFT 4 * COLORS + @ OVER! G-X @ + SWAP 4 + SWAP NEXT 2DROP ;
+: G-ROW-ARGS ( to t -- to t gx colors count ) G-X @ GRAD-LUT @ BOX-W @ ;
+: G-ROW-PLAIN ( to t -- )
+  G-X @ 0= IF
+    0 MAX FFFFFF MIN 10 RSHIFT 4 * GRAD-LUT @ + @
+    DUP 18 RSHIFT DUP 0= IF 2DROP DROP EXIT THEN
+    FF = IF SWAP BOX-W @ FOR 2DUP ! 4 + NEXT 2DROP EXIT THEN
+    BOX-W @ FOR 2DUP OVER! SWAP 4 + SWAP NEXT 2DROP EXIT
+  THEN
+  BOX-W @ FOR 2DUP 0 MAX FFFFFF MIN 10 RSHIFT 4 * GRAD-LUT @ + @ OVER! G-X @ + SWAP 4 + SWAP NEXT 2DROP ;
+VARIABLE 'G-ROW  ' G-ROW-PLAIN 'G-ROW !
+: G-ROW     ( to t -- ) 'G-ROW @ EXECUTE ;
 : GRADED    ( record -- )
   R-W @ 1 20000 WITHIN R-H @ 1 20000 WITHIN AND 0= IF DROP EXIT THEN
   DUP 18 + @ G-AT !  ITS-SHAPE  R-X @ R-Y @ R-W @ R-H @ AREA 0= IF EXIT THEN
-  FF ALPHA# @ >R ALPHA# !  100 FOR R@ 1- DUP 186A0 * FF / G-COLOR SWAP 4 * COLORS + ! NEXT  R> ALPHA# !  DIRECTION
+  G-LUT!  DIRECTION
   CUT-X @ 2* 1+ R-W @ - G-X @ *  CUT-Y @ 2* 1+ R-H @ - G-Y @ * + -2 AND 2 / 800000 + G-T !  R-X @ P-X !  R-Y @ P-Y !  ROW-AT
   BOX @ MIXED? BOX-H @ FOR                                                              ( to mixed? )
     DUP IF ROW-ROUND? ELSE 0 THEN IF OVER KEEP-ROW OVER G-T @ G-ROW OVER ROW-BACK ELSE
-      G-T @ 0 MAX FFFFFF MIN 10 RSHIFT 4 * COLORS + @  G-X @ 0= OVER 18 RSHIFT FF = AND IF ROT DUP >R BOX-W @ FOR 2DUP ! 4 + NEXT 2DROP R> SWAP ELSE DROP OVER G-T @ G-ROW THEN THEN
+      OVER G-T @ G-ROW THEN
     1 P-Y +!  G-Y @ G-T +!  SWAP BOX-LINE @ + SWAP NEXT 2DROP ;
 
 \ --- a shadow: 18 radius, 1C how soft. The box in the record after it hides its middle ---
@@ -356,7 +401,6 @@ VARIABLE OP-X      VARIABLE OP-Y      VARIABLE OP-WIDE  VARIABLE OP-HIGH
   DUP 8 + @ OVER 10 + @ OVER > 0= IF 2DROP 0 EXIT THEN DROP
   DUP 4 + @ OVER C + @ OVER - >R
   OVER 8 + @ ROT 10 + @ OVER - R> SWAP AREA ;
-VARIABLE 'OP-COPY  ' CELLS-TO 'OP-COPY !
 : OP-OPEN ( record -- )
   OP-RESET
   DUP OP-DEPTH @ OP-FRAME ! OP-REGION IF
