@@ -590,8 +590,14 @@ CREATE ASSIGNMENTS       \ which: a binary operator + 1, or 20 and more
     DUP 3F FOR DUP 4 + @ ?DUP IF NIP THEN NEXT           ( out first last )
     DUP 4 + @ 0 ROT 4 + !  SWAP PIECE 2PICK LIST+  REPEAT DROP @ ;
 : HOW-MANY ( pair -- n ) 0 SWAP BEGIN ?DUP WHILE SWAP 1+ SWAP 4 + @ REPEAT ;
+: MAX-STMT ( list -- n )
+  0 FN-INFO 10 + @ ROT BEGIN DUP WHILE
+    DUP @ 10 + @ SWAP >R DUP ROT - >R SWAP R> MAX SWAP R> NEXT-ONE
+  REPEAT 2DROP ;
 : CHUNKS  ( list -- list' ) \ a body with much code in it goes to more words than one: a word has room for 40000 bytes
-  DUP 0= IF EXIT THEN  TOK-LAST @ FN-INFO 10 + @ - 1800 < IF EXIT THEN
+  DUP 0= IF EXIT THEN  DUP 4 + @ 0= IF EXIT THEN
+  TOK-LAST @ FN-INFO 10 + @ - DUP 4000 < IF DROP EXIT THEN
+  OVER MAX-STMT - 2000 < IF EXIT THEN
   LIST SWAP FN-INFO 10 + @ SWAP                           ( out base pair )
   BEGIN DUP WHILE                                         \ pieces of about 2 KB of source: 24 KB of code at most
     DUP >R  BEGIN DUP 4 + @ DUP IF @ 10 + @ 2PICK - 800 < THEN WHILE NEXT-ONE REPEAT                      ( out base last )
