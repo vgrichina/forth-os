@@ -42,8 +42,8 @@ CREATE PIN-KEYS
 \ Map Nexus 5X Synaptics touch coordinates (x: 0..1080 bottom-up, y: 0..1920 left-to-right)
 \ to keypad key in rows 3..6, cols 0..2; returns 0 if no new press.
 : PIN-TOUCH-KEY ( -- c | 0 )
-  S" LOOKING" FIND 0= IF 0 EXIT THEN  4 + @ EXECUTE @ EXECUTE 0= IF 0 EXIT THEN
-  S" FINGERS" FIND 0= IF 0 EXIT THEN  4 + @ EXECUTE
+  S" LOOKING" FIND ?DUP 0= IF 0 EXIT THEN  4 + @ EXECUTE @ EXECUTE 0= IF 0 EXIT THEN
+  S" FINGERS" FIND ?DUP 0= IF 0 EXIT THEN  4 + @ EXECUTE
   DUP C@ 3 AND 0= IF DROP 0 PIN-DOWN ! 0 EXIT THEN
   PIN-DOWN @ IF DROP 0 EXIT THEN  1 PIN-DOWN !
   DUP 1+ W@  437 SWAP -  4 * 438 /  0 MAX 3 MIN       ( fingers row 0..3 )
@@ -62,6 +62,7 @@ CREATE PIN-KEYS
   PIN-WIPE  0 PIN-DONE !  0 PIN-DOWN !
   PIN-SHOW
   BEGIN PIN-DONE @ 0= WHILE
+    S" PET" FIND ?DUP IF 4 + @ EXECUTE THEN
     FDE-TICK
     PIN-KEY ?DUP IF PIN-PUSH PIN-SHOW THEN
   REPEAT

@@ -20,3 +20,5 @@ S" wifi pcie wifi wpa wlan net time gzip url http ownnet page fetch " 0 HOUSE-IN
   ELSE S" web crypto crypto64 random x509 tls html text page login formpost letters css rules classes layout grid places get change png jpeg gif vp8 webp svg kinds paint paint64 canvas64 path2d canvas2d pictures view canvas js64 jsheap jsnum jsval jslex jsparse jsrun jscoro jsgen jslib jspre jshost jsmath jstext jsbytes jsjson jsdate jsasync jsmaps jsproxy jsuni jsregexp jsuri jsbig jsintl jsiter js jsarm jsmods wasm waops domjs dom domout domcanvas domnet domapi jsinside pageinside boxview scripts session " THEN ;
 VARIABLE DISK-AT                  \ the newest word when ON-WIFI runs
 BROWSER-FILES ON-WIFI
+: ?SD-WEB  S" SD-WEB-REBIND" FIND ?DUP IF 4 + @ EXECUTE THEN ;
+?SD-WEB

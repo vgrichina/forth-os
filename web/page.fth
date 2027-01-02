@@ -54,6 +54,7 @@ ROOTS ROOTS# ROOTS!
   TLS @ 0= IF PROOFS THEN  WITH-TLS ;
 : DATED-GET ( url u -- a u ) TODAY PAGE-GET EXECUTE ;
 : PHONE-GET ( url u -- a u )
+  'GET-CACHE @ IF OUR-IP @ 0= IF PAGE-GET EXECUTE EXIT THEN THEN
   OUR-IP @ 0= IF S" no network: wifi.fth joins one" CANNOT THEN
   ONLINE? IF ['] DATED-GET BY-ITSELF ELSE S" the network is gone" CANNOT THEN ;
 ' PHONE-GET 'GET !
