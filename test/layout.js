@@ -13,7 +13,7 @@ const { run, CPU } = require('./paint.js');
 process.chdir(__dirname + '/..');
 const DIR = 'build/layout'; fs.mkdirSync(DIR + '/pages', { recursive: true });
 const FILES = ['html', 'letters', 'css', 'rules', 'classes', 'layout', 'grid', 'places'].map(f => `web/${f}.fth`);
-const files = cpu => { if (cpu === 'js') return FILES; fs.writeFileSync(DIR + '/high.fth', 'HEX 2D00000 DP !\n'); return [DIR + '/high.fth', ...FILES]; };  // below the stacks there is no room
+const files = cpu => { fs.writeFileSync(DIR + '/high.fth', 'HEX 2D00000 DP !\n'); return [DIR + '/high.fth', ...FILES]; };  // below the stacks there is no room
 const own = fs.readdirSync('test/layout').filter(f => f.endsWith('.htm') && (!process.env.ONE || f === process.env.ONE + '.htm')).sort();
 let bad = 0;
 

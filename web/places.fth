@@ -288,7 +288,8 @@ VARIABLE FIRST-Y   VARIABLE LAST-Y
   3 FOR R@ BORDER-W 0 BORDER-W = R@ TINT-OF 0 TINT-OF = AND 0= IF R> DROP 0 EXIT THEN NEXT -1 ;
 VARIABLE BX   VARIABLE BY   VARIABLE BW   VARIABLE BH
 : EDGES-OF    ( -- )
-  ALL-ALIKE? IF 0 TINT-OF A-COLOR? IF BX @ BY @ BW @ BH @ 0 TINT-OF 4 OUT, 0 BORDER-W 1C O!  BW @ BH @ ROUND-OF 18 O! THEN EXIT THEN
+  ALL-ALIKE? IF 0 TINT-OF A-COLOR? IF BX @ BY @ BW @ BH @ 0 TINT-OF 4 OUT,
+    0 BORDER-W .PICTURED S@ C0 AND 8 LSHIFT OR 1C O!  BW @ BH @ ROUND-OF 18 O! THEN EXIT THEN
   BX @ BY @ BW @ 0 BORDER-W 0 TINT-OF FILL,  BX @ BY @ BH @ + 2 BORDER-W - BW @ 2 BORDER-W 2 TINT-OF FILL,
   BX @ BY @ 3 BORDER-W BH @ 3 TINT-OF FILL,  BX @ BW @ + 1 BORDER-W - BY @ 1 BORDER-W BH @ 1 TINT-OF FILL, ;
 : RIM      ( side -- n ) \ border and padding; percent: never mind
@@ -306,32 +307,81 @@ VARIABLE BX   VARIABLE BY   VARIABLE BW   VARIABLE BH
   NEXT 2DROP -1 ;
 : FILL-ROUND ( x y w h color radius -- ) ?DUP IF >R DUP A-COLOR? IF 1 OUT, R> 18 O! ELSE R> 2DROP 2DROP 2DROP THEN ELSE FILL, THEN ;
 VARIABLE OVER#                     \ what PAINT-LIST is for: 0 the page, or one of what is stuck
-: SHADOW,  ( -- ) \ a record of kind 7 and the box over it
+: SHADE-COLOR ( addr -- color ) 10 + @ DUP 90000001 = IF DROP .INK STY @ + @ ELSE COLOR-CELL THEN MUCH-OF ;
+: ONE-SHADOW ( addr -- emitted? )
+  DUP 14 + @ IF DROP 0 EXIT THEN
+  DUP SHADE-COLOR DUP A-COLOR? 0= IF 2DROP 0 EXIT THEN >R
+  DUP 3 SHADE-AT >R
+  DUP 0 SHADE-AT BX @ + R@ -  OVER 1 SHADE-AT BY @ + R@ -
+  BW @ R@ 2* + 0 MAX  BH @ R> 2* + 0 MAX  R> 7 OUT,
+  BW @ BH @ ROUND-OF 18 O!  2 SHADE-AT 0 MAX 200 MIN 1C O!  -1 ;
+: SHADOW,  ( -- ) \ all outer shadows, last-to-first, and optional ground fill
   .SHADOW SW@ 0=  OVER# @ OR IF EXIT THEN
-  3 SHADE-AT >R  BX @ R@ - 0 SHADE-AT +  BY @ R@ - 1 SHADE-AT +  BW @ R@ 2* + 0 MAX  BH @ R> 2* + 0 MAX
-  .SHADOW SW@ LONG 10 + @  DUP 90000001 = IF DROP .INK STY @ + @ ELSE COLOR-CELL THEN MUCH-OF
-  DUP A-COLOR? 0= IF DROP 2DROP 2DROP EXIT THEN  7 OUT,  BW @ BH @ ROUND-OF 18 O!  2 SHADE-AT 0 MAX 200 MIN 1C O!
+  0  .SHADOW SW@ LONG DUP 4 - @ 18 / FOR
+    DUP R@ 1- 18 * + ONE-SHADOW ROT OR SWAP
+  NEXT DROP
+  0= IF EXIT THEN
   .BACK STY @ + @ MUCH-OF FF000000 AND 0= IF EXIT THEN
   BX @ BY @ BW @ BH @ .GROUND STY @ + @ BW @ BH @ ROUND-OF FILL-ROUND ;
+VARIABLE IN-OX   VARIABLE IN-OY   VARIABLE IN-SP   VARIABLE IN-COL
+: ONE-INSET ( addr -- )
+  DUP 14 + @ 0= IF DROP EXIT THEN
+  DUP 2 SHADE-AT ZOOM @ 2 * > IF DROP EXIT THEN                  \ skip wide blurred insets that need curved clipping
+  DUP SHADE-COLOR DUP A-COLOR? 0= IF 2DROP EXIT THEN IN-COL !
+  DUP 0 SHADE-AT IN-OX !  DUP 1 SHADE-AT IN-OY !  3 SHADE-AT IN-SP !
+  IN-SP @ 0 > IN-OX @ 0= AND IN-OY @ 0= AND IF                                        \ inset 0 0 0 spread: inner ring
+    BX @ BY @ BW @ BH @ IN-COL @ 4 OUT,  IN-SP @ 1C O!  BW @ BH @ ROUND-OF 18 O! EXIT
+  THEN
+  IN-OY @ 0= IF EXIT THEN                                                             \ horizontal top/bottom bevel
+  BW @ BH @ ROUND-OF FFFF AND >R
+  BW @ R@ 2* - 0 MAX 0= IF R> DROP EXIT THEN
+  IN-OY @ 0 > IF
+    BX @ R@ +  BY @  BW @ R> 2* -  IN-OY @ IN-COL @ FILL,
+  ELSE
+    BX @ R@ +  BY @ BH @ + IN-OY @ +  BW @ R> 2* -  IN-OY @ NEGATE IN-COL @ FILL,
+  THEN ;
+: INSET-SHADOWS, ( -- )
+  .SHADOW SW@ 0=  OVER# @ OR IF EXIT THEN
+  .SHADOW SW@ LONG DUP 4 - @ 18 / FOR DUP R@ 1- 18 * + ONE-INSET NEXT DROP ;
 VARIABLE 'OWN-SIZE                 \ ( node -- w h ) of the picture behind it, in pixels of its own; 0 0: not known yet
 : NO-SIZE  DROP 0 0 ;   ' NO-SIZE 'OWN-SIZE !
 VARIABLE PW   VARIABLE PH          \ how large that picture is to be
+: LIES-AT  ( room v -- n ) DUP E000 AND E000 = IF E000 - 640 SCALE ELSE NIP 4000 - THEN ;
 : HOW-LARGE ( node -- )
   'OWN-SIZE @ EXECUTE  2DUP * 0= IF PH ! PW ! EXIT THEN  4000 MIN ZOOM @ * PH !  4000 MIN ZOOM @ * PW !
+  .BACK-W SW@ AUTO = 0= IF
+    .BACK-H SW@ AUTO = IF
+      BW @ .BACK-W SW@ LIES-AT 1 MAX  DUP PH @ SWAP PW @ U*/ 1 MAX PH !  PW ! EXIT
+    THEN
+    BW @ .BACK-W SW@ LIES-AT 1 MAX PW !  BH @ .BACK-H SW@ LIES-AT 1 MAX PH ! EXIT
+  THEN
   .PICTURED S@ 3 AND DUP 3 = IF BW @ PW ! BH @ PH ! THEN  DUP 1 3 WITHIN IF
     PH @ BW @ PW @ U*/ BH @ < OVER 1 = = IF PW @ BH @ PH @ U*/ 1 MAX PW ! BH @ PH ! ELSE PH @ BW @ PW @ U*/ 1 MAX PH ! BW @ PW ! THEN THEN DROP ;
-: LIES-AT  ( room v -- n ) DUP E000 AND E000 = IF E000 - 640 SCALE ELSE NIP 4000 - THEN ;
-: BEHIND,  ( node -- ) \ the picture or gradient of the box
-  .IMAGE SW@ 0= IF DROP EXIT THEN  BW @ BH @ ROUND-OF >R
-  A-GRADIENT ?DUP IF NIP  BX @ BY @ BW @ BH @ 0 6 OUT, 18 O! ELSE
-    BX @ BY @ BW @ BH @ 4 3 OUT,  80000000 OR DUP 18 O!  HOW-LARGE  R@ 1C O!
-    BX @ BW @ PW @ - .BACK-X SW@ LIES-AT +  BY @ BH @ PH @ - .BACK-Y SW@ LIES-AT +  PW @ PH @  .PICTURED S@ 4 AND 0 OUT,  R> DROP EXIT THEN
-  R> 1C O! ;
+VARIABLE BG-X   VARIABLE BG-Y   VARIABLE BG-W   VARIABLE BG-H   VARIABLE BG-R
+: ONE-BEHIND ( node long-addr pad-clip? -- )
+  IF BX @ 3 BORDER-W + BG-X !  BY @ 0 BORDER-W + BG-Y !
+     BW @ 3 BORDER-W - 1 BORDER-W - 0 MAX BG-W !  BH @ 0 BORDER-W - 2 BORDER-W - 0 MAX BG-H !
+     BW @ BH @ ROUND-OF 0 BORDER-W LESS-ROUND BG-R !
+  ELSE BX @ BG-X !  BY @ BG-Y !  BW @ BG-W !  BH @ BG-H !  BW @ BH @ ROUND-OF BG-R ! THEN
+  BG-W @ 0= BG-H @ 0= OR IF 2DROP EXIT THEN
+  DUP @ DUP 1 = SWAP 3 = OR IF
+    NIP  BG-X @ BG-Y @ BG-W @ BG-H @ 0 6 OUT,  18 O!  BG-R @ 1C O! EXIT THEN
+  @ 2 = 0= IF DROP EXIT THEN
+  BG-X @ BG-Y @ BG-W @ BG-H @ 4 3 OUT,  80000000 OR DUP 18 O!  HOW-LARGE  BG-R @ 1C O!
+  BG-X @ BG-W @ PW @ - .BACK-X SW@ LIES-AT +  BG-Y @ BG-H @ PH @ - .BACK-Y SW@ LIES-AT +  PW @ PH @  .PICTURED S@ 24 AND 0 OUT, ;
+: BEHIND,  ( node -- ) \ the picture(s) or gradient(s) of the box, bottom to top
+  .IMAGE SW@ DUP 0= IF 2DROP EXIT THEN  LONG
+  DUP @ 4 = IF
+    DUP 4 + @ FOR
+      OVER OVER R@ 1- 4 * 8 + + @ DUP FFFF AND LONG SWAP 10000 AND ONE-BEHIND
+    NEXT 2DROP EXIT
+  THEN  0 ONE-BEHIND ;
 : PAINT-BOX ( rec -- )
   DUP X-OF BX ! DUP Y-OF BY ! DUP W-OF BW ! DUP H-OF BH !  SHADOW,
   DUP NODE-AT PAPER @ = IF
     .IMAGE SW@ IF 0 BX ! 0 BY ! PAGE-W BW ! PAGE-H BH ! DUP NODE-AT BEHIND, DUP X-OF BX ! DUP Y-OF BY ! DUP W-OF BW ! DUP H-OF BH ! THEN ELSE
     .HOW S@ 8 AND 0= IF BX @ BY @ BW @ BH @ .BACK STY @ + @ MUCH-OF BW @ BH @ ROUND-OF FILL-ROUND  DUP NODE-AT BEHIND, THEN THEN
+  INSET-SHADOWS,
   0 BORDER-W 1 BORDER-W OR 2 BORDER-W OR 3 BORDER-W OR IF EDGES-OF THEN
   DUP KIND-OF 2 = IF
     BX @ 3 RIM +  BY @ 0 RIM +  BW @ 3 RIM - 1 RIM - 0 MAX  BH @ 0 RIM - 2 RIM - 0 MAX  2DUP ROUND-OF >R

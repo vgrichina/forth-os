@@ -58,11 +58,21 @@ async function runHostSvgAndPaintTests() {
   pack('face', encDataSvg(CROSS_FACE_SVG));
   pack('over', encDataSvg(CROSS_OVER_SVG));
   pack('gradopen', encDataSvg(GRAD_OPEN_SVG));
+  const HALF_SVG = encDataSvg(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='20' height='40' fill='#e02020'/><rect x='20' width='20' height='40' fill='#2040e0'/></svg>`);
+  const NOISE_SVG = encDataSvg(`<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.5'/></filter><rect width='20' height='20' filter='url(#b)'/></svg>`);
+  const LIT_SVG = encDataSvg(`<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><filter id='l'><feTurbulence type='turbulence' baseFrequency='.1'/><feDiffuseLighting lighting-color='#80502f'/></filter><rect width='20' height='20' filter='url(#l)'/></svg>`);
+  pack('noise', NOISE_SVG);
+  pack('lit', LIT_SVG);
   pack('roundhtml', `<!doctype html><style>
     body{margin:0;background:#102030}
     .btn{width:192px;height:192px;border-radius:50%;background:linear-gradient(#ecd9b0,#b99b66)}
     .sm{width:32px;height:32px;border-radius:50%;background:linear-gradient(#e04040,#801010)}
-  </style><div class="btn"></div><div class="sm"></div>`);
+    .ring{box-sizing:border-box;width:80px;height:80px;border:10px solid #0000;border-radius:50%;background:linear-gradient(#1a130e,#3d3128) padding-box,linear-gradient(#fff3c8,#a98547) border-box;box-shadow:0 4px 8px #000c}
+    .riv{width:120px;height:30px;background:radial-gradient(circle at 5px calc(50% - .5px),#fff0c4 0 2px,#0000 3px),radial-gradient(circle at calc(100% - 5px) calc(50% - .5px),#fff0c4 0 2px,#0000 3px),linear-gradient(#402010,#201008)}
+    .dash{box-sizing:border-box;width:80px;height:40px;border:4px dashed #e0c060;border-radius:10px}
+    .flip{width:40px;height:40px;background:url("${HALF_SVG}") 0 0 / 40px 40px no-repeat;transform:scaleX(-1)}
+    .sized{width:100px;height:40px;background:url("${HALF_SVG}") 0 0 / 30px 30px no-repeat}
+  </style><div class="btn"></div><div class="sm"></div><div class="ring"></div><div class="riv"></div><div class="dash"></div><div class="flip"></div><div class="sized"></div>`);
 
   fs.writeFileSync(DIR + '/bgzip.fth', 'HEX NATIVE-ON : 2SWAP ROT >R ROT R> ;  : BYTES> MOVE ;  : BLANK ERASE ;\n');
   fs.writeFileSync(DIR + '/bgnodisk.fth', 'HEX : NYBBLE UPC 30 - DUP A U< IF EXIT THEN 7 - DUP A U< IF DROP -1 THEN ;\n: INCLUDED 2DROP ;  VARIABLE CWD  VARIABLE WD  VARIABLE BUF>  : FOUND 2DROP 0 ;  : PARENT ;  : LOOKUP ;  : FETCH ;\n2D00000 DP !\n');
@@ -85,7 +95,9 @@ ${hex(entries.face.off)} ${hex(entries.face.len)} 64 TEST-DATA-SVG DROP CR
 DECIMAL
 ." P10_10 " 10 10 PIX CR
 ." P50_22 " 50 22 PIX CR
+." P50_78 " 50 78 PIX CR
 ." P54_46 " 54 46 PIX CR
+." P54_54 " 54 54 PIX CR
 ." P50_50 " 50 50 PIX CR
 ." P50_14 " 50 14 PIX CR
 ." P50_86 " 50 86 PIX CR
@@ -108,8 +120,14 @@ DECIMAL
 ." G5_10 " 5 10 PIX CR
 ." G15_10 " 15 10 PIX CR
 
+." === FILTERS ===" CR HEX
+${hex(entries.noise.off)} ${hex(entries.noise.len)} 14 TEST-DATA-SVG DROP CR
+DECIMAL ." F_NOISE " 10 10 PIX CR HEX
+${hex(entries.lit.off)} ${hex(entries.lit.len)} 14 TEST-DATA-SVG DROP CR
+DECIMAL ." F_LIT " 10 10 PIX CR
+
 ." === MIXED_ROUND ===" CR HEX
-DATA ${hex(entries.roundhtml.off)} + ${hex(entries.roundhtml.len)} PARSE 1 ZOOM ! 168 LAYOUT
+DATA ${hex(entries.roundhtml.off)} + ${hex(entries.roundhtml.len)} PARSE 1 ZOOM ! 168 LAYOUT NO-PICTURES PICTURES
 : SEE ( x y -- ) >R >R GLASS 4 1 1 R> R> PAINT-TO GLASS COUNT . COUNT . C@ . ;
 DECIMAL
 ." R96_CORNER " 2 2 SEE CR
@@ -117,6 +135,23 @@ DECIMAL
 ." R96_CENTER " 96 96 SEE CR
 ." R16_CORNER " 1 193 SEE CR
 ." R16_CENTER " 16 208 SEE CR
+\\ .ring at y=224..304 (80x80): top border-box ring (40,228)=gold, center padding-box well (40,264)=dark, outer corner (2,226)=bg (rounded shadow, no square halo!)
+." RING_RIM " 40 228 SEE CR
+." RING_WELL " 40 264 SEE CR
+." RING_OUT " 2 226 SEE CR
+\\ .riv at y=304..334 (120x30): left rivet (5,319)=bright, right rivet (115,319)=bright, middle (60,319)=dark wood
+." RIV_L " 5 319 SEE CR
+." RIV_M " 60 319 SEE CR
+." RIV_R " 115 319 SEE CR
+\\ .dash at y=334..374 (80x40): top edge at y=336 has dash at x=14 (gold) and gap at x=28 (bg)
+." DASH_ON " 14 336 SEE CR
+." DASH_OFF " 28 336 SEE CR
+\\ .flip at y=374..414 (40x40, scaleX(-1) of left-red/right-blue): left (10,394)=blue, right (30,394)=red
+." FLIP_L " 10 394 SEE CR
+." FLIP_R " 30 394 SEE CR
+\\ .sized at y=414..454 (100x40, 30x30 bg-size): (10,424)=red, (25,424)=blue, (35,424)=bg (not 40px!)
+." SZ_IN " 10 424 SEE CR
+." SZ_OUT " 35 424 SEE CR
 
 ." === LARGE_CLIP ===" CR HEX
 CREATE CLIP-LIST 60 ALLOT
@@ -155,8 +190,10 @@ BYE
   const faceSection = out.slice(out.indexOf('=== FACE ==='), out.indexOf('=== OVER ==='));
   say(/\b6[45] 6[45] 64 64 -1\b/.test(faceSection), 'DATA-PICTURE decodes 3116B #cross .face SVG to 100x100 pixels', faceSection.split('\n')[1]);
   say(close(rgba('P10_10'), [0, 0, 0, 0], 0), '#cross .face corner (10,10) is transparent', line('P10_10'));
-  say(close(rgba('P50_22'), [0x50, 0x46, 0x3f, 255], 4), '#cross .face arm (50,22) renders linearGradient #f fill', line('P50_22'));
-  say(close(rgba('P54_46'), [0xf0, 0xd6, 0x95, 255], 8), '#cross .face medallion (54,46) renders brass linearGradient #b fill', line('P54_46'));
+  say(rgba('P50_22')[0] > rgba('P50_78')[0] + 15 && rgba('P50_22')[0] >= 65 && rgba('P50_78')[0] <= 55,
+    '#cross .face arm interpolates vertical linearGradient #f top-to-bottom', `${line('P50_22')} -> ${line('P50_78')}`);
+  say(rgba('P54_46')[0] > rgba('P54_54')[0] + 35 && rgba('P54_46')[0] >= 180 && rgba('P54_54')[0] <= 170,
+    '#cross .face medallion interpolates vertical brass linearGradient #b', `${line('P54_46')} -> ${line('P54_54')}`);
   say(close(rgba('P50_50'), [0x3b, 0x26, 0x0d, 255], 8), '#cross .face center star (50,50) renders dark fill', line('P50_50'));
   const arrowsFace = ['P50_14', 'P50_86', 'P14_50', 'P86_50'].map(t => rgba(t));
   say(arrowsFace.every(p => close(p, [0xea, 0xd6, 0xab, 255], 6)),
@@ -175,10 +212,24 @@ BYE
   say(close(rgba('G5_10'), [0x20, 0x60, 0xa0, 255], 3) && close(rgba('G15_10'), [0xc0, 0x40, 0x20, 255], 3),
     'svg.fth preserves S-LONE across non-self-closing gradient <path>...</path>', `${line('G5_10')} | ${line('G15_10')}`);
 
+  say(close(rgba('F_NOISE'), [0, 0, 0, 0], 0) && close(rgba('F_LIT'), [0x60, 0x3c, 0x23, 255], 4),
+    'svg.fth handles feTurbulence filter (transparent noise vs diffuse lighting-color)', `${line('F_NOISE')} | ${line('F_LIT')}`);
+
   say(close(rgba('R96_CORNER'), [0x10, 0x20, 0x30], 2) && close(rgba('R96_CORNER2'), [0x10, 0x20, 0x30], 2) && rgba('R96_CENTER')[0] > 180,
     'paint.fth MIXED? rounds 192x192 border-radius:50% (r=96=0x60) gradient corners', `${line('R96_CORNER')} | ${line('R96_CORNER2')} | ${line('R96_CENTER')}`);
   say(close(rgba('R16_CORNER'), [0x10, 0x20, 0x30], 2) && rgba('R16_CENTER')[0] > 140,
     'paint.fth MIXED? rounds 32x32 border-radius:50% (r=16=0x10) gradient corners', `${line('R16_CORNER')} | ${line('R16_CENTER')}`);
+
+  say(rgba('RING_RIM')[0] > 200 && rgba('RING_WELL')[0] < 60 && close(rgba('RING_OUT'), [0x10, 0x20, 0x30], 2),
+    'multi-layer padding-box + border-box gradient + rounded box-shadow', `${line('RING_RIM')} | ${line('RING_WELL')} | ${line('RING_OUT')}`);
+  say(rgba('RIV_L')[0] > 200 && rgba('RIV_R')[0] > 200 && rgba('RIV_M')[0] < 70,
+    'pixel-stop radial-gradient renders both left and right calc(100% - 5px) rivets', `${line('RIV_L')} | ${line('RIV_M')} | ${line('RIV_R')}`);
+  say(close(rgba('DASH_ON'), [0xe0, 0xc0, 0x60], 2) && close(rgba('DASH_OFF'), [0x10, 0x20, 0x30], 2),
+    'border-style: dashed renders alternating dash and gap segments', `${line('DASH_ON')} | ${line('DASH_OFF')}`);
+  say(close(rgba('FLIP_L'), [0x20, 0x40, 0xe0], 4) && close(rgba('FLIP_R'), [0xe0, 0x20, 0x20], 4),
+    'transform: scaleX(-1) mirrors background SVG horizontally', `${line('FLIP_L')} | ${line('FLIP_R')}`);
+  say(close(rgba('SZ_IN'), [0xe0, 0x20, 0x20], 4) && close(rgba('SZ_OUT'), [0x10, 0x20, 0x30], 2),
+    'explicit pixel background-size scales SVG without overflowing', `${line('SZ_IN')} | ${line('SZ_OUT')}`);
 
   say(close(rgba('C_OUT'), [0x10, 0x20, 0x30, 255], 2) && close(rgba('C_IN'), [0xf0, 0xe0, 0x40, 255], 2),
     'paint.fth ONLY-IN clips circular container with radius=80 (0x50 > 0x40)', `${line('C_OUT')} | ${line('C_IN')}`);
@@ -217,6 +268,7 @@ async function runIsolatedBoxTests() {
     #rbtn { position: relative; width: 100px; height: 100px; border-radius: 50%; }
     #rcap { position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 50% 38%, #f0e0b0 0, #907040 100%); }
     #rshine { position: absolute; left: 20px; top: 6px; width: 60px; height: 26px; border-radius: inherit; background: radial-gradient(closest-side, #ffffffee, #0000); }
+    #svh { min-height: 100svh; }
   </style>
   <div id="cross"></div>
   <div id="badge"></div>
@@ -224,8 +276,10 @@ async function runIsolatedBoxTests() {
   <div id="grad"></div>
   <div id="rbtn"><span id="rcap"></span><span id="rshine"></span></div>
   <div id="cross2"></div>
+  <div id="svh"></div>
   <script>0</script>`);
 
+  const CHK_MINH = add(`getComputedStyle(document.getElementById('svh')).minHeight`);
   const BV_STUB = add(`HEX
 : U> SWAP U< ; : SAME! DUP @ >R OVER SWAP ! R> = ; : GIVE-WAY ; : FIND-BASE ; : CAN-TAP ; : SEEN-H 200 ; : GLASS-W 168 ; : GLASS-H 200 ; : USUAL 1 ;
 : LINE-H 10 ; : BAR-H 10 ; : WINDOW-H 200 ; : SHOW-CANVAS ; : RING-ANEW 2DROP ;
@@ -359,6 +413,12 @@ CREATE TYPED-ADDRESS 100 ALLOT
   step('DECIMAL 16 116 BPIX 80 122 BPIX 136 180 BPIX HEX',
     '20 12 8 234 214 171 234 214 171',
     'isolated box scales 100x100 SVG to 160x160 via background: center / 100% no-repeat without tiling');
+
+  // Verify getComputedStyle().minHeight resolves 100svh to CSS px
+  step(`PB @ WAKE-PAGE .`, '-1');
+  step(`${hex(CHK_MINH)} FILE# PB @ SCRIPT> DROP`,
+    '640px',
+    'getComputedStyle().minHeight resolves min-height: 100svh to CSS pixels');
 
   // Verify guest boximage.fth bounds checking inside the isolated box
   step(`S" HEX -1 IMAGE-PIXELS . #NODES @ IMAGE-PIXELS . #NODES @ 80000000 OR IMAGE-PIXELS . -1 IMAGE-SIZE . . #NODES @ 80000000 OR IMAGE-SIZE . ." PB @ GIVE`,

@@ -1,15 +1,22 @@
 \ In the page only. The host supplies 128 records of 32 bytes and a private copy
 \ of decoded pixels. No host address or image handle goes through the DOM.
 HEX NATIVE-ON
+: BOX-URL-KEY ( id -- key | 0 )
+  4 * DUP LONGS# C - U< 0= IF DROP 0 EXIT THEN
+  DUP >R LONGS @ + DUP @ 2 = 0= IF R> 2DROP 0 EXIT THEN
+  DUP C + SWAP 8 + @ DUP 1 LONGS# R> - C - 1+ WITHIN 0= IF 2DROP 0 EXIT THEN
+  NAME-HASH 80000000 OR ;
 : BOX-IMAGE-KEY ( node -- key | 0 )
   DUP 0< IF
     7FFFFFFF AND DUP #NODES @ U< 0= IF DROP 0 EXIT THEN
     DUP NODE 2 + W@ #STYLES @ U< 0= LONGS @ 0= OR IF DROP 0 EXIT THEN
     STYLE-OF .IMAGE + W@ DUP 0= IF EXIT THEN
-    4 * DUP LONGS# C - U< 0= IF DROP 0 EXIT THEN
-    DUP >R LONGS @ + DUP @ 2 = 0= IF R> 2DROP 0 EXIT THEN
-    DUP C + SWAP 8 + @ DUP 1 LONGS# R> - C - 1+ WITHIN 0= IF 2DROP 0 EXIT THEN
-    NAME-HASH 80000000 OR EXIT
+    DUP 4 * DUP LONGS# 8 - U< 0= IF 2DROP 0 EXIT THEN
+    LONGS @ + DUP @ 4 = IF
+      NIP DUP 4 + @ DUP 1 9 WITHIN 0= IF 2DROP 0 EXIT THEN
+      OVER 8 + OVER 4 * + LONGS @ - LONGS# U< 0= IF 2DROP 0 EXIT THEN
+      FOR DUP R@ 1- 4 * 8 + + @ FFFF AND BOX-URL-KEY ?DUP IF NIP R> DROP EXIT THEN NEXT DROP 0 EXIT
+    THEN DROP BOX-URL-KEY EXIT
   THEN
   DUP #NODES @ U< 0= IF DROP 0 EXIT THEN
   DUP TAG-OF T img = 0= IF DROP 0 EXIT THEN

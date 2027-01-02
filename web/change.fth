@@ -635,19 +635,32 @@ VARIABLE U-LEFT   VARIABLE U-TOP   VARIABLE U-RIGHT   VARIABLE U-DOWN      \ aro
   ROT FOR BEGIN DUP IF OVER C@ 20 = 0= ELSE 0 THEN WHILE STEP REPEAT DUP IF STEP THEN NEXT
   BEGIN DUP IF OVER C@ 20 = 0= ELSE 0 THEN WHILE OVER C@ >D STEP REPEAT 2DROP ;
 VARIABLE HIGH?
-: >AROUND  ( node -- ) \ CW as it was for this one: percent are of the inside of what it is in
+: >AROUND  ( node -- ) \ CW and HOST-H as they were for this one: percent are of the inside of what it is in
+  VW @ ZOOM @ * CW !  VH ZOOM @ * HOST-H !
   HAND DUP IF >UP @ NUM THEN  DUP LAID-AT DUP 0 > 0= IF 2DROP EXIT THEN  STYLE-OF STY !            ( around )
-  D-BOX 2DROP NIP NIP  ZOOM @ * 40 /  1 RIM - 3 RIM - 0 MAX CW ! ;
+  D-BOX 0= IF 2DROP 2DROP EXIT THEN
+  ZOOM @ * 40 /  0 RIM - 2 RIM - 0 MAX ?DUP IF HOST-H ! THEN
+  ZOOM @ * 40 /  1 RIM - 3 RIM - 0 MAX CW !  2DROP ;
 : >INNER   ( node -- ) \ how wide or high it is inside, but with box-sizing: border-box all of it
   D-BOX 0= IF 2DROP 2DROP S" auto" >DS EXIT THEN  HIGH? @ IF NIP ELSE DROP THEN NIP NIP  ZOOM @ * 40 /
   .HOW S@ 1 AND 0= IF HIGH? @ IF PADS-Y ELSE PADS-X THEN - 0 MAX THEN >D-PX ;
 : >LEAD    ( -- ) \ line-height
   .LEAD SW@ DUP 0= IF DROP S" normal" >DS EXIT THEN
   DUP 8000 < IF >D-PX ELSE 7FFF AND .SIZE SW@ * 3E8 ZOOM @ C LSHIFT U*/ >D. S" px" >DS THEN ;
+: >BOUND-LEN ( prop high? max? -- )
+  ROT SW@ DUP AUTO = IF DROP NIP IF S" none" ELSE S" auto" THEN >DS EXIT THEN
+  NIP  DUP FFFE = IF 2DROP S" fit-content" >DS EXIT THEN
+  DUP E000 AND E000 = IF E000 - SWAP IF HOST-H @ ELSE CW @ THEN 640 SCALE ELSE NIP 4000 - THEN 0 MAX >D-PX ;
 : >SEEN2   ( which -- ) \ 0 margin, 4 padding, 8 border: top, right, bottom, left
   DUP 4 < IF 2* .MARGIN + LEN >D-PX EXIT THEN  DUP 8 < IF 4 - 2* .PADDING + LEN 0 MAX >D-PX EXIT THEN  DUP C < IF 8 - BORDER-W >D-PX EXIT THEN
   DUP C = IF >LEAD THEN  DUP D = IF .ZED SW@ ?DUP IF 8000 - >D# ELSE S" auto" >DS THEN THEN
   DUP E = IF .FLOAT S@ S" none left right " >D-WORD THEN  F = IF .CAPITALS S@ S" none uppercase lowercase capitalize " >D-WORD THEN ;
+: >SEEN3   ( which -- )
+  DUP 0= IF DROP .MIN-WIDE 0 0 >BOUND-LEN EXIT THEN
+  DUP 1 = IF DROP .MIN-HIGH -1 0 >BOUND-LEN EXIT THEN
+  DUP 2 = IF DROP .MAX-WIDE 0 -1 >BOUND-LEN EXIT THEN
+  DUP 3 = IF DROP .MAX-HIGH -1 -1 >BOUND-LEN EXIT THEN
+  DROP .HOW S@ DUP 40 AND IF DROP S" hidden" ELSE 80 AND IF S" auto" ELSE S" visible" THEN THEN >DS ;
 : UNSHOWN? ( a -- f ) \ in something that is not shown: it has no style
   BEGIN >UP @ DUP WHILE DUP >LAID @ DUP 0 > IF STYLE-OF .SHOW + C@ 0= ELSE DROP 0 THEN IF DROP -1 EXIT THEN REPEAT ;
 : >SEEN    ( node which -- )
@@ -668,7 +681,9 @@ VARIABLE HIGH?
     OVER PASS-ONE @ = OVER D = AND IF 2DROP DROP S" none" -1 EXIT THEN
     SWAP STYLE-OF STY !  0 PAD-ON  >SEEN  0 PAD-OFF -1 EXIT THEN
   NIP T-NM @ T-NM# @ S" margin-top0 margin-right1 margin-bottom2 margin-left3 padding-top4 padding-right5 padding-bottom6 padding-left7 border-top-width8 border-right-width9 border-bottom-widthA border-left-widthB line-heightC z-indexD floatE text-transformF"
-  MAPPED 0= IF DROP 0 EXIT THEN  SWAP STYLE-OF STY !  0 PAD-ON  >SEEN2  0 PAD-OFF -1 ;
+  MAPPED IF SWAP STYLE-OF STY !  0 PAD-ON  >SEEN2  0 PAD-OFF -1 EXIT THEN
+  T-NM @ T-NM# @ S" min-width0 min-height1 max-width2 max-height3 overflow-y4" MAPPED 0= IF DROP 0 EXIT THEN
+  SWAP STYLE-OF STY !  0 PAD-ON  >SEEN3  0 PAD-OFF -1 ;
 NATIVE-OFF
 0 OF-PAGE !
 DECIMAL

@@ -128,13 +128,27 @@ VARIABLE S-RB   VARIABLE S-GA   VARIABLE S-SHARE   VARIABLE S-ODD?   VARIABLE S-
   FOR DUP @ ?DUP IF S-SUM @ + DUP S-SUM ! S-SEEN!  0 OVER ! THEN  4 + SWAP
     S-SEEN @ DUP IF 100 = IF S-RB @ S-GA @ 8 LSHIFT OR OVER ! ELSE DUP S-OVER THEN ELSE DROP THEN  4 + SWAP NEXT 2DROP ;
 VARIABLE S-TO                      \ the pixels
+VARIABLE S-GRAD?   0 S-GRAD? !     \ vertical linearGradient active for fill
+CREATE S-GS 40 ALLOT   VARIABLE S-#GS   VARIABLE S-GY0   VARIABLE S-GYD
+VARIABLE S-C1   VARIABLE S-C2   VARIABLE S-F
+: S-COLOR! ( rgb -- )
+  DUP 1000000 = IF DROP .S-INK S-S THEN
+  DUP 10 RSHIFT FF AND OVER FF AND 10 LSHIFT OR S-RB !  8 RSHIFT FF AND FF0000 OR S-GA ! ;
+: S-CH     ( shift -- c ) >R  S-C1 @ R@ RSHIFT FF AND  S-C2 @ R> RSHIFT FF AND OVER - S-F @ * 100 / + 0 MAX FF MIN ;
+: S-GRAD-AT ( t -- rgb ) \ t in 0..100
+  0 BEGIN DUP 1+ S-#GS @ < IF 2DUP 1+ 8 * S-GS + @ < 0= ELSE 0 THEN WHILE 1+ REPEAT
+  DUP 1+ S-#GS @ = IF NIP 8 * S-GS + 4 + @ EXIT THEN
+  8 * S-GS + >R  R@ @ - 0 MAX 100 * R@ 8 + @ R@ @ - 1 MAX / 100 MIN S-F !
+  R@ 4 + @ S-C1 !  R> C + @ S-C2 !
+  10 S-CH 10 LSHIFT  8 S-CH 8 LSHIFT OR  0 S-CH OR ;
 : S-PAINT  ( color share odd? -- )
-  S-ODD? !  .S-CLEAR S-S * 8 RSHIFT S-SHARE !  DUP 1000000 = IF DROP .S-INK S-S THEN
-  DUP 10 RSHIFT FF AND OVER FF AND 10 LSHIFT OR S-RB !  8 RSHIFT FF AND FF0000 OR S-GA !
+  S-ODD? !  .S-CLEAR S-S * 8 RSHIFT S-SHARE !  S-COLOR!
   S-RIGHT @ 0 MAX 8 RSHIFT 2 + MAKE-W @ MIN  S-LEFT @ 0 MAX 8 RSHIFT DUP S-LEFT !  - 0 MAX S-RIGHT !
-  S-LOW @ F + 4 RSHIFT S-TOP @ 4 RSHIFT  BEGIN 2DUP > WHILE  S-RIGHT @ NEGATE S-WORK +!  S-PAUSE            ( end row )
+  S-LOW @ F + 4 RSHIFT S-TOP @ 4 RSHIFT  2DUP - 1 MAX S-GYD !  DUP S-GY0 !
+  BEGIN 2DUP > WHILE  S-RIGHT @ NEGATE S-WORK +!  S-PAUSE                                     ( end row )
+    S-GRAD? @ IF DUP S-GY0 @ - 100 * S-GYD @ / 100 MIN S-GRAD-AT S-COLOR! THEN
     DUP MAKE-W @ * S-LEFT @ + 4 * S-TO @ +  OVER S-ACROSS @ * S-LEFT @ + 4 * S-SHEET @ +  S-RIGHT @ S-ROW-SUM
-    1+ 0 OVER S-ACROSS @ * 1- 4 * S-SHEET @ + ! REPEAT 2DROP  S-NO-EDGES ;
+    1+ 0 OVER S-ACROSS @ * 1- 4 * S-SHEET @ + ! REPEAT 2DROP  0 S-GRAD? !  S-NO-EDGES ;
 
 \ --- a path: its lines are edges if it is filled, and its points are kept if it has a line around it ---
 4000 CONSTANT S-MOST               \ points: x * 2 + 1 for the first of a piece, y * 2 + 1 there if it is closed, and elsewhere if a curve goes on through it
@@ -360,9 +374,22 @@ VARIABLE S-LONE                    \ the tag ended in />
   DUP S" href" ATTR-AT 0= IF S" xlink:href" ATTR-AT 0= IF 0 0 EXIT THEN ELSE ROT DROP THEN
   DUP 2 < IF 2DROP 0 0 ELSE OVER C@ 23 = IF 1- SWAP 1+ SWAP ELSE 2DROP 0 0 THEN THEN ;
 : S-NAMED  ( -- ) IDENT S-ID# ! S-ID ! ;
-: S-FIRST-STOP ( a -- ) \ of the gradient there, to S-STOP
-  BEGIN 1+ 3C TO-CHAR DUP TXT-END @ < IF DUP S" </" STARTS? IF 0 ELSE DUP S" <stop" STARTS? IF 0 S-STOP ! DUP S-LOOK DROP 0 ELSE DUP 1+ C> LETTER? 0= THEN THEN ELSE 0 THEN
-  0= UNTIL DROP ;
+: S-STOP-OFF ( a -- off ) \ 0..100, or -1 if omitted
+  S" offset" ATTR-AT 0= IF -1 EXIT THEN  ['] S-PORTION READING-IT ;
+: S-FIRST-STOP ( a -- ) \ all stops of <linearGradient> into S-GS, first stop into S-STOP
+  0 S-#GS !  0 S-GRAD? !  DUP 3E TO-CHAR 1- C@ 2F = IF DROP EXIT THEN
+  DUP S" y2" ATTR-AT IF ['] S-PORTION READING-IT 0 > ELSE 0 THEN S-GRAD? !
+  BEGIN 1+ 3C TO-CHAR DUP TXT-END @ < IF
+    DUP S" </" STARTS? IF 0 ELSE
+    DUP S" <stop" STARTS? IF
+      0 S-STOP !  DUP S-LOOK DROP
+      DUP S-STOP-OFF DUP 0< IF DROP S-#GS @ IF 100 ELSE 0 THEN THEN
+      S-#GS @ DUP 8 < IF 8 * S-GS + TUCK ! S-STOP @ SWAP 4 + !  1 S-#GS +! ELSE 2DROP THEN
+      -1
+    ELSE -1 THEN THEN
+  ELSE 0 THEN WHILE REPEAT DROP
+  S-#GS @ IF S-GS 4 + @ S-STOP ! THEN
+  S-#GS @ 2 < IF 0 S-GRAD? ! THEN ;
 : S-GRADIENT ( color -- color' ) \ none if there is none
   7FFFFFFF AND DUP TXT-END @ SWAP - ['] S-NAMED READING-IT  -1 S-STOP !  S-ID @ S-ID# @
   4 FOR S-FIND DUP 0= S-WORK @ 1 < OR IF R> 2DROP -1 EXIT THEN  DUP S-FIRST-STOP S-STOP @ -1 = 0= IF R> 2DROP S-STOP @ EXIT THEN  S-HREF NEXT 2DROP -1 ;
@@ -403,8 +430,24 @@ VARIABLE S-USED-W   VARIABLE S-USED-H   \ the size that <use> gives
     2DUP 1 < SWAP 1 < OR IF 2DROP 2DROP ELSE S-ELLIPSE THEN EXIT THEN
   DUP 4 = IF DROP S" x1" S-WIDTHS S" y1" S-HEIGHTS S-MOVE S" x2" S-WIDTHS S" y2" S-HEIGHTS S-LINE EXIT THEN
   S-AT-TAG @ S" points" ATTR-AT IF 4D S-CMD C!  ['] S-PATH READING-IT  6 = S-NEW? @ 0= AND IF S-SHUT THEN ELSE DROP THEN ;
+: S-DIM    ( rgb -- rgb' ) \ ~3/4 Lambertian brightness for diffuse-lit turbulence
+  DUP 10 RSHIFT FF AND 3 * 4 / 10 LSHIFT
+  OVER 8 RSHIFT FF AND 3 * 4 / 8 LSHIFT OR
+  SWAP FF AND 3 * 4 / OR ;
+: S-FILTER ( fill -- fill' ) \ procedural turbulence filters replace the shape's fill
+  S-AT-TAG @ S" filter" ATTR-AT 0= IF EXIT THEN
+  OVER + SWAP BEGIN 2DUP > IF DUP C@ 23 = 0= ELSE 0 THEN WHILE 1+ REPEAT
+  2DUP > 0= IF 2DROP EXIT THEN  1+ TUCK -
+  ['] S-NAMED READING-IT  S-ID @ S-ID# @ S-FIND ?DUP 0= IF EXIT THEN
+  DUP S" </filter" TO-STRING OVER -                                                  ( fill a u )
+  2DUP S" feTurbulence" CONTAINS? 0= IF 2DROP EXIT THEN
+  OVER + SWAP BEGIN 3C TO-CHAR 2DUP > WHILE                                          ( fill end at )
+    DUP S" lighting-color" ATTR-AT IF
+      ['] S-COLOR READING-IT IF DUP 1000000 U< IF S-DIM NIP NIP NIP EXIT THEN DROP THEN
+    THEN 1+
+  REPEAT 2DROP DROP -1 ;
 : S-SHAPE  ( kind -- )
-  .S-FILL S-S S-TRUE  .S-LINE S-S S-TRUE  .S-WIDE S-S 1 < IF DROP -1 THEN                           ( kind fill line )
+  0 S-GRAD? !  .S-FILL S-S S-TRUE S-FILTER  S-GRAD? @ >R  .S-LINE S-S S-TRUE  R> S-GRAD? !  .S-WIDE S-S 1 < IF DROP -1 THEN  ( kind fill line )
   2DUP AND -1 = IF 2DROP DROP EXIT THEN
   DUP 1+ 0= 0= S-LINES? !  .S-WIDE S-S  0 S-S 4 S-S S-LONG 8 S-S C S-S S-LONG + S-HALF S* DUP S-FOURTH S-HOW-WIDE !  S-FOURTH S-HALF 1 MAX S-HW !
   S-LINES? @ 0= IF 0 S-HOW-WIDE ! THEN  OVER 1+ 0= 0= S-FRESH  ROT S-DRAWN  S-BACK                  ( fill line )
