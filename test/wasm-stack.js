@@ -788,7 +788,7 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     return calls===2;
   })()`);
   // Verify all three direct call sites in the compiled words were patched to NOP+BL.
-  const def1='HEX : BL1 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 + @ DUP 8 * 74 + NEGATE 2PICK + @ D503201F = SWAP 4 * 3C + NEGATE ROT + @ FC000000 AND 94000000 = AND ;';
+  const def1='HEX : BL1 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 - @ DUP 3FFFFF AND 2 LSHIFT ROT SWAP - SWAP 16 RSHIFT 2 LSHIFT OVER SWAP - @ D503201F = SWAP @ FC000000 AND 94000000 = AND ;';
   const def2='HEX : BLN 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + BL1 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; BLN U. WB-DECODED @ U.';
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(blTest)} FILE# PB @ SCRIPT> .`,
     /^-1 -1\s+true\s+-1$/, 'direct BL links forward, backward and recursive calls and unwinds through host growth, throws, traps and budget');
@@ -814,7 +814,7 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     try{t(65536,1);return false;}catch(e){if(!(e instanceof WebAssembly.RuntimeError))return false;}
     return t(16,4)===40;
   })()`);
-  const defLeaf1='HEX : BL2 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 + @ DUP 8 * 74 + NEGATE 2PICK + @ D503201F = SWAP 4 * 3C + NEGATE ROT + @ FC000000 AND 94000000 = AND ;';
+  const defLeaf1='HEX : BL2 DUP @ 1 WF-FUNC# @ WITHIN 0= IF DROP 0 EXIT THEN DUP 4 - @ DUP 3FFFFF AND 2 LSHIFT ROT SWAP - SWAP 16 RSHIFT 2 LSHIFT OVER SWAP - @ D503201F = SWAP @ FC000000 AND 94000000 = AND ;';
   const defLeaf2='HEX : BLL 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + BL2 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; BLL U. WB-LEAVES @ 14 U< . WB-DECODED @ U.';
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(blLeafTest)} FILE# PB @ SCRIPT> .`,
     /^-1 -1\s+true\s+-1$/, 'direct BL links bounded AOT leaves and unwinds cleanly on a leaf trap');
@@ -865,7 +865,7 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     }
     return e(0,16,4)===44 && e(1,6,2)===18 && calls===2;
   })()`);
-  const defInd1='HEX : IND1 DUP @ C0000000 AND 80000000 = 0= IF DROP 0 EXIT THEN DUP 4C - @ D503201F = SWAP 40 - @ FC000000 AND 94000000 = AND ;';
+  const defInd1='HEX : IND1 DUP @ C0000000 AND 80000000 = 0= IF DROP 0 EXIT THEN DUP 4 - @ DUP 3FFFFF AND 2 LSHIFT ROT SWAP - SWAP 16 RSHIFT 2 LSHIFT OVER SWAP - @ D503201F = SWAP @ FC000000 AND 94000000 = AND ;';
   const defInd2='HEX : INDN 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + IND1 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; INDN U. WB-LEAVES @ 14 U< . WB-DECODED @ U.';
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(indTest)} FILE# PB @ SCRIPT> .`,
     /^-1 -1\s+true\s+-1$/, 'zero-unwind call_indirect handles chain targets, bounded leaves, reentry, throws, leaf traps and table errors');
@@ -922,8 +922,8 @@ module.exports = ({ add, say, hex, WB, linkedBytes, growBytes, tailBytes }) => {
     try{w(3,1,1);return false;}catch(err){if(!(err instanceof WebAssembly.RuntimeError))return false;}
     return w(20,4,2)===17 && calls===2;
   })()`);
-  const defTail1='HEX : TD1 DUP 4 + @ >R DUP 18 - R@ 4 * - DUP @ FC000000 AND 14000000 = SWAP 0 OVER 4 - @ A8C13B0D = IF 4 + THEN OVER 4 - OVER - @ A8C1330B = IF 4 + THEN NIP ROT 38 - SWAP - R> 8 * - @ D503201F = AND ;';
-  const defTail2='HEX : T1 DUP @ C0000000 AND DUP 40000000 = IF DROP TD1 EXIT THEN C0000000 = IF DUP 1C - @ D503201F = SWAP 14 - @ FC000000 AND 14000000 = AND EXIT THEN DROP 0 ;';
+  const defTail1='HEX : TD1 DUP C + @ DUP 3FFFFF AND 2 LSHIFT ROT SWAP - SWAP 16 RSHIFT 2 LSHIFT OVER SWAP - @ D503201F = SWAP @ FC000000 AND 14000000 = AND ;';
+  const defTail2='HEX : T1 DUP @ C0000000 AND DUP 40000000 = SWAP C0000000 = OR IF TD1 EXIT THEN DROP 0 ;';
   const defTail3='HEX : TN 0 WB-WORDS @ FOR R@ 1- 4 * WB-WORDLIST + @ DUP 4 + @ FOR DUP 18 + R@ 1- 4 * + @ OVER @ + T1 IF SWAP 1+ SWAP THEN NEXT DROP NEXT ; TN U. WB-DECODED @ U.';
   say(`PAGE-BOX PB ! ${hex(WB)} FILE# 1 168 PB @ SHOW-INSIDE . PB @ WAKE-PAGE . ${hex(tTest)} FILE# PB @ SCRIPT> .`,
     /^-1 -1\s+true\s+-1$/, 'direct and indirect return_call stay linked across deep recursion, host reentry, throws, leaf traps and table errors');
