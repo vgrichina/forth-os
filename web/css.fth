@@ -66,7 +66,7 @@ CREATE CHAR-MARKS 100 ALLOT        \ 1 it could mean something in front of a { ;
     1+ OVER MIN DUP >R - SWAP R> + SWAP REPEAT 2DROP 0 ;
 
 \ --- long values: a style has their number, the same ones are there once. In front 400 cells to find them again ---
-C000 CONSTANT LONGS#   VARIABLE LONGS   VARIABLE LONGS>      \ the length of each lies before it
+14000 CONSTANT LONGS#   VARIABLE LONGS   VARIABLE LONGS>      \ the length of each lies before it
 : LONG     ( n -- a ) 4 * LONGS @ + ;
 VARIABLE L-A   VARIABLE L-U
 : >LONG    ( a u -- n | 0 ) \ u is a multiple of 4; 0: no room. All 400 cells are tried: a value is not lost by chance
@@ -271,11 +271,11 @@ CREATE GRAD 210 ALLOT
   #STOPS @ 0= IF 0 EXIT THEN  #STOPS @ 1 = IF 0 STOP-AT @ -1 STOP, THEN
   GRAD 4 + @ DUP 1000 AND IF F AND ELSE DUP 5A + SINE-OF NEGATE 10 LSHIFT  SWAP SINE-OF FFFF AND OR  GRAD C + !  0 THEN GRAD 4 + !
   ALL-PLACES  GRAD #STOPS @ 8 * 10 + >LONG DUP THE-IMAGE ! ;
-CREATE URL-MADE 210 ALLOT
+CREATE URL-MADE 1010 ALLOT
 : URL-OF   ( -- f )
   PAST-BLANKS  P@ DUP 22 = SWAP 27 = OR IF P> @ 1+ PAST-STRING P> @ OVER - 1- ELSE P> @ S" )" TO-ONE P> @ OVER - BEGIN DUP IF 2DUP + 1- C@ WHITE? ELSE 0 THEN WHILE 1- REPEAT THEN
-  DUP 1 200 WITHIN 0= IF 2DROP 0 EXIT THEN
-  URL-MADE 210 ERASE  2 URL-MADE !  OVER URL-MADE 4 + !  DUP URL-MADE 8 + !  DUP >R URL-MADE C + SWAP MOVE
+  DUP 1 1000 WITHIN 0= IF 2DROP 0 EXIT THEN
+  URL-MADE OVER F + -4 AND ERASE  2 URL-MADE !  OVER URL-MADE 4 + !  DUP URL-MADE 8 + !  DUP >R URL-MADE C + SWAP MOVE
   URL-MADE R> F + -4 AND >LONG DUP THE-IMAGE ! ;
 : FUNCTION ( a u -- v ) \ we are at the (
   S" rgb0 rgba0 hsl1 hsla1 var2 calc3 light-dark4 linear-gradient5 radial-gradient6 -webkit-linear-gradient6
@@ -356,10 +356,11 @@ NATIVE-ON
 7D CONSTANT .PICTURED              \ background-size: 0 its own, 1 cover, 2 contain, 3 all of the box; 4 only once; 10 it is seen only in the letters
 62 CONSTANT .BACK-X   7E CONSTANT .BACK-Y                          \ where it lies
 80 CONSTANT .GROUND                \ the color that is behind the letters
-84 CONSTANT /STYLE
+84 CONSTANT .RATIO                 \ aspect-ratio: w * 400 / h (1..FFFF), 0: auto
+88 CONSTANT /STYLE
 0 CONSTANT @NONE   1 CONSTANT @BLOCK   2 CONSTANT @INLINE   3 CONSTANT @INLINE-BLOCK   4 CONSTANT @ITEM   5 CONSTANT @TABLE
 6 CONSTANT @ROWGROUP   7 CONSTANT @TR   8 CONSTANT @TD   9 CONSTANT @CAP   A CONSTANT @COL   B CONSTANT @FLEX
-C CONSTANT @INLINE-FLEX   D CONSTANT @INLINE-TABLE
+C CONSTANT @INLINE-FLEX   D CONSTANT @INLINE-TABLE   E CONSTANT @CONTENTS
 
 \ --- settings: a number and 4 bytes each, FF at the end; 80: important ---
 VARIABLE IMPORTANT
@@ -558,6 +559,20 @@ VARIABLE IN-REPEAT
 : ORDER    ( prop -- ) VALUE DUP V-UNIT 7 = IF V-NUM 3E8 / 80 + BYTE FF ROT BITS, ELSE 2DROP THEN ;
 : FLOW-OF  ( prop -- ) DROP BEGIN VALUE DUP WHILE
     DUP S" row0 column1 row-reverse4 column-reverse5" IN-LIST IF 5 .FLEX BITS, DROP ELSE S" nowrap0 wrap2 wrap-reverse2" IN-LIST IF 2 .FLEX BITS, THEN THEN REPEAT DROP ;
+: ASPECT-RATIO ( prop -- ) \ auto, r, or a / b; stored as w * 400 / h (1..FFFF), 0: auto
+  VALUE DUP 0= IF 2DROP EXIT THEN
+  DUP V-UNIT B = IF SWAP SET, EXIT THEN
+  DUP V-UNIT C = IF DROP VALUE DUP 0= IF DROP 70000000 SWAP SET, EXIT THEN THEN
+  DUP V-UNIT 7 = 0= IF 2DROP EXIT THEN
+  V-NUM DUP 1 < IF 2DROP EXIT THEN
+  READ-MORE P@ 2F = IF P+ VALUE DUP V-UNIT 7 = 0= IF 2DROP DROP EXIT THEN V-NUM DUP 1 < IF 2DROP DROP EXIT THEN ELSE 3E8 THEN
+  400 SWAP SCALE 1 MAX FFFF MIN 7 >V SWAP SET, ;
+: DISPLAY-VAL ( prop -- ) \ display: E contents; 10 grid, 11 inline-grid, 12 flow-root (normalized in FINISH)
+  BEGIN VALUE DUP WHILE
+    DUP S" contentsE grid0 inline-grid1 flow-root2" IN-LIST IF
+      NIP DUP E = 0= IF 10 + THEN FF ROT BITS, EXIT THEN
+    DUP LIST-A @ LIST-U @ IN-LIST IF NIP FF ROT BITS, EXIT THEN
+    DUP V-UNIT B = IF SWAP SET, EXIT THEN DROP REPEAT 2DROP ;
 
 \ --- properties: the next, what reads the value, its number, its name, and the words it knows, in a row ---
 CREATE PROPERTIES 100 ALLOT   PROPERTIES 100 ERASE     \ 40 lists
@@ -622,8 +637,9 @@ P: max-width LENGTH-OF 48 ;               P: height LENGTH-OF 4A ;              
 P: padding-top LENGTH-OF 28 ;             P: padding-right LENGTH-OF 2A ;         P: padding-bottom LENGTH-OF 2C ;      P: padding-left LENGTH-OF 2E ;
 P: margin-top LENGTH-OF 20 ;              P: margin-right LENGTH-OF 22 ;          P: margin-bottom LENGTH-OF 24 ;       P: margin-left LENGTH-OF 26 ;
 P: padding SIDES 28 ;                  P: margin SIDES 20 ;
-P: display KEYED 14 none0 block1 inline2 inline-block3 list-item4 table5 table-row-group6 table-header-group6 table-footer-group6 table-row7
-  table-cell8 table-caption9 table-column0 table-column-group0 flexB inline-flexC gridE flow-rootG contents2 inline-tableD inline-gridF ;
+P: aspect-ratio ASPECT-RATIO 3 ;
+P: display DISPLAY-VAL 14 none0 block1 inline2 inline-block3 list-item4 table5 table-row-group6 table-header-group6 table-footer-group6 table-row7
+  table-cell8 table-caption9 table-column0 table-column-group0 flexB inline-flexC inline-tableD ;
 ALIGN
 NATIVE-ON
 : PROPERTY ( a u -- entry | 0 )
@@ -632,6 +648,7 @@ NATIVE-ON
 \ --- declarations ---
 01 CONSTANT PROP-VAR
 02 CONSTANT PROP-DEFER
+03 CONSTANT PROP-RATIO
 : READING-IT  ( a u xt -- ) \ xt reads this text
   P> @ >R P-END @ >R  >R OVER + P-END ! P> !  0 #READERS ! 0 LOOSE ! 40 VAR-LIMIT !  R> EXECUTE  R> P-END ! R> P> ! ;
 : NO-TAIL  ( a u -- a u ) BEGIN DUP IF 2DUP + 1- C@ DUP 21 = SWAP WHITE? OR ELSE 0 THEN WHILE 1- REPEAT ;
