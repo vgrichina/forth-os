@@ -72,10 +72,10 @@ const groups = {
     await step('down f3', 'VFAT long name entries');
     await step('esc up ret down down ret', ' C:\\rom ', 'boot.fth', 'console.fth', 'fat.fth', 'core.fth');
     await step('down f3', 'the rest of the language');
-    await step('esc tab end up up ret', 'forth-os commander');
+    await step('esc tab end up up up ret', 'forth-os commander');
   },
   async run(step) {
-    await step('down down down down down ret', 'C:\\>hello.fth', 'Hello from a file!', 'Press any key');
+    await step('down down down down down down ret', 'C:\\>hello.fth', 'Hello from a file!', 'Press any key');
     await step('spc ' + typed('2 3 + .') + ' ret', 'Hello from a file!', '5 ', 'Press any key');
     await step('spc ' + typed('foo') + ' ret', 'foo ?', 'Press any key');
     await step('spc ctrl-o ' + typed('see spaces') + ' ret', '0 MAX >R R@ 0BRANCH >7 SPACE R> 1- >R BRANCH >-8 R> DROP EXIT');
@@ -119,14 +119,14 @@ const groups = {
     await step('f10 ' + typed('cp hello.fth docs') + ' ret ' + typed('include docs/hello.fth') + ' ret', 'Hello from a file!');
     await step(typed('mv docs/hello.fth hi.fth') + ' ret ' + typed('include docs/hello.fth') + ' ret', 'hello.fth ?');
     await step(typed('cp hello.fth hi.fth') + ' ret', 'hi.fth EXISTS ?');
-    await step('ctrl-o tab down down ret tab end up up f5', 'Copy readme.txt to');
+    await step('ctrl-o tab down down ret tab end up up up f5', 'Copy readme.txt to');
     await step('ret', 'READ ONLY ?', 'Press any key');
     await step('spc f6', 'Move ');
     await step('esc f10 ' + typed('include hi.fth') + ' ret', 'Hello from a file!');
   },
   async changing(step) {             // files written while the commander shows their folder; F1 runs a word of ours there
     const text = s => [...s].map(c => ({ '"': 'shift-apostrophe', "'": 'apostrophe', ':': 'shift-semicolon', ';': 'semicolon', '!': 'shift-1' })[c] || typed(c)).join(' ');
-    await step('down down down down down ' + text('write aaa.fth 1 .') + ' ret', 'Press any key');
+    await step('down down down down down down ' + text('write aaa.fth 1 .') + ' ret', 'Press any key');
     await step('spc ret', 'C:\\>hello.fth', 'Hello from a file!', 'Press any key');       // not the file now in its place
     await step('spc ' + text(': w s" 41 1 + ." s" hello.fth" write-file s" 8 ." s" abc.fth" write-file ;') + ' ret spc ' + text("' w point !") + ' ret', 'Press any key');
     await step('spc f1', '║abc.fth', '10Quit');

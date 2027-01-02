@@ -55,7 +55,7 @@ NATIVE-OFF .( ${on === 'ON' ? 'stitched' : 'threaded'} us: ADD-LOOP BENCH SIEVE 
   build('build/js-native.img', 'test/nativejs.fth', 'test/native.fth', file('build/js-count.fth', 'DECIMAL #TESTS @ . ." words, " BAD# @ . ." bad" CR HEX\nNATIVE-OFF\n'),
     'test/native2.fth', file('build/js-own.fth', OWN));
   const [native] = await run('build/js-native.img', 'BYE\r');
-  const want = ['70 words, 0 bad\n', 'CPU fault: RangeError: Offset is outside', 'Stack overflow\n-1 CPU fault: RangeError: Stack overflow\n-1',
+  const want = ['72 words, 0 bad\n', 'CPU fault: RangeError: Offset is outside', 'Stack overflow\n-1 CPU fault: RangeError: Stack overflow\n-1',
     'call stack size exceeded\n-1 15 7 ', ...fs.readFileSync('test/native.out', 'utf8').trim().split('\n')].filter(s => !native.includes(s));
   result('js stitcher ' + want.join(' | '), !want.length, native);
   result('js return stack room', native.includes('deep room -1 '), native);
