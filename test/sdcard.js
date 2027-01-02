@@ -3,14 +3,30 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { execFile, spawnSync } = require('node:child_process');
+const { promisify } = require('node:util');
+const execFileAsync = promisify(execFile);
 const mac = require('../mac/build');
 const sdpush = require('../tools/sdpush');
 
 process.chdir(path.join(__dirname, '..'));
 
-// 1. Test tools/sdpush.js canonicalization, SHA-256 key, SDW1 packing, and link extraction
+function unpackRecord(buf) {
+  assert.equal(buf.subarray(0, 4).toString('ascii'), 'SDW1');
+  const status = buf.readUInt32LE(4);
+  const hlen = buf.readUInt32LE(8);
+  const ulen = buf.readUInt32LE(12);
+  const url = buf.subarray(16, 16 + ulen).toString('utf8');
+  const headers = buf.subarray(16 + ulen, 16 + ulen + hlen).toString('utf8');
+  const body = buf.subarray(16 + ulen + hlen);
+  return { status, url, headers, body };
+}
+
+async function runTests() {
+// 1. Test tools/sdpush.js canonicalization, SHA-256 key, SDW1 packing, link extraction, and Wine helpers
 {
   assert.equal(sdpush.canonUrl('https://SPELUNKY2NES.BERRRY.APP#play'), 'https://spelunky2nes.berrry.app/');
   assert.equal(sdpush.canonUrl('https://berrry.wine:443/?app=quake2_demo#top'), 'https://berrry.wine/?app=quake2_demo');
@@ -23,16 +39,13 @@ process.chdir(path.join(__dirname, '..'));
     headers: { 'Content-Type': 'application/wasm', 'X-Ignored': 'nope', 'Access-Control-Allow-Origin': '*' },
     body: Buffer.from([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]),
   });
-  assert.equal(rec.subarray(0, 4).toString('ascii'), 'SDW1');
-  assert.equal(rec.readUInt32LE(4), 200);
-  const hlen = rec.readUInt32LE(8);
-  const ulen = rec.readUInt32LE(12);
-  assert.equal(rec.subarray(16, 16 + ulen).toString('utf8'), 'https://example.com/app.wasm');
-  const hdr = rec.subarray(16 + ulen, 16 + ulen + hlen).toString('utf8');
-  assert.match(hdr, /content-type: application\/wasm\n/);
-  assert.match(hdr, /access-control-allow-origin: \*\n/);
-  assert.doesNotMatch(hdr, /x-ignored/i);
-  assert.deepEqual(rec.subarray(16 + ulen + hlen), Buffer.from([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  const unpacked = unpackRecord(rec);
+  assert.equal(unpacked.status, 200);
+  assert.equal(unpacked.url, 'https://example.com/app.wasm');
+  assert.match(unpacked.headers, /content-type: application\/wasm\n/);
+  assert.match(unpacked.headers, /access-control-allow-origin: \*\n/);
+  assert.doesNotMatch(unpacked.headers, /x-ignored/i);
+  assert.deepEqual(unpacked.body, Buffer.from([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 
   const links = sdpush.extractLinks(
     'https://spelunky2nes.berrry.app/',
@@ -42,7 +55,348 @@ process.chdir(path.join(__dirname, '..'));
   assert.ok(links.includes('https://spelunky2nes.berrry.app/style.css'));
   assert.ok(links.includes('https://spelunky2nes.berrry.app/main.js'));
   assert.ok(links.includes('https://spelunky2nes.berrry.app/game.nes'));
+
+  // Wine helper unit tests
+  assert.equal(sdpush.wineVersionedUrl('host.js', 'abc+ 1:2'), 'host.js?v=abc%2B%201%3A2');
+  assert.equal(sdpush.wineVersionedUrl('host.js?x=1', ''), 'host.js?x=1&v=dev');
+  assert.equal(sdpush.assetPartUrl('https://berrry.wine/a/pak0.pak', 0), 'https://berrry.wine/a/pak0.pak.part000');
+  assert.equal(sdpush.assetPartUrl('https://berrry.wine/a/x.wasm?v=1', 12), 'https://berrry.wine/a/x.wasm.part012?v=1');
+  assert.equal(sdpush.isSplitPartCandidate('https://berrry.wine/a/pak0.pak'), true);
+  assert.equal(sdpush.isSplitPartCandidate('https://berrry.wine/'), false);
+  assert.equal(sdpush.isSplitPartCandidate('https://berrry.wine/index.html'), false);
+  assert.equal(sdpush.isSplitPartCandidate('https://berrry.wine/a/pak0.pak.part000'), false);
+  assert.equal(sdpush.shouldSkipGenericCrawl('https://berrry.wine/lib/apps.js?v=1'), true);
+  assert.equal(sdpush.shouldSkipGenericCrawl('https://berrry.wine/lib/app-file-sizes.generated.js?v=1'), true);
+  assert.equal(sdpush.shouldSkipGenericCrawl('https://berrry.wine/lib/app-icon-manifest.json'), true);
+  assert.equal(sdpush.shouldSkipGenericCrawl('https://berrry.wine/lib/dll-registry.js?v=1'), true);
+  assert.equal(sdpush.shouldSkipGenericCrawl('https://berrry.wine/host.js?v=1'), false);
+
+  assert.deepEqual(
+    sdpush.extractWineRuntimeScripts(`
+      <script>
+      const WINE_RUNTIME_SCRIPTS = Object.freeze([
+        // leading comment
+        "lib/apps.js",
+        'host.js',
+      ]);
+      </script>
+    `),
+    ['lib/apps.js', 'host.js']
+  );
+  assert.equal(sdpush.extractWineRuntimeScripts('<html><body>plain page</body></html>'), null);
+  assert.equal(sdpush.parseWineBuildVersion('window.WINE_BUILD = "b4e5+ 2026-12-29 05:08";'), 'b4e5+ 2026-12-29 05:08');
+  assert.equal(sdpush.parseWineBuildVersion(''), 'dev');
+
+  const parsedApps = sdpush.parseWineApps(
+    `window.wineApps = { APPS: {
+      a: { exe: 'bin/a.exe', iconFile: 'ico/a.ico', dlls: ['bin/x.dll'], files: [{ url: 'data/1.pak' }, 'data/2.txt'] },
+      b: { exe: 'bin/b.exe' },
+    }};`,
+    ['a']
+  );
+  assert.deepEqual(parsedApps, ['bin/a.exe', 'ico/a.ico', 'bin/x.dll', 'data/1.pak', 'data/2.txt']);
+
+  const parsedDlls = sdpush.parseWineDllRegistry(`
+    const DLL_PATHS = { 'MSVCRT.DLL': 'binaries/dlls/msvcrt.dll', 'mfc30.dll': 'binaries/dlls/mfc30.dll' };
+    globalThis.dllRegistry = { DLL_PATHS };
+  `);
+  assert.deepEqual(parsedDlls, {
+    'msvcrt.dll': 'binaries/dlls/msvcrt.dll',
+    'mfc30.dll': 'binaries/dlls/mfc30.dll',
+  });
+
+  const subsets = sdpush.extractFontSubsets(JSON.stringify({
+    faces: [
+      { styles: { regular: 'liberation/LiberationSans-Regular.ttf', bold: 'liberation/LiberationSans-Bold.ttf' } },
+      { styles: { regular: 'liberation/LiberationSans-Regular.ttf' } },
+    ],
+  }));
+  assert.deepEqual(subsets, ['subset/LiberationSans-Regular.ttf', 'subset/LiberationSans-Bold.ttf']);
+
+  const peHits = sdpush.findPeImportedDlls(
+    Buffer.from('MZ\x00noise\x00MSVCRT.dll\x00xmfC30.dll\x00MFC30.DLL\x00', 'latin1'),
+    parsedDlls
+  );
+  assert.deepEqual(peHits, ['binaries/dlls/msvcrt.dll', 'binaries/dlls/mfc30.dll']);
+
+  const parsedArgs = sdpush.parseCacheArgs(['--crawl', '--depth', '3', '--concurrency=4', '--no-push', '--out=/tmp/x', 'https://a.test/']);
+  assert.deepEqual(parsedArgs, {
+    crawl: true,
+    outDir: '/tmp/x',
+    noPush: true,
+    forcePush: false,
+    maxDepth: 3,
+    concurrency: 4,
+    urls: ['https://a.test/'],
+  });
+
   console.log('ok   sdpush.js unit checks');
+}
+
+// 2. End-to-end Wine crawler test against a local mock berrry.wine HTTP server
+{
+  const MOCK_PART_SIZE = 4096;
+  const BUILD_VER = 'deadbeef+ 2026-12-29 05:08';
+  const ENC_VER = encodeURIComponent(BUILD_VER);
+  const requestedPaths = [];
+  let serveBuildInfo = true;
+
+  const part0Buf = Buffer.alloc(MOCK_PART_SIZE, 0x41);
+  const part1Buf = Buffer.alloc(1234, 0x42);
+  const exactPart0Buf = Buffer.alloc(MOCK_PART_SIZE, 0x43);
+
+  const routes = new Map([
+    ['/', () => ({
+      status: 200,
+      ct: 'text/html; charset=utf-8',
+      body: `<!DOCTYPE html><html><head>
+        <script src="build-info.js"></script>
+        <script>
+          const WINE_RUNTIME_SCRIPTS = Object.freeze([
+            // Wine runtime scripts
+            "lib/dll-registry.js",
+            "lib/app-file-sizes.generated.js",
+            "lib/apps.js",
+            "host.js",
+          ]);
+        </script>
+      </head><body><img src="icons/ui.png"></body></html>`,
+    })],
+    ['/build-info.js', () => serveBuildInfo
+      ? { status: 200, ct: 'application/javascript', body: `window.WINE_BUILD = "${BUILD_VER}";\n` }
+      : { status: 404, ct: 'text/plain', body: 'not found' }
+    ],
+    ['/lib/dll-registry.js', async () => {
+      // Delay dll-registry slightly to verify race-free scanning of already-fetched .exe/.dll binaries
+      await new Promise(r => setTimeout(r, 40));
+      return {
+        status: 200,
+        ct: 'application/javascript',
+        body: `
+          // Decoy link that must NOT be crawled via generic JS regex
+          const _decoy = "/games/huge-unrelated.iso";
+          const DLL_PATHS = {
+            'msvcrt.dll': 'binaries/dlls/msvcrt.dll',
+            'mfc30.dll': 'binaries/dlls/mfc30.dll',
+            'msvcrt20.dll': 'binaries/dlls/msvcrt20.dll',
+          };
+          globalThis.dllRegistry = { DLL_PATHS };
+        `,
+      };
+    }],
+    ['/lib/app-file-sizes.generated.js', () => ({
+      status: 200,
+      ct: 'application/javascript',
+      body: `window.WINE_APP_FILE_SIZES = { "/games/huge-unrelated.bin": 999999999 };`,
+    })],
+    ['/lib/apps.js', () => ({
+      status: 200,
+      ct: 'application/javascript',
+      body: `(function() {
+        const APPS = {
+          winmine_wep: {
+            exe: "binaries/entertainment-pack/winmine.exe",
+            iconFile: "icons/winmine.ico",
+            dlls: ["binaries/app/helper.dll"],
+            files: [
+              { url: "data/pak0.pak", vfsPath: "c:\\\\pak0.pak" },
+              { url: "data/exact2.pak", vfsPath: "c:\\\\exact2.pak" },
+              "data/missing.bin",
+              "data/readme.txt",
+            ],
+          },
+          giant_game: {
+            exe: "binaries/giant/giant.exe",
+            files: [{ url: "/games/huge-unrelated.pak" }],
+          },
+        };
+        window.wineApps = { APPS };
+      })();`,
+    })],
+    ['/host.js', () => ({ status: 200, ct: 'application/javascript', body: 'console.log("host");' })],
+    ['/build/wine-assembly.wasm', () => ({ status: 200, ct: 'application/wasm', body: Buffer.from([0, 0x61, 0x73, 0x6d]) })],
+    ['/build/wine-assembly.compat.wasm', () => ({ status: 200, ct: 'application/wasm', body: Buffer.from([0, 0x61, 0x73, 0x6d, 1]) })],
+    ['/src/api_table.json', () => ({ status: 200, ct: 'application/json', body: '["CreateWindowExA"]' })],
+    ['/lib/app-icon-manifest.json', () => ({ status: 200, ct: 'application/json', body: '{"decoy":"/games/huge-unrelated.png"}' })],
+    ['/fonts/substitutions.json', () => ({
+      status: 200,
+      ct: 'application/json',
+      body: JSON.stringify({
+        faces: [
+          {
+            win98: 'Arial',
+            styles: {
+              regular: 'liberation/LiberationSans-Regular.ttf',
+              bold: 'liberation/LiberationSans-Bold.ttf',
+            },
+          },
+          {
+            win98: 'Tahoma',
+            styles: { regular: 'wine/tahoma.ttf' },
+          },
+        ],
+      }),
+    })],
+    ['/fonts/subset/LiberationSans-Regular.ttf', () => ({ status: 200, ct: 'font/ttf', body: Buffer.from('TTF1') })],
+    ['/fonts/subset/LiberationSans-Bold.ttf', () => ({ status: 200, ct: 'font/ttf', body: Buffer.from('TTF2') })],
+    ['/fonts/subset/tahoma.ttf', () => ({ status: 200, ct: 'font/ttf', body: Buffer.from('TTF3') })],
+    ['/fonts/System.fon', () => ({ status: 200, ct: 'application/octet-stream', body: Buffer.from('FON1') })],
+    ['/fonts/MSSansSerif.fon', () => ({ status: 200, ct: 'application/octet-stream', body: Buffer.from('FON2') })],
+    ['/fonts/Fixedsys.fon', () => ({ status: 200, ct: 'application/octet-stream', body: Buffer.from('FON3') })],
+    ['/fonts/Courier.fon', () => ({ status: 200, ct: 'application/octet-stream', body: Buffer.from('FON4') })],
+    ['/fonts/Terminal.fon', () => ({ status: 200, ct: 'application/octet-stream', body: Buffer.from('FON5') })],
+    ['/icons/ui.png', () => ({ status: 200, ct: 'image/png', body: Buffer.from('PNG') })],
+    ['/icons/winmine.ico', () => ({ status: 200, ct: 'image/x-icon', body: Buffer.from('ICO') })],
+    ['/binaries/entertainment-pack/winmine.exe', () => ({
+      status: 200,
+      ct: 'application/octet-stream',
+      body: Buffer.from('MZ\x00\x00PE\x00\x00imports:\x00MSVCRT.DLL\x00', 'latin1'),
+    })],
+    ['/binaries/app/helper.dll', () => ({
+      status: 200,
+      ct: 'application/octet-stream',
+      body: Buffer.from('MZ\x00\x00imports:\x00mfc30.dll\x00', 'latin1'),
+    })],
+    ['/binaries/dlls/msvcrt.dll', () => ({
+      status: 200,
+      ct: 'application/octet-stream',
+      body: Buffer.from('MZ\x00\x00self:\x00msvcrt.dll\x00', 'latin1'),
+    })],
+    ['/binaries/dlls/mfc30.dll', () => ({
+      status: 200,
+      ct: 'application/octet-stream',
+      body: Buffer.from('MZ\x00\x00nested:\x00MSVCRT20.DLL\x00', 'latin1'),
+    })],
+    ['/binaries/dlls/msvcrt20.dll', () => ({
+      status: 200,
+      ct: 'application/octet-stream',
+      body: Buffer.from('MZ\x00\x00crt20', 'latin1'),
+    })],
+    ['/data/readme.txt', () => ({ status: 200, ct: 'text/plain', body: 'hello' })],
+    // Split asset 1: 404 -> part000 (full partSize) -> part001 (shorter than partSize -> stops)
+    ['/data/pak0.pak.part000', () => ({ status: 200, ct: 'application/octet-stream', body: part0Buf })],
+    ['/data/pak0.pak.part001', () => ({ status: 200, ct: 'application/octet-stream', body: part1Buf })],
+    // Split asset 2: 404 -> part000 (full partSize) -> part001 (404 -> terminating 404 saved & stops)
+    ['/data/exact2.pak.part000', () => ({ status: 200, ct: 'application/octet-stream', body: exactPart0Buf })],
+  ]);
+
+  const server = http.createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    requestedPaths.push(u.pathname + u.search);
+    const handler = routes.get(u.pathname);
+    if (!handler) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('404 Not Found');
+      return;
+    }
+    const r = await handler(u);
+    res.writeHead(r.status, { 'content-type': r.ct });
+    res.end(r.body);
+  });
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sdpush-wine-test-'));
+
+  try {
+    // Crawl with maxDepth: 1 to also verify manifest-expanded URLs bypass maxDepth
+    const seedUrl = `${base}/?app=winmine_wep&no-threads`;
+    await sdpush.crawlAndPack({
+      urls: [seedUrl],
+      crawl: true,
+      maxDepth: 1,
+      concurrency: 4,
+      stageDir: outDir,
+      partSize: MOCK_PART_SIZE,
+      quiet: true,
+    });
+
+    const readCached = rawUrl => {
+      const p = path.join(outDir, `${sdpush.urlKey(rawUrl)}.web`);
+      assert.ok(fs.existsSync(p), `expected cached SDW1 file for ${rawUrl}`);
+      return unpackRecord(fs.readFileSync(p));
+    };
+
+    // Verify seed HTML + build-info.js + versioned runtime scripts
+    assert.equal(readCached(seedUrl).status, 200);
+    assert.equal(readCached(`${base}/build-info.js`).status, 200);
+    for (const s of ['lib/dll-registry.js', 'lib/app-file-sizes.generated.js', 'lib/apps.js', 'host.js']) {
+      assert.equal(readCached(`${base}/${s}?v=${ENC_VER}`).status, 200);
+    }
+
+    // Verify Wine core runtime assets + bitmap fonts
+    for (const asset of [
+      `build/wine-assembly.wasm?v=${ENC_VER}`,
+      `build/wine-assembly.compat.wasm?v=${ENC_VER}`,
+      `src/api_table.json?v=${ENC_VER}`,
+      `fonts/substitutions.json?v=${ENC_VER}`,
+      'lib/app-icon-manifest.json',
+      'fonts/System.fon',
+      'fonts/MSSansSerif.fon',
+      'fonts/Fixedsys.fon',
+      'fonts/Courier.fon',
+      'fonts/Terminal.fon',
+    ]) {
+      assert.equal(readCached(`${base}/${asset}`).status, 200);
+    }
+
+    // Verify font subsets extracted from fonts/substitutions.json
+    for (const font of ['LiberationSans-Regular.ttf', 'LiberationSans-Bold.ttf', 'tahoma.ttf']) {
+      assert.equal(readCached(`${base}/fonts/subset/${font}`).status, 200);
+    }
+
+    // Verify requested app assets + recursive PE DLL imports (winmine -> msvcrt; helper -> mfc30 -> msvcrt20)
+    assert.equal(readCached(`${base}/binaries/entertainment-pack/winmine.exe`).status, 200);
+    assert.equal(readCached(`${base}/icons/winmine.ico`).status, 200);
+    assert.equal(readCached(`${base}/binaries/app/helper.dll`).status, 200);
+    assert.equal(readCached(`${base}/binaries/dlls/msvcrt.dll`).status, 200);
+    assert.equal(readCached(`${base}/binaries/dlls/mfc30.dll`).status, 200);
+    assert.equal(readCached(`${base}/binaries/dlls/msvcrt20.dll`).status, 200);
+    assert.equal(readCached(`${base}/data/readme.txt`).status, 200);
+
+    // Verify 404 + split .part000..partNNN caching (shorter final part)
+    assert.equal(readCached(`${base}/data/pak0.pak`).status, 404);
+    assert.deepEqual(readCached(`${base}/data/pak0.pak.part000`).body, part0Buf);
+    assert.deepEqual(readCached(`${base}/data/pak0.pak.part001`).body, part1Buf);
+    assert.ok(!fs.existsSync(path.join(outDir, `${sdpush.urlKey(`${base}/data/pak0.pak.part002`)}.web`)));
+    assert.ok(!requestedPaths.includes('/data/pak0.pak.part002'));
+
+    // Verify 404 + split .part000..partNNN caching (terminating 404 part saved!)
+    assert.equal(readCached(`${base}/data/exact2.pak`).status, 404);
+    assert.deepEqual(readCached(`${base}/data/exact2.pak.part000`).body, exactPart0Buf);
+    assert.equal(readCached(`${base}/data/exact2.pak.part001`).status, 404);
+
+    // Verify non-split 404 asset saves its 404 record, without saving .part000
+    assert.equal(readCached(`${base}/data/missing.bin`).status, 404);
+    assert.ok(!fs.existsSync(path.join(outDir, `${sdpush.urlKey(`${base}/data/missing.bin.part000`)}.web`)));
+
+    // Verify unrelated games & decoy links in skipped registries were NEVER requested
+    for (const bad of requestedPaths) {
+      assert.doesNotMatch(bad, /huge-unrelated|giant\.exe/);
+    }
+
+    // Verify fallback to 'dev' version when build-info.js returns 404, via CLI --no-push --out
+    serveBuildInfo = false;
+    const outDirDev = fs.mkdtempSync(path.join(os.tmpdir(), 'sdpush-wine-dev-'));
+    try {
+      await execFileAsync(
+        process.execPath,
+        ['tools/sdpush.js', 'cache', '--crawl', '--no-push', '--out', outDirDev, '--concurrency', '4', `${base}/?app=winmine_wep`],
+        { encoding: 'utf8', timeout: 15000 }
+      );
+      assert.equal(unpackRecord(fs.readFileSync(path.join(outDirDev, `${sdpush.urlKey(`${base}/build-info.js`)}.web`))).status, 404);
+      assert.equal(unpackRecord(fs.readFileSync(path.join(outDirDev, `${sdpush.urlKey(`${base}/host.js?v=dev`)}.web`))).status, 200);
+      assert.equal(unpackRecord(fs.readFileSync(path.join(outDirDev, `${sdpush.urlKey(`${base}/build/wine-assembly.wasm?v=dev`)}.web`))).status, 200);
+      assert.equal(unpackRecord(fs.readFileSync(path.join(outDirDev, `${sdpush.urlKey(`${base}/binaries/dlls/msvcrt.dll`)}.web`))).status, 200);
+    } finally {
+      fs.rmSync(outDirDev, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(outDir, { recursive: true, force: true });
+    await new Promise(resolve => server.close(resolve));
+  }
+  console.log('ok   sdpush.js Wine dynamic crawl, PE DLL imports & split-part caching');
 }
 
 if (!mac.available) {
@@ -224,3 +578,9 @@ assert.match(out, /SD-SYNC done: 1 copied, 0 failed\./);
 assert.match(out, /SYNC-PATH=\/sd-boot\.fth/);
 
 console.log('ok   sdcard.fth + http.fth cache hook + SD-INCLUDE + SD-CP on ARM64 Mac');
+}
+
+runTests().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
