@@ -380,7 +380,9 @@ VARIABLE NOW-CUT
   DUP 0= IF DROP -8000 -40000000 20000 7FFFFFFF 0 5 OUT, -1 EXIT THEN
   CLIP >R  R@ @  R@ 4 + @  R@ 8 + @ R@ @ - 0 MAX  R@ C + @ R@ 4 + @ - 0 MAX             ( x y w h )
   2DUP 0= SWAP 0= OR IF 2DROP 2DROP R> DROP  -1 NOW-CUT ! 0 ELSE 0 5 OUT,
-    R> 10 + @ DUP FFFF AND DUP 1 41 WITHIN  ROOF @ LAID> @ - 80000 > AND IF DUP * 10 * BORROW 1C O!  18 O! ELSE 2DROP THEN -1 THEN ;
+    R> 10 + @ DUP FFFF AND DUP 1 100 WITHIN IF
+      DUP DUP * 10 * DUP 20000 + ROOF @ LAID> @ - U< IF BORROW 1C O!  DROP 18 O! ELSE DROP 2DROP THEN
+    ELSE 2DROP THEN -1 THEN ;
 \ Opacity groups follow stacking contexts; the array after the chunks holds parent and alpha.
 VARIABLE FADE-NOW
 : FADE-INFO ( i -- a ) 4 * CHUNKS @ + #CHUNKS @ 14 * + ;

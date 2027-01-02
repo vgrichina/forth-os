@@ -209,15 +209,21 @@ async function runIsolatedBoxTests() {
   const BOX_PAGE = add(`<!doctype html><style>
     body { margin: 0; background: #140c08; }
     #cross { width: 100px; height: 100px; background: center / 100% no-repeat; background-image: url("${COMPACT_CROSS_URL}"); }
+    #cross2 { width: 160px; height: 160px; background: center / 100% no-repeat; background-image: url("${COMPACT_CROSS_URL}"); }
     #badge { position: relative; width: 40px; height: 40px; background: #222; }
     #badge::before { content: ""; position: absolute; left: 10px; top: 10px; width: 20px; height: 20px; background-image: url("${BADGE_URL}"); background-size: 100%; background-repeat: no-repeat; }
     #pic { display: block; width: 40px; height: 40px; }
     #grad { width: 192px; height: 192px; border-radius: 50%; background: linear-gradient(#ecd9b0, #b99b66); }
+    #rbtn { position: relative; width: 100px; height: 100px; border-radius: 50%; }
+    #rcap { position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 50% 38%, #f0e0b0 0, #907040 100%); }
+    #rshine { position: absolute; left: 20px; top: 6px; width: 60px; height: 26px; border-radius: inherit; background: radial-gradient(closest-side, #ffffffee, #0000); }
   </style>
   <div id="cross"></div>
   <div id="badge"></div>
   <img id="pic" src="${IMG_URL}">
   <div id="grad"></div>
+  <div id="rbtn"><span id="rcap"></span><span id="rshine"></span></div>
+  <div id="cross2"></div>
   <script>0</script>`);
 
   const BV_STUB = add(`HEX
@@ -338,6 +344,21 @@ CREATE TYPED-ADDRESS 100 ALLOT
   step('DECIMAL 96 276 360 * + 4 * BOX-FB + C@ 180 > . HEX',
     '-1',
     'isolated box fills center of 192x192 circular gradient button');
+
+  // Paint second strip y=372..632 covering #rbtn (y=372..472) and #cross2 (y=472..632)
+  step(`3400000 100000 ERASE
+    0 174 168 110 BOX-FB 5A0 PB @ TILE> .`, '-1', 'isolated box renders radial-gradient and scaled 160x160 SVG strip');
+  // #rbtn is at y=372 (row 0 of strip): corner (2,2)=#140c08 (border-radius: inherit clipped!),
+  // center (50,38) brighter than edge (50,90) due to radial-gradient,
+  // #rshine center (50,19) bright specular highlight, edge (21,7) transparent
+  step('DECIMAL 2 2 BPIX 50 38 360 * + 4 * BOX-FB + C@ 50 90 360 * + 4 * BOX-FB + C@ > . 50 19 360 * + 4 * BOX-FB + C@ 230 > . HEX',
+    '20 12 8 -1 -1',
+    'isolated box paints radial-gradient dome + specular shine + border-radius: inherit');
+  // #cross2 is at y=472 (row 100 of strip), 160x160 scaled from 100x100 viewBox:
+  // corner (16,116) transparent (#140c08), top arrow (80,122)=#ead6ab, right arm (136,180)=#ead6ab (not tiled!)
+  step('DECIMAL 16 116 BPIX 80 122 BPIX 136 180 BPIX HEX',
+    '20 12 8 234 214 171 234 214 171',
+    'isolated box scales 100x100 SVG to 160x160 via background: center / 100% no-repeat without tiling');
 
   // Verify guest boximage.fth bounds checking inside the isolated box
   step(`S" HEX -1 IMAGE-PIXELS . #NODES @ IMAGE-PIXELS . #NODES @ 80000000 OR IMAGE-PIXELS . -1 IMAGE-SIZE . . #NODES @ 80000000 OR IMAGE-SIZE . ." PB @ GIVE`,

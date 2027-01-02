@@ -203,7 +203,7 @@ thead,tbody,tfoot,table>tr{vertical-align:middle}tr,td,th{vertical-align:inherit
 button,input,select,textarea{display:inline-block;font:13.3333px sans-serif;text-align:left;border:2px solid #767676;padding:1px 2px;background:white;color:black;white-space:pre}button{white-space:normal}
 button,input[type=submit],input[type=button],input[type=reset]{padding:1px 6px;background:#efefef;text-align:center}
 input[type=checkbox],input[type=radio]{margin:3px 3px 3px 4px;width:13px;height:13px;box-sizing:border-box;border-width:1px;padding:0}input[type=image]{border:0;padding:0}
-input:focus,textarea:focus,select:focus{border-color:#000}input,textarea,button{overflow:hidden}textarea{white-space:pre-wrap;font-family:monospace}select option{display:none}select option:first-child{display:inline}
+input:focus,textarea:focus,select:focus{border-color:#000}input,textarea{overflow:hidden}textarea{white-space:pre-wrap;font-family:monospace}select option{display:none}select option:first-child{display:inline}
 fieldset{margin:0 2px;border:2px solid #c0c0c0;padding:.35em .75em .625em}legend{padding:0 2px}img,svg,video,canvas,object,embed{display:inline-block}video>*{display:none}" ;
 
 \ --- a node as rules see it, and all it lies in: records of B8 bytes ---
@@ -375,7 +375,7 @@ FFFF CONSTANT AUTO
   SWAP STY @ + ! ;
 : BITS>    ( v prop -- ) STY @ + >R  DUP FF AND SWAP 8 RSHIFT FF AND  R@ C@ SWAP FF XOR AND OR R> C! ;
 : SET-ONE  ( v prop -- )
-  DUP PROP-RATIO = IF DROP .RATIO THEN
+  DUP PROP-RATIO = IF DROP .RATIO THEN  DUP PROP-ROWS = IF DROP .ROWS THEN
   OVER V-UNIT B = IF SWAP V-NUM ?DUP 0= IF ABOVE @ ELSE 1 = IF INITIAL ELSE DUP .SHOW < IF ABOVE @ ELSE INITIAL THEN THEN THEN SWAP COPY-PROP EXIT THEN
   OVER V-UNIT F = IF BITS> EXIT THEN
   DUP KINDS-OF + C@  DUP 1 = IF DROP COLOR> EXIT THEN  DUP 2 = IF 2DROP SIZE> EXIT THEN  DUP 3 = IF 2DROP LEAD> EXIT THEN
@@ -485,7 +485,7 @@ VARIABLE #STYLES   VARIABLE STYLES-TOP   VARIABLE ALIKES   \ they grow downward;
 : AS-BLOCK ( -- ) .SHOW S@ DUP C = IF DROP B ELSE DUP D = IF DROP 5 ELSE DUP 2 4 WITHIN OVER 6 9 WITHIN OR IF DROP 1 THEN THEN THEN STY @ .SHOW + C! ;
 : OUT?     ( -- f ) .PLACE S@ 2 4 WITHIN ;           \ absolute or fixed: not in the flow
 : THROUGH  ( color -- alpha ) 18 RSHIFT DUP FE < IF FF SWAP - ELSE DROP 0 THEN ;       \ how much of it one sees
-: A-GRADIENT ( -- a | 0 ) .IMAGE SW@ DUP IF LONG DUP @ 1 = AND THEN ;
+: A-GRADIENT ( -- a | 0 ) .IMAGE SW@ DUP IF LONG DUP @ DUP 1 = SWAP 3 = OR AND THEN ;
 : MID-STOP ( a -- color ) DUP 8 + @ 2 / 8 * + 10 + @ ;
 : UNDER,   ( color -- ) DUP FE000000 U< 0= IF DROP EXIT THEN  DUP FFFFFF AND STY @ .GROUND + @ ROT THROUGH BLENDED STY @ .GROUND + ! ;        \ the ground gets this color
 VARIABLE REACH                     \ how far shadows go out of their boxes at most
