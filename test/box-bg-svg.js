@@ -60,9 +60,11 @@ async function runHostSvgAndPaintTests() {
   pack('gradopen', encDataSvg(GRAD_OPEN_SVG));
   const HALF_SVG = encDataSvg(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='20' height='40' fill='#e02020'/><rect x='20' width='20' height='40' fill='#2040e0'/></svg>`);
   const NOISE_SVG = encDataSvg(`<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.5'/></filter><rect width='20' height='20' filter='url(#b)'/></svg>`);
-  const LIT_SVG = encDataSvg(`<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><filter id='l'><feTurbulence type='turbulence' baseFrequency='.1'/><feDiffuseLighting lighting-color='#80502f'/></filter><rect width='20' height='20' filter='url(#l)'/></svg>`);
+  const LIT_SVG = encDataSvg(`<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><filter id='l'><feTurbulence type='turbulence' baseFrequency='.15' numOctaves='2' seed='5'/><feGaussianBlur stdDeviation='.6'/><feDiffuseLighting surfaceScale='3' lighting-color='#80502f'><feDistantLight azimuth='270' elevation='60'/></feDiffuseLighting></filter><rect width='40' height='40' filter='url(#l)'/></svg>`);
+  const BRUSH_SVG = encDataSvg(`<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><filter id='m'><feTurbulence type='fractalNoise' baseFrequency='.05 .8' numOctaves='2'/><feColorMatrix values='0 0 0 0 .1 0 0 0 0 .08 0 0 0 0 .05 0 0 0 .7 -.27'/></filter><rect width='40' height='20' filter='url(#m)'/></svg>`);
   pack('noise', NOISE_SVG);
   pack('lit', LIT_SVG);
+  pack('brush', BRUSH_SVG);
   pack('roundhtml', `<!doctype html><style>
     body{margin:0;background:#102030}
     .btn{width:192px;height:192px;border-radius:50%;background:linear-gradient(#ecd9b0,#b99b66)}
@@ -123,8 +125,21 @@ DECIMAL
 ." === FILTERS ===" CR HEX
 ${hex(entries.noise.off)} ${hex(entries.noise.len)} 14 TEST-DATA-SVG DROP CR
 DECIMAL ." F_NOISE " 10 10 PIX CR HEX
-${hex(entries.lit.off)} ${hex(entries.lit.len)} 14 TEST-DATA-SVG DROP CR
-DECIMAL ." F_LIT " 10 10 PIX CR
+${hex(entries.lit.off)} ${hex(entries.lit.len)} 28 TEST-DATA-SVG DROP CR
+DECIMAL
+VARIABLE LS-MIN VARIABLE LS-MAX VARIABLE LS-SUM
+: LIT-STAT ( -- ) 255 LS-MIN ! 0 LS-MAX ! 0 LS-SUM !  40 40 * FOR
+    MINE @ >PIXELS @ R@ 1- 4 * + C@
+    DUP LS-SUM +!  DUP LS-MIN @ MIN LS-MIN !  LS-MAX @ MAX LS-MAX !
+  NEXT  LS-SUM @ 1600 / . LS-MIN @ . LS-MAX @ . ;
+." F_LIT_STAT " LIT-STAT CR ." F_LIT_PX " 20 20 PIX CR HEX
+${hex(entries.brush.off)} ${hex(entries.brush.len)} 28 TEST-DATA-SVG DROP CR
+DECIMAL
+: BRUSH-STAT ( -- ) 0 0  40 20 * FOR
+    MINE @ >PIXELS @ R@ 1- 4 * + 3 + C@
+    DUP 0= IF DROP SWAP 1+ SWAP ELSE 0 > IF 1+ THEN THEN
+  NEXT  SWAP . . ;
+." F_BRUSH_STAT " BRUSH-STAT CR
 
 ." === MIXED_ROUND ===" CR HEX
 DATA ${hex(entries.roundhtml.off)} + ${hex(entries.roundhtml.len)} PARSE 1 ZOOM ! 168 LAYOUT NO-PICTURES PICTURES
@@ -212,8 +227,12 @@ BYE
   say(close(rgba('G5_10'), [0x20, 0x60, 0xa0, 255], 3) && close(rgba('G15_10'), [0xc0, 0x40, 0x20, 255], 3),
     'svg.fth preserves S-LONE across non-self-closing gradient <path>...</path>', `${line('G5_10')} | ${line('G15_10')}`);
 
-  say(close(rgba('F_NOISE'), [0, 0, 0, 0], 0) && close(rgba('F_LIT'), [0x60, 0x3c, 0x23, 255], 4),
-    'svg.fth handles feTurbulence filter (transparent noise vs diffuse lighting-color)', `${line('F_NOISE')} | ${line('F_LIT')}`);
+  const litStat = rgba('F_LIT_STAT'), litPx = rgba('F_LIT_PX'), brushStat = rgba('F_BRUSH_STAT');
+  say(close(rgba('F_NOISE'), [0, 0, 0, 0], 0) && litPx[3] === 255 && litPx[0] > litPx[1] && litPx[1] > litPx[2] &&
+      litStat[0] >= 50 && litStat[0] <= 125 && litStat[2] - litStat[1] >= 30 &&
+      brushStat[0] > 50 && brushStat[1] > 50,
+    'svg.fth renders procedural feTurbulence + feDiffuseLighting grain & feColorMatrix brush',
+    `noise=${line('F_NOISE')} | lit(avg,min,max)=${line('F_LIT_STAT')} px=${line('F_LIT_PX')} | brush(zero,pos)=${line('F_BRUSH_STAT')}`);
 
   say(close(rgba('R96_CORNER'), [0x10, 0x20, 0x30], 2) && close(rgba('R96_CORNER2'), [0x10, 0x20, 0x30], 2) && rgba('R96_CENTER')[0] > 180,
     'paint.fth MIXED? rounds 192x192 border-radius:50% (r=96=0x60) gradient corners', `${line('R96_CORNER')} | ${line('R96_CORNER2')} | ${line('R96_CENTER')}`);
