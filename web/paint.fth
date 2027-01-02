@@ -90,7 +90,7 @@ VARIABLE 'COV-ROW  ' COV-PLAIN 'COV-ROW !
 
 \ Pictures and gradients are drawn row by row, and what is outside or seen through them is mixed back
 CREATE ROW-WAS COV# 2* ALLOT
-: MIXED?    ( -- f ) ALPHA# @ FF = 0=  OUTER 8 + @ CORNERS @ AND 0= 0=  OR  BOX-W @ COV# 2 / > 0= AND ;
+: MIXED?    ( -- f ) ALPHA# @ FF = 0=  OUTER 8 + @ 0= 0= CORNERS @ 0= 0= AND  OR  BOX-W @ COV# 2 / > 0= AND ;
 : CELLS-TO  ( from to n -- ) FOR OVER @ OVER ! 4 + SWAP 4 + SWAP NEXT 2DROP ;
 VARIABLE 'OP-COPY  ' CELLS-TO 'OP-COPY !
 : ROW-ROUND? ( -- f ) ALPHA# @ FF = 0=  P-Y @ SH-Y @ - DUP OUTER 8 + @ <  SWAP OUTER 4 + @ OUTER 8 + @ - < 0= OR OR ;
@@ -222,7 +222,7 @@ VARIABLE BACK?   CREATE CLIP-BOX 14 ALLOT                        \ x y w h, radi
 : CLIP-END  ( -- ) KEPT-AT @ IF -1 BACK? !  ALL-KEPT  0 KEPT-AT ! THEN ;
 : ONLY-IN   ( record -- )
   CLIP-END  ALL-OF >AREA NARROW
-  DUP 18 + @ FFFF AND 1 41 WITHIN OVER 1C + @ AND IF
+  DUP 18 + @ FFFF AND 1 400 WITHIN OVER 1C + @ AND IF
     DUP 4 + CLIP-BOX 4 CELLS-TO  DUP 18 + @ CLIP-BOX 10 + !  1C + @ KEPT-AT !  0 BACK? ! ALL-KEPT ELSE DROP THEN ;
 
 \ --- a picture behind a box; the record after it says where: x y w h, 14: once ---
