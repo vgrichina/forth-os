@@ -18,7 +18,7 @@ VARIABLE NOTES                     \ 0, or 8 bytes for each node: the record of 
 : BOXES-IN ( from to -- ) \ notes these records
   SWAP BEGIN 2DUP > WHILE  BREATH
     DUP KIND-OF 5 AND 0= IF DUP NODE-AT NOTE-OF DUP @ IF DROP ELSE OVER SWAP ! THEN THEN 14 + REPEAT 2DROP ;
-: HOLDS?   ( -- f ) .PLACE S@ SHIFTS? OR ;               \ absolute boxes in it are placed in its box
+: HOLDS?   ( -- f ) .SHOW S@ @CONTENTS = IF 0 EXIT THEN  .PLACE S@ SHIFTS? OR ;               \ absolute boxes in it are placed in its box
 : AROUND-IT ( n -- ) \ for FOR-NODES
   4 LEVEL @ OVER NOTE-OF 4 + !  DUP TAG-OF 3 > IF DUP STYLE-AT HOLDS? IF DUP 4 LEVEL ! THEN THEN DROP ;
 NATIVE-OFF                         \ small counts here, it runs seldom
@@ -113,7 +113,8 @@ VARIABLE EYE-Y    VARIABLE EYE-H   \ what is on the glass: view.fth says it
   OVER 40 AND IF  DUP Y-OF 0 BORDER-W + R@ 4 + @ MAX R@ 4 + !  DUP Y-OF OVER H-OF + 2 BORDER-W - R@ C + @ MIN R@ C + ! THEN
   2DROP  R> DROP  #CLIPS @ 1 #CLIPS +! ;
 : LAYER-IT ( n -- ) \ for FOR-NODES. 8 LEVEL: layer; C: clip; 10: that for absolute boxes; 14: layer with a z-index; 18: the last node with a box;
-  DUP TAG-OF 3 > IF  DUP STYLE-AT                        \ 1C: 1 if in something with an overflow
+  DUP TAG-OF 3 > IF  DUP STYLE-AT  .SHOW S@ @CONTENTS = IF
+      NOTE-OF 4 +  8 LEVEL @ OVER W!  C LEVEL @ SWAP 2 + W! EXIT THEN
     .PLACE S@ DUP 2 = IF 10 LEVEL @ C LEVEL ! THEN 3 = IF 0 C LEVEL ! THEN
     C LEVEL @ OVER NOTE-OF 6 + W!
     HOLDS? .OPAQUE S@ FF < OR IF #LAYERS @ LAYERS# < IF

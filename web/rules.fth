@@ -340,7 +340,7 @@ CREATE INITIAL /STYLE ALLOT
 KINDS-OF /STYLE ERASE  1 .INK .SIZE OF-KIND  2 .SIZE .LEAD OF-KIND  3 .LEAD .FACE OF-KIND  5 .GRID .SHOW OF-KIND  1 .BACK .MARGIN OF-KIND
 6 .MARGIN .BORDER OF-KIND  4 .BORDER .TINT OF-KIND  1 .TINT .WIDE OF-KIND  6 .WIDE .GROW OF-KIND  6 .BASIS .GAP OF-KIND
 5 .GAP .INSET OF-KIND  6 .INSET .ZED OF-KIND  7 .ZED .MOVE OF-KIND  6 .MOVE .COLUMNS OF-KIND  7 .COLUMNS .AT OF-KIND  5 .GAP-Y .ROUND OF-KIND  6 .ROUND .IMAGE OF-KIND  7 .IMAGE .SELF OF-KIND
-6 .BACK-X .MOVE OF-KIND  6 .BACK-Y .GROUND OF-KIND
+6 .BACK-X .MOVE OF-KIND  6 .BACK-Y .GROUND OF-KIND  7 .RATIO /STYLE OF-KIND
 VARIABLE STY                       \ the style being made
 VARIABLE ABOVE                     \ that of the element around it
 VARIABLE ROOT-SIZE                 \ letters of <html>, in 1/16 of a pixel
@@ -375,6 +375,7 @@ FFFF CONSTANT AUTO
   SWAP STY @ + ! ;
 : BITS>    ( v prop -- ) STY @ + >R  DUP FF AND SWAP 8 RSHIFT FF AND  R@ C@ SWAP FF XOR AND OR R> C! ;
 : SET-ONE  ( v prop -- )
+  DUP PROP-RATIO = IF DROP .RATIO THEN
   OVER V-UNIT B = IF SWAP V-NUM ?DUP 0= IF ABOVE @ ELSE 1 = IF INITIAL ELSE DUP .SHOW < IF ABOVE @ ELSE INITIAL THEN THEN THEN SWAP COPY-PROP EXIT THEN
   OVER V-UNIT F = IF BITS> EXIT THEN
   DUP KINDS-OF + C@  DUP 1 = IF DROP COLOR> EXIT THEN  DUP 2 = IF 2DROP SIZE> EXIT THEN  DUP 3 = IF 2DROP LEAD> EXIT THEN
@@ -495,12 +496,15 @@ VARIABLE REACH                     \ how far shadows go out of their boxes at mo
   .PICTURED S@ 10 AND IF  0 STY @ .PICTURED + C!  FF000000 STY @ .BACK + @                    \ letters filled with a gradient: with its middle
       A-GRADIENT ?DUP IF NIP MID-STOP 0 .IMAGE SW! THEN  DUP FE000000 U< IF STY @ .INK + ! STY @ .BACK + ! ELSE 2DROP  .INK STY @ + @ FE000000 AND FE000000 = IF ABOVE @ @ STY @ .INK + ! THEN THEN THEN
   STY @ .BACK + @ UNDER,  A-GRADIENT ?DUP IF MID-STOP UNDER, THEN ;
+: BOX-ABOVE ( depth -- style ) \ nearest ancestor not display: contents
+  BEGIN DUP 0 > WHILE DUP REC 30 + DUP .SHOW + C@ @CONTENTS = WHILE DROP 1- REPEAT NIP EXIT THEN DROP INITIAL ;
 : FINISH   ( -- )
-  .SHOW S@ FF = IF @BLOCK STY @ .SHOW + C! .FLEX S@ 20 OR STY @ .FLEX + C! THEN  \ flow-root
-  .SHOW S@ E - DUP 2 U< IF @FLEX + STY @ .SHOW + C!  .FLEX S@ 10 AND 8 OR STY @ .FLEX + C! ELSE DROP THEN           \ a grid
+  .SHOW S@ 12 = IF @BLOCK STY @ .SHOW + C! .FLEX S@ 20 OR STY @ .FLEX + C! THEN  \ flow-root
+  .SHOW S@ 10 - DUP 2 U< IF @FLEX + STY @ .SHOW + C!  .FLEX S@ 10 AND 8 OR STY @ .FLEX + C! ELSE DROP THEN           \ a grid
+  .SHOW S@ @CONTENTS = IF DEPTH# @ 1 = IF @BLOCK STY @ .SHOW + C! ELSE EXIT THEN THEN
   OUT? IF .SHOW S@ DUP @INLINE = OVER @INLINE-BLOCK = OR SWAP B > OR 4 AND STY @ .CLEAR + C!  0 STY @ .FLOAT + C! THEN
   .HOW S@ DUP 80 AND IF 2 OR THEN  DEPTH# @ REC @ TAG-OF IN{ html body } IF 39 AND THEN STY @ .HOW + C!       \ that of the page is for the window
-  .FLOAT S@ OUT? OR ABOVE @ .SHOW + C@ B D WITHIN OR DEPTH# @ 1 = OR IF AS-BLOCK THEN
+  .FLOAT S@ OUT? OR DEPTH# @ 1- BOX-ABOVE .SHOW + C@ B D WITHIN OR DEPTH# @ 1 = OR IF AS-BLOCK THEN
 
   OUT? IF \ what is only for screen readers, or put away to be shown by a program
     .WIDE SW@ 4000 ZOOM @ + 1+ < .HIGH SW@ 4000 ZOOM @ + 1+ < AND  .HIDDEN S@ OR IF 0 STY @ .SHOW + C! THEN THEN  GROUNDS ;
@@ -563,7 +567,7 @@ CREATE SHEET-LIST 200 ALLOT   VARIABLE #SHEETS
 : ALL-SHEETS ( -- ) 0 #BEEN !  #SHEETS @ FOR #SHEETS @ R@ - 8 * SHEET-LIST + DUP @ SWAP 4 + @ SHEET NEXT ;
 : BLANK-NODE? ( n -- f ) TEXT-OF FOR COUNT WHITE? 0= IF R> 2DROP 0 EXIT THEN NEXT DROP -1 ;
 : OF-TEXT  ( n -- i ) \ the style of the element around it; straight in a flex box a text is a block of its own
-  DEPTH# @ REC DUP 30 + ABOVE !  ABOVE @ .SHOW + C@ B D WITHIN IF OVER TAG-OF T #text = ELSE 0 THEN IF OVER BLANK-NODE? 0= ELSE 0 THEN
+  DEPTH# @ REC DUP 30 + ABOVE !  DEPTH# @ BOX-ABOVE .SHOW + C@ B D WITHIN IF OVER TAG-OF T #text = ELSE 0 THEN IF OVER BLANK-NODE? 0= ELSE 0 THEN
   IF DROP  DEPTH# @ 1+ REC 30 + STY !  INHERITED  @BLOCK STY @ .SHOW + C!  DROP STY @ NUMBER-OF
   ELSE @ NODE 2 + W@ NIP THEN ;
 \ --- ::before and ::after: two nodes of the tree with flag 40, an element and its text. They go in when all have a style ---
