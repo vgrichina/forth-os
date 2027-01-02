@@ -1,0 +1,20 @@
+sumLocal 100 140
+sumLocal-arr 10
+mutateLocal 10,7,7,88
+coldThenHot-ok 10:30
+coldThenHot-oob undefined:20 undefined:10 undefined:30
+coldThenHot-arr 11:33
+coldThenHot-proxy 30:40
+rwAll -1,255,0,15,1200,65530,9,2147483649,1.25,1.375
+constFree 154616,2147483648,1073741823,536870912,undefined,0,0 154616,2147483648,1073741823,536870912,42,30720,0
+constGlobal 205 301
+wrapOps-u8 1,27,26,50,12,12
+wrapOps-oob 0,2,3,0,0,0
+wrapOps-str 7,15,12,30,7,7
+wrapOps-big TypeError
+readTwo-obj 1|2|1
+readTwo-prim undefined|undefined|1 undefined|undefined|0 undefined|undefined|1 undefined|undefined|0 undefined|undefined|1 undefined|undefined|0
+readTwo-null TypeError
+getters-int 123 1
+getters-str non-int 1
+cpu256 17915 125 36 167 0 133 1337496900
