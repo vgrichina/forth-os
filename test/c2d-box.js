@@ -59,12 +59,19 @@ VARIABLE DMG-CALLS  0 DMG-CALLS !
 : TEST-DMG ( x y w h node -- ) >R 2DROP 2DROP R> DROP 1 DMG-CALLS +! 1 EDITS# +! ;
 ' TEST-DMG '2D-DAMAGE !
 CREATE TEST-MBOX 50 ALLOT
+VARIABLE 'TILE-PAINT  ' PAINT-TO 'TILE-PAINT !
 : MBOX@ ( off -- n ) TEST-MBOX + @ ;
 4800000 JS-AT !  2600000 JS-ROOM !
 7800000 CANVAS-AT !  800000 CANVAS-ROOM !
 438 WINDOW-SHAPE !  6F0 WINDOW-SHAPE 4 + !
 VARIABLE TEST-BAD 0 TEST-BAD !
 : CHECK ( f a u -- ) ROT DUP 0= IF 1 TEST-BAD +! THEN IF ." ok   guest: " ELSE ." FAIL guest: " THEN TYPE CR ;
+
+VARIABLE G-MUCH-INK
+: G-SEE-THROUGH ( on-white on-black -- pixel )
+  DUP 8 RSHIFT FF AND ROT 8 RSHIFT FF AND - FF +
+  DUP FF < 0= IF DROP EXIT THEN  DUP 1 < IF 2DROP 0 EXIT THEN  G-MUCH-INK !
+  0 3 FOR 8 LSHIFT OVER R@ 1- 8 * RSHIFT FF AND FF * G-MUCH-INK @ / FF MIN OR NEXT NIP G-MUCH-INK @ 18 LSHIFT OR ;
 
 : LOAD-PAGE ( a u -- )
   AWAKE @ IF 0 AWAKE ! RESET-ALL JS-CLOSE D-OFF THEN
@@ -111,18 +118,29 @@ TEXT{ P1
   S" {document.getElementById('hud').textContent='60 fps';const g=document.getElementById('c').getContext('2d');g.fillStyle='#334455';g.fillRect(0,0,256,240);}" RUN-JS
   0 MBOX@ -1 = 24 MBOX@ R> 1+ = AND EDITS# @ R> > AND S" non-overlapping HUD text keeps direct active and bumps EDITS#" CHECK
 
-  \\ Overlapping DOM overlay forces fallback to normal tiles
+  \\ Overlapping DOM overlay on OPAQUE canvas stays direct with has_overlay = -1
   EDITS# @ >R 0 DMG-CALLS !
-  S" {const o=document.createElement('div');o.id='ov';o.style='position:absolute;left:10px;top:40px;width:40px;height:40px;background:#f00';document.body.appendChild(o);}" RUN-JS
-  0 MBOX@ 0= EDITS# @ R> > AND S" overlapping DOM overlay disables direct mode" CHECK
-  CANVASES @ LAID-AT 'CANVAS-DIRECT? @ EXECUTE 0= S" overlay fallback re-enables canvas paint in tiles" CHECK
-  0 DMG-CALLS !
-  S" {document.getElementById('c').getContext('2d').fillRect(0,0,16,16);}" RUN-JS
-  DMG-CALLS @ 1 = S" fallback frame reports normal damage" CHECK
+  S" {const o=document.createElement('div');o.id='ov';o.style='position:absolute;left:10px;top:40px;width:40px;height:40px;background:rgba(255,0,0,0.5)';document.body.appendChild(o);}" RUN-JS
+  0 MBOX@ -1 = 30 MBOX@ -1 = AND EDITS# @ R> > AND S" overlapping DOM overlay on opaque canvas stays direct with has_overlay=-1" CHECK
+  CANVASES @ LAID-AT 'CANVAS-DIRECT? @ EXECUTE -1 = S" direct canvas remains suppressed with static overlay" CHECK
+  EDITS# @ >R 24 MBOX@ >R 0 DMG-CALLS !
+  S" {const g=document.getElementById('c').getContext('2d');g.fillStyle='#445566';g.fillRect(0,0,256,240);}" RUN-JS
+  24 MBOX@ R> 1+ = EDITS# @ R> = AND DMG-CALLS @ 0= AND S" steady-state frame with static overlay bumps frame with ZERO edits/damage" CHECK
 
-  \\ Removing overlay recovers direct mode automatically
+  \\ Semi-transparent canvas WITH overlapping overlay safely falls back
+  0 DMG-CALLS !
+  S" {document.getElementById('c').getContext('2d').clearRect(0,0,16,16);}" RUN-JS
+  0 MBOX@ 0= DMG-CALLS @ 1 = AND S" semi-transparent canvas with overlay falls back cleanly" CHECK
+  CANVASES @ LAID-AT 'CANVAS-DIRECT? @ EXECUTE 0= S" overlay fallback re-enables canvas paint in tiles" CHECK
+
+  \\ Making canvas opaque again re-activates direct mode with has_overlay=-1
+  0 DMG-CALLS !
+  S" {const g=document.getElementById('c').getContext('2d');g.fillStyle='#223344';g.fillRect(0,0,256,240);}" RUN-JS
+  0 MBOX@ -1 = 30 MBOX@ -1 = AND DMG-CALLS @ 0= AND S" restoring opaque canvas with overlay re-activates direct mode" CHECK
+
+  \\ Removing overlay clears has_overlay while staying direct
   S" {document.getElementById('ov').remove();}" RUN-JS
-  0 MBOX@ -1 = S" removing overlay re-enables direct mode" CHECK
+  0 MBOX@ -1 = 30 MBOX@ 0= AND S" removing overlay clears has_overlay while keeping direct mode" CHECK
 
   \\ Host clearing allow flag immediately disables suppression even before 2D-DRAWN
   0 TEST-MBOX 40 + !
@@ -131,6 +149,76 @@ TEXT{ P1
   0 MBOX@ 0= S" host allow=0 deactivates direct mode on next turn" CHECK
   -1 TEST-MBOX 40 + ! 2D-DRAWN
   0 MBOX@ -1 = S" host allow=-1 re-activates direct mode" CHECK ;
+
+TEXT{ P9
+<!doctype html><body style="margin:0;background:#ff0000">
+<div style="position:relative;width:120px;height:80px;background:#00ff00">
+  <canvas id="c" width="120" height="80" style="display:block;width:120px;height:80px"></canvas>
+  <div id="glass" style="position:absolute;left:0;top:0;width:120px;height:80px;box-sizing:border-box;border:2px solid #0000ff">
+    <div style="position:absolute;left:10px;top:10px;width:30px;height:20px;background:rgba(255,0,0,0.5)"></div>
+    <div style="position:absolute;left:50px;top:10px;width:40px;height:20px;background:linear-gradient(to right, rgba(0,255,0,0.25), rgba(0,255,0,0.75))"></div>
+    <div id="lbl" style="position:absolute;left:10px;top:40px;color:#ffffff;font-size:12px">CRT</div>
+  </div>
+</div></body>
+}TEXT
+
+6E00000 CONSTANT OV-W-BUF
+6F00000 CONSTANT OV-B-BUF
+VARIABLE OV-W  VARIABLE OV-H  VARIABLE OV-X  VARIABLE OV-Y
+: OV-CAPTURE ( w h x y -- )
+  OV-Y ! OV-X ! OV-H ! OV-W !
+  1 TEST-MBOX 44 + !  OV-W-BUF OV-W @ 4 * OV-W @ OV-H @ OV-X @ OV-Y @ 'TILE-PAINT @ EXECUTE
+  2 TEST-MBOX 44 + !  OV-B-BUF OV-W @ 4 * OV-W @ OV-H @ OV-X @ OV-Y @ 'TILE-PAINT @ EXECUTE
+  0 TEST-MBOX 44 + ! ;
+: OV-PX ( x y w -- rgba ) * + 4 * DUP OV-W-BUF + @ SWAP OV-B-BUF + @ G-SEE-THROUGH ;
+VARIABLE OV-HITS  VARIABLE OV-ROW
+
+: TEST-CRT-OVERLAY
+  P9 LOAD-TEXT
+  S" {const c=document.getElementById('c'),g=c.getContext('2d');const d=g.createImageData(120,80);d.data.fill(255);g.putImageData(d,0,0);}" RUN-JS
+  0 MBOX@ -1 = 30 MBOX@ -1 = AND S" CRT overlay page activates direct mode with has_overlay=-1" CHECK
+  C MBOX@ 10 MBOX@ 4 MBOX@ 8 MBOX@ OV-CAPTURE
+  PAINT-AFTER-NODE @ 0= S" PAINT-AFTER-NODE reset to 0 after capture" CHECK
+  \\ Pre-canvas green/red background at uncovered area (x=300, y=180 in 3x zoom -> CSS (100, 60)) must be transparent (0)
+  12C B4 C MBOX@ OV-PX 0= S" pre-canvas background ignored by PAINT-AFTER-NODE" CHECK
+  \\ Border pixel at (1, 1) must be opaque blue (0xFFFF0000 in ABGR)
+  1 1 C MBOX@ OV-PX FFFF0000 = S" overlay border captured as opaque blue" CHECK
+  \\ Translucent red rgba(255,0,0,0.5) at CSS (20, 15) -> device (60, 45) = (3C, 2D)
+  3C 2D C MBOX@ OV-PX DUP 18 RSHIFT 7C 84 WITHIN OVER FF AND F8 > AND SWAP 8 RSHIFT FFFF AND 0= AND
+    S" translucent solid fill rgba(255,0,0,0.5) produces exact straight RGBA" CHECK
+  \\ Linear gradient from rgba(0,255,0,0.25) to rgba(0,255,0,0.75) at CSS y=15 (dev 45=2D): left < right alpha
+  A0 2D C MBOX@ OV-PX 18 RSHIFT  100 2D C MBOX@ OV-PX 18 RSHIFT  2DUP < >R 90 E0 WITHIN SWAP 25 60 WITHIN AND R> AND
+    S" translucent gradient overlay increases alpha left-to-right" CHECK
+  \\ Text overlay 'CRT' at CSS (10..40, 40..55) -> device (30..120, 120..165) has non-transparent white pixels
+  0 OV-HITS !
+  30 FOR  30 R@ - 78 + OV-ROW !
+    5A FOR  5A R@ - 1E +  OV-ROW @  C MBOX@ OV-PX 18 RSHIFT 0 > IF 1 OV-HITS +! THEN  NEXT
+  NEXT
+  OV-HITS @ 0 > S" overlay text captured with non-transparent glyph pixels" CHECK
+  \\ Changing overlay text bumps EDITS# and updates mailbox +2C while staying direct
+  2C MBOX@ >R
+  S" {document.getElementById('lbl').textContent='60FPS';}" RUN-JS
+  0 MBOX@ -1 = 30 MBOX@ -1 = AND 2C MBOX@ R> > AND S" overlay text update bumps mailbox edits# while staying direct" CHECK ;
+
+TEXT{ P10
+<!doctype html><body style="margin:0">
+<div style="position:relative;width:100px;height:60px">
+  <canvas id="c" width="100" height="60" style="display:block;width:100px;height:60px"></canvas>
+  <div style="position:absolute;left:10px;top:10px;width:40px;height:20px;opacity:0.5;background:#00ff00"></div>
+</div></body>
+}TEXT
+
+: TEST-POST-OPACITY
+  P10 LOAD-TEXT
+  S" {const g=document.getElementById('c').getContext('2d');g.fillStyle='#112233';g.fillRect(0,0,100,60);}" RUN-JS
+  0 MBOX@ -1 = 30 MBOX@ -1 = AND S" post-canvas opacity group activates direct mode with has_overlay=-1" CHECK
+  C MBOX@ 10 MBOX@ 4 MBOX@ 8 MBOX@ OV-CAPTURE
+  PAINT-AFTER-NODE @ 0= S" PAINT-AFTER-NODE reset after opacity-group OP-TILES capture" CHECK
+  \\ Inside post-canvas opacity:0.5 #00ff00 box at CSS (25, 18) -> device (75, 54) = (4B, 36)
+  4B 36 C MBOX@ OV-PX DUP 18 RSHIFT 7C 84 WITHIN OVER 8 RSHIFT FF AND F8 > AND SWAP FF00FF AND 0= AND
+    S" post-canvas opacity:0.5 group produces exact straight RGBA via OP-TILES" CHECK
+  \\ Outside the opacity box at CSS (80, 45) -> device (240, 135) = (F0, 87)
+  F0 87 C MBOX@ OV-PX 0= S" area outside post-canvas opacity box stays transparent" CHECK ;
 
 TEXT{ P2
 <!doctype html><body style="margin:0"><canvas id="c" width="256" height="240" style="display:block;width:360px;height:600px;object-fit:contain"></canvas></body>
@@ -164,10 +252,24 @@ TEXT{ P5
 <!doctype html><body style="margin:0"><div style="overflow:hidden;width:60px;height:40px"><canvas id="c" width="90" height="60" style="display:block;margin:10px;width:90px;height:60px"></canvas></div></body>
 }TEXT
 
+TEXT{ P5B
+<!doctype html><body style="margin:0"><div style="overflow:hidden;border-radius:12px;width:60px;height:40px"><canvas id="c" width="90" height="60" style="display:block;margin:10px;width:90px;height:60px"></canvas></div></body>
+}TEXT
+
+TEXT{ P5C
+<!doctype html><body style="margin:0"><div style="overflow:hidden;width:300px;height:200px"><canvas id="c" width="256" height="240" style="display:block;margin-top:-10px;width:300px;height:220px"></canvas></div></body>
+}TEXT
+
 : TEST-CLIP
   P5 LOAD-TEXT
   S" {document.getElementById('c').getContext('2d').fillRect(0,0,90,60);}" RUN-JS
-  0 MBOX@ 0= S" clipped canvas rejected" CHECK ;
+  0 MBOX@ -1 = 34 MBOX@ 0 = AND 38 MBOX@ 1E001E = AND S" rectangular clipped canvas accepted with exact clip insets" CHECK
+  P5C LOAD-TEXT
+  S" {const g=document.getElementById('c').getContext('2d');const d=g.createImageData(256,240);d.data.fill(255);g.putImageData(d,0,0);}" RUN-JS
+  0 MBOX@ -1 = 34 MBOX@ 1E0000 = AND 38 MBOX@ 1E0000 = AND S" CRT overscan top/bottom clipped canvas accepted with exact insets" CHECK
+  P5B LOAD-TEXT
+  S" {document.getElementById('c').getContext('2d').fillRect(0,0,90,60);}" RUN-JS
+  0 MBOX@ 0= S" rounded clipped canvas rejected" CHECK ;
 
 TEXT{ P6
 <!doctype html><body style="margin:0"><canvas id="c" width="400" height="300" style="display:block;width:50px;height:50px"></canvas></body>
@@ -196,7 +298,7 @@ TEXT{ P8
   S" {document.getElementById('c').getContext('2d').fillRect(0,0,64,64);}" RUN-JS
   0 MBOX@ 0= S" fixed-position element (#STUCK>0) rejected" CHECK ;
 
-TEST-SPELUNKY TEST-CONTAIN TEST-ROUNDED TEST-OPACITY TEST-CLIP TEST-DOWNSAMPLE TEST-MULTI TEST-STUCK
+TEST-SPELUNKY TEST-CRT-OVERLAY TEST-POST-OPACITY TEST-CONTAIN TEST-ROUNDED TEST-OPACITY TEST-CLIP TEST-DOWNSAMPLE TEST-MULTI TEST-STUCK
 CR ." GUEST-DONE " TEST-BAD @ . CR BYE
 `;
 
@@ -250,9 +352,10 @@ VARIABLE ARENA>  VARIABLE FRESH>
 : GL-LEVEL ( n img -- a w h line ) NIP >R R@ @ R@ 4 + @ R@ 8 + @ R> C + @ ;
 : POUR ( from to n -- ) MOVE ;
 VARIABLE DRAW-COUNT 0 DRAW-COUNT !  VARIABLE LAST-BLEND -1 LAST-BLEND !
-VARIABLE LAST-IMAGE 0 LAST-IMAGE !
-: GL-USE LAST-IMAGE ! ;  : GL-MESH DROP ;
-: GL-BATCH ( idx n -- ) 2DROP 1 DRAW-COUNT +! ;
+VARIABLE LAST-IMAGE 0 LAST-IMAGE !  VARIABLE PREV-IMAGE 0 PREV-IMAGE !
+VARIABLE LAST-BATCH-BLEND -1 LAST-BATCH-BLEND !  VARIABLE PREV-BATCH-BLEND -1 PREV-BATCH-BLEND !
+: GL-USE LAST-IMAGE @ PREV-IMAGE ! LAST-IMAGE ! ;  : GL-MESH DROP ;
+: GL-BATCH ( idx n -- ) 2DROP 1 DRAW-COUNT +! LAST-BATCH-BLEND @ PREV-BATCH-BLEND ! LAST-BLEND @ LAST-BATCH-BLEND ! ;
 : GL-PLACE DROP ;  : GL-SHADED ;  : GL-CLEAR DROP ;
 : GL-BLEND LAST-BLEND ! ;
 : GL-SHOWN GPU-FRESH @ FRESH> ! -1 ;
@@ -260,13 +363,16 @@ NATIVE-OFF
 `;
 
 const HOST_TEST = `HEX
-DATA 100000 + GPU-ARENA !  DATA 1800000 + GPU-FRESH !
+DATA 100000 + GPU-ARENA !  DATA 2200000 + GPU-FRESH !
 VARIABLE MOCK-BOXED -1 MOCK-BOXED !
 VARIABLE MOCK-FAIL-READ 0 MOCK-FAIL-READ !
 VARIABLE MOCK-READ-CALLS 0 MOCK-READ-CALLS !
 VARIABLE MOCK-ALLOW-VAL -1 MOCK-ALLOW-VAL !
 VARIABLE MOCK-ALLOW-CALLS 0 MOCK-ALLOW-CALLS !
-DATA 2000000 + CONSTANT MOCK-MEM
+VARIABLE MOCK-OVER-CALLS 0 MOCK-OVER-CALLS !
+VARIABLE MOCK-FAIL-OVER 0 MOCK-FAIL-OVER !
+VARIABLE MOCK-OVER-TINT FF000080 MOCK-OVER-TINT !
+DATA 2600000 + CONSTANT MOCK-MEM
 400000 CONSTANT MOCK-BASE
 100000 CONSTANT MOCK-LEN
 6B00900 CONSTANT MOCK-MBOX-VA
@@ -275,7 +381,7 @@ CREATE MOCK-MBOX 40 ALLOT
 : MOCK-READ ( va dst len -- ok? )
   1 MOCK-READ-CALLS +!
   MOCK-FAIL-READ @ IF 2DROP DROP 0 EXIT THEN
-  2PICK MOCK-MBOX-VA = OVER 30 = AND IF
+  2PICK MOCK-MBOX-VA = OVER 3C = AND IF
     >R >R DROP MOCK-MBOX R> R> MOVE -1 EXIT
   THEN
   2PICK MOCK-BASE U< IF 2DROP DROP 0 EXIT THEN
@@ -283,21 +389,50 @@ CREATE MOCK-MBOX 40 ALLOT
   ROT MOCK-BASE - MOCK-MEM + ROT ROT MOVE -1 ;
 : MOCK-ALLOW ( flag -- ok? ) MOCK-ALLOW-VAL ! 1 MOCK-ALLOW-CALLS +! -1 ;
 : MOCK-IS? ( -- f ) MOCK-BOXED @ ;
+VARIABLE MO-X VARIABLE MO-Y VARIABLE MO-W VARIABLE MO-H VARIABLE MO-TO VARIABLE MO-LINE VARIABLE MO-MODE VARIABLE MO-PY
+: MOCK-OVER ( x y w h to line mode -- ok? )
+  1 MOCK-OVER-CALLS +!
+  MO-MODE ! MO-LINE ! MO-TO ! MO-H ! MO-W ! MO-Y ! MO-X !
+  MOCK-FAIL-OVER @ IF 0 EXIT THEN
+  MO-MODE @ 1 = MO-MODE @ 2 = OR 0= IF 0 EXIT THEN
+  MO-H @ FOR
+    MO-H @ R@ - DUP MO-Y @ + MO-PY !
+    MO-LINE @ * MO-TO @ +
+    MO-W @ FOR
+      MO-W @ R@ -
+      DUP 0= MO-PY @ 0= AND IF DROP
+        \\ pixel (0, 0): 50% red (on white = FF8080FF, on black = FF00007F)
+        MO-MODE @ 1 = IF FF8080FF ELSE FF00007F THEN
+      ELSE DUP 1 = IF DROP
+        \\ column 1: opaque MOCK-OVER-TINT (same on white and black)
+        MOCK-OVER-TINT @
+      ELSE DROP
+        \\ everywhere else: transparent (white on white, black on black)
+        MO-MODE @ 1 = IF -1 ELSE FF000000 THEN
+      THEN THEN
+      OVER ! 4 +
+    NEXT DROP
+  NEXT -1 ;
 
 VARIABLE H-SYNC  VARIABLE H-OFF  VARIABLE H-READY
-' MOCK-READ ' MOCK-ALLOW ' MOCK-IS? C2D-BOX-HOOKS H-READY ! H-OFF ! H-SYNC !
+' MOCK-READ ' MOCK-ALLOW ' MOCK-IS? ' MOCK-OVER C2D-BOX-HOOKS H-READY ! H-OFF ! H-SYNC !
 
 VARIABLE HOST-BAD 0 HOST-BAD !
 : HCHECK ( f a u -- ) ROT DUP 0= IF 1 HOST-BAD +! THEN IF ." ok   host: " ELSE ." FAIL host: " THEN TYPE CR ;
 : SET-DESC ( active x y w h r sw sh src frame opq -- )
   MOCK-MBOX 28 + !  MOCK-MBOX 24 + !  MOCK-MBOX 20 + !  MOCK-MBOX 1C + !  MOCK-MBOX 18 + !
-  MOCK-MBOX 14 + !  MOCK-MBOX 10 + !  MOCK-MBOX C + !   MOCK-MBOX 8 + !   MOCK-MBOX 4 + !  MOCK-MBOX ! ;
+  MOCK-MBOX 14 + !  MOCK-MBOX 10 + !  MOCK-MBOX C + !   MOCK-MBOX 8 + !   MOCK-MBOX 4 + !  MOCK-MBOX !
+  1 MOCK-MBOX 2C + !  0 MOCK-MBOX 30 + !  0 MOCK-MBOX 34 + !  0 MOCK-MBOX 38 + ! ;
+: SET-OVER ( edits has_over -- ) MOCK-MBOX 30 + ! MOCK-MBOX 2C + ! ;
 : FILL-SRC ( sw sh seed -- )
   ROT ROT * FOR
     DUP R@ 1- + 10101 * FF000000 OR  MOCK-MEM R@ 1- 4 * + !
   NEXT DROP ;
 : TEX-PX ( x y -- p )
   0 C2D-IMAGE @ GL-LEVEL >R 2DROP >R
+  R> SWAP R> * + SWAP 4 * + @ ;
+: TOP-PX ( x y -- p )
+  0 C2D-TOP-IMAGE @ GL-LEVEL >R 2DROP >R
   R> SWAP R> * + SWAP 4 * + @ ;
 : TRY-BAD ( active x y w h r sw sh src frame opq a u -- )
   >R >R SET-DESC
@@ -382,7 +517,79 @@ C2D-ACTIVE @ -1 = MOCK-ALLOW-VAL @ -1 = AND S" clearing #HITS restores direct mo
 C2D-ACTIVE @ 0= C2D-BOXED @ 0= AND MOCK-ALLOW-VAL @ 0= AND S" pinch-zoom stops direct mode and sets allow=0" HCHECK
 10000 SCALE !  MOCK-MBOX-VA H-SYNC @ EXECUTE
 H-OFF @ EXECUTE
-C2D-ACTIVE @ 0= C2D-BOXED @ 0= AND S" C2D-BOX-OFF clears boxed state cleanly" HCHECK ;
+C2D-ACTIVE @ 0= C2D-BOXED @ 0= AND S" C2D-BOX-OFF clears boxed state cleanly" HCHECK
+
+\\ 6. Static overlay capture, steady-state caching, edits re-capture, compositing & rejection
+100 F0 3 FILL-SRC
+-1 0 0 438 3F4 0 100 F0 MOCK-BASE 20 -1 SET-DESC  A -1 SET-OVER
+0 MOCK-OVER-CALLS !
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+C2D-ACTIVE @ -1 = C2D-BOXED @ -1 = AND C2D-BOX-HAS-OVER @ -1 = AND C2D-TOP-VALID @ -1 = AND
+  S" static overlay activates and captures C2D-TOP-IMAGE" HCHECK
+MOCK-OVER-CALLS @ DUP 0 > SWAP 1 AND 0= AND S" overlay capture invokes white+black strip passes" HCHECK
+0 0 TOP-PX 7F0000FF = S" SEE-THROUGH recovers exact 50% translucent red straight RGBA" HCHECK
+1 0 TOP-PX FF000080 = S" SEE-THROUGH preserves exact opaque overlay pixel" HCHECK
+2 0 TOP-PX 0= S" SEE-THROUGH clears transparent overlay pixel to 0" HCHECK
+1 3F4 TOP-PX 1 3F3 TOP-PX = S" overlay bottom edge row clamped" HCHECK
+
+\\ Settle tiles, then verify steady-state frame does ZERO overlay captures and ZERO tile repaints
+BEGIN SHOW-TILES MORE @ 0= UNTIL
+ALL-MADE @ >R  MOCK-OVER-CALLS @ >R
+FF445566 MOCK-MEM !
+-1 0 0 438 3F4 0 100 F0 MOCK-BASE 21 -1 SET-DESC  A -1 SET-OVER
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+MOCK-OVER-CALLS @ R> = S" steady-state frame performs ZERO overlay re-captures" HCHECK
+0 DRAW-COUNT ! SHOW-TILES
+ALL-MADE @ R> = S" steady-state overlay frame repaints ZERO base tiles" HCHECK
+PREV-IMAGE @ C2D-IMAGE @ = LAST-IMAGE @ C2D-TOP-IMAGE @ = AND
+  S" C2D-OVER draws C2D-IMAGE followed by C2D-TOP-IMAGE" HCHECK
+PREV-BATCH-BLEND @ 0 = LAST-BATCH-BLEND @ 1 = AND
+  S" C2D-OVER uses opaque blend (0) for canvas and straight alpha (1) for overlay" HCHECK
+
+\\ Bumping edits# triggers exactly one overlay re-capture with updated pixel
+MOCK-OVER-CALLS @ >R
+FF00AA00 MOCK-OVER-TINT !
+-1 0 0 438 3F4 0 100 F0 MOCK-BASE 21 -1 SET-DESC  B -1 SET-OVER
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+MOCK-OVER-CALLS @ R> > C2D-TOP-EDITS @ B = AND 1 0 TOP-PX FF00AA00 = AND
+  S" edits# change triggers single overlay re-capture with new pixels" HCHECK
+MOCK-OVER-CALLS @ >R
+-1 0 0 438 3F4 0 100 F0 MOCK-BASE 22 -1 SET-DESC  B -1 SET-OVER
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+MOCK-OVER-CALLS @ R> = S" subsequent steady-state frame after re-capture does ZERO captures" HCHECK
+
+\\ Reject non-opaque canvas or oversized overlay cleanly
+-1 0 0 438 3F4 0 100 F0 MOCK-BASE 23 0 SET-DESC  C -1 SET-OVER
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+C2D-ACTIVE @ 0= C2D-BOXED @ 0= AND MOCK-ALLOW-VAL @ 0= AND S" reject non-opaque canvas with has_overlay=-1" HCHECK
+-1 0 0 439 3F4 0 100 F0 MOCK-BASE 24 -1 SET-DESC  D -1 SET-OVER
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+C2D-ACTIVE @ 0= C2D-BOXED @ 0= AND MOCK-ALLOW-VAL @ 0= AND S" reject overlay wider than GLASS-W" HCHECK
+-1 0 0 438 801 0 100 F0 MOCK-BASE 25 -1 SET-DESC  E -1 SET-OVER
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+C2D-ACTIVE @ 0= C2D-BOXED @ 0= AND MOCK-ALLOW-VAL @ 0= AND S" reject overlay taller than 0x800" HCHECK
+
+\\ Capture failure stops direct mode cleanly and sets allow=0
+-1 MOCK-FAIL-OVER !
+-1 0 0 438 3F4 0 100 F0 MOCK-BASE 26 -1 SET-DESC  F -1 SET-OVER
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+C2D-ACTIVE @ 0= C2D-BOXED @ 0= AND C2D-TOP-VALID @ 0= AND MOCK-ALLOW-VAL @ 0= AND
+  S" overlay capture failure stops direct mode and sends allow=0" HCHECK
+0 MOCK-FAIL-OVER !
+
+\\ C2D-OVER safety guard: if C2D-TOP-VALID=0 while has_overlay=-1, never draw C2D-IMAGE alone
+-1 0 0 438 3F4 0 100 F0 MOCK-BASE 27 -1 SET-DESC  10 -1 SET-OVER
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+0 C2D-TOP-VALID !  0 DRAW-COUNT !  0 HOLES# !
+C2D-OVER
+DRAW-COUNT @ 0= C2D-ACTIVE @ 0= AND MOCK-ALLOW-VAL @ 0= AND
+  S" C2D-OVER refuses to draw canvas without valid overlay and falls back" HCHECK
+
+\\ Clearing has_overlay returns to single-layer direct canvas cleanly
+-1 0 0 438 3F4 0 100 F0 MOCK-BASE 28 -1 SET-DESC  11 0 SET-OVER
+MOCK-MBOX-VA H-SYNC @ EXECUTE
+C2D-ACTIVE @ -1 = C2D-BOX-HAS-OVER @ 0= AND C2D-TOP-VALID @ 0= AND
+  S" clearing has_overlay stays direct without overlay layer" HCHECK ;
 RUN-HOST
 
 CR ." HOST-DONE " HOST-BAD @ . CR BYE
@@ -483,16 +690,21 @@ VARIABLE STUB-REPLIED 0 STUB-REPLIED !
 : PAGE-INPUT-REPLIED? 2DROP STUB-REPLIED @ DUP IF 0 STUB-REPLIED ! THEN ;
 : PAGE-INPUT-LATE? DROP 0 ;  : PAGE-INPUT-PENDING? DROP 0 ;
 : PAGE-WAKE-DUE? DROP -1 ;  : QUEUE-PAGE-TOUCH 2DROP DROP ;  : QUEUE-PAGE-KEY DROP ;  : CSS-XY 0 0 ;  : XY DROP 0 ;
-VARIABLE STUB-STATE 0 STUB-STATE ! : I-STATE DROP STUB-STATE ;  : TILE> 2DROP 2DROP 2DROP DROP 0 ;  : BOX> 2DROP 2DROP -1 ;  : >BOX 2DROP 2DROP -1 ;
+VARIABLE STUB-STATE 0 STUB-STATE ! : I-STATE DROP STUB-STATE ;
+VARIABLE STUB-TILE-OK -1 STUB-TILE-OK !  VARIABLE STUB-TILE-CALLS 0 STUB-TILE-CALLS !
+VARIABLE STUB-LAST-MODE -1 STUB-LAST-MODE !  VARIABLE STUB-MODE-AT-TILE -1 STUB-MODE-AT-TILE !
+: TILE> 2DROP 2DROP 2DROP DROP 1 STUB-TILE-CALLS +! STUB-LAST-MODE @ STUB-MODE-AT-TILE ! STUB-TILE-OK @ ;
+: BOX> 2DROP 2DROP -1 ;
+: >BOX ( src dst len box -- ok? ) DROP DROP 6B00944 = IF @ STUB-LAST-MODE ! ELSE DROP THEN -1 ;
 : PAGE-WANTS ( i box -- n ) DROP DUP 0= OVER 5 = OR IF DROP -1 ELSE DROP 0 THEN ;
 `;
 
 const BOXVIEW_GL_HOOKS = `HEX
-VARIABLE R-SYNC 0 R-SYNC !  VARIABLE R-OFF 0 R-OFF !  VARIABLE GOT-I 0 GOT-I !
+VARIABLE R-SYNC 0 R-SYNC !  VARIABLE R-OFF 0 R-OFF !  VARIABLE GOT-I 0 GOT-I !  VARIABLE GOT-O 0 GOT-O !
 : MOCK-BV-SYNC ( mbox -- ) DROP 1 R-SYNC +! -1 MORE ! ;
 : MOCK-BV-OFF ( -- ) 1 R-OFF +! ;
 : MOCK-BV-RDY ( -- f ) -1 ;
-: C2D-BOX-HOOKS ( r a i -- s o rdy ) GOT-I ! 2DROP ['] MOCK-BV-SYNC ['] MOCK-BV-OFF ['] MOCK-BV-RDY ;
+: C2D-BOX-HOOKS ( r a i o -- s o rdy ) GOT-O ! GOT-I ! 2DROP ['] MOCK-BV-SYNC ['] MOCK-BV-OFF ['] MOCK-BV-RDY ;
 `;
 
 (async () => {
@@ -519,15 +731,23 @@ VARIABLE R-SYNC 0 R-SYNC !  VARIABLE R-OFF 0 R-OFF !  VARIABLE GOT-I 0 GOT-I !
     `HEX
     : TEST-BV
       'B-C2D-SYNC @ 0= 0=  'B-C2D-OFF @ 0= 0= AND  'B-C2D-READY? @ EXECUTE AND
-      GOT-I @ ['] BOXED? = AND
+      GOT-I @ ['] BOXED? = AND  GOT-O @ ['] B-C2D-OVER = AND
       1234 3 BOX-ON  R-OFF @ 1 = AND  R-SYNC @ 1 = AND
       0 MORE !  0 STUB-INPUTS !  -1 STUB-REPLIED !
       BOX-TURN
       R-SYNC @ 2 = AND  MORE @ -1 = AND  STUB-INPUTS @ 0= AND
+      \\ B-C2D-OVER sets mode=1 for TILE> and restores mode=0 afterwards
+      0 0 10 10 1000 40 1 B-C2D-OVER -1 = AND
+      STUB-MODE-AT-TILE @ 1 = AND  STUB-LAST-MODE @ 0= AND
+      \\ Even when TILE> fails, B-C2D-OVER still restores mode=0
+      0 STUB-TILE-OK !
+      0 0 10 10 1000 40 2 B-C2D-OVER 0= AND
+      STUB-MODE-AT-TILE @ 2 = AND  STUB-LAST-MODE @ 0= AND
+      -1 STUB-TILE-OK !
       BOX-OFF  R-OFF @ 2 = AND
       CR ." BV-GL " . .S CR ;
     TEST-BV BYE`);
-  say(/BV-GL -1\s*$/m.test(bvGl), 'boxview binds gltiles hooks and exits BOX-TURN immediately to present direct frame', bvGl.slice(-200));
+  say(/BV-GL -1\s*$/m.test(bvGl), 'boxview binds gltiles hooks, B-C2D-OVER sets/restores mode, and exits BOX-TURN immediately', bvGl.slice(-200));
 
   process.exit(failed);
 })().catch(e => { console.error(e); process.exit(1); });

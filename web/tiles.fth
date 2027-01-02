@@ -149,6 +149,7 @@ VARIABLE BAR-IMAGE   VARIABLE BAR-SEEN
 \ It may be transparent: painted on white and on black it tells how much ---
 800 CONSTANT OVER-H   3C0 CONSTANT HALF        \ its height; so many rows are painted at a time: two such parts fit in the ring, which nobody needs now
 VARIABLE OVER-IMAGE                            \ made when the first page wants it, 8.8 MB
+: OVER-RING ( -- a ) RING ;
 CREATE OVER-ROWS 40 8 * ALLOT                  \ for each: the first row in the image, how many
 VARIABLE O-Y   VARIABLE O-H   VARIABLE O-ROW   VARIABLE MUCH-INK
 : SEE-THROUGH ( on-white on-black -- pixel )

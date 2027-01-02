@@ -13,7 +13,7 @@ VARIABLE 'BROWSE
 : PICTURES   ( -- ) ['] PICTURES BY-ITSELF ;
 : BY-GPU    ( -- xt ) S" BROWSE-GPU" FIND ?DUP IF 4 + @ ELSE ['] BROWSE-FB THEN ;   \ no tiles.fth without a GPU
 BY-GPU CONSTANT QUICKEST
-: GPU-PIXELS     ( -- ) QUICKEST WITH-PIXELS ;
+: GPU-PIXELS     ( -- ) S" TURBO" FIND ?DUP IF 4 + @ EXECUTE DROP THEN  QUICKEST WITH-PIXELS ;
 : CPU-PIXELS     ( -- ) ['] BROWSE-FB WITH-PIXELS ;
 : BROWSER-TILES  ( -- ) ['] GPU-PIXELS ON-GLASS ;
 : BROWSER-PIXELS ( -- ) ['] CPU-PIXELS ON-GLASS ;                \ the last word here: browse.fth looks for it

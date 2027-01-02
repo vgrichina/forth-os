@@ -62,7 +62,7 @@ ldr w0,[x19,#0x4c]                  // WB-ID for Lenter_ready
 ldr x15,[x19,#0xb8]                // scalar after a cold call or host exit
 // Share a single watchdog interval across the chain. Previously every
 // call reset the loop counter and we went to Forth after just 64 calls.
-mov w28,#1024
+mov w28,#8192
 ldr w4,[x19,#0x38]
 add x29,x20,x4
 add x16,x20,x16
@@ -296,7 +296,7 @@ cmp w0,w5
 b.hs Lstop
 add x6,x20,w4,uxtw
 and w2,w0,#127
-add x9,x19,#9,lsl #12
+add x9,x19,#10,lsl #12
 add x6,x6,w0,uxtw #3
 add x9,x9,x2,lsl #4
 ldp w4,w5,[x6]
@@ -674,7 +674,7 @@ mrs x0,cntvct_el0
 sub w0,w0,w1
 cmp w0,w2
 b.hs Lfi_watch_exit
-mov w16,#1024
+mov w16,#8192
 b Lfi_resume
 Lfi_watch_exit:
 tbz w11,#0,Lfi_watch_void
@@ -987,7 +987,7 @@ mrs x0,cntvct_el0
 sub w0,w0,w1
 cmp w0,w2
 b.hs Lparent_stop
-mov w28,#1024
+mov w28,#8192
 b Lparent_fuel_ok
 Lparent_stop:
 str x15,[x27]
@@ -1000,7 +1000,7 @@ mrs x0,cntvct_el0
 sub w0,w0,w2
 cmp w0,w3
 b.hs Lstop
-mov w28,#1024
+mov w28,#8192
 b Lfuel_ok
 Lcheckpoint:
 // At a loop checkpoint perform WATCH's clock test here. Register w22
@@ -1018,7 +1018,7 @@ ldr w16,[x21]
 add x16,x20,x16
 add x16,x16,x22
 add x16,x16,#4
-mov w28,#1024
+mov w28,#8192
 b Lenter_same
 // Work out how many internal calls can nest under the current live root.
 // One frame holds 62 value slots and one control record. WB-BOUNDS and

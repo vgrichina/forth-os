@@ -7,7 +7,8 @@
 .text
     mov x9, x0
     cmp w28, #1
-    b.ls .Lt_slow
+    b.ls .Lt_fuel
+.Lt_fuel_ok:
     ldp w5, w6, [x19, #0x64]
     ldp w8, w1, [x9]
     ldr w7, [x19, #0xac]
@@ -15,11 +16,11 @@
     and w0, w8, #0x3fffffff
     cmp w17, w6
     b.hs .Lt_slow
-    // Probe 4KB L1-hot indirect cache in parallel with WB-TABLE[table_idx].
+    // Probe 8KB L1-hot indirect cache in parallel with WB-TABLE[table_idx].
     // Hot cache entries are cleared to bit62=1 on every WB-GENERATION, so
     // EOR with fn_id proves fn_id[31:24] == 0 without tst+b.ne on hit.
     add x5, x20, w5, uxtw
-    and w3, w17, #255
+    and w3, w17, #511
     ldr w4, [x5, w17, uxtw #2]
     add x8, x2, x3, lsl #4
     ldp x10, x3, [x8, #0xc0]
@@ -109,6 +110,15 @@
     ldp x10, x3, [x5, #0xc0]
     cmp w10, w7
     b.eq .Lt_hit
+.Lt_fuel:
+    ldp w2, w3, [x19, #0xa0]
+    ldr w2, [x20, w2, uxtw]
+    mrs x4, cntvct_el0
+    sub w4, w4, w2
+    cmp w4, w3
+    b.hs .Lt_slow
+    mov w28, #8192
+    b .Lt_fuel_ok
 .Lt_slow:
     sub x16, x9, #16
     br x16
