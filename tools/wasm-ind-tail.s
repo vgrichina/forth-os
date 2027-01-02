@@ -110,6 +110,7 @@
     ldp x10, x3, [x5, #0xc0]
     cmp w10, w7
     b.eq .Lt_hit
+    b .Lt_slow
 .Lt_fuel:
     ldp w2, w3, [x19, #0xa0]
     ldr w2, [x20, w2, uxtw]
